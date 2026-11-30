@@ -282,3 +282,28 @@ describe('retryPrompt carries the whole task, not just the failure', () => {
     expect(prompt).toContain('boom');
   });
 });
+
+describe('reviewPrompt carries the diff inline', () => {
+  const task = { id: 'T1', title: 't', details: 'd', deps: [], files: [], acceptance: [] } as never;
+
+  it('includes the patch and the file list, and says tool failures are not findings', () => {
+    const prompt = reviewPrompt(task, [], undefined, [], {
+      files: ['a.ts'],
+      patch: 'diff --git a/a.ts b/a.ts\n+const x = 1;\n',
+      truncated: false,
+    });
+    expect(prompt).toContain('+const x = 1;');
+    expect(prompt).toContain('a.ts');
+    expect(prompt).toMatch(/complete diff/);
+    expect(prompt).toMatch(/failure\s+of YOUR tools is never a finding/);
+  });
+
+  it('says so when the diff was truncated', () => {
+    const prompt = reviewPrompt(task, [], undefined, [], { files: [], patch: 'x', truncated: true });
+    expect(prompt).toMatch(/TRUNCATED/);
+  });
+
+  it('is unchanged without a diff', () => {
+    expect(reviewPrompt(task, [])).not.toMatch(/The change under review/);
+  });
+});

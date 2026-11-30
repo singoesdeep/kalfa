@@ -227,7 +227,30 @@ export function reviewPrompt(
   gateCommands: string[],
   protectedCallout?: string,
   upcoming: Array<{ id: string; title: string }> = [],
+  diff?: { files: string[]; patch: string; truncated: boolean },
 ): string {
+  // The diff travels in the prompt, not only behind a shell command. Observed
+  // live: codex's Windows sandbox could not open a worktree under %TEMP%, the
+  // reviewer never saw the change, and reported "repository access was denied"
+  // as a blocker — charged to a builder whose work was fine. With the diff
+  // inline, a reviewer whose tools fail can still do its job.
+  const diffBlock = diff
+    ? [
+        ``,
+        `## The change under review`,
+        `Files (\`git diff HEAD --name-only\` + untracked): ${diff.files.length > 0 ? diff.files.join(', ') : '(none)'}`,
+        ``,
+        '```diff',
+        diff.patch.trimEnd(),
+        '```',
+        diff.truncated
+          ? `The diff above is TRUNCATED. Use \`git diff HEAD\` for the rest if your tools work.`
+          : `This is the complete diff. Your tools may add context, but you do not need them to review it.`,
+        ``,
+        `If a tool or command fails (sandbox, permissions), review from this diff. A failure`,
+        `of YOUR tools is never a finding against the work — do not report it as one.`,
+      ].join('\n')
+    : '';
   // The reviewer sees a diff, which means it cannot normally tell that a
   // locally fine change has painted a later task into a corner. Naming what is
   // still to come is cheap; the framing matters, because a reviewer told about
@@ -249,6 +272,7 @@ export function reviewPrompt(
   return [
     `You are reviewing an autonomous agent's uncommitted work in this repository.`,
     `Run \`git diff HEAD\` (and \`git status\`) to see it, plus \`git diff HEAD --stat\` for scope.`,
+    diffBlock,
     ``,
     `## The task the work was supposed to accomplish`,
     `**${task.id}: ${task.title}**`,

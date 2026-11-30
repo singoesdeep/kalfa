@@ -11,6 +11,7 @@ import {
   type ReviewResult,
 } from '../types.js';
 import { checkFindings } from './claims.js';
+import * as git from '../git/git.js';
 
 /**
  * The cross-model review gate.
@@ -150,9 +151,39 @@ export interface ReviewOptions {
   maxBudgetUsd?: number;
 }
 
+/** Cap on the diff carried in the prompt; past it the reviewer is told to use git. */
+export const INLINE_DIFF_MAX_CHARS = 80_000;
+
+/**
+ * The pending diff, for the review prompt. Never throws: a tree git cannot
+ * diff still gets a review, just without the inline copy.
+ */
+export function inlineDiff(
+  cwd: string,
+  changedFiles?: string[],
+): { files: string[]; patch: string; truncated: boolean } | undefined {
+  try {
+    const full = git.pendingDiff(cwd);
+    const truncated = full.length > INLINE_DIFF_MAX_CHARS;
+    return {
+      files: changedFiles ?? git.pendingFiles(cwd),
+      patch: truncated ? full.slice(0, INLINE_DIFF_MAX_CHARS) : full,
+      truncated,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function reviewTask(opts: ReviewOptions): Promise<ReviewResult> {
   const { reviewer, task, cwd, gateCommands, policy } = opts;
-  const prompt = reviewPrompt(task, gateCommands, opts.protectedCallout, opts.upcoming ?? []);
+  const prompt = reviewPrompt(
+    task,
+    gateCommands,
+    opts.protectedCallout,
+    opts.upcoming ?? [],
+    inlineDiff(cwd, opts.changedFiles),
+  );
 
   const capture = (kind: 'request' | 'raw' | 'findings', content: string): string | undefined =>
     opts.capture?.(kind, content);
