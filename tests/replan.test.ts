@@ -610,3 +610,63 @@ describe('the board after a replan', () => {
     expect(plain).toContain('plan revised 1 time(s)');
   });
 });
+
+describe('replanning inside a worktree', () => {
+  it('writes the revised plan on the run branch, and the revision into the main checkout state', async () => {
+    const plan = PlanSchema.parse({ version: 1, goal: 'test', tasks: THREE });
+    writeFileSync(join(repo, 'kalfa.plan.json'), `${JSON.stringify(plan, null, 2)}\n`, 'utf8');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'plan']);
+    const userPlanBefore = readFileSync(join(repo, 'kalfa.plan.json'), 'utf8');
+
+    const wt = mkdtempSync(join(tmpdir(), 'kalfa-replan-wt-'));
+    rmSync(wt, { recursive: true, force: true });
+    git(['worktree', 'add', '-q', '-b', 'kalfa/testrun', wt]);
+
+    const inWt = (name: string) => (): AgentRun => {
+      writeFileSync(join(wt, name), 'x\n', 'utf8');
+      return ok();
+    };
+    const builder = scripted([inWt('t1.txt'), inWt('bad.txt'), inWt('t2b.txt'), inWt('t3.txt')]);
+    const planner = scripted([answer(GOOD_REVISION)]);
+
+    const config = ConfigSchema.parse({
+      agents: { builder: { provider: 'claude' } },
+      gates: [NO_BAD],
+      policy: { review: false, max_attempts: 1 },
+    });
+    const store = new StateStore(repo, 'testrun', 'kalfa.plan.json');
+    const journal = new Journal(repo, 'testrun');
+    const runner = new Runner({
+      cwd: repo,
+      workDir: wt,
+      config,
+      plan,
+      planPath: join(repo, 'kalfa.plan.json'),
+      runId: 'testrun',
+      store,
+      journal,
+      makeInvoker: () => builder.agent,
+      makePlanner: () => planner.agent,
+    });
+
+    try {
+      await runner.run();
+
+      // The user's checkout is untouched...
+      expect(readFileSync(join(repo, 'kalfa.plan.json'), 'utf8')).toBe(userPlanBefore);
+      expect(existsSync(join(repo, 'BLOCKED.md'))).toBe(false);
+      // ...the run branch carries the revised plan and the block report...
+      const onBranch = JSON.parse(readFileSync(join(wt, 'kalfa.plan.json'), 'utf8')) as Plan;
+      expect(onBranch.tasks.map((t) => t.id)).toContain('T2b');
+      expect(readFileSync(join(wt, 'BLOCKED.md'), 'utf8')).toMatch(/Replanned after T2/);
+      // ...and the revision is run state, in the main checkout.
+      const active = store.run.activePlan!;
+      expect(existsSync(join(repo, active.path))).toBe(true);
+      expect(store.isDone('T2b')).toBe(true);
+      expect(store.isDone('T3')).toBe(true);
+    } finally {
+      execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: repo });
+    }
+  });
+});

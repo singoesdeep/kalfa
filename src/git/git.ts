@@ -200,3 +200,70 @@ export function pendingDiffStat(cwd: string): string {
 export function diffStat(cwd: string, sinceSha: string): string {
   return git(['diff', '--stat', `${sinceSha}..HEAD`], cwd);
 }
+
+/**
+ * Worktrees: a second checkout of the same repository, on its own branch.
+ *
+ * This is how a run stays out of the user's checkout. None of these rewrite
+ * history: `add` creates a directory and (optionally) a branch at a commit
+ * that already exists, `remove` refuses a dirty worktree unless forced — and
+ * Kalfa never forces it — and `prune` only drops git's bookkeeping for
+ * worktree directories that no longer exist on disk.
+ *
+ * `core.longpaths` is set per command, not in the user's config: a worktree
+ * nested a few directories deep on Windows reaches MAX_PATH sooner than the
+ * checkout it was made from.
+ */
+const LONGPATHS = ['-c', 'core.longpaths=true'];
+
+/** Create a worktree at `path` on a NEW branch `branch`, starting at `startPoint`. */
+export function addWorktree(cwd: string, path: string, branch: string, startPoint: string): void {
+  git([...LONGPATHS, 'worktree', 'add', '-b', branch, path, startPoint], cwd);
+}
+
+/** Create a worktree at `path` checking out an EXISTING branch. */
+export function addWorktreeForBranch(cwd: string, path: string, branch: string): void {
+  git([...LONGPATHS, 'worktree', 'add', path, branch], cwd);
+}
+
+/** Remove a worktree. Refuses (throws) when it has uncommitted changes. */
+export function removeWorktree(cwd: string, path: string): void {
+  git(['worktree', 'remove', path], cwd);
+}
+
+/** Forget worktrees whose directories were deleted by hand. Metadata only. */
+export function pruneWorktrees(cwd: string): void {
+  git(['worktree', 'prune'], cwd);
+}
+
+export interface WorktreeEntry {
+  path: string;
+  head?: string;
+  /** Short branch name, absent for a detached worktree. */
+  branch?: string;
+}
+
+/** `git worktree list --porcelain`, parsed. The first entry is the main checkout. */
+export function worktreeList(cwd: string): WorktreeEntry[] {
+  const entries: WorktreeEntry[] = [];
+  let current: WorktreeEntry | undefined;
+  for (const line of git(['worktree', 'list', '--porcelain'], cwd).split('\n')) {
+    if (line.startsWith('worktree ')) {
+      current = { path: line.slice('worktree '.length).trim() };
+      entries.push(current);
+    } else if (current && line.startsWith('HEAD ')) {
+      current.head = line.slice('HEAD '.length).trim();
+    } else if (current && line.startsWith('branch ')) {
+      current.branch = line.slice('branch '.length).trim().replace(/^refs\/heads\//, '');
+    }
+  }
+  return entries;
+}
+
+/**
+ * The top of the working tree `cwd` is in. For a linked worktree this is the
+ * worktree's own root, not the main checkout's.
+ */
+export function topLevel(cwd: string): string {
+  return git(['rev-parse', '--show-toplevel'], cwd);
+}

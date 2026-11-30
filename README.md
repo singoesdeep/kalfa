@@ -55,6 +55,23 @@ plan.json  ──►  for each task, in dependency order:
 Every branch of that loop ends in "keep going". Kalfa stops the whole run only
 for a cost ceiling, repeated blocks, or Ctrl-C.
 
+**All of that happens in a git worktree, not in your checkout.** `kalfa run`
+creates `kalfa/<run-id>` from your current commit, checks it out in a separate
+directory *outside* the repository — `../.kalfa-worktrees/<repo>/<run-id>` by
+default — runs `isolation.setup` there (`npm ci`, say), and points the builder,
+the gates, the reviewer and every git command at that copy. Your checkout is
+never switched, never edited, and you can keep working in it overnight. Run
+state stays in your checkout's `.kalfa/`, so `kalfa status` works from where
+you are.
+
+```
+your-project/                      your checkout: your branch, your edits
+  .kalfa/                          state, journal, artifacts, lock
+../.kalfa-worktrees/your-project/
+  20260816-031500/                 the run: branch kalfa/20260816-031500
+    TASKS.md  BLOCKED.md  docs/adr/   committed on the run branch
+```
+
 ## The documents
 
 Kalfa keeps the artifacts a team would keep, because an unattended agent needs
@@ -169,10 +186,17 @@ The cost is that **each task is amnesiac**, so memory has to live on disk:
 
 | Artifact | Holds | Read by |
 |---|---|---|
-| git commits | the code, one commit per task | every later task |
+| git commits | the code, one commit per task, on `kalfa/<run-id>` | every later task |
 | `docs/adr/` | every decision made instead of asking, one file each | every later task, and you |
 | `TASKS.md` | the board: status, attempts, commits, cost | you, mid-run |
 | `BLOCKED.md` | what it would not do, and why | you |
+
+Those four live in the run's worktree and are committed on its branch. The
+rest live in your checkout — `.kalfa/` is never committed, and the plan is
+read from your checkout when the run starts.
+
+| Artifact | Holds | Read by |
+|---|---|---|
 | `.kalfa/state.json` | task status, attempts, cost, schema version | `--run-id` resume |
 | `.kalfa/journal.jsonl` | every event: phases, commands, decisions | you, `status --watch`, your tooling |
 | `.kalfa/runs/<id>/artifacts/` | per attempt: transcripts, gate output, diffs, findings | you, when a summary is not enough |
@@ -334,7 +358,9 @@ last word again.
 ## Requirements
 
 - Node 20+
-- A git repository with at least one commit, and a clean working tree
+- A git repository with at least one commit. Uncommitted changes are not part
+  of a run (it starts from HEAD in its own worktree); with
+  `isolation.mode: none` the working tree must be clean
 - [`claude`](https://claude.com/claude-code) and [`codex`](https://github.com/openai/codex)
   CLIs installed and logged in
 
@@ -358,19 +384,32 @@ kalfa init                              # kalfa.yaml, a plan template, the agent
 kalfa spec "add rate limiting to the webhook dispatcher"   # PRD + SPEC
 kalfa plan                              # tasks, from the spec
 kalfa validate                          # checks config + plan, execution order
-kalfa run                               # go to bed
+git commit -am "spec and plan"          # the run starts from HEAD — commit what it should see
+kalfa run                               # go to bed; keep working if you like
 ```
 
-In the morning:
+In the morning, from your checkout:
 
 ```bash
-kalfa status               # where it got to
+kalfa status                               # where it got to, the worktree, the branch
+git log --oneline main..kalfa/<id>         # one commit per task
+git diff main...kalfa/<id>                 # everything it changed
+kalfa run --run-id <id>                    # resume: finished tasks are skipped
+```
+
+and in the worktree `kalfa status` names:
+
+```bash
+cd ../.kalfa-worktrees/<repo>/<id>
 cat TASKS.md               # the board, with what needs you
 cat docs/adr/README.md     # every decision it made instead of asking
 cat BLOCKED.md             # what it refused to do, and why
-git log --oneline          # one commit per task
-kalfa run --run-id <id>    # resume: finished tasks are skipped
 ```
+
+To take the result, merge or cherry-pick `kalfa/<id>` from your checkout. The
+branch is checked out in the worktree, so to check it out in your own checkout
+instead, remove the worktree first: `git worktree remove <path>` (the branch
+stays).
 
 | Command | What it does |
 |---|---|
@@ -523,8 +562,12 @@ every check in it exists because something actually went wrong here first:
   ok    plan        4 tasks
   ok    plan gates  all task gate references resolve
   ok    gate check  npm  /usr/local/bin/npm
+  ok    isolation   worktree · your checkout is never touched
+                    worktrees /home/you/.kalfa-worktrees/project/<run-id>
+                    setup     npm ci
+                    keep      yes
 
-10 ok
+11 ok
 
 ready — nothing here would stop `kalfa run`.
 ```
@@ -751,27 +794,56 @@ keyboard does so by treating ambiguity as a blocker.
 
 ## Safety
 
-What Kalfa can do: edit files in your repo, run your configured gate commands,
-commit to a branch it created, and `git stash`.
+What Kalfa can do: create a git worktree for the run, run `isolation.setup`
+and your gate commands in it, let the builder edit files in it, commit to a
+branch it created, and `git stash`.
 
-What it never does: push, force-push, rewrite history, touch a remote, or
-delete a stash. Nothing it does is unrecoverable through git.
+What it never does: push, force-push, rewrite history, touch a remote, delete
+a stash, delete a branch, or force-remove a worktree. Nothing it does is
+unrecoverable through git.
 
-- **Preflight refuses to start** on a dirty tree, so its work is always
-  distinguishable from yours.
+- **Your checkout is not the agent's.** By default every run works in its own
+  git worktree, outside the repository, on a new branch `kalfa/<run-id>` cut
+  from your HEAD. The builder runs with `bypassPermissions` — that copy is
+  what it has, not your checkout. Your branch is never switched and your files
+  are never written; Kalfa only writes its own `.kalfa/` there.
+  It is a separate directory, not a sandbox: an agent with shell access can
+  still reach any path your user can. What isolation buys is that nothing
+  Kalfa *tells* it to touch is yours.
+- **Your uncommitted work is not in the run** — and is left exactly where it
+  is. The worktree starts from HEAD, so Kalfa's work can never be mixed up
+  with yours; it warns and lists what was left out, because an uncommitted
+  `docs/SPEC.md` is one the agents never see.
+- **The worktree lives outside the repository**, so your own test runner, type
+  checker and linter never discover a second copy of the project.
+- **Setup fails before anything is spent.** `isolation.setup` runs once in a
+  fresh worktree; a failing command, or one that leaves files git would
+  commit, stops the run with its output saved before the first agent starts.
+- **`isolation.mode: none`** is the old behaviour: the run cuts its branch in
+  your checkout with `git checkout -b`, and **preflight refuses to start** on a
+  dirty tree so its work is always distinguishable from yours.
 - **A new branch per run** (`kalfa/<run-id>`), unless you set
-  `use_current_branch`.
+  `use_current_branch` (which needs `isolation.mode: none`).
 - **One commit per task**, so a failure at task 9 never loses tasks 1–8.
 - **Failed work is stashed**, not left in the tree, so the next task does not
-  build on a broken base. It is fully recoverable — `git stash list`.
+  build on a broken base. It is fully recoverable — `git stash list`. The
+  stash stack is shared by every worktree of a repository, so `BLOCKED.md`
+  names the stash by sha (`git stash apply <sha>`); a bare `git stash pop` in
+  your checkout could pick up a blocked task's work instead of your own.
 - **`.kalfa/` ignores itself** from within, so run state is never committed to
-  your history and never swept up by a stash.
+  your history and never swept up by a stash. It exists only in your checkout;
+  nothing creates it in a worktree.
+- **A resume continues where the run was.** `--run-id` reuses the run's
+  worktree, or recreates it from the branch if you deleted the directory. A
+  run started before worktree isolation existed is resumed in place, the way
+  it was started.
 - **`max_run_cost_usd`** stops the run before the next task when hit.
 - **An interrupted run is not silently repeated.** `kalfa run` refuses to
   start a new run while an earlier one never finished, and tells you the id to
   resume — starting over would redo work you have already paid for. Resuming
   is also allowed to find a dirty tree, because that dirt is the interrupted
-  task's own half-finished work.
+  task's own half-finished work — in the worktree, or in place for
+  `isolation.mode: none`.
 - **One run at a time per repository.** A lock file records the pid; a second
   run refuses to start rather than interleaving commits and clobbering state
   with the first. A lock whose process is gone is treated as stale and taken
@@ -814,7 +886,25 @@ notify:
   command: null               # one shell command; run summary as JSON on stdin
   on: [completed, blocked, failed]
   timeout_ms: 30000
+
+isolation:
+  mode: worktree              # worktree | none (none = work in your checkout, the old way)
+  dir: null                   # worktree root; default ../.kalfa-worktrees/<repo-name>
+  setup: ["npm ci"]           # run once in a fresh worktree, before the first task
+  setup_timeout_ms: 1800000   # per setup command
+  keep: true                  # keep the worktree after the run; the branch is always kept
 ```
+
+`kalfa init` fills `setup` from the lockfile it finds: `package-lock.json` →
+`npm ci`, `pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `yarn.lock` →
+`yarn install --frozen-lockfile`, `bun.lockb` → `bun install`. A worktree is a
+bare checkout — no `node_modules`, nothing git ignores — so without it every
+gate that needs dependencies fails, on every attempt of every task. `kalfa
+doctor` and `kalfa run` both warn when a lockfile has no setup to go with it.
+
+Setup runs again on resume only if the worktree had to be recreated, or the
+last setup never finished. Its output is kept under
+`.kalfa/runs/<run-id>/setup/`.
 
 ## Known limitations
 
@@ -825,7 +915,32 @@ notify:
   end of a run — including the warning that `max_run_cost_usd` is enforced
   against that floor, so real spend can exceed the ceiling you set.
 - **Tasks run one at a time.** Independent tasks could run in parallel; they
-  don't yet. Wall-clock is the sum of the plan.
+  don't yet. Wall-clock is the sum of the plan. Worktrees would make it
+  possible, but there is still one run lock and one `state.json` per
+  repository, so two runs cannot share a checkout either.
+- **A worktree is a separate directory, not a sandbox.** The builder runs with
+  `bypassPermissions` and a shell; nothing stops it from `cd`-ing into your
+  checkout. Isolation keeps Kalfa's own operations — and the agent's default
+  working directory — off your files; it does not contain a misbehaving agent.
+- **Worktrees are never pruned.** With `keep: true` (the default) every run
+  leaves a full checkout, plus whatever `setup` installed into it, under
+  `.kalfa-worktrees/`. Remove them with `git worktree remove <path>`; set
+  `keep: false` to have each one removed when its run finishes.
+- **The run branch is checked out in its worktree.** Git will not check it out
+  a second time, so `git checkout kalfa/<id>` in your own checkout fails until
+  the worktree is removed. Merging, diffing and cherry-picking it work as usual.
+- **Setup is yours to get right.** Kalfa detects the lockfile for `init` and
+  warns when setup is missing, but anything else a gate needs — generated code,
+  a `.env`, a build step — has to be in `isolation.setup` too, because nothing
+  git ignores is in a worktree.
+- **An older Kalfa does not know about worktrees.** Run state gained optional
+  fields rather than a new schema version, so an older Kalfa resuming a
+  worktree run would read it as an in-place run and work in your checkout.
+  Resume with the version that started the run.
+- **Windows path length.** A worktree is one checkout deeper than your repo;
+  Kalfa passes `core.longpaths=true` to the commands that create it, but tools
+  run inside it (npm, your gates) still need long paths enabled to go past
+  260 characters. Set `isolation.dir` to a short path if that bites.
 - **Artifacts are never pruned.** A long run keeps every attempt's transcript,
   gate output and diff under `.kalfa/runs/`, and nothing deletes them. They
   are git-ignored, so they cost disk rather than history — but on a large plan
@@ -931,7 +1046,7 @@ notify:
 ## Development
 
 ```bash
-npm test         # 395 tests, no API calls
+npm test         # 398 tests, no API calls
 npm run typecheck
 npm run build
 ```

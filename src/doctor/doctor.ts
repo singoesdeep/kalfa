@@ -7,6 +7,7 @@ import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
 import type { GateConfig, KalfaConfig, Provider } from '../config/schema.js';
 import type { Plan } from '../plan/schema.js';
 import { isStatePath } from '../state/dir.js';
+import { detectSetup, isInside, worktreeRoot } from '../runner/workspace.js';
 import {
   STATE_SCHEMA_VERSION,
   StateError,
@@ -443,6 +444,12 @@ function buildStateCheck(cwd: string): Check {
     `${done}/${tasks.length} task(s) done` + (record.finishedAt ? ', run finished' : ', unfinished'),
   ];
   if (!record.finishedAt) lines.push(`resume it: kalfa run --run-id ${record.runId}`);
+  if (record.worktree) {
+    lines.push(
+      `worktree ${record.worktree}` +
+        (existsSync(record.worktree) ? '' : ' (gone — a resume recreates it from the branch)'),
+    );
+  }
 
   if (migrated) {
     return {
@@ -461,6 +468,79 @@ function buildStateCheck(cwd: string): Check {
     detail: `run ${record.runId} · schema v${diskVersion}`,
     lines,
   };
+}
+
+/**
+ * Where a run will work, and whether it can.
+ *
+ * In worktree mode the three things that go wrong are all cheap to find here
+ * and expensive to find at 3am: a git without `worktree`, a worktree root
+ * nested inside the repository (the user's own test runner then finds a
+ * second copy of every test), and a lockfile with no `setup` to install from
+ * it — a bare checkout on which every gate fails for every task.
+ */
+function buildIsolationCheck(cwd: string, config: KalfaConfig): Check {
+  const id = 'isolation';
+  const label = 'isolation';
+  const isolation = config.isolation;
+
+  if (isolation.mode === 'none') {
+    return {
+      id,
+      label,
+      status: 'ok',
+      detail: 'none — runs in this checkout, on a branch it cuts here',
+      lines: ['the checkout must be clean, and is switched to the run branch while it runs'],
+    };
+  }
+
+  try {
+    git.worktreeList(cwd);
+  } catch (err) {
+    return {
+      id,
+      label,
+      status: 'fail',
+      detail: `\`git worktree\` does not work here: ${(err as Error).message}`,
+      remedy: 'upgrade git, or set isolation.mode: none to run in this checkout',
+    };
+  }
+
+  const root = worktreeRoot(cwd, isolation);
+  const lines = [
+    `worktrees ${join(root, '<run-id>')}`,
+    `setup     ${isolation.setup.length > 0 ? isolation.setup.join(' && ') : '(none)'}`,
+    `keep      ${isolation.keep ? 'yes' : 'no — removed after the run, branch kept'}`,
+  ];
+
+  if (isInside(cwd, root)) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: 'worktree · the worktree root is inside the repository',
+      lines,
+      remedy:
+        'point isolation.dir outside the repository — your own test runner, type checker and ' +
+        'linter would otherwise discover a second copy of the project',
+    };
+  }
+
+  const suggested = detectSetup(cwd);
+  if (isolation.setup.length === 0 && suggested.length > 0) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: 'worktree · isolation.setup is empty but this project has a lockfile',
+      lines,
+      remedy:
+        `add \`setup: ["${suggested[0]}"]\` under isolation — a worktree has no installed ` +
+        'dependencies, so gates that need them fail on every attempt',
+    };
+  }
+
+  return { id, label, status: 'ok', detail: 'worktree · your checkout is never touched', lines };
 }
 
 /**
@@ -566,6 +646,19 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
         return { id: 'git-clean', label: 'clean tree', status: 'ok', detail: 'clean' };
       }
       const n = lines.length;
+      // A worktree run starts from HEAD, so uncommitted work cannot be mixed
+      // up with the run's — but it is also invisible to the agents, which is
+      // worth knowing before a night spent without that SPEC.md edit.
+      if (configValue?.isolation.mode === 'worktree') {
+        return {
+          id: 'git-clean',
+          label: 'clean tree',
+          status: 'warn',
+          detail: `${n} uncommitted change${n === 1 ? '' : 's'} — NOT part of a worktree run`,
+          lines: lines.slice(0, 10),
+          remedy: 'commit anything the agents should see; the run starts from HEAD',
+        };
+      }
       return {
         id: 'git-clean',
         label: 'clean tree',
@@ -676,6 +769,14 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     planCheck,
     ...planGatesChecks,
     ...gateChecks,
+    configCheck.status !== 'ok' || gitRepoCheck.status === 'fail'
+      ? {
+          id: 'isolation',
+          label: 'isolation',
+          status: 'skip',
+          detail: configCheck.status !== 'ok' ? 'config could not be loaded' : 'not a git repository',
+        }
+      : guard('isolation', 'isolation', () => buildIsolationCheck(cwd, configValue!)),
     guard('state', 'run state', () => buildStateCheck(cwd)),
   ];
 

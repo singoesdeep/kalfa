@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, relative } from 'node:path';
 import { z } from 'zod';
 import type { AgentInvoker } from '../agents/provider.js';
 import { AgentSchema, type AgentConfig, type KalfaConfig } from '../config/schema.js';
@@ -517,7 +517,14 @@ export function loadRevision(cwd: string, path: string): Plan {
 
 /** What the runner lends a replan. Kept narrow so the runner's hook stays small. */
 export interface ReplanHost {
+  /** The tree the run works in: the worktree when isolated. */
   cwd: string;
+  /**
+   * Where `.kalfa/` lives — the user's checkout. Defaults to `cwd`. Revisions
+   * and their rationale are run state and go here; the plan file itself is on
+   * the run branch and goes in `cwd`.
+   */
+  stateDir?: string;
   runId: string;
   config: KalfaConfig;
   /** The plan file the run was started from; the revision is written over it. */
@@ -576,6 +583,7 @@ export function replanSkipReason(
  */
 export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome> {
   const { cwd, store, journal, trigger } = host;
+  const stateDir = host.stateDir ?? cwd;
 
   const skip = replanSkipReason(host);
   const planner = skip ? undefined : host.planner();
@@ -585,7 +593,7 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
     // Limits the operator set are worth a line in the report: they are why
     // the dependents were skipped rather than replanned.
     if (skip && (skip.startsWith('max_replans') || skip.startsWith('run cost ceiling'))) {
-      journal.appendBlocked(`\n### Not replanned after ${trigger.id}\n- ${skip}. Its dependents are skipped.\n`);
+      journal.appendBlocked(`\n### Not replanned after ${trigger.id}\n- ${skip}. Its dependents are skipped.\n`, cwd);
     }
     return { kind: 'skipped', reason };
   }
@@ -673,13 +681,12 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
         `- ${record.error!.split('\n')[0]}`,
         `- Fell back to skipping its dependents, as Kalfa did before replanning existed.`,
         '',
-      ].join('\n'),
-    );
+      ].join('\n'), cwd);
     return { kind: 'failed', record };
   }
 
   const revised = result.revision;
-  const dir = runDir(cwd, host.runId);
+  const dir = runDir(stateDir, host.runId);
   const rationale = renderRationale({ revision, trigger, reason: host.reason, result: revised, at });
   const paths = writeRevision(dir, revision, revised.plan, rationale, host.plan);
   const record: ReplanRecord = {
@@ -689,15 +696,15 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
     changes: revised.changes,
     retired: revised.retired,
     warnings: revised.warnings,
-    planFile: repoRelative(cwd, paths.plan),
-    rationaleFile: repoRelative(cwd, paths.rationale),
+    planFile: repoRelative(stateDir, paths.plan),
+    rationaleFile: repoRelative(stateDir, paths.rationale),
   };
   // State first: from here a resume follows the revision, never the original.
   store.addReplan(record, { path: record.planFile!, revision });
 
   // The plan file on the run branch is the revision too, so `git log` shows
   // the plan changing in the commit that changed it.
-  writeFileSync(resolve(cwd, host.planPath), `${JSON.stringify(revised.plan, null, 2)}\n`, 'utf8');
+  writeFileSync(resolve(cwd, relative(stateDir, resolve(stateDir, host.planPath))), `${JSON.stringify(revised.plan, null, 2)}\n`, 'utf8');
 
   journal.event('plan_revised', {
     taskId: trigger.id,
@@ -720,8 +727,7 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
       ...revised.changes.map((c) => `- ${describeChange(c)}`),
       `- **Revised plan:** committed as \`kalfa: replan after ${trigger.id}\`; rationale in \`${record.rationaleFile}\``,
       '',
-    ].join('\n'),
-  );
+    ].join('\n'), cwd);
 
   host.adopt(revised.plan);
   host.commitBookkeeping(

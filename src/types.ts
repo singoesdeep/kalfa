@@ -252,6 +252,18 @@ export interface RunRecord {
   runDir?: string;
   /** Set when the run stopped before finishing the plan, with the reason. */
   stoppedEarly?: string;
+  /**
+   * Where the run worked. Absent means `none` — in the main checkout — which
+   * is what every run before worktree isolation did, so an interrupted run
+   * from an older Kalfa is resumed the way it was started.
+   */
+  isolation?: 'worktree' | 'none';
+  /** Absolute path of the run's worktree, when `isolation` is `worktree`. */
+  worktree?: string;
+  /** The branch the run started from, for `git log <base>..<branch>` hints. */
+  baseBranch?: string;
+  /** When `isolation.setup` last completed in the current worktree. */
+  setupCompletedAt?: string;
   tasks: Record<string, TaskRecord>;
   /**
    * The plan this run is executing, when a replan has replaced the one it

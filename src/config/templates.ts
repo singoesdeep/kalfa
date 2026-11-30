@@ -98,7 +98,25 @@ notify:
   # command: 'curl -sS -X POST -H "content-type: application/json" -d @- "$SLACK_WEBHOOK"'
   on: [completed, blocked, failed]
   timeout_ms: 30000
+
+# Where the run works. By default each run gets its own git worktree on its own
+# branch, OUTSIDE this repository, and the builder is pointed at that copy —
+# your checkout is never switched or edited, and you can keep working in it.
+# Uncommitted changes in your checkout are not part of the run: it starts from
+# your last commit. Run state stays here, in .kalfa/, so \`kalfa status\` works
+# from this checkout.
+isolation:
+  mode: worktree              # worktree | none (none = work in this checkout)
+  dir: null                   # default: ../.kalfa-worktrees/<repo-name>/<run-id>
+  # A worktree is a bare checkout: no node_modules, nothing git ignores. These
+  # run once in a fresh worktree before the first task; a failure stops the
+  # run before any agent is spent.
+  setup: []
+  keep: true                  # keep the worktree after the run (the branch is always kept)
 `;
+
+/** The exact line `kalfa init` replaces with the install command it detects. */
+export const SETUP_PLACEHOLDER = '  setup: []\n';
 
 export const EXAMPLE_PLAN = `{
   "version": 1,
@@ -166,9 +184,11 @@ fix the cause it names, or tell the user. The usual ones:
 
 - **\`kalfa\` not on PATH** — run \`npm link\` once in the kalfa checkout, or call
   \`node <path-to-kalfa>/dist/cli/main.js\` instead.
-- **dirty tree** — kalfa refuses to start so it can tell its work from yours.
-  Commit or stash *your* edits first, including the \`kalfa.yaml\` and
-  \`kalfa.plan.json\` you just generated, and tell the user you did.
+- **dirty tree** — by default the run works in its own git worktree, started
+  from the last commit, so uncommitted edits are simply *not part of the run*.
+  Anything the agents must see — \`docs/SPEC.md\`, \`docs/PRD.md\`,
+  \`kalfa.plan.json\` you just generated — has to be committed first; tell the
+  user you did. (With \`isolation.mode: none\` kalfa refuses a dirty tree.)
 - **no commits** — the repository needs an initial commit.
 - **missing \`claude\` or \`codex\`** — both CLIs must be installed and logged in.
   Kalfa shells out to them; there is no SDK fallback.
@@ -276,6 +296,10 @@ skipped tasks, \`1\` something failed before the run started.
 
 ## Reporting back
 
+The run worked in its own worktree, not in this checkout. \`kalfa status\`
+prints its path and branch; \`TASKS.md\`, \`BLOCKED.md\` and \`docs/adr/\` below
+are in that worktree (or on the branch: \`git show kalfa/<id>:TASKS.md\`).
+
 When it ends, read these and summarise. Do not paste them.
 
 | File | What you are looking for |
@@ -325,9 +349,10 @@ Kalfa refuses a bare \`kalfa run\` while an unfinished run exists, because
 starting fresh silently redoes work already paid for. Pass \`--new\` only when
 the user says to throw the previous run away.
 
-A resume is allowed to start with a dirty tree — the interrupted task's work is
-in there on purpose, and its retry prompt tells the worker to go and read it.
-Do not clean it up first.
+A resume reuses the run's worktree (or recreates it from the branch if it was
+deleted). That worktree may be dirty — the interrupted task's work is in there
+on purpose, and its retry prompt tells the worker to go and read it. Do not
+clean it up first.
 
 ## Configuration worth checking
 
@@ -343,6 +368,10 @@ In \`kalfa.yaml\`, before the first run in a repository:
   \`allowed_tools\`.
 - **\`policy.protected_paths\`** — leave it on. It is the mechanical half of the
   test-tampering check, and the reviewer alone is not enough.
+- **\`isolation.setup\`** — the worktree is a bare checkout with no installed
+  dependencies. If the project has a lockfile, setup must install from it
+  (\`npm ci\`, \`pnpm install --frozen-lockfile\`, ...), or every gate fails.
+  \`kalfa doctor\` warns when it is missing.
 
 \`kalfa contract\` prints the autonomy contract every agent is handed, if you
 need to explain to the user why kalfa did something instead of asking.

@@ -143,7 +143,10 @@ function report(write: (text: string) => void, opts: WatchOptions, record: RunRe
         `${counts.skipped} skipped  ·  $${cost.toFixed(4)}${record.costIncomplete ? '+' : ''}\n`,
     );
     if (record.stoppedEarly) write(`stopped early: ${record.stoppedEarly}\n`);
-    if (counts.blocked + counts.skipped > 0) write(`read BLOCKED.md for what needs you\n`);
+    if (record.worktree) write(`worktree ${record.worktree}  branch ${record.branch ?? '?'}\n`);
+    if (counts.blocked + counts.skipped > 0) {
+      write(`read ${record.worktree ? 'BLOCKED.md in the worktree' : 'BLOCKED.md'} for what needs you\n`);
+    }
   }
 
   return counts.blocked + counts.skipped > 0 ? WATCH_EXIT.needsYou : WATCH_EXIT.clean;
@@ -276,7 +279,14 @@ export function describe(event: JournalEvent): string | undefined {
 
   switch (event.type) {
     case 'run_start':
-      return `run started — ${String(event['total'] ?? '?')} tasks${event['branch'] ? ` on ${String(event['branch'])}` : ''}`;
+      return (
+        `run started — ${String(event['total'] ?? '?')} tasks${event['branch'] ? ` on ${String(event['branch'])}` : ''}` +
+        `${field('worktree') ? ` in ${field('worktree')}` : ''}`
+      );
+    case 'setup_started':
+      return `setup $ ${field('command') ?? ''}`;
+    case 'setup_failed':
+      return `SETUP FAILED — ${(field('error') ?? '').split('\n')[0]}`;
     case 'task_start':
       return `${where} start — ${field('title') ?? ''}`;
     case 'attempt_start':

@@ -2,8 +2,10 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { STARTER_FILES, writeStarterFiles } from '../src/config/init.js';
-import { AGENT_SKILL } from '../src/config/templates.js';
+import { parse as parseYaml } from 'yaml';
+import { STARTER_FILES, configFor, writeStarterFiles } from '../src/config/init.js';
+import { AGENT_SKILL, EXAMPLE_CONFIG, SETUP_PLACEHOLDER } from '../src/config/templates.js';
+import { ConfigSchema } from '../src/config/schema.js';
 
 describe('writeStarterFiles', () => {
   let cwd: string;
@@ -53,6 +55,43 @@ describe('writeStarterFiles', () => {
     writeStarterFiles(cwd, true);
 
     expect(readFileSync(resolve(cwd, '.claude/skills/kalfa/SKILL.md'), 'utf8')).toBe(AGENT_SKILL);
+  });
+});
+
+describe('kalfa init fills isolation.setup from the lockfile', () => {
+  let cwd: string;
+
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), 'kalfa-init-'));
+  });
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  // The replacement is a plain string match. If the template drifts, init
+  // must fail here rather than quietly write an empty setup.
+  it('has the placeholder it replaces', () => {
+    expect(EXAMPLE_CONFIG).toContain(SETUP_PLACEHOLDER);
+  });
+
+  it.each([
+    ['package-lock.json', 'npm ci'],
+    ['pnpm-lock.yaml', 'pnpm install --frozen-lockfile'],
+    ['yarn.lock', 'yarn install --frozen-lockfile'],
+    ['bun.lockb', 'bun install'],
+  ])('%s -> %s', (lockfile, command) => {
+    writeFileSync(join(cwd, lockfile), '', 'utf8');
+    writeStarterFiles(cwd);
+
+    const config = ConfigSchema.parse(parseYaml(readFileSync(join(cwd, 'kalfa.yaml'), 'utf8')));
+    expect(config.isolation.setup).toEqual([command]);
+    expect(config.isolation.mode).toBe('worktree');
+  });
+
+  it('leaves setup empty without a lockfile', () => {
+    expect(configFor(cwd)).toBe(EXAMPLE_CONFIG);
+    const config = ConfigSchema.parse(parseYaml(EXAMPLE_CONFIG));
+    expect(config.isolation.setup).toEqual([]);
   });
 });
 

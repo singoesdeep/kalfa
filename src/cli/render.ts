@@ -41,12 +41,25 @@ export function createRenderer(opts: RenderOptions): (event: RunnerEvent) => voi
     switch (event.type) {
       case 'run_start':
         write(`${event.total} tasks${event.branch ? ` on branch ${event.branch}` : ''}\n`);
+        if (event.workDir) write(`working in ${event.workDir}\n`);
         if (event.runDir) write(`artifacts in ${event.runDir}/\n`);
         write('\n');
         break;
 
       case 'task_start':
         write(`[${event.index + 1}/${event.total}] ${event.task.id}: ${event.task.title}\n`);
+        break;
+
+      case 'setup':
+        if (event.ok === undefined) {
+          write(`setup [${event.index + 1}/${event.total}] $ ${event.command}\n`);
+        } else {
+          write(
+            `setup    ${event.ok ? 'ok' : `FAILED (exit ${event.exitCode ?? '?'})`}` +
+              `${event.durationMs !== undefined ? `  ${seconds(event.durationMs)}` : ''}` +
+              `${!event.ok && event.stdoutPath ? `  ${event.stdoutPath}` : ''}\n`,
+          );
+        }
         break;
 
       case 'attempt_start':
