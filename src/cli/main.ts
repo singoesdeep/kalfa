@@ -43,6 +43,7 @@ import { Journal } from '../journal/journal.js';
 import { topoOrder } from '../plan/schema.js';
 import { analyseDeps, formatDepWarnings } from '../plan/deps.js';
 import { loadRevision } from '../plan/replan.js';
+import { formatWaves, tasksRootFor } from '../runner/lanes.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
 import { codexOnPath, writeStarterFiles } from '../config/init.js';
 import * as git from '../git/git.js';
@@ -260,6 +261,15 @@ program
         );
       }
       for (const line of formatDepWarnings(plan)) process.stdout.write(`${line}\n`);
+      // What the dependency graph allows to run at once, and what the config
+      // will actually do with it.
+      process.stdout.write('\n');
+      for (const line of formatWaves(plan, config.policy.parallel, '    ')) process.stdout.write(`  ${line}\n`);
+      if (config.policy.parallel > 1 && config.isolation.setup.length > 0) {
+        process.stdout.write(
+          `    each task's worktree runs setup first: ${config.isolation.setup.join(' && ')}\n`,
+        );
+      }
       process.stdout.write('\nok\n');
     } catch (err) {
       if (err instanceof ConfigError) fail(err.message);
@@ -377,6 +387,9 @@ program
       `${counts.done}/${shown.length} done` +
         (counts.blocked > 0 ? `, ${counts.blocked} blocked` : '') +
         (counts.skipped > 0 ? `, ${counts.skipped} skipped` : '') +
+        (counts.running > 0
+          ? `, ${counts.running} ${run.finishedAt ? 'interrupted (a resume restarts them)' : 'running'}`
+          : '') +
         `  ·  ${costLabel(cost, run, usd)}\n`,
     );
     const caveat = costCaveat(run);
@@ -398,7 +411,8 @@ program
     if (!run.finishedAt) {
       process.stdout.write(`follow it with: kalfa status --watch\n`);
     }
-    if (counts.blocked + counts.skipped + counts.pending > 0) {
+    const interrupted = run.finishedAt ? counts.running : 0;
+    if (counts.blocked + counts.skipped + counts.pending + interrupted > 0) {
       process.stdout.write(`\nresume with: kalfa run --run-id ${run.runId}\n`);
       process.stdout.write(
         `details in TASKS.md and BLOCKED.md${run.worktree ? ' in the worktree' : ''}\n`,
@@ -681,6 +695,8 @@ program
       for (const [i, task] of topoOrder(plan).entries()) {
         process.stdout.write(`${String(i + 1).padStart(2)}. ${task.id}: ${task.title}\n`);
       }
+      process.stdout.write('\n');
+      for (const line of formatWaves(plan, config.policy.parallel)) process.stdout.write(`${line}\n`);
       return;
     }
 
@@ -864,6 +880,12 @@ program
           `worktree ${workspace.workDir} (${workspace.action}) on ${workspace.branch} — ` +
             `your checkout is not touched\n`,
         );
+        if (config.policy.parallel > 1) {
+          process.stdout.write(
+            `parallel up to ${config.policy.parallel} tasks — each in a worktree under ${tasksRootFor(workspace.workDir)}` +
+              `${config.isolation.setup.length > 0 ? `, set up with ${config.isolation.setup.join(' && ')}` : ''}\n`,
+          );
+        }
       }
       process.stdout.write(
         `events in ${repoRelative(cwd, journal.path)} · follow with: kalfa status --watch\n\n`,
@@ -946,7 +968,9 @@ program
     }
     const { counts } = summary;
 
-    const needsYou = counts.blocked > 0 || counts.skipped > 0;
+    // `running` after the run has ended means interrupted in a parallel lane:
+    // unfinished, and restarted by a resume — not a clean finish.
+    const needsYou = counts.blocked > 0 || counts.skipped > 0 || counts.running > 0;
 
     // In --jsonl mode stdout belongs to the consumer; the human summary goes
     // to stderr rather than corrupting the stream with prose.
@@ -956,6 +980,7 @@ program
 
     out(
       `\n${counts.done} done, ${counts.blocked} blocked, ${counts.skipped} skipped` +
+        (counts.running > 0 ? `, ${counts.running} interrupted (a resume restarts them)` : '') +
         `  ·  ${costLabel(summary.costUsd, store.run, usd)}` +
         `  ·  ${seconds(Date.now() - startedAt)}\n`,
     );

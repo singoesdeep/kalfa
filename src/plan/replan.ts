@@ -82,6 +82,12 @@ export interface ReplanInput {
    */
   settled: string[];
   /**
+   * Tasks being built right now in other parallel lanes. Carried over
+   * unchanged like done ones and, unlike settled ones, may be depended on:
+   * they may yet land.
+   */
+  running?: string[];
+  /**
    * Every id this run has a record of, plus every id an earlier revision
    * retired. A new task may not reuse one: the history under that name
    * belongs to the old task.
@@ -138,9 +144,11 @@ export function extractNonGoals(spec: string): string | undefined {
 }
 
 /** The tasks the planner may revise: in the plan, not done, not yet run. */
-export function remainingTasks(input: Pick<ReplanInput, 'plan' | 'trigger' | 'done' | 'settled'>): Task[] {
+export function remainingTasks(
+  input: Pick<ReplanInput, 'plan' | 'trigger' | 'done' | 'settled' | 'running'>,
+): Task[] {
   const done = new Set(input.done.map((t) => t.id));
-  const settled = new Set(input.settled);
+  const settled = new Set([...input.settled, ...(input.running ?? [])]);
   return topoOrder(input.plan).filter(
     (t) => t.id !== input.trigger.id && !done.has(t.id) && !settled.has(t.id),
   );
@@ -156,6 +164,15 @@ export function replanPrompt(input: ReplanInput, repair?: string): string {
   const nonGoals = input.nonGoals
     ? `\n## Non-goals from the specification\nThese still hold. Do not get round a blocked task by widening its scope.\n\n${input.nonGoals}\n`
     : '';
+  const running = input.running ?? [];
+  // Only said when there is something to say, so a one-at-a-time run's prompt
+  // is exactly what it always was.
+  const runningBlock =
+    running.length > 0
+      ? `\n## Running now, in parallel — immutable\n${running.join(', ')}\n` +
+        `These are being built at this moment and may still land. You cannot change\n` +
+        `or re-declare them. A remaining task MAY depend on them.\n`
+      : '';
   const repairBlock = repair
     ? `\n## Your previous revision was rejected\n\`\`\`\n${repair}\n\`\`\`\nFix exactly these problems.\n`
     : '';
@@ -173,7 +190,7 @@ ${nonGoals}
 ## Done — immutable
 These are committed. You cannot change them, re-declare them or remove them.
 ${done}
-
+${runningBlock}
 ## Already ran in this run and did not finish — immutable
 ${settled}
 Nothing may depend on these.
@@ -249,6 +266,7 @@ export function validateRevision(
   const trigger = input.trigger;
   const doneIds = new Set(input.done.map((t) => t.id));
   const settled = new Set(input.settled);
+  const running = new Set(input.running ?? []);
   const remaining = remainingTasks(input);
   const before = new Map(remaining.map((t) => [t.id, t]));
   const out = payload.tasks;
@@ -264,6 +282,10 @@ export function validateRevision(
       errors.push(`tasks: "${task.id}" is done and cannot be changed or re-declared. Leave done tasks out — Kalfa carries them over.`);
     } else if (settled.has(task.id)) {
       errors.push(`tasks: "${task.id}" already ran in this run and cannot be changed.`);
+    } else if (running.has(task.id)) {
+      errors.push(
+        `tasks: "${task.id}" is being built right now and cannot be changed or re-declared. Leave it out — Kalfa carries it over.`,
+      );
     } else if (!before.has(task.id) && used.has(task.id)) {
       errors.push(`tasks: id "${task.id}" was already used in this run. Pick an id that has not been used.`);
     }
@@ -282,7 +304,7 @@ export function validateRevision(
         errors.push(`tasks: "${task.id}" depends on "${dep}", which blocked. It can never be satisfied — drop the dependency or depend on its replacement.`);
       } else if (settled.has(dep)) {
         errors.push(`tasks: "${task.id}" depends on "${dep}", which already ran in this run and did not finish.`);
-      } else if (!doneIds.has(dep) && !outIds.has(dep)) {
+      } else if (!doneIds.has(dep) && !outIds.has(dep) && !running.has(dep)) {
         errors.push(`tasks: "${task.id}" depends on "${dep}", which is neither done nor in your revised tasks.`);
       }
     }
@@ -291,6 +313,8 @@ export function validateRevision(
   for (const change of payload.changes) {
     if (doneIds.has(change.task)) {
       errors.push(`changes: "${change.task}" is done and cannot be changed.`);
+    } else if (running.has(change.task)) {
+      errors.push(`changes: "${change.task}" is being built right now and cannot be changed.`);
     }
   }
 
@@ -324,7 +348,7 @@ export function validateRevision(
   }
 
   // Done and settled tasks are carried over verbatim, in their original order.
-  const carried = input.plan.tasks.filter((t) => doneIds.has(t.id) || settled.has(t.id));
+  const carried = input.plan.tasks.filter((t) => doneIds.has(t.id) || settled.has(t.id) || running.has(t.id));
   const assembled = PlanSchema.safeParse({ version: 1, goal: input.plan.goal, tasks: [...carried, ...out] });
   if (!assembled.success) errors.push(formatValidationErrors(assembled.error));
 
@@ -540,6 +564,8 @@ export interface ReplanHost {
   detail?: string;
   /** Ids that already ran in this invocation and did not finish. */
   settled: string[];
+  /** Ids in flight in other parallel lanes: immutable, but may be depended on. */
+  running?: string[];
   /** Adopt the revised plan and re-render the board, before the commit. */
   adopt: (plan: Plan) => void;
   commitBookkeeping: (message: string) => void;
@@ -613,6 +639,9 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
         return { id: t.id, title: t.title, ...(commit ? { commit } : {}) };
       }),
     settled: host.settled.filter((id) => id !== trigger.id && !store.isDone(id)),
+    ...(host.running && host.running.length > 0
+      ? { running: host.running.filter((id) => id !== trigger.id && !store.isDone(id)) }
+      : {}),
     usedIds: [...new Set([...Object.keys(store.run.tasks), ...retiredBefore])],
   };
   const spec = readSpec(cwd);

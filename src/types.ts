@@ -20,9 +20,15 @@ export type Phase =
   | 'retry'
   | 'commit'
   | 'stash'
-  | 'blocked';
+  | 'blocked'
+  /** Parallel lanes: cutting the task's own worktree and running setup in it. */
+  | 'worktree'
+  /** Parallel lanes: rebasing onto the run branch, landing, re-running gates. */
+  | 'landing';
 
 export const PHASE_LABEL: Record<Phase, string> = {
+  worktree: 'preparing its worktree',
+  landing: 'landing on the run branch',
   preparing: 'preparing prompt',
   builder: 'builder running',
   collecting_diff: 'collecting diff',
@@ -228,6 +234,13 @@ export interface AttemptRecord {
    */
   stoppedBy?: 'cost_ceiling';
   /**
+   * Parallel lanes: the attempt passed its own gates and review, then failed
+   * to land. `conflict` — it did not rebase onto work that landed meanwhile;
+   * `reverted` — it landed, the gates failed on the combined tree, and it was
+   * reverted. The outcome is `gate_failed` either way, so older readers parse it.
+   */
+  landing?: 'conflict' | 'reverted';
+  /**
    * Where this attempt's complete evidence lives, repo-relative.
    *
    * Recorded on the attempt rather than derived by the reader, so a retry
@@ -246,6 +259,13 @@ export interface TaskRecord {
   reason?: string;
   /** Stash ref holding the abandoned work, when a blocked task was stashed. */
   stashRef?: string;
+  /**
+   * Parallel lanes: the branch a blocked task's abandoned work was committed
+   * to, instead of a stash. Also used for a resumed task's interrupted work.
+   */
+  blockedBranch?: string;
+  /** Parallel lanes: the task's own worktree, while it is running. */
+  worktree?: string;
   /** Test or check files this task modified. Surfaced for human review. */
   protectedPaths?: string[];
   /**
@@ -308,6 +328,8 @@ export interface RunRecord {
   baseBranch?: string;
   /** When `isolation.setup` last completed in the current worktree. */
   setupCompletedAt?: string;
+  /** `policy.parallel` as this run used it, when more than one. */
+  parallel?: number;
   tasks: Record<string, TaskRecord>;
   /**
    * The plan this run is executing, when a replan has replaced the one it

@@ -59,6 +59,9 @@ const AttemptSchema = z
     blockingFindings: z.number().default(0),
     outcome: z.enum(['passed', 'gate_failed', 'review_failed', 'agent_failed']),
     artifactsDir: z.string().optional(),
+    // Additive: parallel lanes only. No version bump — absent means it landed
+    // the way every one-at-a-time attempt does.
+    landing: z.enum(['conflict', 'reverted']).optional(),
   })
   .passthrough();
 
@@ -70,6 +73,8 @@ const TaskRecordSchema = z
     commit: z.string().optional(),
     reason: z.string().optional(),
     stashRef: z.string().optional(),
+    blockedBranch: z.string().optional(),
+    worktree: z.string().optional(),
     protectedPaths: z.array(z.string()).optional(),
     discardedFindings: z.array(z.string()).optional(),
     adrsWritten: z.number().optional(),
@@ -129,6 +134,7 @@ export const RunRecordSchema = z
     worktree: z.string().optional(),
     baseBranch: z.string().optional(),
     setupCompletedAt: z.string().optional(),
+    parallel: z.number().int().min(1).optional(),
     tasks: z.record(z.string(), TaskRecordSchema).default({}),
     activePlan: z.object({ path: z.string().min(1), revision: z.number().int().min(0) }).passthrough().optional(),
     replans: z.array(ReplanRecordSchema).default([]),

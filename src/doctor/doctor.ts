@@ -572,6 +572,12 @@ function buildIsolationCheck(cwd: string, config: KalfaConfig): Check {
     `worktrees ${join(root, '<run-id>')}`,
     `setup     ${isolation.setup.length > 0 ? isolation.setup.join(' && ') : '(none)'}`,
     `keep      ${isolation.keep ? 'yes' : 'no — removed after the run, branch kept'}`,
+    `parallel  ${
+      config.policy.parallel > 1
+        ? `up to ${config.policy.parallel} tasks at once, each in a worktree under ${join(root, '<run-id>.tasks')}` +
+          (isolation.setup.length > 0 ? ` — setup runs in every one` : '')
+        : '1 — one task at a time'
+    }`,
   ];
 
   if (isInside(cwd, root)) {
