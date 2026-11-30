@@ -21,7 +21,7 @@ Kalfa makes the opposite trade:
 | | Interactive frameworks | Kalfa |
 |---|---|---|
 | Ambiguity | stops and asks you | assumes, files an ADR, continues |
-| Quality gate | your review | test/typecheck gates + a second vendor's model |
+| Quality gate | your review | test/typecheck gates + a second model, ideally another vendor's |
 | Your review | synchronous, per phase | asynchronous, once, in the morning |
 | Stops for | anything unclear | only irreversible actions |
 
@@ -39,7 +39,7 @@ plan.json  ──►  for each task, in dependency order:
                        ↓ green
                   did it touch a test?             → flag it, tell the reviewer
                        ↓                             to verify, not to weigh
-                  reviewer reads the diff          (codex)
+                  reviewer reads the diff          (codex, or a read-only claude)
                        ↓
                   does the diff support its        → no? discard the finding,
                   claims about what changed?         say so, do not block
@@ -154,6 +154,11 @@ Read these diffs first.
 `git show 0da41eeb`
 ```
 
+That board predates codex cost estimates, so its total is a floor (`+`).
+A run today prices the reviewer's reported tokens and shows the total as an
+estimate instead — `~$x`, with a line saying so — and keeps `+` for the case
+where something reported nothing usable. See *Cost ceilings and estimates*.
+
 A blocked task also gets a **Needs you** section naming what stopped it, what
 the last attempt failed on, and the stash its abandoned work is parked in.
 
@@ -243,8 +248,33 @@ whatever misunderstanding produced the bug also produces the self-assessment. A
 different vendor's model, reading only the diff, does not share that
 misunderstanding.
 
-`kalfa validate` warns when builder and reviewer are the same provider. It will
-still run; it just tells you the review is worth less than you think.
+### When you only have claude
+
+Codex is optional. A claude reviewer is a supported, working setup — not a
+stub — and `kalfa init` writes one when `codex` is not on your PATH. It is a
+weaker review, for the reason above: a model from the same vendor tends to
+share the builder's blind spots. So the generated config narrows the gap
+where it can:
+
+- **a different, stronger model** reviews than builds — sonnet writes, opus
+  reads. The identical model reviewing itself is the weakest case of all, and
+  `kalfa doctor` and `kalfa validate` say so in those words;
+- **read-only, mechanically.** A claude reviewer that names no tools is
+  offered only `Read`, `Grep`, `Glob` and `Bash` (`--tools`), loads none of
+  your MCP servers (`--strict-mcp-config`), has `Edit`, `Write`, `MultiEdit`
+  and `NotebookEdit` disallowed, may run only read-only git (`git diff`, `log`,
+  `show`, `status`), and runs in `permission_mode: dontAsk`, so anything else
+  is denied rather than prompted for. Without `--tools` a `claude -p` session
+  also carries PowerShell, subagents, schedulers and every installed MCP
+  server; with it, the 2.1.x CLI offers exactly those four plus its own
+  `StructuredOutput`. A reviewer that can edit is a second builder: it "fixes"
+  what it should be reporting;
+- **the same structured answer.** Its findings come back through
+  `--json-schema` against the same schema codex is given, so the claim check,
+  the protected-path callout and the second opinion all work unchanged.
+
+The warning stays: same vendor is weaker; a different model helps; a
+different vendor is better if you have one. It will still run.
 
 The reviewer is specifically instructed to hunt for *cheating* — deleted tests,
 weakened assertions, disabled checks, functions stubbed to return constants —
@@ -361,10 +391,13 @@ last word again.
 - A git repository with at least one commit. Uncommitted changes are not part
   of a run (it starts from HEAD in its own worktree); with
   `isolation.mode: none` the working tree must be clean
-- [`claude`](https://claude.com/claude-code) and [`codex`](https://github.com/openai/codex)
-  CLIs installed and logged in
+- the [`claude`](https://claude.com/claude-code) CLI (2.1 or later), installed and logged in
+- optionally, the [`codex`](https://github.com/openai/codex) CLI, installed and
+  logged in — the recommended reviewer, because it is a different vendor.
+  Without it the reviewer is claude (see *When you only have claude*), and
+  `kalfa doctor` reports codex as "not configured" rather than as a failure
 
-Kalfa shells out to both CLIs rather than importing an SDK, so it uses whatever
+Kalfa shells out to the CLIs rather than importing an SDK, so it uses whatever
 credentials you already have and does not pin you to an SDK version.
 
 ## Install
@@ -822,6 +855,25 @@ unrecoverable through git.
 - **`isolation.mode: none`** is the old behaviour: the run cuts its branch in
   your checkout with `git checkout -b`, and **preflight refuses to start** on a
   dirty tree so its work is always distinguishable from yours.
+
+**The builder is held to that mechanically, not only by the contract.** The
+contract tells it to stop before irreversible actions; a prompt is a request.
+So a claude builder is also started with a `--settings` file whose
+`permissions.deny` rules hold even under `bypassPermissions`: `git push`,
+`git reset --hard`, `git clean`, `git rebase`, `git filter-branch`,
+`git stash drop`/`clear`, `npm`/`pnpm`/`yarn publish` and `rm -rf`. Each git
+and publish rule is stated for `PowerShell(...)` as well as `Bash(...)`: on
+Windows the CLI offers the builder a PowerShell tool beside Bash, and a
+Bash-only list would leave `git push` one tool away. The list is
+`policy.deny_commands`; `[]` turns it off. The rules are Claude Code
+permission rules and match a command by prefix — a determined enough command
+line (a script that pushes, say, or a command-running tool other than those
+two) is not a match, so this is a guard rail rather than a sandbox.
+
+A **codex** builder has no equivalent flag. Its `workspace-write` sandbox has
+no network access by default, which is what stops a push or a publish there;
+`danger-full-access` removes that, and Kalfa cannot put it back.
+
 - **A new branch per run** (`kalfa/<run-id>`), unless you set
   `use_current_branch` (which needs `isolation.mode: none`).
 - **One commit per task**, so a failure at task 9 never loses tasks 1–8.
@@ -837,7 +889,13 @@ unrecoverable through git.
   worktree, or recreates it from the branch if you deleted the directory. A
   run started before worktree isolation existed is resumed in place, the way
   it was started.
-- **`max_run_cost_usd`** stops the run before the next task when hit.
+- **`max_run_cost_usd`** is checked before every attempt and every review,
+  not just between tasks, and each claude call is started with
+  `--max-budget-usd` set to what is left — so neither a task's retries nor one
+  runaway call can spend through it. Hitting it mid-task stops the run the way
+  an interruption does: the task's work is stashed, the task is blocked with
+  the reason, and `stoppedEarly` says which ceiling. `max_task_cost_usd` does
+  the same for one task and lets the run carry on.
 - **An interrupted run is not silently repeated.** `kalfa run` refuses to
   start a new run while an earlier one never finished, and tells you the id to
   resume — starting over would redo work you have already paid for. Resuming
@@ -859,7 +917,11 @@ policy:
   blocking_severity: major    # which review findings force a retry
   verify_review_claims: true  # check a finding against the diff before it may block
   abort_after_consecutive_blocks: 3
-  # max_run_cost_usd: 25.0
+  # max_run_cost_usd: 25.0    # whole run; checked before every attempt and review
+  # max_task_cost_usd: 5.0    # one task, all attempts; blocks that task, run continues
+  deny_commands:              # denied to a claude builder even under bypassPermissions
+    - "Bash(git push:*)"      # ...the full default list is in `kalfa init`'s kalfa.yaml
+                              # [] turns it off
   replan: true                # revise the remaining plan when a task blocks
   max_replans: 2              # planner consultations per run, failed ones included
 
@@ -870,6 +932,40 @@ agents:
   #   model: opus             # always read-only: write tools denied and acceptEdits
   #                           # (claude), sandbox read-only (codex)
 ```
+
+### Cost ceilings and estimates
+
+Every figure Kalfa prints says what kind of number it is:
+
+| Shown | Means |
+|---|---|
+| `$1.2345` | every agent reported what it charged (claude does) |
+| `~$1.2345` | part of it is an **estimate**: codex reports tokens, not dollars, and Kalfa priced them |
+| `$1.2345+` | part of it is **unknown**: an agent reported nothing usable, so the total is a floor |
+
+Codex is run with `--json`, and the token usage in its `turn.completed` events
+is multiplied by a price table. Kalfa ships estimates for the common codex
+models; they are list prices as Kalfa last knew them, they will drift, and
+they know nothing of your plan or discounts. Override or extend them:
+
+```yaml
+pricing:
+  codex:                      # no `model:` set — the CLI's default model
+    input_per_mtok: 1.25
+    cached_input_per_mtok: 0.125
+    output_per_mtok: 10
+  gpt-5-mini:                 # an agent with `model: gpt-5-mini`
+    input_per_mtok: 0.25
+    output_per_mtok: 2
+```
+
+A model with no price row is reported as unknown (`+`) rather than priced at
+some other model's rate.
+
+The ceilings use these figures, so a ceiling over estimated spend is enforced
+against an estimate. Claude calls get `--max-budget-usd` set to the smaller of
+what is left of the run and of the task; a codex call is killed once its
+running estimate passes the same figure.
 
 Gates run in declaration order and the first required failure stops the rest —
 a type error makes test output noise, and the worker is better served by one
@@ -908,12 +1004,23 @@ last setup never finished. Its output is kept under
 
 ## Known limitations
 
-- **Codex cost is not reported at all.** The `codex exec` CLI does not print
-  per-run cost, and Kalfa will not invent a number from a local price table.
-  Every total is therefore the builder's spend only. Kalfa marks such totals
-  with a trailing `+` and says so in `TASKS.md`, in `kalfa status` and at the
-  end of a run — including the warning that `max_run_cost_usd` is enforced
-  against that floor, so real spend can exceed the ceiling you set.
+- **Codex cost is an estimate.** `codex exec` reports tokens, not dollars, so
+  its share of every total is tokens times a price table — marked `~$x`
+  everywhere it appears. The built-in prices will drift from the real ones and
+  ignore plans and discounts; set `pricing` if it matters. A codex version
+  that reports no usage, or a model with no price, makes the total a floor
+  (`$x+`) again.
+- **A codex call can overshoot its budget by one turn.** Codex reports usage
+  when a turn completes, not as it accrues, so the kill on a running estimate
+  is a backstop for long multi-turn runs rather than a meter: a single long
+  turn is only priced once it has already been paid for. The ceiling checks
+  Kalfa makes before every attempt and review are the real defence. Claude's
+  `--max-budget-usd` is enforced by the CLI itself, between turns.
+- **A claude reviewer is same-vendor review.** It works, it is read-only, and
+  it catches real defects — but it is more likely than a codex reviewer to
+  share the builder's blind spots. Prefer a different vendor when you have one.
+  Its read-only Bash allowlist is prefix-matched (`git diff:*` also admits
+  `git diff --output=<file>`); the write tools themselves are removed outright.
 - **Tasks run one at a time.** Independent tasks could run in parallel; they
   don't yet. Wall-clock is the sum of the plan. Worktrees would make it
   possible, but there is still one run lock and one `state.json` per
@@ -978,10 +1085,11 @@ last setup never finished. Its output is kept under
   `timeout_ms` — it is the ceiling on what the misbehaviour costs.
 - **Only the claude provider reports tool-level activity.** `claude -p` is run
   with `--output-format stream-json`, so every tool call the builder makes is
-  an event you can watch. `codex exec` reports nothing comparable, so a codex
-  reviewer is a silent four minutes with only its command line, pid, stdout
-  artifact and last-output time to go on. Kalfa says so rather than leaving
-  the silence to be read as a hang.
+  an event you can watch. `codex exec --json` does emit item events, and they
+  land raw in the reviewer's stdout artifact, but Kalfa reads only their token
+  usage — so on the terminal a codex reviewer is still a silent four minutes
+  with its command line, pid, stdout artifact and last-output time to go on.
+  Kalfa says so rather than leaving the silence to be read as a hang.
 - **An attempt is only counted once it finishes.** A run killed mid-builder
   leaves that attempt out of the task's record, so the board can show one
   fewer attempt than really happened. The journal records every attempt on
@@ -1046,7 +1154,7 @@ last setup never finished. Its output is kept under
 ## Development
 
 ```bash
-npm test         # 398 tests, no API calls
+npm test         # 400+ tests, no API calls
 npm run typecheck
 npm run build
 ```

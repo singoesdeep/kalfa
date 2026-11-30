@@ -113,6 +113,9 @@ export const RunRecordSchema = z
     schemaVersion: z.literal(STATE_SCHEMA_VERSION),
     runId: z.string().min(1),
     costIncomplete: z.boolean().optional(),
+    // Additive and optional, so no version bump: v1 state without it means
+    // "no estimates", and an older v1 reader passes it through untouched.
+    costEstimated: z.boolean().optional(),
     startedAt: z.string().min(1),
     finishedAt: z.string().optional(),
     planPath: z.string(),

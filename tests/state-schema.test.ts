@@ -77,6 +77,37 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * `costEstimated` arrived after v1 shipped. It is optional and additive, so it
+ * needs no version bump — a bump would make every older build refuse the file
+ * — but both directions have to hold.
+ */
+describe('the costEstimated field', () => {
+  const v1 = (): Record<string, unknown> => ({ ...legacyState(), schemaVersion: 1 });
+  const current = (): Record<string, unknown> => ({
+    ...legacyState(),
+    schemaVersion: STATE_SCHEMA_VERSION,
+    replans: [],
+  });
+
+  it('is absent from state written before it existed, and that still loads', () => {
+    writeState(current());
+    const loaded = readStateFile(statePath())!;
+    expect(loaded.migrated).toBe(false);
+    expect(loaded.record.costEstimated).toBeUndefined();
+  });
+
+  it('round-trips through the store without a migration', () => {
+    writeState(current());
+    const store = new StateStore(dir, '20260816-031500', 'kalfa.plan.json');
+    store.setRunMeta({ costEstimated: true });
+    const loaded = readStateFile(statePath())!;
+    expect(loaded.record.schemaVersion).toBe(STATE_SCHEMA_VERSION);
+    expect(loaded.record.costEstimated).toBe(true);
+    expect(loaded.migrated).toBe(false);
+  });
+});
+
 describe('reading state written by an older kalfa', () => {
   it('migrates an unstamped 0.1.0 record instead of rejecting it', () => {
     writeState(legacyState());

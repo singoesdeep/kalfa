@@ -43,20 +43,48 @@ export interface Feedback {
   detail: string;
 }
 
+/**
+ * How much a cost figure can be trusted.
+ *
+ * - `reported`: the vendor's CLI said what it charged (claude).
+ * - `estimated`: the CLI reported tokens, and Kalfa multiplied them by a price
+ *   table (codex). Right order of magnitude, not a bill.
+ * - `unknown`: nothing usable was reported; the figure is 0 and any total it
+ *   joins is a floor.
+ */
+export type CostQuality = 'reported' | 'estimated' | 'unknown';
+
+/**
+ * The quality of a run's cost, from whichever field it carries.
+ *
+ * `costKnown` predates the three states and is still accepted, so a stub or a
+ * caller written against it keeps meaning what it meant: known is reported,
+ * not known is unknown.
+ */
+export function costQualityOf(run: { costQuality?: CostQuality | undefined; costKnown?: boolean | undefined }): CostQuality {
+  if (run.costQuality) return run.costQuality;
+  return run.costKnown === false ? 'unknown' : 'reported';
+}
+
 export interface AgentRun {
   /** Final assistant message. */
   text: string;
   ok: boolean;
   costUsd: number;
+  /** See CostQuality. Preferred over costKnown; absent means derive from it. */
+  costQuality?: CostQuality;
   /**
-   * Whether costUsd is real or a placeholder.
-   *
-   * The codex CLI does not report per-run cost, and Kalfa will not invent one
-   * from a local price table. Its runs report 0 with costKnown false, so a
-   * total can be labelled as the floor it actually is rather than passed off
-   * as the whole bill.
+   * Whether costUsd is real or a placeholder. Superseded by costQuality and
+   * kept so existing callers and stubs still type-check; an estimate counts
+   * as known. Read both through costQualityOf.
    */
-  costKnown: boolean;
+  costKnown?: boolean;
+  /**
+   * True when the invocation stopped because it reached the budget it was
+   * given — `--max-budget-usd` for claude, the estimate ceiling for codex.
+   * The runner treats that as the ceiling being hit, not as a code failure.
+   */
+  budgetExceeded?: boolean;
   durationMs: number;
   /** Provider session id, when the provider reports one. */
   sessionId?: string;
@@ -167,8 +195,12 @@ export interface ReviewResult {
    */
   discarded: ReviewFinding[];
   costUsd: number;
-  /** False when the provider does not report cost — see AgentRun.costKnown. */
-  costKnown: boolean;
+  /** See AgentRun.costQuality. */
+  costQuality?: CostQuality;
+  /** Legacy form of costQuality — see AgentRun.costKnown. */
+  costKnown?: boolean;
+  /** The reviewer stopped because it reached its budget — see AgentRun.budgetExceeded. */
+  budgetExceeded?: boolean;
   durationMs: number;
   /** Set when the reviewer itself failed to run or returned unparseable output. */
   error?: string;
@@ -189,6 +221,12 @@ export interface AttemptRecord {
   reviewFindings: number;
   blockingFindings: number;
   outcome: 'passed' | 'gate_failed' | 'review_failed' | 'agent_failed';
+  /**
+   * Set when a cost ceiling ended the attempt before its review ran. The
+   * outcome stays one of the four above, so older readers still parse it;
+   * this says why there were no findings.
+   */
+  stoppedBy?: 'cost_ceiling';
   /**
    * Where this attempt's complete evidence lives, repo-relative.
    *
@@ -243,6 +281,12 @@ export interface RunRecord {
   runId: string;
   /** True when some agent could not report its cost, so totals are a floor. */
   costIncomplete?: boolean;
+  /**
+   * True when some cost in the totals is an estimate from token counts rather
+   * than a figure the vendor reported. Additive and optional: state written
+   * before it existed simply has no estimates in it.
+   */
+  costEstimated?: boolean;
   startedAt: string;
   finishedAt?: string;
   planPath: string;

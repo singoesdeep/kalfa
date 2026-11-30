@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderBoard, renderBoardPlain } from '../src/board/board.js';
+import { costCaveat, costLabel, renderBoard, renderBoardPlain } from '../src/board/board.js';
 import { PlanSchema } from '../src/plan/schema.js';
 import { validateSpec, specPrompt } from '../src/spec/spec.js';
 import type { RunRecord } from '../src/types.js';
@@ -175,7 +175,21 @@ describe('cost is never presented as complete when it is not', () => {
   it('says why, rather than leaving a bare plus sign', () => {
     const board = renderBoard(plan, incomplete);
     expect(board).toMatch(/Costs are a FLOOR/);
-    expect(board).toMatch(/codex CLI does not report per-run/);
+    expect(board).toMatch(/reported neither its/);
+  });
+
+  // codex reports tokens, not dollars: its share is priced from a table, and
+  // a priced estimate is neither a bill nor a floor.
+  it('marks an estimated total with ~ and no plus', () => {
+    const board = renderBoard(plan, { ...run, costEstimated: true });
+    expect(board).toContain('~$0.7200');
+    expect(board).not.toContain('$0.7200+');
+    expect(board).toMatch(/ESTIMATES/);
+  });
+
+  it('marks a total that is both estimated and incomplete with both', () => {
+    const board = renderBoard(plan, { ...run, costEstimated: true, costIncomplete: true });
+    expect(board).toContain('~$0.7200+');
   });
 
   it('leaves a complete total unqualified', () => {
@@ -224,5 +238,28 @@ describe('decision records that were never written', () => {
   it('stays quiet when nothing completed, where zero records means nothing', () => {
     const record: RunRecord = { ...run, tasks: {} };
     expect(renderBoard(plan, record)).not.toContain('No decisions were recorded');
+  });
+});
+
+/**
+ * `kalfa status`, the end-of-run line and the board all go through these, so
+ * a figure means the same thing wherever it is printed.
+ */
+describe('costLabel and costCaveat', () => {
+  it('leaves a reported total bare and says nothing about it', () => {
+    expect(costLabel(1.5, {})).toBe('$1.5000');
+    expect(costCaveat({})).toBeUndefined();
+  });
+
+  it('marks ~ for an estimate and + only for something unknown', () => {
+    expect(costLabel(1.5, { costEstimated: true })).toBe('~$1.5000');
+    expect(costLabel(1.5, { costIncomplete: true })).toBe('$1.5000+');
+    expect(costLabel(1.5, { costEstimated: true, costIncomplete: true })).toBe('~$1.5000+');
+  });
+
+  it('explains each mark it uses', () => {
+    expect(costCaveat({ costEstimated: true })).toMatch(/ESTIMATED/);
+    expect(costCaveat({ costEstimated: true })).not.toMatch(/UNKNOWN/);
+    expect(costCaveat({ costIncomplete: true })).toMatch(/floor/);
   });
 });

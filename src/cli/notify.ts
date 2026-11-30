@@ -28,6 +28,8 @@ export interface NotifyPayload {
   costUsd?: number;
   /** True when the total is a floor — see AgentRun.costKnown. */
   costIncomplete?: boolean;
+  /** True when part of the total is an estimate from token counts — see CostQuality. */
+  costEstimated?: boolean;
   stoppedEarly?: string;
   /** Set for the 'failed' event: why the run never got going. */
   error?: string;

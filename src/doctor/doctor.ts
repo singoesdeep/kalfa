@@ -263,8 +263,51 @@ function classifyProbe(
   const known = requiredSet !== undefined;
   const required = known && requiredSet.has(n);
   if (known && required) return { status: 'fail', detail, remedy };
+  // codex is optional: a claude reviewer works without it. Its absence is
+  // only worth a line when something configured would actually call it.
+  if (n === 'codex' && !required) {
+    return {
+      status: 'skip',
+      detail: known
+        ? `not configured — no agent uses codex (${detail})`
+        : `${detail} — optional; only needed if an agent uses provider codex`,
+    };
+  }
   if (known && !required) return { status: 'warn', detail: `${detail} (not used by this config)`, remedy };
   return { status: 'warn', detail, remedy };
+}
+
+/**
+ * The same-vendor warning, shared by `doctor` and `validate`.
+ *
+ * Still a warning, never a failure: a claude reviewer is a supported setup
+ * and real review. It is weaker, because a model from the same vendor tends
+ * to share the builder's blind spots — and the identical model, reviewing
+ * what it would itself have written, is the weakest case of all.
+ */
+export function sameVendorWarning(
+  config: KalfaConfig,
+): { detail: string; lines: string[] } | undefined {
+  const builder = config.agents.builder;
+  const reviewer = config.agents.reviewer;
+  if (!reviewer || reviewer.provider !== builder.provider) return undefined;
+
+  const name = (m: string | undefined): string => m ?? 'the CLI default';
+  const identical = (builder.model ?? '') === (reviewer.model ?? '');
+  return {
+    detail: `builder and reviewer are the same vendor (${builder.provider}) — a same-vendor review is weaker.`,
+    lines: identical
+      ? [
+          `They are also the same model (${name(builder.model)}): the weakest case — the reviewer ` +
+            'shares whatever misunderstanding produced the bug.',
+          'Use a different model for the reviewer at least (e.g. builder sonnet, reviewer opus); ' +
+            'a different vendor is better if you have one.',
+        ]
+      : [
+          `Different models (${name(builder.model)} builds, ${name(reviewer.model)} reviews) help.`,
+          'A different vendor is still better if you have one.',
+        ],
+  };
 }
 
 /** Reproduces, verbatim in wording, the advisory warnings `kalfa validate` emits. */
@@ -290,14 +333,32 @@ function buildConfigAgentsChecks(config: KalfaConfig): Check[] {
     });
   }
 
-  if (config.agents.reviewer && config.agents.reviewer.provider === builder.provider) {
+  const sameVendor = sameVendorWarning(config);
+  if (sameVendor) {
     findings.push({
       id: 'config-agents:same-provider',
       label: 'agents',
       status: 'warn',
-      detail:
-        'builder and reviewer are the same provider — a model is a weak reviewer of its own output.',
-      lines: ['Prefer a different vendor.'],
+      detail: sameVendor.detail,
+      lines: sameVendor.lines,
+    });
+  }
+
+  const reviewer = config.agents.reviewer;
+  if (
+    reviewer?.provider === 'claude' &&
+    !(['Edit', 'Write'] as const).every((tool) => reviewer.disallowed_tools?.includes(tool))
+  ) {
+    findings.push({
+      id: 'config-agents:reviewer-can-edit',
+      label: 'agents',
+      status: 'warn',
+      detail: 'the claude reviewer is not denied Edit and Write.',
+      lines: [
+        'A reviewer that can edit becomes a second builder and "fixes" what it should report.',
+        'Remove allowed_tools/disallowed_tools from the reviewer to get the read-only defaults, ' +
+          'or add Edit, Write, MultiEdit, NotebookEdit to disallowed_tools.',
+      ],
     });
   }
 

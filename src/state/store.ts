@@ -80,6 +80,7 @@ export class StateStore {
         | 'worktree'
         | 'baseBranch'
         | 'setupCompletedAt'
+        | 'costEstimated'
       >
     >,
   ): void {

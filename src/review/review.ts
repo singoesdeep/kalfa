@@ -3,7 +3,13 @@ import type { AgentInvoker, InvokeOptions } from '../agents/provider.js';
 import type { Task } from '../plan/schema.js';
 import { REVIEW_OUTPUT_SCHEMA, reviewPrompt } from '../prompts/contract.js';
 import { SEVERITY_RANK, type PolicyConfig } from '../config/schema.js';
-import type { ReviewClaim, ReviewFinding, ReviewResult } from '../types.js';
+import {
+  costQualityOf,
+  type AgentRun,
+  type ReviewClaim,
+  type ReviewFinding,
+  type ReviewResult,
+} from '../types.js';
 import { checkFindings } from './claims.js';
 
 /**
@@ -12,9 +18,20 @@ import { checkFindings } from './claims.js';
  * This is where "quality" actually comes from. The builder cannot be trusted
  * to grade its own homework — not because it lies, but because whatever
  * misunderstanding produced the bug also produces the self-assessment. A
- * different vendor's model reading only the diff does not share that
- * misunderstanding.
+ * different vendor's model reading only the diff shares the least of that
+ * misunderstanding; a different model from the same vendor shares more, and
+ * the same model reviewing itself shares the most.
  */
+
+/** A run's cost provenance, carried onto the review result unchanged. */
+function costFields(run: AgentRun): Pick<ReviewResult, 'costQuality' | 'costKnown' | 'budgetExceeded'> {
+  const quality = costQualityOf(run);
+  return {
+    costQuality: quality,
+    costKnown: quality !== 'unknown',
+    ...(run.budgetExceeded ? { budgetExceeded: true } : {}),
+  };
+}
 
 /**
  * Optional fields arrive as explicit nulls, because the output schema has to
@@ -129,6 +146,8 @@ export interface ReviewOptions {
   capture?: (kind: 'request' | 'raw' | 'findings', content: string) => string;
   /** Passed through to the invoker, so the reviewer is as visible as the builder. */
   observe?: Pick<InvokeOptions, 'onSpawn' | 'onOutput'>;
+  /** The most this review may spend — see InvokeOptions.maxBudgetUsd. */
+  maxBudgetUsd?: number;
 }
 
 export async function reviewTask(opts: ReviewOptions): Promise<ReviewResult> {
@@ -157,6 +176,7 @@ export async function reviewTask(opts: ReviewOptions): Promise<ReviewResult> {
   const run = await reviewer.invoke(prompt, {
     cwd,
     outputSchema: REVIEW_OUTPUT_SCHEMA,
+    ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.observe?.onSpawn ? { onSpawn: opts.observe.onSpawn } : {}),
     ...(opts.observe?.onOutput ? { onOutput: opts.observe.onOutput } : {}),
@@ -171,7 +191,7 @@ export async function reviewTask(opts: ReviewOptions): Promise<ReviewResult> {
       blocking: [],
       discarded: [],
       costUsd: run.costUsd,
-      costKnown: run.costKnown,
+      ...costFields(run),
       durationMs: run.durationMs,
       error: run.error ?? 'reviewer failed',
       ...(run.note ? { note: run.note } : {}),
@@ -188,7 +208,7 @@ export async function reviewTask(opts: ReviewOptions): Promise<ReviewResult> {
       blocking: [],
       discarded: [],
       costUsd: run.costUsd,
-      costKnown: run.costKnown,
+      ...costFields(run),
       durationMs: run.durationMs,
       error: `reviewer returned unparseable output: ${run.text.slice(0, 500)}`,
       ...(run.note ? { note: run.note } : {}),
@@ -213,7 +233,7 @@ export async function reviewTask(opts: ReviewOptions): Promise<ReviewResult> {
     blocking: blockingFindings(checked.standing, policy.blocking_severity),
     discarded: checked.discarded,
     costUsd: run.costUsd,
-    costKnown: run.costKnown,
+    ...costFields(run),
     durationMs: run.durationMs,
     ...(run.note ? { note: run.note } : {}),
     ...paths,
