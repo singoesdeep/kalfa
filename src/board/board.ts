@@ -78,6 +78,7 @@ export function costCaveat(run: Pick<RunRecord, 'costIncomplete' | 'costEstimate
 function lastFailure(record: TaskRecord | undefined): string {
   const last = record?.attempts[record.attempts.length - 1];
   if (!last) return '';
+  if (last.stoppedBy === 'cost_ceiling') return 'stopped by the cost ceiling before review';
   switch (last.outcome) {
     case 'gate_failed': {
       const failed = last.gates.filter((g) => !g.ok && !g.skipped).map((g) => g.name);

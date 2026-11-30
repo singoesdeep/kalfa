@@ -123,6 +123,26 @@ describe('a claude reviewer is read-only by default', () => {
     expect(args.slice(args.indexOf('--disallowed-tools'))).toContain('Write');
   });
 
+  // Seen on the 2.1.x CLI: without --tools a -p session also carries
+  // PowerShell, subagents, schedulers and every installed MCP server. With
+  // these two flags it carries Read, Grep, Glob, Bash and StructuredOutput.
+  it('is offered only the read-only built-ins, and no MCP servers', () => {
+    const reviewer = reviewerOf({ provider: 'claude' });
+    expect(reviewer.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash']);
+    expect(reviewer.strict_mcp_config).toBe(true);
+    const args = claudeArgs(reviewer);
+    expect(args[args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Bash');
+    expect(args).toContain('--strict-mcp-config');
+  });
+
+  it('never narrows the builder this way', () => {
+    const builder = ConfigSchema.parse({ agents: { builder: { provider: 'claude' } }, policy: { review: false } })
+      .agents.builder;
+    const args = claudeArgs(builder);
+    expect(args).not.toContain('--tools');
+    expect(args).not.toContain('--strict-mcp-config');
+  });
+
   it('never overrides a choice the config made', () => {
     const reviewer = reviewerOf({
       provider: 'claude',
@@ -153,6 +173,15 @@ describe('deny settings', () => {
     }
     const off = ConfigSchema.parse({ agents: { builder: { provider: 'claude' } }, policy: { review: false, deny_commands: [] } });
     expect(off.policy.deny_commands).toEqual([]);
+  });
+
+  // On Windows claude offers PowerShell beside Bash; a Bash-only list would
+  // leave `git push` one tool away.
+  it('denies every git and publish command through PowerShell too', () => {
+    const bash = DEFAULT_DENY_COMMANDS.filter((r) => r.startsWith('Bash(') && r !== 'Bash(rm -rf:*)');
+    for (const rule of bash) {
+      expect(DEFAULT_DENY_COMMANDS).toContain(rule.replace(/^Bash\(/, 'PowerShell('));
+    }
   });
 
   it('is a Claude Code settings document with permissions.deny', () => {

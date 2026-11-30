@@ -233,11 +233,15 @@ where it can:
 - **a different, stronger model** reviews than builds — sonnet writes, opus
   reads. The identical model reviewing itself is the weakest case of all, and
   `kalfa doctor` and `kalfa validate` say so in those words;
-- **read-only, mechanically.** A claude reviewer that names no tools gets
-  `Edit`, `Write`, `MultiEdit` and `NotebookEdit` removed, an allowlist of
-  `Read`, `Grep`, `Glob` and read-only git (`git diff`, `log`, `show`,
-  `status`), and `permission_mode: dontAsk`, so anything else is denied rather
-  than prompted for. A reviewer that can edit is a second builder: it "fixes"
+- **read-only, mechanically.** A claude reviewer that names no tools is
+  offered only `Read`, `Grep`, `Glob` and `Bash` (`--tools`), loads none of
+  your MCP servers (`--strict-mcp-config`), has `Edit`, `Write`, `MultiEdit`
+  and `NotebookEdit` disallowed, may run only read-only git (`git diff`, `log`,
+  `show`, `status`), and runs in `permission_mode: dontAsk`, so anything else
+  is denied rather than prompted for. Without `--tools` a `claude -p` session
+  also carries PowerShell, subagents, schedulers and every installed MCP
+  server; with it, the 2.1.x CLI offers exactly those four plus its own
+  `StructuredOutput`. A reviewer that can edit is a second builder: it "fixes"
   what it should be reporting;
 - **the same structured answer.** Its findings come back through
   `--json-schema` against the same schema codex is given, so the claim check,
@@ -716,11 +720,14 @@ contract tells it to stop before irreversible actions; a prompt is a request.
 So a claude builder is also started with a `--settings` file whose
 `permissions.deny` rules hold even under `bypassPermissions`: `git push`,
 `git reset --hard`, `git clean`, `git rebase`, `git filter-branch`,
-`git stash drop`/`clear`, `npm`/`pnpm`/`yarn publish` and `rm -rf`. The list
-is `policy.deny_commands`; `[]` turns it off. The rules are Claude Code
+`git stash drop`/`clear`, `npm`/`pnpm`/`yarn publish` and `rm -rf`. Each git
+and publish rule is stated for `PowerShell(...)` as well as `Bash(...)`: on
+Windows the CLI offers the builder a PowerShell tool beside Bash, and a
+Bash-only list would leave `git push` one tool away. The list is
+`policy.deny_commands`; `[]` turns it off. The rules are Claude Code
 permission rules and match a command by prefix — a determined enough command
-line (a script that pushes, say) is not a prefix match, so this is a guard
-rail rather than a sandbox.
+line (a script that pushes, say, or a command-running tool other than those
+two) is not a match, so this is a guard rail rather than a sandbox.
 
 A **codex** builder has no equivalent flag. Its `workspace-write` sandbox has
 no network access by default, which is what stops a push or a publish there;
@@ -939,7 +946,7 @@ notify:
 ## Development
 
 ```bash
-npm test         # 428 tests, no API calls
+npm test         # 431 tests, no API calls
 npm run typecheck
 npm run build
 ```

@@ -42,6 +42,8 @@ describe('kalfa init picks the reviewer by what is installed', () => {
     expect(reviewer.permission_mode).toBe('dontAsk');
     expect(reviewer.disallowed_tools).toEqual(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
     expect(reviewer.allowed_tools).toContain('Bash(git diff:*)');
+    expect(reviewer.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash']);
+    expect(reviewer.strict_mcp_config).toBe(true);
     expect(text).toMatch(/DIFFERENT\s+# vendor is better still/);
   });
 

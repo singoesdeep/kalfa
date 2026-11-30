@@ -433,6 +433,8 @@ export function claudeArgs(agent: AgentConfig, extras: ClaudeArgExtras = {}): st
   if (extras.jsonSchema !== undefined) args.push('--json-schema', JSON.stringify(extras.jsonSchema));
   if (extras.settingsFile) args.push('--settings', extras.settingsFile);
   if (extras.maxBudgetUsd !== undefined) args.push('--max-budget-usd', formatBudget(extras.maxBudgetUsd));
+  if (agent.tools?.length) args.push('--tools', agent.tools.join(','));
+  if (agent.strict_mcp_config) args.push('--strict-mcp-config');
   if (agent.allowed_tools?.length) args.push('--allowed-tools', ...agent.allowed_tools);
   if (agent.disallowed_tools?.length) args.push('--disallowed-tools', ...agent.disallowed_tools);
   for (const dir of agent.add_dirs) args.push('--add-dir', dir);

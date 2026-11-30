@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -154,6 +154,9 @@ describe('the run ceiling is checked before every review', () => {
     expect(store.task('T1').status).toBe('blocked');
     expect(store.task('T1').reason).toMatch(/run cost ceiling/);
     expect(store.task('T1').stashRef).toBeTruthy();
+    // The board says why there are no findings, not "the reviewer could not be read".
+    expect(store.task('T1').attempts[0]?.stoppedBy).toBe('cost_ceiling');
+    expect(readFileSync(join(repo, 'TASKS.md'), 'utf8')).toContain('stopped by the cost ceiling before review');
     // The run stopped: the second task never started.
     expect(store.run.tasks['T2']).toBeUndefined();
     expect(summary.stoppedEarly).toMatch(/run cost ceiling/);

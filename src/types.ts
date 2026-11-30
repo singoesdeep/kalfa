@@ -222,6 +222,12 @@ export interface AttemptRecord {
   blockingFindings: number;
   outcome: 'passed' | 'gate_failed' | 'review_failed' | 'agent_failed';
   /**
+   * Set when a cost ceiling ended the attempt before its review ran. The
+   * outcome stays one of the four above, so older readers still parse it;
+   * this says why there were no findings.
+   */
+  stoppedBy?: 'cost_ceiling';
+  /**
    * Where this attempt's complete evidence lives, repo-relative.
    *
    * Recorded on the attempt rather than derived by the reader, so a retry

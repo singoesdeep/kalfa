@@ -54,7 +54,10 @@ const CLAUDE_REVIEWER = `
     max_turns: 40
     timeout_ms: 900000
     # Read-only, mechanically. A reviewer that can edit becomes a second
-    # builder and quietly "fixes" what it should be reporting.
+    # builder and quietly "fixes" what it should be reporting. \`tools\` is the
+    # whole built-in tool set it is offered; no MCP servers are loaded.
+    tools: [Read, Grep, Glob, Bash]
+    strict_mcp_config: true
     allowed_tools:
       - Read
       - Grep
@@ -143,6 +146,18 @@ policy:
     - "Bash(pnpm publish:*)"
     - "Bash(yarn publish:*)"
     - "Bash(rm -rf:*)"
+    # The same again for PowerShell, which claude offers beside Bash on Windows.
+    - "PowerShell(git push)"
+    - "PowerShell(git push:*)"
+    - "PowerShell(git reset --hard:*)"
+    - "PowerShell(git clean:*)"
+    - "PowerShell(git rebase:*)"
+    - "PowerShell(git filter-branch:*)"
+    - "PowerShell(git stash drop:*)"
+    - "PowerShell(git stash clear:*)"
+    - "PowerShell(npm publish:*)"
+    - "PowerShell(pnpm publish:*)"
+    - "PowerShell(yarn publish:*)"
 
 # What the run writes down about itself. Every attempt gets a directory under
 # .kalfa/runs/<run-id>/artifacts/<task>/<attempt>/ holding the builder's

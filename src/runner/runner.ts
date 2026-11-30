@@ -1223,7 +1223,7 @@ export class Runner {
         if (reviewAllowance.hit) {
           // Recorded, so the builder's cost lands in the totals; then the task
           // stops the way an interrupted one does — stashed and reported.
-          record('review_failed', { gates: gateResults });
+          record('review_failed', { gates: gateResults, stoppedBy: 'cost_ceiling' });
           this.recordDecision(task.id, attempt, {
             outcome: 'review_failed',
             next: 'block',

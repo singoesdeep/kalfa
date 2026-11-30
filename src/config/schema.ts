@@ -7,20 +7,30 @@ import { DEFAULT_PROTECTED_PATHS } from '../gates/protected.js';
  * Each is something git cannot undo for you, or something that leaves the
  * machine: the contract already says to stop before these, and this makes the
  * stop mechanical. Claude Code permission-rule syntax; `:*` is a prefix match.
+ *
+ * Every git and publish rule is stated twice, for Bash and for PowerShell. On
+ * Windows `claude -p` offers the builder a PowerShell tool beside Bash (seen
+ * in the 2.1.x session tool list), and a Bash-only deny list would leave
+ * `git push` one tool away. A PowerShell rule on a machine without that tool
+ * costs a debug-log warning and nothing else.
  */
+const IRREVERSIBLE = [
+  'git push',
+  'git push:*',
+  'git reset --hard:*',
+  'git clean:*',
+  'git rebase:*',
+  'git filter-branch:*',
+  'git stash drop:*',
+  'git stash clear:*',
+  'npm publish:*',
+  'pnpm publish:*',
+  'yarn publish:*',
+];
 export const DEFAULT_DENY_COMMANDS = [
-  'Bash(git push)',
-  'Bash(git push:*)',
-  'Bash(git reset --hard:*)',
-  'Bash(git clean:*)',
-  'Bash(git rebase:*)',
-  'Bash(git filter-branch:*)',
-  'Bash(git stash drop:*)',
-  'Bash(git stash clear:*)',
-  'Bash(npm publish:*)',
-  'Bash(pnpm publish:*)',
-  'Bash(yarn publish:*)',
+  ...IRREVERSIBLE.map((command) => `Bash(${command})`),
   'Bash(rm -rf:*)',
+  ...IRREVERSIBLE.map((command) => `PowerShell(${command})`),
 ];
 
 /**
@@ -66,6 +76,18 @@ export const AgentSchema = z
      */
     allowed_tools: z.array(z.string()).optional(),
     disallowed_tools: z.array(z.string()).optional(),
+    /**
+     * The built-in tools that exist at all, claude provider only (`--tools`).
+     * Narrower than disallowed_tools: a tool not listed here is not offered,
+     * including ones added by a newer CLI that no deny list anticipated.
+     */
+    tools: z.array(z.string().min(1)).min(1).optional(),
+    /**
+     * Load no MCP servers from the user's or project's configuration, claude
+     * provider only (`--strict-mcp-config`). A reviewer should not inherit
+     * whatever servers the operator happens to have installed.
+     */
+    strict_mcp_config: z.boolean().optional(),
     /** Extra directories the agent may write to, beyond the repo root. */
     add_dirs: z.array(z.string()).default([]),
     /** Appended to the provider's system prompt, after Kalfa's own contract. */
@@ -262,6 +284,15 @@ export const CLAUDE_REVIEWER_ALLOWED_TOOLS = [
   'Bash(git status:*)',
 ];
 export const CLAUDE_REVIEWER_DISALLOWED_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
+/**
+ * The only built-in tools a claude reviewer is offered at all. Without this a
+ * `claude -p` session also carries PowerShell, subagents, schedulers and every
+ * MCP server the operator has installed; dontAsk denies most of them, but a
+ * tool that does not exist cannot be talked into anything. (The CLI adds its
+ * StructuredOutput tool on top when --json-schema is given — checked against
+ * 2.1.x.)
+ */
+export const CLAUDE_REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Bash'];
 
 /**
  * Fill in a claude reviewer's read-only defaults, on the raw config.
@@ -275,15 +306,20 @@ export function applyReviewerDefaults(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const agent = raw as Record<string, unknown>;
   if (agent['provider'] !== 'claude') return raw;
-  const toolsGiven = agent['allowed_tools'] !== undefined || agent['disallowed_tools'] !== undefined;
+  const toolsGiven =
+    agent['allowed_tools'] !== undefined ||
+    agent['disallowed_tools'] !== undefined ||
+    agent['tools'] !== undefined;
   return {
     ...agent,
     // dontAsk: anything not pre-approved is denied instead of prompted for,
     // which unattended is the only answer there is.
     ...(agent['permission_mode'] === undefined ? { permission_mode: 'dontAsk' } : {}),
+    ...(agent['strict_mcp_config'] === undefined ? { strict_mcp_config: true } : {}),
     ...(toolsGiven
       ? {}
       : {
+          tools: [...CLAUDE_REVIEWER_TOOLS],
           allowed_tools: [...CLAUDE_REVIEWER_ALLOWED_TOOLS],
           disallowed_tools: [...CLAUDE_REVIEWER_DISALLOWED_TOOLS],
         }),
