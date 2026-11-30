@@ -122,6 +122,13 @@ policy:
   use_current_branch: false
   stash_failed_work: true     # park abandoned work; recover with \`git stash list\`
   abort_after_consecutive_blocks: 3
+  # Independent tasks at once (tasks whose dependencies are all done). 1 runs
+  # the plan one task at a time. 2–3 is a good start: each running task gets its
+  # own worktree, runs isolation.setup in it (an \`npm ci\` per task), and lands
+  # on the run branch rebased onto whatever landed meanwhile — a conflict, or
+  # gates that fail on the combination, costs that task an attempt. Needs
+  # isolation.mode: worktree. \`kalfa validate\` shows how much your plan allows.
+  # parallel: 2
   # Cost ceilings, checked before every attempt and every review. Each claude
   # call also gets --max-budget-usd set to what is left, so one runaway call
   # stops itself; a codex call is killed once its ESTIMATED cost passes it.

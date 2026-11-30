@@ -126,8 +126,9 @@ export function refreshAdrIndex(cwd: string): AdrEntry[] {
 
 /**
  * The instruction block handed to a worker. Carries the next free number so
- * the agent never has to list the directory to find it, and never collides —
- * tasks run one at a time, so the number is stable for the whole attempt.
+ * the agent never has to list the directory to find it. One at a time it never
+ * collides. With parallel lanes two tasks can be handed the same number; the
+ * later one's records are renumbered when it lands (src/runner/lanes.ts).
  */
 export function adrInstructions(nextNumber: number, taskId: string): string {
   const padded = String(nextNumber).padStart(4, '0');

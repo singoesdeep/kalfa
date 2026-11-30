@@ -261,6 +261,124 @@ export function worktreeList(cwd: string): WorktreeEntry[] {
 }
 
 /**
+ * Parallel lanes (src/runner/lanes.ts).
+ *
+ * Each lane works on a scratch branch of Kalfa's own, in a worktree of its
+ * own. These helpers may reset, rebase and delete THOSE branches; nothing
+ * here rewrites the run branch, which only ever moves forward — by a
+ * fast-forward to a commit that already sits on top of it, or by a revert.
+ */
+
+/**
+ * A worktree at `path` on branch `branch`, (re)set to `startPoint`. `-B`
+ * because a retry reuses the lane's branch name: whatever an abandoned
+ * attempt left on it was parked or captured as evidence first.
+ */
+export function addWorktreeReset(cwd: string, path: string, branch: string, startPoint: string): void {
+  git([...LONGPATHS, 'worktree', 'add', '-B', branch, path, startPoint], cwd);
+}
+
+/**
+ * Remove a lane's worktree even when it is dirty. Only ever called on a
+ * worktree whose work has already been committed somewhere, or that a resume
+ * is discarding on purpose and has recorded in the journal.
+ */
+export function removeWorktreeForce(cwd: string, path: string): void {
+  git(['worktree', 'remove', '--force', '--force', path], cwd);
+}
+
+export function deleteBranch(cwd: string, name: string): void {
+  git(['branch', '-D', name], cwd);
+}
+
+/** Point `name` at `sha`, creating it if need be. */
+export function setBranch(cwd: string, name: string, sha: string): void {
+  git(['branch', '-f', name, sha], cwd);
+}
+
+export function revParse(cwd: string, rev: string): string {
+  return git(['rev-parse', rev], cwd);
+}
+
+/** Is `ancestor` reachable from `descendant`? */
+export function isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
+  try {
+    git(['merge-base', '--is-ancestor', ancestor, descendant], cwd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Does HEAD have a file at `path`? */
+export function inHead(cwd: string, path: string): boolean {
+  try {
+    git(['cat-file', '-e', `HEAD:${path.replace(/\\/g, '/')}`], cwd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Put `path` back as HEAD has it, staged and on disk. */
+export function restoreFromHead(cwd: string, path: string): void {
+  git(['checkout', 'HEAD', '--', path.replace(/\\/g, '/')], cwd);
+}
+
+/** A file's content as HEAD has it. */
+export function showHead(cwd: string, path: string): string {
+  return git(['show', `HEAD:${path.replace(/\\/g, '/')}`], cwd);
+}
+
+export type RebaseResult =
+  | { ok: true }
+  | { ok: false; files: string[]; conflict: string };
+
+/**
+ * Replay the current branch's commits onto `onto`. On a conflict, says which
+ * files and what the markers look like — then aborts, leaving the branch
+ * exactly as it was.
+ */
+export function rebaseOnto(cwd: string, onto: string): RebaseResult {
+  try {
+    git(['-c', 'core.editor=true', 'rebase', onto], cwd);
+    return { ok: true };
+  } catch (err) {
+    let files: string[] = [];
+    let conflict = (err as Error).message;
+    try {
+      files = git(['diff', '--name-only', '--diff-filter=U'], cwd).split('\n').filter(Boolean);
+      if (files.length > 0) conflict = git(['diff'], cwd);
+    } catch {
+      // Not mid-rebase after all; the message is what there is.
+    }
+    try {
+      git(['rebase', '--abort'], cwd);
+    } catch {
+      // Nothing to abort.
+    }
+    return { ok: false, files, conflict };
+  }
+}
+
+/** Move the checked-out branch forward to `rev`; refuses anything but a fast-forward. */
+export function mergeFastForward(cwd: string, rev: string): void {
+  git(['merge', '--ff-only', '-q', rev], cwd);
+}
+
+/** Undo `sha` with a new commit. History keeps both. */
+export function revertCommit(cwd: string, sha: string, message: string): string {
+  git(['revert', '--no-commit', sha], cwd);
+  git(['commit', '--no-verify', '-m', message], cwd);
+  return headSha(cwd);
+}
+
+/** Files committed in `sha`, as paths. */
+export function filesIn(cwd: string, sha: string): string[] {
+  return git(['show', '--name-only', '--format=', sha], cwd).split('\n').filter(Boolean);
+}
+
+/**
  * The top of the working tree `cwd` is in. For a linked worktree this is the
  * worktree's own root, not the main checkout's.
  */

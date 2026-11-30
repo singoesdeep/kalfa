@@ -80,6 +80,8 @@ function lastFailure(record: TaskRecord | undefined): string {
   const last = record?.attempts[record.attempts.length - 1];
   if (!last) return '';
   if (last.stoppedBy === 'cost_ceiling') return 'stopped by the cost ceiling before review';
+  if (last.landing === 'conflict') return 'passed, then conflicted with work that landed while it ran';
+  if (last.landing === 'reverted') return 'passed, landed, failed the gates on the combined tree, and was reverted';
   switch (last.outcome) {
     case 'gate_failed': {
       const failed = last.gates.filter((g) => !g.ok && !g.skipped).map((g) => g.name);
@@ -178,6 +180,14 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
           ``,
         ]
       : []),
+    ...(run.parallel && run.parallel > 1
+      ? [
+          `Up to ${run.parallel} tasks run at once, each in its own worktree, and land on the`,
+          `run branch one at a time. This board is rewritten at every landing, block and skip;`,
+          `\`kalfa status\` is live.`,
+          ``,
+        ]
+      : []),
     `| # | Task | Status | Attempts | Commit | Cost |`,
     `|---|---|---|---|---|---|`,
   ];
@@ -261,7 +271,9 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
         ``,
         record?.commit
           ? `\`git show ${record.commit.slice(0, 8)}\``
-          : `(not committed — the work is in the stash)`,
+          : record?.blockedBranch
+            ? `(not landed — the work is on \`${record.blockedBranch}\`)`
+            : `(not committed — the work is in the stash)`,
         ``,
       );
     }
@@ -330,7 +342,14 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
       if (record.adrsWritten) {
         lines.push(
           `- **Decisions recorded:** ${record.adrsWritten} — its own account of why, ` +
-            `${record.stashRef ? 'inside the stash below' : 'in `docs/adr/`'}`,
+            `${record.stashRef ? 'inside the stash below' : record.blockedBranch ? 'on the branch below' : 'in `docs/adr/`'}`,
+        );
+      }
+      if (record.blockedBranch) {
+        lines.push(
+          `- **Abandoned work:** committed to branch \`${record.blockedBranch}\` — ` +
+            `\`git log -p ${run.branch ?? 'HEAD'}..${record.blockedBranch}\` to read it, ` +
+            `\`git cherry-pick ${run.branch ?? 'HEAD'}..${record.blockedBranch}\` to bring it over`,
         );
       }
       if (record.stashRef) {
@@ -384,8 +403,19 @@ export function renderBoardPlain(plan: Plan, run: RunRecord): string {
     const tests = record?.protectedPaths?.length ? '  [tests modified]' : '';
     const revision = retired.includes(task) ? retiredBy(run, task.id) : undefined;
     const replanned = revision !== undefined ? `  [replanned, rev ${revision}]` : '';
-    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${LABEL[status].padEnd(8)}${commit}${attempts}${tests}${replanned}  ${task.title}`;
+    const parked = status === 'blocked' && record?.blockedBranch ? `  [work on ${record.blockedBranch}]` : '';
+    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${LABEL[status].padEnd(8)}${commit}${attempts}${tests}${replanned}${parked}  ${task.title}`;
   });
+  // Every running task, with where it is running: with parallel lanes there
+  // can be several, each in a worktree of its own.
+  const running = ordered.filter((t) => run.tasks[t.id]?.status === 'running');
+  if (running.length > 1 || running.some((t) => run.tasks[t.id]?.worktree)) {
+    lines.push('', `  running now: ${running.length}`);
+    for (const task of running) {
+      const where = run.tasks[task.id]?.worktree;
+      lines.push(`    ${task.id}${where ? `  ${where}` : ''}`);
+    }
+  }
   const replans = run.replans ?? [];
   if (replans.length > 0) {
     const revised = replans.filter((r) => r.outcome === 'revised').length;

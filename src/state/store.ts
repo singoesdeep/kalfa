@@ -81,6 +81,7 @@ export class StateStore {
         | 'baseBranch'
         | 'setupCompletedAt'
         | 'costEstimated'
+        | 'parallel'
       >
     >,
   ): void {
@@ -101,6 +102,13 @@ export class StateStore {
     const record = this.task(id);
     record.status = status;
     Object.assign(record, extra);
+    this.flush();
+  }
+
+  /** Drop fields from a task's record, e.g. a worktree that no longer exists. */
+  unset(id: string, ...keys: Array<'worktree' | 'blockedBranch' | 'stashRef'>): void {
+    const record = this.task(id);
+    for (const key of keys) delete record[key];
     this.flush();
   }
 

@@ -1,4 +1,19 @@
+import { existsSync, rmdirSync } from 'node:fs';
 import type { KalfaConfig } from '../config/schema.js';
+import {
+  cutLane,
+  discardLane,
+  interruptedBranchFor,
+  laneBranch,
+  newLaneHost,
+  parkTaskWork,
+  renumberAdrs,
+  restoreBookkeeping,
+  restoreTree,
+  runShare,
+  type LaneHost,
+  type LaneState,
+} from './lanes.js';
 import type { Plan, Task } from '../plan/schema.js';
 import { topoOrder } from '../plan/schema.js';
 import { loadRevision, replanAfterBlock, replanAgent } from '../plan/replan.js';
@@ -93,10 +108,14 @@ export interface RunnerOptions {
  * terminal, `.kalfa/journal.jsonl`, and through it `kalfa status --watch`.
  */
 export type RunnerEvent =
-  | { type: 'run_start'; total: number; branch?: string; runDir?: string; workDir?: string }
-  /** One `isolation.setup` command, before it runs (no `ok`) and after. */
+  | { type: 'run_start'; total: number; branch?: string; runDir?: string; workDir?: string; parallel?: number }
+  /**
+   * One `isolation.setup` command, before it runs (no `ok`) and after. With a
+   * `taskId`, in that task's own worktree (parallel lanes).
+   */
   | {
       type: 'setup';
+      taskId?: string;
       command: string;
       index: number;
       total: number;
@@ -200,6 +219,29 @@ export type RunnerEvent =
       reason?: string;
       artifactsDir?: string;
     }
+  /**
+   * Parallel lanes: a passed task's commit reached the run branch. `over`
+   * names the tasks that landed while it worked — non-empty means it was
+   * rebased onto them and its gates ran again on the result.
+   */
+  | { type: 'landed'; taskId: string; attempt: number; commit: string; over: string[]; gatesRerun: boolean }
+  /**
+   * Parallel lanes: a passed task did not land. `conflict`: its commit did not
+   * rebase onto work that landed meanwhile. `reverted`: it landed, its gates
+   * failed on the combined tree, and it was reverted. Either way, a failed
+   * attempt — retried from the new tip while attempts remain.
+   */
+  | {
+      type: 'landing_failed';
+      taskId: string;
+      attempt: number;
+      kind: 'conflict' | 'reverted';
+      with: string[];
+      files?: string[];
+      revert?: string;
+    }
+  /** Resume: a task an interrupted run left in flight is restarted from the tip. */
+  | { type: 'task_restarted'; taskId: string; parkedBranch?: string }
   /** The planner revised the remaining plan after a block; the order changed. */
   | {
       type: 'plan_revised';
@@ -213,6 +255,59 @@ export type RunnerEvent =
   /** The planner was consulted and produced nothing usable; dependents are skipped. */
   | { type: 'replan_failed'; after: string; error: string }
   | { type: 'run_end'; counts: Record<TaskStatus, number>; costUsd: number };
+
+/**
+ * Everything one task carries through its attempts.
+ *
+ * Kept off the Runner itself so two tasks can be in flight at once without
+ * reading each other's feedback, evidence or cost stop. On the one-at-a-time
+ * path there is exactly one of these at a time and `dir` is the run's work dir.
+ */
+export interface TaskContext {
+  /** Where this task's builder, gates, reviewer and diff run. */
+  dir: string;
+  /** Carried out of the attempt loop so a blocked task can explain itself. */
+  lastFeedback: Feedback[];
+  lastReport: string;
+  lastGateResults: GateResult[];
+  lastStashRef: string | undefined;
+  /** The final attempt's artifact directory, cited by the block report. */
+  lastArtifactsDir: string | undefined;
+  lastEvidence: string[];
+  /** The attempt before the current one, so a retry can cite what caused it. */
+  previousEvidence: string[];
+  /** Sinks handed to the running gate, so its start event can name their paths. */
+  gateSinks: Map<string, GateSinks>;
+  /**
+   * Set when a cost ceiling stopped this task mid-way. A `run` ceiling also
+   * stops the run once the task has been blocked; a `task` ceiling stops only
+   * that task.
+   */
+  costStop: { scope: 'run' | 'task'; reason: string } | undefined;
+  /** What the block reported, handed to the planner if it replans. */
+  blockDetail: string | undefined;
+  /** Parallel lanes only: the task's own worktree and landing state. */
+  lane?: LaneState;
+}
+
+export function newTaskContext(dir: string): TaskContext {
+  return {
+    dir,
+    lastFeedback: [],
+    lastReport: '',
+    lastGateResults: [],
+    lastStashRef: undefined,
+    lastArtifactsDir: undefined,
+    lastEvidence: [],
+    previousEvidence: [],
+    gateSinks: new Map(),
+    costStop: undefined,
+    blockDetail: undefined,
+  };
+}
+
+/** Which limit set an invocation's budget; `share` is a parallel lane's slice of the run's. */
+type Binding = 'run' | 'task' | 'share';
 
 export interface RunSummary {
   counts: Record<TaskStatus, number>;
@@ -247,35 +342,20 @@ export class SetupError extends Error {
 export class Runner {
   private readonly builder: AgentInvoker;
   private readonly reviewer?: AgentInvoker;
-  /** Carried out of the attempt loop so a blocked task can explain itself. */
-  private lastFeedback: Feedback[] = [];
-  private lastReport = '';
-  private lastGateResults: GateResult[] = [];
-  private lastStashRef: string | undefined;
-  /** The final attempt's artifact directory, cited by the block report. */
-  private lastArtifactsDir: string | undefined;
-  private lastEvidence: string[] = [];
-  /** The attempt before the current one, so a retry can cite what caused it. */
-  private previousEvidence: string[] = [];
-  /** Sinks handed to the running gate, so its start event can name their paths. */
-  private readonly gateSinks = new Map<string, GateSinks>();
   /**
    * The plan being executed. Starts as `opts.plan`; replaced by a replan, or
    * on resume by the revision the run's state says is active.
    */
   private plan: Plan;
-  /** What the last block reported, handed to the planner if it replans. */
-  private lastBlockDetail: string | undefined;
 
   /** See RunnerOptions.workDir. Every git, gate, agent and report call uses this. */
   private readonly workDir: string;
 
   /**
-   * Set when a cost ceiling stopped the current task mid-way. A `run` ceiling
-   * also stops the run once the task has been blocked; a `task` ceiling stops
-   * only that task. Reset at the start of every task.
+   * Set while tasks run in parallel lanes (src/runner/parallel.ts); undefined
+   * on the one-at-a-time path, which never touches it.
    */
-  private costStop: { scope: 'run' | 'task'; reason: string } | undefined;
+  private lanes: LaneHost | undefined;
 
   constructor(private readonly opts: RunnerOptions) {
     this.plan = opts.plan;
@@ -335,14 +415,14 @@ export class Runner {
    * the rest in a JSON blob was the shape of the problem. A named command and
    * two file paths make the same line actionable.
    */
-  private gateObserver(taskId: string, attempt: number): GateObserver {
+  private gateObserver(ctx: TaskContext, taskId: string, attempt: number, folder = 'gates'): GateObserver {
     const artifacts = this.opts.artifacts;
     const started = new Map<string, number>();
 
     return {
       onStart: (gate) => {
         started.set(gate.name, Date.now());
-        const sinks = this.gateSinks.get(gate.name);
+        const sinks = ctx.gateSinks.get(gate.name);
         this.commandStart({
           type: 'command_start',
           taskId,
@@ -367,10 +447,10 @@ export class Runner {
       sinks: (gate) => {
         if (!artifacts) return undefined;
         const sinks = {
-          stdout: artifacts.sink(taskId, attempt, `gates/${gate.name}.stdout.log`),
-          stderr: artifacts.sink(taskId, attempt, `gates/${gate.name}.stderr.log`),
+          stdout: artifacts.sink(taskId, attempt, `${folder}/${gate.name}.stdout.log`),
+          stderr: artifacts.sink(taskId, attempt, `${folder}/${gate.name}.stderr.log`),
         };
-        this.gateSinks.set(gate.name, sinks);
+        ctx.gateSinks.set(gate.name, sinks);
         return sinks;
       },
       onFinish: (result) => {
@@ -432,6 +512,7 @@ export class Runner {
    * exactly the case where you need to see what it really said.
    */
   private async invokeReview(opts: {
+    ctx: TaskContext;
     task: Task;
     attempt: number;
     gateCommands: string[];
@@ -464,7 +545,7 @@ export class Runner {
     const result = await reviewTask({
       reviewer,
       task,
-      cwd: this.workDir,
+      cwd: opts.ctx.dir,
       gateCommands,
       policy: this.opts.config.policy,
       ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
@@ -572,15 +653,15 @@ export class Runner {
    * committed and amended. Adjudicating "the reviewer said the test file was
    * modified" in the morning means having the diff it was actually looking at.
    */
-  private captureDiff(taskId: string, attempt: number, evidence: string[]): void {
+  private captureDiff(ctx: TaskContext, taskId: string, attempt: number, evidence: string[]): void {
     if (!this.opts.artifacts) return;
     try {
-      const diff = this.opts.artifacts.write(taskId, attempt, 'diff.patch', git.pendingDiff(this.workDir));
+      const diff = this.opts.artifacts.write(taskId, attempt, 'diff.patch', git.pendingDiff(ctx.dir));
       const stat = this.opts.artifacts.write(
         taskId,
         attempt,
         'diff.stat.txt',
-        `${git.pendingDiffStat(this.workDir)}\n`,
+        `${git.pendingDiffStat(ctx.dir)}\n`,
       );
       evidence.push(diff.path, stat.path);
     } catch (err) {
@@ -605,6 +686,7 @@ export class Runner {
    * tool calls as individual events. The middle one is what survives a crash.
    */
   private async invokeBuilder(
+    ctx: TaskContext,
     taskId: string,
     attempt: number,
     prompt: string,
@@ -623,7 +705,7 @@ export class Runner {
 
     try {
       const run = await this.builder.invoke(prompt, {
-        cwd: this.workDir,
+        cwd: ctx.dir,
         systemPrompt: this.systemPrompt('builder'),
         // Mechanical, not a request: these hold even under bypassPermissions.
         denyCommands: this.opts.config.policy.deny_commands,
@@ -764,6 +846,16 @@ export class Runner {
       ...(isolated ? { isolation: 'worktree' as const, worktree: cwd } : { isolation: 'none' as const }),
     });
 
+    // Tasks an interrupted run left in flight in their own worktrees. Before
+    // setup and before anything is committed, whatever `parallel` is now.
+    if (isolated && branch) this.recoverInterruptedLanes(branch);
+
+    const parallel = this.effectiveParallel(isolated);
+    if (parallel > 1 && branch) {
+      this.lanes = newLaneHost({ parallel, runBranch: branch, runDir: cwd });
+      store.setRunMeta({ parallel });
+    }
+
     // Before anything is committed: a setup that leaves files git does not
     // ignore would otherwise have them swept into the first commit.
     if (this.opts.setup && this.opts.setup.length > 0) await this.runSetup(this.opts.setup);
@@ -771,7 +863,7 @@ export class Runner {
     // Scaffold the decision record directory and its index before any task
     // runs, so the first worker has somewhere to write and something to read.
     refreshAdrIndex(cwd);
-    this.refreshBoard();
+    this.refreshBoard(true);
     // Land Kalfa's own bookkeeping in its own commit, so the first task starts
     // from a clean tree and no worker's diff is polluted by it.
     this.commitBookkeeping(`kalfa: begin run ${this.opts.runId}`);
@@ -783,6 +875,7 @@ export class Runner {
       runDir,
       worktree: isolated ? cwd : undefined,
       order: tasks.map((t) => t.id),
+      ...(parallel > 1 ? { parallel } : {}),
     });
     this.emit({
       type: 'run_start',
@@ -790,7 +883,41 @@ export class Runner {
       ...(branch ? { branch } : {}),
       ...(runDir ? { runDir } : {}),
       ...(isolated ? { workDir: cwd } : {}),
+      ...(parallel > 1 ? { parallel } : {}),
     });
+
+    const stoppedEarly = this.lanes ? await this.runLanes() : await this.runInOrder(tasks);
+
+    const counts = store.counts();
+    const costUsd = store.totalCostUsd();
+    store.setRunMeta({
+      finishedAt: new Date().toISOString(),
+      ...(stoppedEarly ? { stoppedEarly } : {}),
+    });
+    this.refreshBoard(true);
+    // Without this the final board is left uncommitted, and the NEXT run
+    // refuses to start on a dirty tree.
+    this.commitBookkeeping(`kalfa: finish run ${this.opts.runId}`);
+    journal.event('run_end', { counts, costUsd, stoppedEarly });
+    this.emit({ type: 'run_end', counts, costUsd });
+
+    return {
+      counts,
+      costUsd,
+      ...(branch ? { branch } : {}),
+      baseCommit,
+      ...(stoppedEarly ? { stoppedEarly } : {}),
+    };
+  }
+
+  /**
+   * One task at a time, in topological order — `policy.parallel: 1`, and
+   * every run that is not in a worktree. Returns why the run stopped early.
+   */
+  private async runInOrder(initial: Task[]): Promise<string | undefined> {
+    const { config, store, journal } = this.opts;
+    const cwd = this.workDir;
+    let tasks = initial;
 
     // A replan does NOT reset this. It counts tasks that blocked in a row,
     // and a rewritten task blocking again is one more: the replan spent money
@@ -838,13 +965,14 @@ export class Runner {
       }
 
       this.emit({ type: 'task_start', task, index, total: tasks.length });
-      const status = await this.runTask(task);
+      const ctx = newTaskContext(this.workDir);
+      const status = await this.runTask(task, ctx);
 
       // Checked here, not only at the top of the loop: a ceiling hit on the
       // last task would otherwise never be reported, and the consecutive-block
       // abort below would claim a task the ceiling stopped.
-      if (this.costStop?.scope === 'run') {
-        stoppedEarly = this.costStop.reason;
+      if (ctx.costStop?.scope === 'run') {
+        stoppedEarly = ctx.costStop.reason;
         break;
       }
 
@@ -856,33 +984,13 @@ export class Runner {
           stoppedEarly = `${consecutiveBlocks} consecutive tasks blocked — stopping rather than burning budget`;
           break;
         }
-        if (await this.replan(task, handled)) {
+        if (await this.replan(task, handled, ctx.blockDetail)) {
           tasks = topoOrder(this.plan);
           index = -1;
         }
       }
     }
-
-    const counts = store.counts();
-    const costUsd = store.totalCostUsd();
-    store.setRunMeta({
-      finishedAt: new Date().toISOString(),
-      ...(stoppedEarly ? { stoppedEarly } : {}),
-    });
-    this.refreshBoard();
-    // Without this the final board is left uncommitted, and the NEXT run
-    // refuses to start on a dirty tree.
-    this.commitBookkeeping(`kalfa: finish run ${this.opts.runId}`);
-    journal.event('run_end', { counts, costUsd, stoppedEarly });
-    this.emit({ type: 'run_end', counts, costUsd });
-
-    return {
-      counts,
-      costUsd,
-      ...(branch ? { branch } : {}),
-      baseCommit,
-      ...(stoppedEarly ? { stoppedEarly } : {}),
-    };
+    return stoppedEarly;
   }
 
   /**
@@ -920,13 +1028,13 @@ export class Runner {
   private budget(
     taskId: string,
     pendingUsd = 0,
-  ): { remaining?: number; binding?: 'run' | 'task'; hit?: { scope: 'run' | 'task'; reason: string } } {
+  ): { remaining?: number; binding?: Binding; hit?: { scope: 'run' | 'task'; reason: string } } {
     const { max_run_cost_usd: runCap, max_task_cost_usd: taskCap } = this.opts.config.policy;
     // A cent's hundredth of slack: claude stops itself at the budget it is
     // given, and float arithmetic must not read "at" as "just under".
     const EPSILON = 0.0001;
     let remaining: number | undefined;
-    let binding: 'run' | 'task' | undefined;
+    let binding: Binding | undefined;
 
     if (runCap !== undefined) {
       const left = runCap - this.opts.store.totalCostUsd() - pendingUsd;
@@ -935,6 +1043,16 @@ export class Runner {
       }
       remaining = left;
       binding = 'run';
+      // Parallel lanes share what is left. See lanes.ts `runShare`: grants
+      // other lanes hold are not theirs to spend twice, and what is not
+      // granted is split between this task and the lanes still to ask.
+      if (this.lanes) {
+        const share = runShare(this.lanes, taskId, left);
+        if (share < left) {
+          remaining = share;
+          binding = 'share';
+        }
+      }
     }
     if (taskCap !== undefined) {
       const left = taskCap - this.opts.store.task(taskId).costUsd - pendingUsd;
@@ -950,6 +1068,17 @@ export class Runner {
   }
 
   /**
+   * Parallel lanes: record what an invocation may spend, on top of what this
+   * attempt has already spent but not yet recorded, so other lanes asking in
+   * the meantime see it as taken. Cleared when the next attempt starts, by
+   * which time the spend is in the store.
+   */
+  private grant(taskId: string, pendingUsd: number, remaining: number | undefined): void {
+    if (!this.lanes || this.opts.config.policy.max_run_cost_usd === undefined) return;
+    this.lanes.grants.set(taskId, pendingUsd + (remaining ?? 0));
+  }
+
+  /**
    * The ceiling an invocation that stopped at its budget ran into.
    *
    * Normally the arithmetic says so outright. When it does not — the agent
@@ -959,10 +1088,19 @@ export class Runner {
   private exhausted(
     taskId: string,
     pendingUsd: number,
-    binding: 'run' | 'task' | undefined,
+    binding: Binding | undefined,
   ): { scope: 'run' | 'task'; reason: string } {
     const hit = this.budget(taskId, pendingUsd).hit;
     if (hit) return hit;
+    // Stopped at its slice of a run budget other lanes are also drawing on:
+    // this task is done for, the run is not — the rest is still there.
+    if (binding === 'share') {
+      const cap = this.opts.config.policy.max_run_cost_usd;
+      return {
+        scope: 'task',
+        reason: `its share of the run budget ran out${cap !== undefined ? ` ($${cap.toFixed(2)} ceiling, shared by parallel tasks)` : ''}`,
+      };
+    }
     const scope = binding ?? 'run';
     const cap =
       scope === 'run' ? this.opts.config.policy.max_run_cost_usd : this.opts.config.policy.max_task_cost_usd;
@@ -976,7 +1114,15 @@ export class Runner {
    * Re-render TASKS.md. Called after every status change so a run killed
    * mid-task still leaves an accurate board on disk.
    */
-  private refreshBoard(): void {
+  private refreshBoard(now = false): void {
+    // In parallel lanes the run worktree may be mid-landing or mid-replan, and
+    // a board written under either would be swept into the wrong commit or
+    // read as the planner changing the tree. So there the board is written
+    // only right before a bookkeeping commit (`now`), inside the serialized
+    // section — landing, blocking, skipping, replanning, finishing — and the
+    // run worktree is clean everywhere else. State is still written at once;
+    // `kalfa status` reads that.
+    if (this.lanes && !now) return;
     writeBoard(this.workDir, this.plan, this.opts.store.run);
   }
 
@@ -1011,7 +1157,13 @@ export class Runner {
    * Everything about it - guards, prompt, validation, the files and commit it
    * leaves - lives in src/plan/replan.ts. This only lends it the run.
    */
-  private async replan(task: Task, handled: Set<string>): Promise<boolean> {
+  private async replan(
+    task: Task,
+    handled: Set<string>,
+    blockDetail: string | undefined,
+    /** Tasks still in flight in other lanes: immutable, but may be depended on. */
+    running: string[] = [],
+  ): Promise<boolean> {
     const { cwd, config, store, journal, runId, planPath } = this.opts;
     const outcome = await replanAfterBlock({
       cwd: this.workDir,
@@ -1028,17 +1180,18 @@ export class Runner {
         (this.opts.makeInvoker ? undefined : new AgentInvoker(replanAgent(config))),
       trigger: task,
       reason: store.task(task.id).reason ?? 'blocked',
-      ...(this.lastBlockDetail ? { detail: this.lastBlockDetail } : {}),
-      settled: [...handled].filter((id) => !store.isDone(id)),
+      ...(blockDetail ? { detail: blockDetail } : {}),
+      settled: [...handled].filter((id) => !store.isDone(id) && !running.includes(id)),
+      ...(running.length > 0 ? { running } : {}),
       adopt: (plan) => {
         this.plan = plan;
-        this.refreshBoard();
+        this.refreshBoard(true);
       },
       commitBookkeeping: (message) => this.commitBookkeeping(message),
     });
 
     if (outcome.kind === 'failed') {
-      this.refreshBoard();
+      this.refreshBoard(true);
       this.commitBookkeeping(`kalfa: replan after ${task.id} failed`);
       this.emit({ type: 'replan_failed', after: task.id, error: outcome.record.error ?? 'unknown' });
       return false;
@@ -1177,58 +1330,584 @@ export class Runner {
     throw new SetupError(`${message}${remedy}`);
   }
 
-  private async runTask(task: Task): Promise<TaskStatus> {
+  // ---------------------------------------------------------------------------
+  // Parallel lanes. See src/runner/lanes.ts for the shape; these are the parts
+  // that need the Runner's events, journal, gates and state.
+  // ---------------------------------------------------------------------------
+
+  /** `policy.parallel`, or 1 when this run cannot have lanes — said in the journal. */
+  private effectiveParallel(isolated: boolean): number {
+    const wanted = this.opts.config.policy.parallel;
+    if (wanted <= 1) return 1;
+    if (!isolated) {
+      // Config validation refuses this for a new run; a resumed in-place run
+      // from before parallel existed can still get here.
+      this.opts.journal.event('parallel_unavailable', {
+        wanted,
+        reason: 'this run works in place (isolation none), so tasks run one at a time',
+      });
+      return 1;
+    }
+    return wanted;
+  }
+
+  /** The one section that may touch the run worktree, its branch, or the board. */
+  private serialized<T>(fn: () => Promise<T> | T): Promise<T> {
+    return this.lanes!.lock.run(fn);
+  }
+
+  /**
+   * Resume: tasks an interrupted run left in their own worktrees.
+   *
+   * Restarted from the run tip rather than continued — what a half-finished
+   * builder left is not something to build on unexamined, and its lane was
+   * cut from a tip that has since moved. Nothing is thrown away silently: any
+   * work in the lane is committed to `<run-branch>--<task>-interrupted`
+   * first, and the journal says so.
+   */
+  private recoverInterruptedLanes(runBranch: string): void {
+    const { store, journal } = this.opts;
+    for (const record of Object.values(store.run.tasks)) {
+      if (!record.worktree || record.status === 'done') continue;
+      const worktree = record.worktree;
+      let parkedBranch: string | undefined;
+      if (existsSync(worktree)) {
+        try {
+          if (!git.isClean(worktree)) {
+            git.commitAll(worktree, `kalfa: work of ${record.id} interrupted mid-task\n\nkalfa-run: ${this.opts.runId}`);
+          }
+          const head = git.headSha(worktree);
+          if (!git.isAncestor(this.workDir, head, 'HEAD')) {
+            parkedBranch = interruptedBranchFor(runBranch, record.id);
+            git.setBranch(this.workDir, parkedBranch, head);
+          }
+        } catch {
+          // A lane git cannot read has nothing recoverable in it.
+        }
+      }
+      discardLane({ runDir: this.workDir }, { worktree, branch: laneBranch(runBranch, record.id) });
+      store.setStatus(record.id, 'pending');
+      store.unset(record.id, 'worktree');
+      journal.event('task_restarted', {
+        taskId: record.id,
+        worktree,
+        reason: 'interrupted while running in its own worktree — discarded, restarted from the run branch tip',
+        ...(parkedBranch ? { parkedBranch } : {}),
+      });
+      this.emit({ type: 'task_restarted', taskId: record.id, ...(parkedBranch ? { parkedBranch } : {}) });
+    }
+  }
+
+  /**
+   * The scheduler. Up to `parallel` ready tasks run at once, started in
+   * topological order; a task is ready when all its dependencies are done.
+   * Returns why the run stopped early.
+   *
+   * Completions are handled one at a time, in the order they finish, and
+   * nothing new starts while one is being handled — so a replan after a
+   * block always sees a still world, and the dependents of a blocked task are
+   * judged only after the planner has had its say. The tasks already running
+   * carry on meanwhile; a replan may not change them, and may depend on them.
+   *
+   * `abort_after_consecutive_blocks` counts in completion order: a task that
+   * lands resets it, a block adds one. Stopping lets the tasks already running
+   * finish — they have been paid for — and starts nothing new.
+   */
+  private async runLanes(): Promise<string | undefined> {
     const { config, store, journal } = this.opts;
-    const cwd = this.workDir;
+    const lanes = this.lanes!;
+    type Finished = { task: Task; ctx: TaskContext; status: TaskStatus | 'error'; error?: unknown };
+    const inFlight = new Map<string, Promise<Finished>>();
+    const handled = new Set<string>();
+    let consecutiveBlocks = 0;
+    let stoppedEarly: string | undefined;
+    let failure: unknown;
+    let started = 0;
+
+    for (;;) {
+      if (!stoppedEarly && this.opts.signal?.aborted) stoppedEarly = 'aborted by user';
+
+      if (!stoppedEarly) {
+        const order = topoOrder(this.plan);
+        for (const task of order) {
+          if (inFlight.size >= lanes.parallel) break;
+          if (handled.has(task.id)) continue;
+
+          // Resume: a task committed by an earlier attempt at this run id is done.
+          if (store.isDone(task.id)) {
+            handled.add(task.id);
+            this.emit({ type: 'task_done', taskId: task.id, status: 'done' });
+            continue;
+          }
+
+          const unmet = task.deps.filter((dep) => !store.isDone(dep));
+          // A dependency this invocation already dealt with, that did not
+          // land and is not running: it never will. Same rule as one at a time.
+          if (unmet.some((dep) => handled.has(dep) && !inFlight.has(dep))) {
+            handled.add(task.id);
+            await this.serialized(() => this.skipTask(task, unmet));
+            continue;
+          }
+          if (unmet.length > 0) continue; // waits for a dependency in flight or still to come
+
+          const ceiling = config.policy.max_run_cost_usd;
+          if (ceiling !== undefined && store.totalCostUsd() >= ceiling) {
+            stoppedEarly = `run cost ceiling $${ceiling.toFixed(2)} reached`;
+            break;
+          }
+
+          handled.add(task.id);
+          lanes.running.add(task.id);
+          this.emit({ type: 'task_start', task, index: started, total: order.length });
+          started += 1;
+          const ctx = newTaskContext(this.workDir);
+          inFlight.set(
+            task.id,
+            this.runTask(task, ctx).then(
+              (status): Finished => ({ task, ctx, status }),
+              (error: unknown): Finished => ({ task, ctx, status: 'error', error }),
+            ),
+          );
+        }
+      }
+
+      if (inFlight.size === 0) break;
+      const done = await Promise.race(inFlight.values());
+      inFlight.delete(done.task.id);
+      lanes.running.delete(done.task.id);
+      lanes.grants.delete(done.task.id);
+
+      if (done.status === 'error') {
+        // A lane that threw has left the run in a state nothing here
+        // understands. Stop starting work, let the others finish, then fail.
+        failure ??= done.error;
+        stoppedEarly ??= `kalfa failed in ${done.task.id}: ${(done.error as Error)?.message ?? String(done.error)}`;
+        journal.event('lane_failed', { taskId: done.task.id, error: (done.error as Error)?.message ?? String(done.error) });
+        continue;
+      }
+      // Interrupted: left running, for a resume. Nothing to count.
+      if (done.status === 'running' || done.status === 'pending') continue;
+      if (done.ctx.costStop?.scope === 'run') {
+        stoppedEarly ??= done.ctx.costStop.reason;
+        continue;
+      }
+      if (stoppedEarly) continue;
+
+      if (done.status === 'done') {
+        consecutiveBlocks = 0;
+        continue;
+      }
+      consecutiveBlocks += 1;
+      if (consecutiveBlocks >= config.policy.abort_after_consecutive_blocks) {
+        stoppedEarly = `${consecutiveBlocks} consecutive tasks blocked — stopping rather than burning budget`;
+        continue;
+      }
+      // Holds the lock for the planner's whole run: a landing meanwhile would
+      // read, to the tamper check, as the planner changing the repository.
+      await this.serialized(() =>
+        this.replan(done.task, handled, done.ctx.blockDetail, [...inFlight.keys()]),
+      );
+    }
+
+    try {
+      rmdirSync(lanes.tasksRoot);
+    } catch {
+      // Not empty (an interrupted lane, kept for resume) or never made.
+    }
+    if (failure) throw failure;
+    return stoppedEarly;
+  }
+
+  /** A task whose dependency did not land, under the lock, with its report. */
+  private skipTask(task: Task, unmet: string[]): void {
+    const { store, journal } = this.opts;
+    const reason = `dependencies not satisfied: ${unmet.join(', ')}`;
+    store.setStatus(task.id, 'skipped', { reason });
+    this.refreshBoard(true);
+    journal.event('task_skipped', { taskId: task.id, reason });
+    journal.recordBlocked(task.id, task.title, reason, undefined, this.workDir);
+    this.commitBookkeeping(`kalfa: skipped ${task.id}`);
+    this.emit({ type: 'task_done', taskId: task.id, status: 'skipped', reason });
+  }
+
+  /**
+   * Cut the task's lane from the run tip — again, after a failed landing —
+   * and run `isolation.setup` in it. Returns a status only when the task
+   * cannot go on: setup failed (blocked) or the run was interrupted.
+   */
+  private async laneCut(task: Task, ctx: TaskContext, attempt: number): Promise<TaskStatus | undefined> {
+    const lanes = this.lanes!;
+    const { store, journal, config } = this.opts;
+    this.phase(task.id, attempt, 'worktree');
+    const lane = await this.serialized(() => {
+      if (ctx.lane) discardLane(lanes, ctx.lane);
+      const next = cutLane(lanes, task.id, (ctx.lane?.cut ?? 0) + 1);
+      store.setStatus(task.id, 'running', { worktree: next.worktree });
+      return next;
+    });
+    ctx.lane = lane;
+    ctx.dir = lane.worktree;
+    journal.event('task_worktree', {
+      taskId: task.id,
+      attempt,
+      worktree: lane.worktree,
+      branch: lane.branch,
+      base: lane.base,
+      cut: lane.cut,
+    });
+
+    // Every lane is a bare checkout. Copying or linking node_modules from the
+    // run worktree would share mutable state between tasks running at once;
+    // installing again is slower and honest.
+    const setup = config.isolation.setup;
+    for (const [index, command] of setup.entries()) {
+      const name = `setup-${index + 1}`;
+      const artifacts = this.opts.artifacts;
+      const sinks = artifacts
+        ? {
+            stdout: artifacts.sink(task.id, attempt, `setup/${name}.stdout.log`),
+            stderr: artifacts.sink(task.id, attempt, `setup/${name}.stderr.log`),
+          }
+        : undefined;
+      sinks?.stdout.write(`# ${new Date().toISOString()}  $ ${command}  (in ${lane.worktree})\n`);
+      this.emit({ type: 'setup', taskId: task.id, command, index, total: setup.length });
+      journal.event('setup_started', { taskId: task.id, command, index, stdoutPath: sinks?.stdout.path });
+      const result = await runGate(
+        { name, run: command, required: true, timeout_ms: config.isolation.setup_timeout_ms, max_output_chars: 4000 },
+        lane.worktree,
+        this.opts.signal,
+        sinks ? { sinks: () => sinks } : undefined,
+      );
+      this.emit({
+        type: 'setup',
+        taskId: task.id,
+        command,
+        index,
+        total: setup.length,
+        ok: result.ok,
+        exitCode: result.exitCode,
+        durationMs: result.durationMs,
+        ...(sinks ? { stdoutPath: sinks.stdout.path } : {}),
+      });
+      journal.event('setup_finished', {
+        taskId: task.id,
+        command,
+        index,
+        ok: result.ok,
+        exitCode: result.exitCode,
+        durationMs: result.durationMs,
+        stdoutPath: sinks?.stdout.path,
+        stderrPath: sinks?.stderr.path,
+      });
+      if (this.opts.signal?.aborted) return 'running';
+      if (!result.ok) {
+        ctx.lastFeedback = [
+          {
+            kind: 'gate',
+            source: name,
+            detail: `setup \`${command}\` exited ${result.exitCode} in the task's worktree ${lane.worktree}\n${result.output}`,
+          },
+        ];
+        return this.blockTask(
+          task,
+          `setup \`${command}\` failed in its worktree (exit ${result.exitCode}) — no agent was started`,
+          lane.adrsBefore,
+          ctx,
+        );
+      }
+    }
+    return undefined;
+  }
+
+  /** After a block: the lane's worktree and scratch branch go; its work was parked first. */
+  private laneDiscard(task: Task, ctx: TaskContext): void {
+    if (ctx.lane && this.lanes) discardLane(this.lanes, ctx.lane);
+    this.opts.store.unset(task.id, 'worktree');
+  }
+
+  /**
+   * Land a passed attempt on the run branch, one landing at a time.
+   *
+   *   1. take Kalfa's own files out of the lane's work, renumber its decision
+   *      records against the run branch, and commit it in the lane;
+   *   2. rebase that commit onto the run branch tip — a conflict aborts the
+   *      rebase and fails the attempt;
+   *   3. fast-forward the run branch to it: linear, one commit per task;
+   *   4. if other tasks landed since the lane was cut, run this task's
+   *      required gates again on the run branch — each change passed alone,
+   *      the combination never ran — and revert the landing if they fail.
+   *
+   * The run branch is never reset: a bad landing is undone by a revert, and
+   * both commits stay in history.
+   */
+  private async laneLand(
+    task: Task,
+    attempt: number,
+    ctx: TaskContext,
+    adrsBefore: number,
+    evidence: string[],
+    record: (outcome: AttemptRecord['outcome'], extra?: Partial<AttemptRecord>) => void,
+  ): Promise<{ landed: true } | { landed: false; feedback: Feedback[] }> {
+    const lanes = this.lanes!;
+    const lane = ctx.lane!;
+    const { config, store, journal } = this.opts;
+    this.phase(task.id, attempt, 'landing');
+
+    return this.serialized(async () => {
+      const adrsWritten = Math.max(0, readAdrs(lane.worktree).length - adrsBefore);
+      const carried = restoreBookkeeping(lane.worktree);
+      const renumbered = renumberAdrs(lane.worktree, this.workDir);
+      if (renumbered.length > 0) journal.event('adr_renumbered', { taskId: task.id, attempt, renumbered });
+      const own = git.commitAll(lane.worktree, this.commitMessage(task, attempt));
+
+      const tip = git.headSha(this.workDir);
+      const over = [...new Set(lanes.landings.slice(lane.landedSeq).map((l) => l.taskId))].filter(
+        (id) => id !== task.id,
+      );
+
+      let commit: string | undefined;
+      if (own) {
+        if (!git.isAncestor(lane.worktree, tip, 'HEAD')) {
+          const rebased = git.rebaseOnto(lane.worktree, tip);
+          if (!rebased.ok) {
+            return this.landingFailed(task, attempt, ctx, evidence, record, {
+              kind: 'conflict',
+              over,
+              files: rebased.files,
+              conflict: rebased.conflict,
+            });
+          }
+        }
+        git.mergeFastForward(this.workDir, git.headSha(lane.worktree));
+        commit = git.headSha(this.workDir);
+        lanes.landings.push({ taskId: task.id, sha: commit, kind: 'landed' });
+      }
+
+      let gatesRerun = false;
+      if (commit && over.length > 0) {
+        const required = gatesForTask(config.gates, task.gates).filter((g) => g.required);
+        if (required.length > 0) {
+          gatesRerun = true;
+          const before = new Set(git.statusLines(this.workDir));
+          const results = await runGates(
+            required,
+            this.workDir,
+            this.opts.signal,
+            this.gateObserver(ctx, task.id, attempt, 'landing-gates'),
+          );
+          // Whatever the gates wrote stays out of the next bookkeeping commit.
+          restoreTree(this.workDir, before);
+          for (const gate of results) {
+            if (gate.stdoutPath) evidence.push(gate.stdoutPath);
+            if (gate.stderrPath) evidence.push(gate.stderrPath);
+          }
+          this.emit({ type: 'gates_done', taskId: task.id, attempt, results });
+          journal.event('landing_gates', {
+            taskId: task.id,
+            attempt,
+            over,
+            commit,
+            results: results.map((g) => ({ name: g.name, ok: g.ok, exitCode: g.exitCode, command: g.command })),
+          });
+          const failed = blockingFailures(results, required);
+          if (failed.length > 0) {
+            const revert = git.revertCommit(
+              this.workDir,
+              commit,
+              [
+                `kalfa: revert ${task.id} — its gates failed on the run branch after it landed`,
+                '',
+                `${task.id} passed on its own and landed on top of ${over.join(', ')}.`,
+                `On the combination, ${failed.map((g) => g.name).join(', ')} failed. It will be retried from here.`,
+                '',
+                `kalfa-run: ${this.opts.runId}`,
+              ].join('\n'),
+            );
+            lanes.landings.push({ taskId: task.id, sha: revert, kind: 'reverted' });
+            return this.landingFailed(task, attempt, ctx, evidence, record, {
+              kind: 'reverted',
+              over,
+              gates: results,
+              failed,
+              revert,
+              commit,
+            });
+          }
+        }
+      }
+
+      record('passed');
+      this.recordDecision(task.id, attempt, { outcome: 'passed', next: 'commit', evidence });
+      if (carried.blockedNote) journal.appendBlocked(carried.blockedNote, this.workDir);
+      refreshAdrIndex(this.workDir);
+      store.setStatus(task.id, 'done', { adrsWritten, ...(commit ? { commit } : {}) });
+      store.unset(task.id, 'worktree');
+      this.refreshBoard(true);
+      const artifactsDir = this.artifactsDir(task.id, attempt);
+      journal.event('task_landed', { taskId: task.id, attempt, commit, over, gatesRerun, renumbered });
+      journal.event('task_done', { taskId: task.id, attempt, commit, artifactsDir });
+      this.commitBookkeeping(`kalfa: landed ${task.id}`);
+      if (commit) {
+        this.emit({ type: 'landed', taskId: task.id, attempt, commit, over, gatesRerun });
+      }
+      this.emit({
+        type: 'task_done',
+        taskId: task.id,
+        status: 'done',
+        ...(commit ? { commit } : {}),
+        ...(artifactsDir ? { artifactsDir } : {}),
+      });
+      discardLane(lanes, lane);
+      return { landed: true as const };
+    });
+  }
+
+  /** A landing that did not stick: recorded as a failed attempt, the lane re-cut next time. */
+  private landingFailed(
+    task: Task,
+    attempt: number,
+    ctx: TaskContext,
+    evidence: string[],
+    record: (outcome: AttemptRecord['outcome'], extra?: Partial<AttemptRecord>) => void,
+    f: {
+      kind: 'conflict' | 'reverted';
+      over: string[];
+      files?: string[];
+      conflict?: string;
+      gates?: GateResult[];
+      failed?: GateResult[];
+      revert?: string;
+      commit?: string;
+    },
+  ): { landed: false; feedback: Feedback[] } {
+    const { config, journal } = this.opts;
+    const others = f.over.length > 0 ? f.over.join(', ') : 'other work';
+    const again =
+      `Your worktree has been reset to the new tip of the run branch, which includes ` +
+      `their work. Redo this task on top of it.`;
+    const detail =
+      f.kind === 'conflict'
+        ? `Your change conflicts with ${others} that landed while you worked; here is the conflict.\n` +
+          `${again}\n\n` +
+          (f.files && f.files.length > 0 ? `Conflicting files: ${f.files.join(', ')}\n\n` : '') +
+          (f.conflict ?? '').slice(0, 6000)
+        : `Your change passed on its own, then landed on top of ${others}, which landed while you ` +
+          `worked — and on the combination these gates failed, so it was reverted ` +
+          `(${(f.revert ?? '').slice(0, 8)}).\n${again}\n\n` +
+          (f.failed ?? [])
+            .map((g) => `${g.name} (exit ${g.exitCode}):\n${g.output || '(no output)'}`)
+            .join('\n\n');
+
+    if (f.conflict) {
+      const ref = this.opts.artifacts?.write(task.id, attempt, 'landing.conflict.txt', f.conflict);
+      if (ref) evidence.push(ref.path);
+    }
+    const feedback: Feedback[] = [{ kind: 'gate', source: 'landing', detail }];
+    record('gate_failed', { landing: f.kind, ...(f.gates ? { gates: f.gates } : {}) });
+    ctx.lastFeedback = feedback;
+    if (f.gates) ctx.lastGateResults = f.gates;
+    const reason =
+      f.kind === 'conflict'
+        ? `conflicts with ${others}${f.files && f.files.length > 0 ? ` in ${f.files.join(', ')}` : ''}`
+        : `gates failed after landing on top of ${others}: ${(f.failed ?? []).map((g) => g.name).join(', ')}; reverted`;
+    this.recordDecision(task.id, attempt, {
+      outcome: 'gate_failed',
+      next: attempt < config.policy.max_attempts ? 'retry' : 'block',
+      reason,
+      ...(f.failed
+        ? { gates: f.failed.map((g) => ({ name: g.name, command: g.command, exitCode: g.exitCode, stdoutPath: g.stdoutPath })) }
+        : {}),
+      evidence,
+    });
+    journal.event(f.kind === 'conflict' ? 'landing_conflict' : 'landing_reverted', {
+      taskId: task.id,
+      attempt,
+      with: f.over,
+      ...(f.files ? { files: f.files } : {}),
+      ...(f.revert ? { revert: f.revert } : {}),
+      ...(f.commit ? { commit: f.commit } : {}),
+      reason,
+    });
+    this.emit({
+      type: 'landing_failed',
+      taskId: task.id,
+      attempt,
+      kind: f.kind,
+      with: f.over,
+      ...(f.files ? { files: f.files } : {}),
+      ...(f.revert ? { revert: f.revert } : {}),
+    });
+    ctx.lane!.fresh = true;
+    return { landed: false, feedback };
+  }
+
+  private async runTask(task: Task, ctx: TaskContext): Promise<TaskStatus> {
+    const { config, store, journal } = this.opts;
     const gates = gatesForTask(config.gates, task.gates);
     const gateCommands = gates.map((g) => g.run);
     const wantsReview = task.review ?? config.policy.review;
 
-    store.setStatus(task.id, 'running');
-    const adrsBefore = readAdrs(cwd).length;
-    this.refreshBoard();
-    // Land the board BEFORE the builder starts.
-    //
-    // Found by the reviewer on the first run where it worked: the board is
-    // rewritten when a task starts, `git add --all` swept it into the task
-    // commit, and the reviewer — which reads the uncommitted diff — spent its
-    // only finding complaining about Kalfa bookkeeping instead of the code.
-    // Committing it up front leaves the builder and the reviewer looking at
-    // nothing but the task's own work.
-    this.commitBookkeeping(`kalfa: start ${task.id}`);
-    journal.event('task_start', { taskId: task.id, title: task.title });
+    let adrsBefore: number;
+    if (this.lanes) {
+      // Its own worktree, cut from the run branch tip, set up from scratch.
+      store.setStatus(task.id, 'running');
+      journal.event('task_start', { taskId: task.id, title: task.title, lane: true });
+      const started = await this.laneCut(task, ctx, 1);
+      if (started !== undefined) return started;
+      adrsBefore = ctx.lane?.adrsBefore ?? 0;
+    } else {
+      store.setStatus(task.id, 'running');
+      adrsBefore = readAdrs(ctx.dir).length;
+      this.refreshBoard();
+      // Land the board BEFORE the builder starts.
+      //
+      // Found by the reviewer on the first run where it worked: the board is
+      // rewritten when a task starts, `git add --all` swept it into the task
+      // commit, and the reviewer — which reads the uncommitted diff — spent its
+      // only finding complaining about Kalfa bookkeeping instead of the code.
+      // Committing it up front leaves the builder and the reviewer looking at
+      // nothing but the task's own work.
+      this.commitBookkeeping(`kalfa: start ${task.id}`);
+      journal.event('task_start', { taskId: task.id, title: task.title });
+    }
 
     let feedback: Feedback[] = [];
     // Every attempt's failure, not just the last, so a worker can recognise
     // when it is going round in circles.
     const prior: PriorAttempt[] = [];
-    this.lastFeedback = [];
-    this.lastReport = '';
-    this.lastGateResults = [];
-    this.lastArtifactsDir = undefined;
-    this.lastEvidence = [];
-    this.previousEvidence = [];
-    this.costStop = undefined;
 
     for (let attempt = 1; attempt <= config.policy.max_attempts; attempt += 1) {
       if (this.opts.signal?.aborted) break;
+      // A grant from the previous attempt is in the store by now.
+      this.lanes?.grants.delete(task.id);
+
+      // A landing that conflicted or was reverted: start again from the tip.
+      // Before the budget check, because it spends nothing and can take a
+      // while (setup), during which other lanes' grants change.
+      if (ctx.lane?.fresh && !ctx.costStop) {
+        const recut = await this.laneCut(task, ctx, attempt);
+        if (recut !== undefined) return recut;
+        adrsBefore = ctx.lane.adrsBefore;
+        if (this.opts.signal?.aborted) break;
+      }
 
       // Before every attempt, not only between tasks: one task's retries can
       // spend what was left of the whole run.
       const allowance = this.budget(task.id);
-      const stop = this.costStop ?? allowance.hit;
+      const stop = ctx.costStop ?? allowance.hit;
       if (stop) {
-        this.costStop = stop;
+        ctx.costStop = stop;
         break;
       }
+      const cwd = ctx.dir;
 
       const attemptStart = Date.now();
       const headBefore = git.headSha(cwd);
       const artifactsDir = this.artifactsDir(task.id, attempt);
       const evidence: string[] = [];
-      this.previousEvidence = this.lastEvidence;
-      this.lastArtifactsDir = artifactsDir;
-      this.lastEvidence = evidence;
+      ctx.previousEvidence = ctx.lastEvidence;
+      ctx.lastArtifactsDir = artifactsDir;
+      ctx.lastEvidence = evidence;
       if (attempt > 1 && feedback.length > 0) {
         prior.push({ attempt: attempt - 1, feedback: [...feedback] });
       }
@@ -1267,14 +1946,14 @@ export class Runner {
             .join('; ')
             .slice(0, 200),
           ...(causedBy ? { causedBy } : {}),
-          ...(this.previousEvidence.length > 0 ? { evidence: [...this.previousEvidence] } : {}),
+          ...(ctx.previousEvidence.length > 0 ? { evidence: [...ctx.previousEvidence] } : {}),
         };
         this.emit(retryEvent);
         journal.event('retry_decision', {
           taskId: task.id,
           attempt,
           causedBy,
-          evidence: this.previousEvidence,
+          evidence: ctx.previousEvidence,
           feedback: feedback.map((f) => ({ kind: f.kind, source: f.source, detail: f.detail })),
         });
       }
@@ -1302,9 +1981,10 @@ export class Runner {
       }
 
       this.phase(task.id, attempt, 'builder', this.builder.label);
-      const run = await this.invokeBuilder(task.id, attempt, prompt, evidence, allowance.remaining);
+      this.grant(task.id, 0, allowance.remaining);
+      const run = await this.invokeBuilder(ctx, task.id, attempt, prompt, evidence, allowance.remaining);
 
-      this.lastReport = run.text;
+      ctx.lastReport = run.text;
       this.noteCost(costQualityOf(run));
       const reportRef = this.opts.artifacts?.write(
         task.id,
@@ -1361,13 +2041,13 @@ export class Runner {
         record('agent_failed');
         // Stopped at its own --max-budget-usd: that is the ceiling, not a
         // code failure, and another attempt would only be stopped again.
-        if (run.budgetExceeded) this.costStop = this.exhausted(task.id, 0, allowance.binding);
-        feedback = this.lastFeedback = [
+        if (run.budgetExceeded) ctx.costStop = this.exhausted(task.id, 0, allowance.binding);
+        feedback = ctx.lastFeedback = [
           { kind: 'agent', source: this.builder.label, detail: run.error ?? 'worker failed' },
         ];
         this.recordDecision(task.id, attempt, {
           outcome: 'agent_failed',
-          next: attempt < config.policy.max_attempts && !this.costStop ? 'retry' : 'block',
+          next: attempt < config.policy.max_attempts && !ctx.costStop ? 'retry' : 'block',
           reason: run.error ?? 'worker failed',
           evidence,
         });
@@ -1397,7 +2077,7 @@ export class Runner {
       // exhausted its attempts and its perfectly good fix was stashed.
       if (git.treeHash(cwd) === git.headTreeHash(cwd)) {
         record('agent_failed');
-        feedback = this.lastFeedback = [
+        feedback = ctx.lastFeedback = [
           {
             kind: 'agent',
             source: this.builder.label,
@@ -1423,13 +2103,13 @@ export class Runner {
       // (a formatter, a snapshot update) and the diff the reviewer will be
       // shown is the one that matters for the finding it makes.
       this.phase(task.id, attempt, 'collecting_diff');
-      this.captureDiff(task.id, attempt, evidence);
+      this.captureDiff(ctx, task.id, attempt, evidence);
 
       const gateResults =
         gates.length > 0
-          ? await runGates(gates, cwd, this.opts.signal, this.gateObserver(task.id, attempt))
+          ? await runGates(gates, cwd, this.opts.signal, this.gateObserver(ctx, task.id, attempt))
           : [];
-      this.lastGateResults = gateResults;
+      ctx.lastGateResults = gateResults;
       for (const gate of gateResults) {
         if (gate.stdoutPath) evidence.push(gate.stdoutPath);
         if (gate.stderrPath) evidence.push(gate.stderrPath);
@@ -1454,7 +2134,7 @@ export class Runner {
       const failed = blockingFailures(gateResults, gates);
       if (failed.length > 0) {
         record('gate_failed', { gates: gateResults });
-        feedback = this.lastFeedback = failed.map((g) => ({
+        feedback = ctx.lastFeedback = failed.map((g) => ({
           kind: 'gate' as const,
           source: g.name,
           detail: g.output || `exited ${g.exitCode} with no output`,
@@ -1496,6 +2176,7 @@ export class Runner {
       const callout =
         touchedProtected.length > 0 ? protectedPathsCallout(touchedProtected) : undefined;
 
+      let passed: Partial<AttemptRecord>;
       if (wantsReview && this.reviewer) {
         // The builder's spend this attempt is real but not yet in the store.
         const reviewAllowance = this.budget(task.id, run.costUsd);
@@ -1509,11 +2190,13 @@ export class Runner {
             reason: `${reviewAllowance.hit.reason} before review — the work is unreviewed`,
             evidence,
           });
-          this.costStop = reviewAllowance.hit;
+          ctx.costStop = reviewAllowance.hit;
           break;
         }
         this.phase(task.id, attempt, 'review', this.reviewer.label);
+        this.grant(task.id, run.costUsd, reviewAllowance.remaining);
         const review = await this.invokeReview({
+          ctx,
           task,
           attempt,
           gateCommands,
@@ -1523,7 +2206,7 @@ export class Runner {
           ...(reviewAllowance.remaining !== undefined ? { maxBudgetUsd: reviewAllowance.remaining } : {}),
         });
         if (review.budgetExceeded) {
-          this.costStop = this.exhausted(task.id, run.costUsd + review.costUsd, reviewAllowance.binding);
+          ctx.costStop = this.exhausted(task.id, run.costUsd + review.costUsd, reviewAllowance.binding);
         }
         this.emit({
           type: 'review_done',
@@ -1569,7 +2252,7 @@ export class Runner {
             reason: `reviewer could not run: ${review.error}`,
             evidence,
           });
-          return this.blockTask(task, `reviewer could not run: ${review.error}`, adrsBefore);
+          return this.blockTask(task, `reviewer could not run: ${review.error}`, adrsBefore, ctx);
         }
 
         let blocking = review.blocking;
@@ -1595,12 +2278,14 @@ export class Runner {
             attempt,
             reason: secondAllowance.hit.reason,
           });
-          if (secondAllowance.hit.scope === 'run') this.costStop = secondAllowance.hit;
+          if (secondAllowance.hit.scope === 'run') ctx.costStop = secondAllowance.hit;
         }
         if (wantsSecond && !secondAllowance.hit) {
           this.emit({ type: 'second_opinion', taskId: task.id, attempt });
           this.phase(task.id, attempt, 'second_opinion', this.reviewer.label);
+          this.grant(task.id, run.costUsd + reviewCostUsd, secondAllowance.remaining);
           const second = await this.invokeReview({
+            ctx,
             task,
             attempt,
             gateCommands,
@@ -1612,7 +2297,7 @@ export class Runner {
           });
           this.noteCost(costQualityOf(second));
           if (second.budgetExceeded) {
-            this.costStop = this.exhausted(
+            ctx.costStop = this.exhausted(
               task.id,
               run.costUsd + reviewCostUsd + second.costUsd,
               secondAllowance.binding,
@@ -1658,7 +2343,7 @@ export class Runner {
             outcome: 'review_failed',
             ...(artifactsDir ? { artifactsDir } : {}),
           });
-          feedback = this.lastFeedback = [
+          feedback = ctx.lastFeedback = [
             {
               kind: 'review',
               source: this.reviewer.label,
@@ -1675,31 +2360,68 @@ export class Runner {
           continue;
         }
 
-        record('passed', {
+        passed = {
           gates: gateResults,
           reviewCostUsd,
           reviewFindings: review.findings.length,
-        });
+        };
       } else {
-        record('passed', { gates: gateResults });
+        passed = { gates: gateResults };
       }
 
+      if (ctx.lane) {
+        // Landing is part of the attempt: a conflict with work that landed
+        // meanwhile, or gates that fail on the combination, is a failed
+        // attempt like any other — fed back, and retried from the new tip.
+        const landing = await this.laneLand(task, attempt, ctx, adrsBefore, evidence, (outcome, extra) =>
+          record(outcome, { ...passed, ...extra }),
+        );
+        if (landing.landed) return 'done';
+        feedback = ctx.lastFeedback = landing.feedback;
+        continue;
+      }
+
+      record('passed', passed);
       this.recordDecision(task.id, attempt, { outcome: 'passed', next: 'commit', evidence });
-      return this.completeTask(task, attempt, adrsBefore);
+      return this.completeTask(task, attempt, adrsBefore, ctx);
+    }
+
+    // Interrupted, in a lane: left running, with its worktree, for a resume
+    // to discard and restart. Blocking it would park half a builder's work as
+    // if it had failed on its merits, and spend a replan on it.
+    if (ctx.lane && this.opts.signal?.aborted && !ctx.costStop) {
+      this.lanes?.grants.delete(task.id);
+      journal.event('task_interrupted', { taskId: task.id, worktree: ctx.lane.worktree });
+      return 'running';
     }
 
     return this.blockTask(
       task,
-      this.costStop
-        ? `${this.costStop.reason} — stopped after ${store.task(task.id).attempts.length} attempt(s), before the task passed`
+      ctx.costStop
+        ? `${ctx.costStop.reason} — stopped after ${store.task(task.id).attempts.length} attempt(s), before the task passed`
         : `no attempt passed verification in ${config.policy.max_attempts} attempts`,
       adrsBefore,
+      ctx,
     );
   }
 
-  private completeTask(task: Task, attempt: number, adrsBefore = 0): TaskStatus {
+  /** The commit message a passed task lands with. */
+  private commitMessage(task: Task, attempt: number): string {
+    return [
+      `${task.id}: ${task.title}`,
+      '',
+      task.details.trim().slice(0, 500),
+      '',
+      `kalfa-run: ${this.opts.runId}`,
+      `kalfa-attempts: ${attempt}`,
+    ]
+      .join('\n')
+      .trim();
+  }
+
+  private completeTask(task: Task, attempt: number, adrsBefore: number, ctx: TaskContext): TaskStatus {
     const { config, store, journal } = this.opts;
-    const cwd = this.workDir;
+    const cwd = ctx.dir;
     const adrsWritten = Math.max(0, readAdrs(cwd).length - adrsBefore);
     const artifactsDir = this.artifactsDir(task.id, attempt);
 
@@ -1718,18 +2440,7 @@ export class Runner {
 
     this.phase(task.id, attempt, 'commit');
 
-    const message = [
-      `${task.id}: ${task.title}`,
-      '',
-      task.details.trim().slice(0, 500),
-      '',
-      `kalfa-run: ${this.opts.runId}`,
-      `kalfa-attempts: ${attempt}`,
-    ]
-      .join('\n')
-      .trim();
-
-    const commit = git.commitAll(cwd, message);
+    const commit = git.commitAll(cwd, this.commitMessage(task, attempt));
     store.setStatus(task.id, 'done', { adrsWritten, ...(commit ? { commit } : {}) });
     this.refreshBoard();
     journal.event('task_done', { taskId: task.id, attempt, commit, artifactsDir });
@@ -1756,11 +2467,11 @@ export class Runner {
    * both recorded. Gate status is called out separately because "gates green,
    * review blocked" is the shape of a disputed finding.
    */
-  private blockedDetail(): string | undefined {
+  private blockedDetail(ctx: TaskContext): string | undefined {
     const parts: string[] = [];
 
-    if (this.lastGateResults.length > 0) {
-      const failed = this.lastGateResults.filter((g) => !g.ok && !g.skipped).map((g) => g.name);
+    if (ctx.lastGateResults.length > 0) {
+      const failed = ctx.lastGateResults.filter((g) => !g.ok && !g.skipped).map((g) => g.name);
       parts.push(
         failed.length === 0
           ? 'GATES: all passed on the final attempt.'
@@ -1768,43 +2479,66 @@ export class Runner {
       );
     }
 
-    for (const item of this.lastFeedback) {
+    for (const item of ctx.lastFeedback) {
       parts.push(`${item.kind.toUpperCase()} (${item.source}):\n${item.detail.slice(0, 1500)}`);
     }
 
     // Where the untruncated version of everything above lives. Each section of
     // this report is a summary of a file, and the operator adjudicating a
     // disputed blocker at 9am needs the file, not the summary.
-    if (this.lastArtifactsDir) {
+    if (ctx.lastArtifactsDir) {
       parts.push(
         [
-          `FULL EVIDENCE: ${this.lastArtifactsDir}/`,
+          `FULL EVIDENCE: ${ctx.lastArtifactsDir}/`,
           // This report is committed in the worktree; the evidence is not.
           ...(this.workDir !== this.opts.cwd ? [`  (paths are under ${this.opts.cwd})`] : []),
-          ...[...new Set(this.lastEvidence)].map((path) => `  ${path}`),
+          ...[...new Set(ctx.lastEvidence)].map((path) => `  ${path}`),
         ].join('\n'),
       );
     }
 
-    if (this.lastReport) {
+    if (ctx.lastReport) {
       parts.push(
-        `WORKER'S FINAL REPORT:\n${this.lastReport.slice(0, 1500)}\n\n` +
+        `WORKER'S FINAL REPORT:\n${ctx.lastReport.slice(0, 1500)}\n\n` +
           `If the worker is right and the blocker above is wrong, ` +
           // The recovery hint has to match reality. It once told a tired
           // operator the work was in the stash when the stash was empty,
           // sending them to look in the wrong place at the worst moment.
-          (this.lastStashRef
+          (ctx.lastStashRef
             ? `the work is in the stash below and only needs committing.`
-            : `check \`git log\` and \`git status\` for where the work ended up — ` +
-              `nothing was stashed for this task.`),
+            : ctx.lane?.parkedBranch
+              ? `the work is on the branch below and only needs bringing over.`
+              : `check \`git log\` and \`git status\` for where the work ended up — ` +
+                `nothing was stashed for this task.`),
       );
     }
 
     return parts.length > 0 ? parts.join('\n\n') : undefined;
   }
 
-  private blockTask(task: Task, reason: string, adrsBefore = 0): TaskStatus {
+  private blockTask(
+    task: Task,
+    reason: string,
+    adrsBefore: number,
+    ctx: TaskContext,
+  ): TaskStatus | Promise<TaskStatus> {
+    // In a lane the report and the board go to the run worktree, which other
+    // lanes are landing into: serialized like every other write there.
+    if (ctx.lane && this.lanes) {
+      const lanes = this.lanes;
+      return lanes.lock.run(async () => {
+        const status = this.blockTaskNow(task, reason, adrsBefore, ctx);
+        this.laneDiscard(task, ctx);
+        return status;
+      });
+    }
+    return this.blockTaskNow(task, reason, adrsBefore, ctx);
+  }
+
+  private blockTaskNow(task: Task, reason: string, adrsBefore: number, ctx: TaskContext): TaskStatus {
     const { config, store, journal } = this.opts;
+    // Where the report, the board and the bookkeeping commit go. The work
+    // itself is in ctx.dir — the same directory, except in a parallel lane.
     const cwd = this.workDir;
 
     const attempt = store.task(task.id).attempts.length;
@@ -1820,35 +2554,50 @@ export class Runner {
      * records totalling 180 lines arguing its way to a decision, and the board
      * reported that the run had produced none.
      */
-    const adrsWritten = Math.max(0, readAdrs(cwd).length - adrsBefore);
+    const adrsWritten = Math.max(0, readAdrs(ctx.dir).length - adrsBefore);
 
     let stashRef: string | undefined;
-    if (config.policy.stash_failed_work && !git.isClean(cwd)) {
+    let blockedBranch: string | undefined;
+    if (ctx.lane && this.lanes) {
+      // No shared tree to keep clean, and no shared stash stack to put it on:
+      // the work is committed onto a branch of its own, by name, where
+      // `git log` finds it.
+      this.phase(task.id, attempt, 'stash', 'committing the abandoned work to a branch');
+      blockedBranch = parkTaskWork(
+        ctx.lane,
+        this.lanes,
+        task.id,
+        `kalfa: abandoned work of blocked ${task.id}\n\n${reason}\n\nkalfa-run: ${this.opts.runId}`,
+      );
+      if (blockedBranch) ctx.lane.parkedBranch = blockedBranch;
+    } else if (config.policy.stash_failed_work && !git.isClean(cwd)) {
       this.phase(task.id, attempt, 'stash');
       stashRef = git.stashAll(cwd, `kalfa ${this.opts.runId} blocked ${task.id}`);
     }
     this.phase(task.id, attempt, 'blocked', reason);
-    this.lastStashRef = stashRef;
+    ctx.lastStashRef = stashRef;
 
     store.setStatus(task.id, 'blocked', {
       reason,
       ...(adrsWritten > 0 ? { adrsWritten } : {}),
       ...(stashRef ? { stashRef } : {}),
+      ...(blockedBranch ? { blockedBranch } : {}),
     });
     // After the stash, never before: `git stash push -u` would sweep the
     // board away with the abandoned work, losing the record of the failure.
-    this.refreshBoard();
+    this.refreshBoard(true);
     journal.event('task_blocked', {
       taskId: task.id,
       attempt,
       reason,
       adrsWritten,
       stashRef,
-      artifactsDir: this.lastArtifactsDir,
-      evidence: [...new Set(this.lastEvidence)],
+      ...(blockedBranch ? { blockedBranch } : {}),
+      artifactsDir: ctx.lastArtifactsDir,
+      evidence: [...new Set(ctx.lastEvidence)],
     });
     const detail = [
-      this.blockedDetail(),
+      this.blockedDetail(ctx),
       // The records are the worker's own account of why it did what it did,
       // and on a blocked task they are inside the stash rather than the tree.
       // A report that points at the stash without saying they are in it sends
@@ -1857,7 +2606,18 @@ export class Runner {
         ? `DECISIONS RECORDED: ${adrsWritten} — the worker's own account of its choices.\n` +
           (stashRef
             ? `  In the stash below, under docs/adr/. They are not in your tree.`
-            : `  See docs/adr/.`)
+            : blockedBranch
+              ? `  On the branch below, under docs/adr/. They are not on the run branch.`
+              : `  See docs/adr/.`)
+        : undefined,
+      blockedBranch
+        ? [
+            `ABANDONED WORK: committed to branch ${blockedBranch}`,
+            `  git log -p ${this.lanes?.runBranch ?? 'HEAD'}..${blockedBranch}`,
+            `                          see it`,
+            `  git cherry-pick ${this.lanes?.runBranch ?? 'HEAD'}..${blockedBranch}`,
+            `                          bring it onto the branch you are on`,
+          ].join('\n')
         : undefined,
       stashRef
         ? [
@@ -1874,7 +2634,7 @@ export class Runner {
       .filter(Boolean)
       .join('\n\n');
     journal.recordBlocked(task.id, task.title, reason, detail || undefined, cwd);
-    this.lastBlockDetail = detail || undefined;
+    ctx.blockDetail = detail || undefined;
     // BLOCKED.md is written after the stash on purpose: the report must survive
     // even though the work it describes was parked.
     this.commitBookkeeping(`kalfa: blocked ${task.id}`);
@@ -1883,7 +2643,7 @@ export class Runner {
       taskId: task.id,
       status: 'blocked',
       reason,
-      ...(this.lastArtifactsDir ? { artifactsDir: this.lastArtifactsDir } : {}),
+      ...(ctx.lastArtifactsDir ? { artifactsDir: ctx.lastArtifactsDir } : {}),
     });
     return 'blocked';
   }

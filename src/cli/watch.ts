@@ -243,6 +243,12 @@ class TransitionPrinter {
     const done = Object.values(record.tasks).filter((t) => t.status === 'done').length;
     const total = Object.keys(record.tasks).length;
     this.write(`watching run ${this.runId}${record.branch ? ` on ${record.branch}` : ''}\n`);
+    // More than one at once, with parallel lanes: say which, so the lines
+    // that follow — each tagged with its task — have somewhere to belong.
+    const running = Object.values(record.tasks).filter((t) => t.status === 'running').map((t) => t.id);
+    if (record.parallel && record.parallel > 1) {
+      this.write(`up to ${record.parallel} tasks at once${running.length > 0 ? ` — running now: ${running.join(', ')}` : ''}\n`);
+    }
     if (this.caughtUp.length > 0) {
       this.write(`${this.caughtUp.length} events so far, ${done}/${total || '?'} tasks done\n`);
       // The tail of the backlog, so an operator attaching mid-run sees where
@@ -330,6 +336,27 @@ export function describe(event: JournalEvent): string | undefined {
       } change(s)`;
     case 'replan_failed':
       return `${where} replanning failed — dependents will be skipped`;
+    // Parallel lanes. Every one names its task, so interleaved lines stay legible.
+    case 'task_worktree':
+      return `${where} worktree ${field('worktree') ?? ''}`;
+    case 'task_landed': {
+      const over = (event['over'] as string[] | undefined) ?? [];
+      return `${where} LANDED${event['commit'] ? ` ${String(event['commit']).slice(0, 8)}` : ''}${
+        over.length > 0 ? ` on top of ${over.join(', ')}${event['gatesRerun'] ? ' (gates re-run)' : ''}` : ''
+      }`;
+    }
+    case 'landing_conflict':
+      return `${where} landing CONFLICT with ${((event['with'] as string[] | undefined) ?? []).join(', ') || 'landed work'} — retrying from the tip`;
+    case 'landing_reverted':
+      return `${where} landing REVERTED — gates failed on top of ${((event['with'] as string[] | undefined) ?? []).join(', ')}`;
+    case 'task_interrupted':
+      return `${where} interrupted — left for a resume`;
+    case 'task_restarted':
+      return `${where} restarted from the run tip — it was interrupted mid-task${
+        field('parkedBranch') ? `; its work is on ${field('parkedBranch')}` : ''
+      }`;
+    case 'lane_failed':
+      return `${where} KALFA ERROR — ${field('error') ?? ''}`;
     case 'run_end':
       return 'run finished';
     default:

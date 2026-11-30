@@ -26,21 +26,36 @@ const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 const usd = (n: number): string => `$${n.toFixed(4)}`;
 
 export function createRenderer(opts: RenderOptions): (event: RunnerEvent) => void {
-  const write = opts.write ?? ((text: string): void => void process.stdout.write(text));
+  const out = opts.write ?? ((text: string): void => void process.stdout.write(text));
 
   if (opts.jsonl) {
     return (event: RunnerEvent): void => {
       // Raw subprocess output is a firehose and is already on disk under the
       // attempt directory; it is only in the stream at all for --verbose.
       if (event.type === 'output' && !opts.verbose) return;
-      write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+      out(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
     };
   }
 
+  // With parallel lanes, lines from several tasks interleave, and an indented
+  // "  gate  test  FAIL" no longer belongs to the task printed above it. So
+  // every line a task event produces is tagged with the task. One at a time,
+  // the output is exactly what it always was.
+  let lanes = false;
+  let tag: string | undefined;
+  const write = (text: string): void => {
+    if (!lanes || !tag) return out(text);
+    const prefix = `[${tag}] `;
+    out(text.replace(/^(?=.)/gm, prefix));
+  };
+
   return (event: RunnerEvent): void => {
+    tag = 'taskId' in event && typeof event.taskId === 'string' ? event.taskId : undefined;
     switch (event.type) {
       case 'run_start':
+        lanes = (event.parallel ?? 1) > 1;
         write(`${event.total} tasks${event.branch ? ` on branch ${event.branch}` : ''}\n`);
+        if (lanes) write(`up to ${event.parallel} at once, each in its own worktree — lines are tagged [task]\n`);
         if (event.workDir) write(`working in ${event.workDir}\n`);
         if (event.runDir) write(`artifacts in ${event.runDir}/\n`);
         write('\n');
@@ -190,6 +205,33 @@ export function createRenderer(opts: RenderOptions): (event: RunnerEvent) => voi
       case 'replan_failed':
         write(`  replanning after ${event.after} failed — dependents will be skipped\n`);
         write(`     ${event.error.split('\n')[0]}\n\n`);
+        break;
+
+      case 'landed':
+        write(
+          `  landed   ${event.commit.slice(0, 8)}` +
+            (event.over.length > 0
+              ? ` — rebased onto ${event.over.join(', ')}${event.gatesRerun ? ', gates re-run on the result' : ''}`
+              : ' — fast-forward') +
+            '\n',
+        );
+        break;
+
+      case 'landing_failed':
+        write(
+          event.kind === 'conflict'
+            ? `  ! conflicts with ${event.with.join(', ') || 'work that landed'}` +
+                `${event.files && event.files.length > 0 ? ` in ${event.files.join(', ')}` : ''} — retrying from the new tip\n`
+            : `  ! gates failed on top of ${event.with.join(', ') || 'work that landed'} — reverted` +
+                `${event.revert ? ` (${event.revert.slice(0, 8)})` : ''}, retrying from the new tip\n`,
+        );
+        break;
+
+      case 'task_restarted':
+        write(
+          `${event.taskId} was interrupted mid-task — its worktree is discarded and it restarts from the run tip` +
+            `${event.parkedBranch ? `\n  its unfinished work is on ${event.parkedBranch}` : ''}\n`,
+        );
         break;
 
       case 'run_end':

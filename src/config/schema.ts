@@ -202,6 +202,17 @@ export const PolicySchema = z
      * irreversible actions" stops being only a request. Set [] to disable.
      */
     deny_commands: z.array(z.string()).default(DEFAULT_DENY_COMMANDS),
+    /**
+     * How many independent tasks may run at once. 1 — the default — runs the
+     * plan one task at a time, exactly as before.
+     *
+     * Above 1, every running task gets its own git worktree, cut from the run
+     * branch when it starts, with `isolation.setup` run in it; a passed task is
+     * rebased onto the run branch and lands as one commit, one landing at a
+     * time. Needs `isolation.mode: worktree` and `commit_per_task: true`. See
+     * "Running tasks in parallel" in the README for conflicts, reverts and cost.
+     */
+    parallel: z.number().int().min(1).default(1),
   })
   .strict();
 
@@ -434,6 +445,25 @@ export const ConfigSchema = z
         message:
           'policy.use_current_branch needs isolation.mode: none — a worktree runs on its own branch ' +
           'and cannot share the one your checkout is on',
+      });
+    }
+    // Parallel tasks each need a worktree of their own and land as commits.
+    // Neither exists in place, and finding that out at task 2 of a night is
+    // worse than finding it out here.
+    if (config.policy.parallel > 1 && config.isolation.mode !== 'worktree') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          `policy.parallel: ${config.policy.parallel} needs isolation.mode: worktree — every running task gets ` +
+          'a worktree of its own, and in place there is only your checkout. Set parallel: 1 or mode: worktree',
+      });
+    }
+    if (config.policy.parallel > 1 && !config.policy.commit_per_task) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          `policy.parallel: ${config.policy.parallel} needs policy.commit_per_task: true — a parallel task ` +
+          'reaches the run branch as its own commit, rebased onto the others',
       });
     }
     // A redaction pattern that does not compile silently protects nothing, and

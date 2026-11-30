@@ -52,6 +52,20 @@ plan.json  ──►  for each task, in dependency order:
                   ask the planner to revise what is left, KEEP GOING
 ```
 
+With `policy.parallel: N` the same loop runs in up to N **lanes** at once —
+one per task whose dependencies have landed — each in a worktree of its own,
+and the commit at the end becomes a landing, one lane at a time:
+
+```
+run branch ─●───────────●─────────────●──────────►   only ever moves forward
+             \ lane T1   ↑ landed      ↑ T2 rebased onto T1, gates re-run
+              \──────────┘             │   red? revert it, retry T2 from here
+               \ lane T2 ──────────────┘
+                \ lane T3 ── blocked → work committed to <branch>--T3-blocked
+```
+
+See [Running tasks in parallel](#running-tasks-in-parallel).
+
 Every branch of that loop ends in "keep going". Kalfa stops the whole run only
 for a cost ceiling, repeated blocks, or Ctrl-C.
 
@@ -924,6 +938,8 @@ policy:
                               # [] turns it off
   replan: true                # revise the remaining plan when a task blocks
   max_replans: 2              # planner consultations per run, failed ones included
+  parallel: 1                 # independent tasks at once; 2–3 is a good start.
+                              # >1 needs isolation.mode: worktree and commit_per_task
 
 agents:
   # builder: ... reviewer: ...
@@ -1002,6 +1018,121 @@ Setup runs again on resume only if the worktree had to be recreated, or the
 last setup never finished. Its output is kept under
 `.kalfa/runs/<run-id>/setup/`.
 
+## Running tasks in parallel
+
+By default a run takes one task at a time and its wall-clock is the sum of the
+plan. `policy.parallel: N` runs up to N tasks at once. `kalfa validate` and
+`kalfa run --dry-run` print the plan in **waves** — wave 1 has no dependencies,
+wave 2 depends only on wave 1, and so on — which is how much parallelism your
+dependency graph actually allows. The real schedule is greedy: a task starts the
+moment its last dependency has landed and a lane is free, in topological order.
+
+**Each running task gets its own worktree**, on a scratch branch
+`<run-branch>--<task>` cut from the run branch's tip at the moment it starts,
+under `<run-id>.tasks/` beside the run's worktree — never inside it, and never
+inside your checkout. Builder, gates, reviewer, the diff the reviewer is shown
+and the ADR index refresh all happen there. (`--` rather than `/`: git cannot
+have a branch `kalfa/<run-id>` and a branch `kalfa/<run-id>/T1` at once.)
+
+**`isolation.setup` runs in every task's worktree**, every time one is cut.
+Copying or linking `node_modules` from the run worktree would share mutable
+state between tasks running at once, so it is not done: with `npm ci` as setup
+and `parallel: 3`, expect three installs at the start and one more for every
+retry that follows a failed landing. Its output is under the attempt's
+`setup/` artifact directory.
+
+### Landing
+
+A task that passes its gates and review is **landed**, one landing at a time:
+
+1. Kalfa's own files (TASKS.md, BLOCKED.md, the ADR index) are taken out of the
+   task's work — they are written only on the run branch — and the task is
+   committed in its worktree: one commit, the same message as always.
+2. That commit is **rebased onto the run branch's current tip**. If it does not
+   apply cleanly, the rebase is aborted and the attempt fails with *"your change
+   conflicts with T1, T4 that landed while you worked; here is the conflict"*,
+   the conflicting files and the markers. The task is retried in a **fresh
+   worktree cut from the new tip**; it counts toward `max_attempts`.
+3. The run branch is **fast-forwarded** to the rebased commit. History stays
+   linear, one commit per task, no merge commits.
+4. If any other task landed since this one's worktree was cut, its **required
+   gates run again in the run worktree** — each change passed on its own, the
+   combination never ran. If they fail, the landing is undone with
+   **`git revert`** (never a reset: the run branch is only ever added to), and
+   the attempt fails with the gate output and the names of the tasks it landed
+   on top of. Retried from the new tip, like a conflict. A task that landed with
+   nothing new under it — a plain fast-forward — skips this; its gates already
+   ran on exactly that tree.
+
+Kalfa's bookkeeping commits on the run branch do not count as "something
+landed": only task commits and reverts do.
+
+**Decision records cannot collide.** Two lanes cut from the same tip are both
+told "your next ADR is 0007". At landing, a lane's new records are checked
+against the run branch; if any number is taken, all of them are renumbered from
+the next free one — filename, heading, and the lane's own references to the old
+number — before the rebase, so `0007-x.md` written by two tasks is neither an
+add/add conflict nor two records with one number. The journal records each
+renumbering (`adr_renumbered`).
+
+### Blocks, replans and the consecutive-block stop
+
+- **A blocked task's work goes to a branch, not the stash.** There is no shared
+  tree to keep clean, so the abandoned work is committed onto
+  `<run-branch>--<task>-blocked`, and BLOCKED.md and TASKS.md say so, with the
+  `git log -p` and `git cherry-pick` to read and recover it. One at a time
+  (`parallel: 1`) still stashes, as before.
+- **Replanning sees a still world.** Completions are handled one at a time;
+  nothing new starts and nothing lands while the planner works. Tasks already
+  running are shown to it as *running now*: it may not change them, but unlike
+  blocked ones it **may** make a remaining task depend on them — they may yet
+  land. Their lanes carry on untouched.
+- **`abort_after_consecutive_blocks` counts in completion order.** A task that
+  lands resets the count; a block adds one, whichever lane it came from. When it
+  trips, nothing new is started and the tasks already running are allowed to
+  finish — they have been paid for.
+- **Dependents of a blocked task are skipped** after the replan has had its say,
+  exactly as one at a time.
+
+### Cost
+
+The run ceiling is shared. Each invocation's `--max-budget-usd` is its **share
+of what is left**: Kalfa keeps a ledger of what it has granted to invocations in
+flight (plus what their attempt has spent and not yet recorded), subtracts that,
+and splits the rest evenly between the asking task and every running task that
+has not asked yet. So N tasks cannot each spend the whole remainder, and the
+grants never add up to more than is left.
+
+Worst-case overshoot is therefore what each concurrent invocation can overrun
+its own budget by — claude checks `--max-budget-usd` between turns, codex is
+priced when a turn completes — so at most about **N model turns** past the
+ceiling, against one turn one at a time. An invocation that runs out of its
+*share* blocks that task (the run carries on, and what it did not spend goes
+back to the others); only the real run ceiling stops the run.
+
+`max_task_cost_usd` is per task and unaffected.
+
+### Watching it
+
+`kalfa status` counts and lists every running task with its worktree;
+`status --watch` and the terminal tag each line with its task (`[T2]   gate
+test pass`) once more than one can be in flight, and print landings, conflicts
+and reverts as they happen. TASKS.md is rewritten at every landing, block and
+skip rather than at every status change, because the run worktree must stay
+still while a landing's gates run there; `kalfa status` is the live view.
+
+### Ctrl-C and resume
+
+Ctrl-C kills every running agent and leaves the tasks that were in flight
+**running**, with their worktrees on disk — not blocked, not parked, not
+replanned. `kalfa run --run-id <id>` then **restarts them from the run tip**:
+any work in an interrupted worktree is committed to
+`<run-branch>--<task>-interrupted` (nothing is thrown away silently), the
+worktree and its branch are removed, and the journal says so (`task_restarted`).
+Continuing from a half-finished builder's tree, cut from a tip that has since
+moved, would be cheaper and less honest. This happens on resume whatever
+`parallel` is now.
+
 ## Known limitations
 
 - **Codex cost is an estimate.** `codex exec` reports tokens, not dollars, so
@@ -1021,10 +1152,19 @@ last setup never finished. Its output is kept under
   share the builder's blind spots. Prefer a different vendor when you have one.
   Its read-only Bash allowlist is prefix-matched (`git diff:*` also admits
   `git diff --output=<file>`); the write tools themselves are removed outright.
-- **Tasks run one at a time.** Independent tasks could run in parallel; they
-  don't yet. Wall-clock is the sum of the plan. Worktrees would make it
-  possible, but there is still one run lock and one `state.json` per
-  repository, so two runs cannot share a checkout either.
+- **Parallel tasks pay for their isolation.** With `policy.parallel` above 1,
+  every task worktree runs `isolation.setup` (an install per task, and per
+  retry after a failed landing), and two tasks that touch the same lines will
+  conflict — the later one is retried from the new tip and spends an attempt
+  doing it. Plans with honest dependencies get the most out of it; a plan that
+  is one long chain gets nothing. The ceiling's worst-case overshoot grows to
+  about one model turn per lane. Within one run only: there is still one run
+  lock and one `state.json` per repository, so two *runs* cannot share a
+  checkout.
+- **A landing's re-run gates are the task's own.** After a rebase over other
+  work, the required gates of the landing task run on the combined tree. A
+  breakage only another task's gates would catch is caught when that task
+  lands next — or not at all, if it already has.
 - **A worktree is a separate directory, not a sandbox.** The builder runs with
   `bypassPermissions` and a shell; nothing stops it from `cd`-ing into your
   checkout. Isolation keeps Kalfa's own operations — and the agent's default
