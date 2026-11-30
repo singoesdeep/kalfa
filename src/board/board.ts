@@ -362,7 +362,10 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     }
   }
 
-  const resumable = counts.pending > 0 || counts.blocked > 0 || counts.skipped > 0;
+  // `running` on a finished run is a task interrupted in a parallel lane; a
+  // resume restarts it. Mid-run it is simply running, and not outstanding.
+  const resumable =
+    counts.pending > 0 || counts.blocked > 0 || counts.skipped > 0 || (Boolean(run.finishedAt) && counts.running > 0);
   lines.push(
     // A heading directly after a table row is not a heading in strict
     // Markdown; it renders as another row of the table.

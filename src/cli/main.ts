@@ -387,7 +387,9 @@ program
       `${counts.done}/${shown.length} done` +
         (counts.blocked > 0 ? `, ${counts.blocked} blocked` : '') +
         (counts.skipped > 0 ? `, ${counts.skipped} skipped` : '') +
-        (counts.running > 0 && !run.finishedAt ? `, ${counts.running} running` : '') +
+        (counts.running > 0
+          ? `, ${counts.running} ${run.finishedAt ? 'interrupted (a resume restarts them)' : 'running'}`
+          : '') +
         `  ·  ${costLabel(cost, run, usd)}\n`,
     );
     const caveat = costCaveat(run);
@@ -409,7 +411,8 @@ program
     if (!run.finishedAt) {
       process.stdout.write(`follow it with: kalfa status --watch\n`);
     }
-    if (counts.blocked + counts.skipped + counts.pending > 0) {
+    const interrupted = run.finishedAt ? counts.running : 0;
+    if (counts.blocked + counts.skipped + counts.pending + interrupted > 0) {
       process.stdout.write(`\nresume with: kalfa run --run-id ${run.runId}\n`);
       process.stdout.write(
         `details in TASKS.md and BLOCKED.md${run.worktree ? ' in the worktree' : ''}\n`,
@@ -965,7 +968,9 @@ program
     }
     const { counts } = summary;
 
-    const needsYou = counts.blocked > 0 || counts.skipped > 0;
+    // `running` after the run has ended means interrupted in a parallel lane:
+    // unfinished, and restarted by a resume — not a clean finish.
+    const needsYou = counts.blocked > 0 || counts.skipped > 0 || counts.running > 0;
 
     // In --jsonl mode stdout belongs to the consumer; the human summary goes
     // to stderr rather than corrupting the stream with prose.
@@ -975,6 +980,7 @@ program
 
     out(
       `\n${counts.done} done, ${counts.blocked} blocked, ${counts.skipped} skipped` +
+        (counts.running > 0 ? `, ${counts.running} interrupted (a resume restarts them)` : '') +
         `  ·  ${costLabel(summary.costUsd, store.run, usd)}` +
         `  ·  ${seconds(Date.now() - startedAt)}\n`,
     );

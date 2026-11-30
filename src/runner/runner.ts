@@ -1048,6 +1048,16 @@ export class Runner {
       // granted is split between this task and the lanes still to ask.
       if (this.lanes) {
         const share = runShare(this.lanes, taskId, left);
+        // Everything left is promised to invocations in other lanes. Starting
+        // an agent with a budget of nothing would only stop it at once.
+        if (share <= EPSILON) {
+          return {
+            hit: {
+              scope: 'task',
+              reason: `no share of the run budget left — what remains under the $${runCap.toFixed(2)} ceiling is held by tasks running in parallel`,
+            },
+          };
+        }
         if (share < left) {
           remaining = share;
           binding = 'share';
@@ -1710,15 +1720,24 @@ export class Runner {
             results: results.map((g) => ({ name: g.name, ok: g.ok, exitCode: g.exitCode, command: g.command })),
           });
           const failed = blockingFailures(results, required);
-          if (failed.length > 0) {
+          // Ctrl-C while those gates ran: the combination was never verified.
+          // Reverted all the same — an unverified landing does not stay on the
+          // run branch — but said for what it is, and the task is left for a
+          // resume to restart rather than charged with a failure.
+          const interrupted = Boolean(this.opts.signal?.aborted);
+          if (failed.length > 0 || interrupted) {
             const revert = git.revertCommit(
               this.workDir,
               commit,
               [
-                `kalfa: revert ${task.id} — its gates failed on the run branch after it landed`,
+                interrupted
+                  ? `kalfa: revert ${task.id} — interrupted before its gates finished on the run branch`
+                  : `kalfa: revert ${task.id} — its gates failed on the run branch after it landed`,
                 '',
                 `${task.id} passed on its own and landed on top of ${over.join(', ')}.`,
-                `On the combination, ${failed.map((g) => g.name).join(', ')} failed. It will be retried from here.`,
+                interrupted
+                  ? `The run was stopped while its gates re-ran on the combination. It restarts on resume.`
+                  : `On the combination, ${failed.map((g) => g.name).join(', ')} failed. It will be retried from here.`,
                 '',
                 `kalfa-run: ${this.opts.runId}`,
               ].join('\n'),
@@ -1731,6 +1750,7 @@ export class Runner {
               failed,
               revert,
               commit,
+              interrupted,
             });
           }
         }
@@ -1778,10 +1798,25 @@ export class Runner {
       failed?: GateResult[];
       revert?: string;
       commit?: string;
+      /** The run was stopped while the gates re-ran: not the task's failure. */
+      interrupted?: boolean;
     },
   ): { landed: false; feedback: Feedback[] } {
     const { config, journal } = this.opts;
     const others = f.over.length > 0 ? f.over.join(', ') : 'other work';
+    if (f.interrupted) {
+      record('gate_failed', { landing: 'reverted', ...(f.gates ? { gates: f.gates } : {}) });
+      journal.event('landing_reverted', {
+        taskId: task.id,
+        attempt,
+        with: f.over,
+        ...(f.revert ? { revert: f.revert } : {}),
+        ...(f.commit ? { commit: f.commit } : {}),
+        reason: 'interrupted before its gates finished on the combined tree',
+      });
+      ctx.lane!.fresh = true;
+      return { landed: false, feedback: [] };
+    }
     const again =
       `Your worktree has been reset to the new tip of the run branch, which includes ` +
       `their work. Redo this task on top of it.`;

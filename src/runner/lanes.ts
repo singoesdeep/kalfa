@@ -301,14 +301,15 @@ export function renumberAdrs(laneDir: string, runDir: string): Array<{ from: str
     const to = pad(next++);
     return { name, from: num!, to, slug: slug!, content: readFileSync(join(dir, name), 'utf8') };
   });
+  // One pass over every four-digit number, through a map: replacing number by
+  // number would chain (0001 -> 0002, then that 0002 -> 0003).
+  const map = new Map(plan.map((p) => [p.from, p.to]));
   // A two-step rename: 0007 -> 0009 while 0008 -> 0010 must not overwrite.
   for (const entry of plan) unlinkSync(join(dir, entry.name));
   for (const entry of plan) {
-    let content = entry.content;
     // Only the lane's own new records are rewritten, and only their numbers
     // in the padded form a record is referred to by.
-    for (const other of plan) content = content.replace(new RegExp(`\\b${other.from}\\b`, 'g'), `\u0000${other.to}`);
-    content = content.replace(/\u0000/g, '');
+    const content = entry.content.replace(/\b\d{4}\b/g, (n) => map.get(n) ?? n);
     writeFileSync(join(dir, `${entry.to}-${entry.slug}.md`), content, 'utf8');
   }
   return plan.map((p) => ({ from: `${p.from}-${p.slug}.md`, to: `${p.to}-${p.slug}.md` }));

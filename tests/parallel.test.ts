@@ -15,6 +15,9 @@ import { Journal } from '../src/journal/journal.js';
 import { readAdrs } from '../src/adr/adr.js';
 import { createRenderer } from '../src/cli/render.js';
 import { renderBoardPlain } from '../src/board/board.js';
+import { WATCH_EXIT, watchRun } from '../src/cli/watch.js';
+import { runDoctor } from '../src/doctor/doctor.js';
+import type { RunRecord } from '../src/types.js';
 import type { AgentInvoker } from '../src/agents/provider.js';
 import type { AgentRun } from '../src/types.js';
 
@@ -543,6 +546,92 @@ describe('parallel: blocked work and bookkeeping', () => {
   });
 });
 
+describe('parallel: ADR renumbering with several records in one lane', () => {
+  it('renumbers every record a lane wrote, and its cross-references, without chaining', async () => {
+    const t2Started = signal();
+    const record = (cwd: string, file: string, body: string): void => {
+      mkdirSync(join(cwd, 'docs', 'adr'), { recursive: true });
+      writeFileSync(join(cwd, 'docs', 'adr', file), body, 'utf8');
+    };
+    const { ws, runner, doneSignal } = setup({
+      tasks: [
+        { id: 'T1', title: 'one' },
+        { id: 'T2', title: 'two' },
+      ],
+      builder: builder({
+        T1: async (call) => {
+          await t2Started.fired;
+          record(call.cwd, '0001-a.md', '# 0001. A\n\n- **Status:** accepted\n- **Task:** T1\n');
+          return write('t1.txt')(call, { cwd: call.cwd });
+        },
+        T2: async (call) => {
+          t2Started.fire();
+          await t1Done;
+          // Told 0001 for its first decision and 0002 for its second.
+          record(call.cwd, '0001-b.md', '# 0001. B\n\n- **Status:** accepted\n- **Task:** T2\n\nsee 0002\n');
+          record(call.cwd, '0002-c.md', '# 0002. C\n\n- **Status:** accepted\n- **Task:** T2\n\nrefines 0001\n');
+          return write('t2.txt')(call, { cwd: call.cwd });
+        },
+      }),
+    });
+    const t1Done = doneSignal('T1');
+    expect((await runner.run()).counts.done).toBe(2);
+
+    const adr = (file: string): string => readFileSync(join(ws.workDir, 'docs', 'adr', file), 'utf8');
+    expect(readAdrs(ws.workDir).map((a) => a.file)).toEqual(['0001-a.md', '0002-b.md', '0003-c.md']);
+    expect(adr('0001-a.md')).toMatch(/^# 0001\. A/);
+    expect(adr('0002-b.md')).toMatch(/^# 0002\. B/);
+    expect(adr('0002-b.md')).toContain('see 0003');
+    expect(adr('0003-c.md')).toMatch(/^# 0003\. C/);
+    expect(adr('0003-c.md')).toContain('refines 0002');
+  });
+});
+
+describe('parallel: the board and doctor', () => {
+  it('lists every running task with its worktree', () => {
+    const plan = PlanSchema.parse({
+      version: 1,
+      goal: 'g',
+      tasks: [
+        { id: 'T1', title: 'a' },
+        { id: 'T2', title: 'b' },
+        { id: 'T3', title: 'c' },
+      ],
+    });
+    const task = (id: string, status: 'running' | 'pending', worktree?: string) => ({
+      id,
+      status,
+      attempts: [],
+      costUsd: 0,
+      durationMs: 0,
+      ...(worktree ? { worktree } : {}),
+    });
+    const run: RunRecord = {
+      schemaVersion: 2,
+      runId: 'r',
+      startedAt: 'now',
+      planPath: 'p',
+      parallel: 2,
+      tasks: { T1: task('T1', 'running', '/wt/r.tasks/T1-1'), T2: task('T2', 'running', '/wt/r.tasks/T2-1'), T3: task('T3', 'pending') },
+    };
+    const text = renderBoardPlain(plan, run);
+    expect(text).toContain('running now: 2');
+    expect(text).toContain('T1  /wt/r.tasks/T1-1');
+    expect(text).toContain('T2  /wt/r.tasks/T2-1');
+  });
+
+  it('doctor fails a config with parallel > 1 and isolation.mode: none', async () => {
+    writeFileSync(
+      join(repo, 'kalfa.yaml'),
+      'agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n  parallel: 2\nisolation:\n  mode: none\n',
+      'utf8',
+    );
+    const report = await runDoctor({ cwd: repo, probe: async () => ({ found: false }) });
+    expect(report.ok).toBe(false);
+    expect(JSON.stringify(report.checks)).toContain('needs isolation.mode: worktree');
+  });
+});
+
 describe('parallel: cost', () => {
   it('splits what is left of the run budget between the tasks running at once', async () => {
     const meet = barrier(2);
@@ -737,6 +826,19 @@ describe('parallel: abort and resume', () => {
     // Not blocked, not parked, not replanned: interrupted.
     expect(first.store.task('T1').blockedBranch).toBeUndefined();
     expect(first.journal.read().filter((e) => e.type === 'task_interrupted')).toHaveLength(2);
+    // And nothing reports that as a clean finish.
+    expect(stopped.counts.running).toBe(2);
+    expect(readFileSync(join(first.ws.workDir, 'TASKS.md'), 'utf8')).toContain('kalfa run --run-id run1');
+    let watched = '';
+    const code = await watchRun({
+      cwd: repo,
+      json: false,
+      tty: false,
+      write: (t) => (watched += t),
+      sleep: async () => undefined,
+    });
+    expect(code).toBe(WATCH_EXIT.needsYou);
+    expect(watched).toContain('2 task(s) were interrupted');
 
     const calls: Call[] = [];
     const second = setup({

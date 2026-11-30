@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * Git is Kalfa's undo button. Every guarantee the runner makes — "a failed
@@ -330,6 +332,15 @@ export function showHead(cwd: string, path: string): string {
   return git(['show', `HEAD:${path.replace(/\\/g, '/')}`], cwd);
 }
 
+/**
+ * No hooks for Kalfa's own landing operations, for the reason `commitAll`
+ * passes --no-verify: hooks are the user's gates, Kalfa runs its own, and a
+ * hook that prompts would hang an unattended run. A rebase and a fast-forward
+ * have hooks --no-verify does not reach (post-rewrite, post-merge,
+ * post-checkout), so they are pointed at a directory that does not exist.
+ */
+const NO_HOOKS = ['-c', `core.hooksPath=${join(tmpdir(), 'kalfa-no-hooks', String(process.pid))}`];
+
 export type RebaseResult =
   | { ok: true }
   | { ok: false; files: string[]; conflict: string };
@@ -341,7 +352,7 @@ export type RebaseResult =
  */
 export function rebaseOnto(cwd: string, onto: string): RebaseResult {
   try {
-    git(['-c', 'core.editor=true', 'rebase', onto], cwd);
+    git([...NO_HOOKS, '-c', 'core.editor=true', 'rebase', '--no-verify', onto], cwd);
     return { ok: true };
   } catch (err) {
     let files: string[] = [];
@@ -363,12 +374,12 @@ export function rebaseOnto(cwd: string, onto: string): RebaseResult {
 
 /** Move the checked-out branch forward to `rev`; refuses anything but a fast-forward. */
 export function mergeFastForward(cwd: string, rev: string): void {
-  git(['merge', '--ff-only', '-q', rev], cwd);
+  git([...NO_HOOKS, 'merge', '--ff-only', '-q', rev], cwd);
 }
 
 /** Undo `sha` with a new commit. History keeps both. */
 export function revertCommit(cwd: string, sha: string, message: string): string {
-  git(['revert', '--no-commit', sha], cwd);
+  git([...NO_HOOKS, 'revert', '--no-commit', sha], cwd);
   git(['commit', '--no-verify', '-m', message], cwd);
   return headSha(cwd);
 }

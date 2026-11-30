@@ -147,9 +147,13 @@ function report(write: (text: string) => void, opts: WatchOptions, record: RunRe
     if (counts.blocked + counts.skipped > 0) {
       write(`read ${record.worktree ? 'BLOCKED.md in the worktree' : 'BLOCKED.md'} for what needs you\n`);
     }
+    // Still `running` once the run has ended: interrupted in a parallel lane.
+    if (counts.running > 0) {
+      write(`${counts.running} task(s) were interrupted mid-task — resume with: kalfa run --run-id ${record.runId}\n`);
+    }
   }
 
-  return counts.blocked + counts.skipped > 0 ? WATCH_EXIT.needsYou : WATCH_EXIT.clean;
+  return counts.blocked + counts.skipped + counts.running > 0 ? WATCH_EXIT.needsYou : WATCH_EXIT.clean;
 }
 
 /**
