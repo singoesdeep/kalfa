@@ -95,7 +95,12 @@ const usd = (n: number): string => `$${n.toFixed(4)}`;
  */
 class PreflightError extends Error {}
 
-function preflight(cwd: string, resuming = false, mode: 'worktree' | 'none' = 'none'): void {
+function preflight(
+  cwd: string,
+  resuming = false,
+  mode: 'worktree' | 'none' = 'none',
+  say: (text: string) => void = (text) => void process.stdout.write(text),
+): void {
   const refuse = (message: string): never => {
     throw new PreflightError(message);
   };
@@ -116,7 +121,7 @@ function preflight(cwd: string, resuming = false, mode: 'worktree' | 'none' = 'n
   // refusal exists does not apply. What does apply is that the user may not
   // realise their latest edits are invisible to the agents, so they are told.
   if (mode === 'worktree') {
-    process.stdout.write(uncommittedWarning(lines));
+    say(uncommittedWarning(lines));
     return;
   }
 
@@ -126,7 +131,7 @@ function preflight(cwd: string, resuming = false, mode: 'worktree' | 'none' = 'n
         lines.slice(0, 10).map((l) => `  ${l}`).join('\n'),
     );
   }
-  process.stdout.write(
+  say(
     `resuming with uncommitted work in the tree — treating it as the interrupted task's:\n` +
       lines.slice(0, 10).map((l) => `  ${l}\n`).join('') +
       `\n`,
@@ -694,8 +699,12 @@ program
     const mode: 'worktree' | 'none' = resuming
       ? (previous?.isolation ?? 'none')
       : config.isolation.mode;
+    // Warnings before the run proper. Under --jsonl stdout is the event stream
+    // and belongs to its consumer, so prose goes to stderr.
+    const say = (text: string): void =>
+      void (opts.jsonl ? process.stderr : process.stdout).write(text);
     if (resuming && mode !== config.isolation.mode) {
-      process.stdout.write(
+      say(
         `note: run ${runId} was started with isolation.mode ${mode}; resuming it that way ` +
           `(the config now says ${config.isolation.mode}).\n\n`,
       );
@@ -732,7 +741,7 @@ program
     };
 
     try {
-      preflight(cwd, resuming, mode);
+      preflight(cwd, resuming, mode, say);
     } catch (err) {
       if (err instanceof PreflightError) await refuseToStart(err.message);
       throw err;
@@ -808,7 +817,7 @@ program
       // of every task for a reason that has nothing to do with the work.
       const suggested = detectSetup(workspace.workDir);
       if (config.isolation.setup.length === 0 && suggested.length > 0) {
-        process.stdout.write(
+        say(
           `warning: isolation.setup is empty, but this project has a lockfile. The worktree is a\n` +
             `bare checkout with no installed dependencies, so gates that need them will fail on\n` +
             `every attempt. Add to kalfa.yaml:\n` +
@@ -816,7 +825,7 @@ program
         );
       }
       if (isInside(cwd, workspace.workDir)) {
-        process.stdout.write(
+        say(
           `warning: the worktree is inside the repository (${workspace.workDir}). Your own test\n` +
             `runner, type checker and linter may pick up this second copy. Point isolation.dir\n` +
             `outside the repository.\n\n`,
@@ -866,8 +875,15 @@ program
       onEvent: render,
     });
 
-    const inWork = (rel: string): string =>
-      workspace.mode === 'worktree' ? join(workspace.workDir, rel) : rel;
+    // Once a `keep: false` worktree is gone, its files are only on the branch.
+    let worktreeRemoved = false;
+    // For people a command to run; for the notify payload a git object name.
+    const inWork = (rel: string, human = true): string =>
+      workspace.mode !== 'worktree'
+        ? rel
+        : worktreeRemoved
+          ? `${human ? 'git show ' : ''}${workspace.branch}:${rel}`
+          : join(workspace.workDir, rel);
 
     /** Terminal-state notification, fired once, on every way out of here. */
     const announce = async (event: NotifyEvent, extra: Partial<NotifyPayload> = {}): Promise<void> => {
@@ -886,10 +902,10 @@ program
           // The board, the report and the decisions are in the work dir; the
           // journal and the evidence stay in this checkout's `.kalfa/`.
           paths: {
-            tasks: inWork('TASKS.md'),
-            blocked: inWork('BLOCKED.md'),
+            tasks: inWork('TASKS.md', false),
+            blocked: inWork('BLOCKED.md', false),
             journal: '.kalfa/journal.jsonl',
-            adrs: inWork('docs/adr/README.md'),
+            adrs: inWork('docs/adr/README.md', false),
             ...(store.run.runDir ? { runDir: store.run.runDir } : {}),
           },
           ...extra,
@@ -939,6 +955,7 @@ program
     if (workspace.mode === 'worktree' && !config.isolation.keep) {
       const warning = removeRunWorktree(cwd, workspace.workDir);
       if (warning) out(`kalfa: ${warning}\n`);
+      else worktreeRemoved = true;
     }
 
     if (workspace.mode === 'worktree') {

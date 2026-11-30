@@ -283,6 +283,19 @@ describe('worktree: setup', () => {
     await expect(runner.run()).rejects.toThrow(/git does not ignore/);
     expect(git(['rev-parse', 'kalfa/run1'])).toBe(git(['rev-parse', userBranch]));
   });
+
+  // The resume the failure message suggests reuses the same worktree, and the
+  // junk the failed setup left is still in it. Comparing against "what was
+  // there before setup" would wave it through into the first commit.
+  it('still refuses on resume, when the junk is already there before setup runs', async () => {
+    const first = setupRun({ setup: ['node -e "require(\'fs\').writeFileSync(\'build.out\',\'x\')"'] });
+    await expect(first.runner.run()).rejects.toThrow(/git does not ignore/);
+
+    const second = setupRun({ setup: ['node -e "0"'], recordedPath: first.ws.workDir });
+    expect(second.ws.action).toBe('reused');
+    await expect(second.runner.run()).rejects.toThrow(/build\.out[\s\S]*kalfa run --new/);
+    expect(git(['rev-parse', 'kalfa/run1'])).toBe(git(['rev-parse', userBranch]));
+  });
 });
 
 describe('worktree: resume', () => {

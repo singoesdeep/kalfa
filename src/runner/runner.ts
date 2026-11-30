@@ -881,7 +881,12 @@ export class Runner {
   private async runSetup(commands: string[]): Promise<void> {
     const { journal, store, artifacts } = this.opts;
     const cwd = this.workDir;
-    const before = new Set(git.statusLines(cwd));
+    // Before any task has run, the tree should be exactly the branch, so
+    // anything at all is setup's doing — including what a failed setup left
+    // behind in a worktree that is now being reused. Afterwards, only what is
+    // new counts.
+    const tasksStarted = Object.keys(store.run.tasks).length > 0;
+    const before = new Set(tasksStarted ? git.statusLines(cwd) : []);
 
     for (const [index, command] of commands.entries()) {
       const name = `setup-${index + 1}`;
@@ -930,6 +935,13 @@ export class Runner {
           `setup command \`${command}\` exited ${result.exitCode} in ${cwd} — no agent was started.\n` +
             (sinks ? `  full output: ${sinks.stdout.path}, ${sinks.stderr.path}\n` : '') +
             (result.output ? `${result.output.split('\n').slice(-15).map((l) => `  | ${l}`).join('\n')}\n` : ''),
+          // A resume reuses this worktree, which is right for a fix to
+          // kalfa.yaml or the machine and wrong for one committed to the
+          // repository: the worktree's branch was cut before that commit.
+          `If the fix is in kalfa.yaml or on this machine, resume — setup runs again in the same worktree:\n` +
+            `  kalfa run --run-id ${this.opts.runId}\n` +
+            `If the fix is a commit to the repository, start a new run so the worktree includes it:\n` +
+            `  kalfa run --new`,
         );
       }
     }
@@ -941,19 +953,19 @@ export class Runner {
       this.failSetup(
         `setup left files git does not ignore in ${cwd}:\n` +
           left.slice(0, 10).map((l) => `  ${l}`).join('\n') +
-          `\n  They would be committed into the run branch. Add them to .gitignore, commit that, and run again.\n`,
+          `\n  They would be committed into the run branch.\n`,
+        `Add them to .gitignore, commit that, and start a new run — this run's worktree was\n` +
+          `cut before that commit and would never see it:\n` +
+          `  kalfa run --new`,
       );
     }
 
     store.setRunMeta({ setupCompletedAt: new Date().toISOString() });
   }
 
-  private failSetup(message: string): never {
+  private failSetup(message: string, remedy: string): never {
     this.opts.journal.event('setup_failed', { error: message });
-    throw new SetupError(
-      `${message}Fix it, then resume — the worktree is kept and setup runs again:\n` +
-        `  kalfa run --run-id ${this.opts.runId}`,
-    );
+    throw new SetupError(`${message}${remedy}`);
   }
 
   private async runTask(task: Task): Promise<TaskStatus> {

@@ -33,6 +33,11 @@ policy:
 
 observability:
   artifacts: true
+
+# In place, as every recorded result so far was. A worktree per repetition
+# would also land beside the throwaway repo in the shared temp directory.
+isolation:
+  mode: none
 `;
 
 /**

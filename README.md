@@ -954,7 +954,7 @@ last setup never finished. Its output is kept under
 ## Development
 
 ```bash
-npm test         # 397 tests, no API calls
+npm test         # 398 tests, no API calls
 npm run typecheck
 npm run build
 ```
