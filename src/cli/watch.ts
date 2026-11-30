@@ -5,7 +5,7 @@ import type { JournalEvent } from '../journal/journal.js';
 import { readRunRecord } from '../state/store.js';
 import { StateError, remedyFor } from '../state/schema.js';
 import { isProcessAlive, readLock } from '../state/lock.js';
-import { renderBoardPlain } from '../board/board.js';
+import { costLabel, renderBoardPlain } from '../board/board.js';
 import { PHASE_LABEL, type Phase, type RunRecord } from '../types.js';
 
 /**
@@ -140,7 +140,7 @@ function report(write: (text: string) => void, opts: WatchOptions, record: RunRe
     const cost = Object.values(record.tasks).reduce((sum, t) => sum + t.costUsd, 0);
     write(
       `\nrun ${record.runId} finished — ${counts.done} done, ${counts.blocked} blocked, ` +
-        `${counts.skipped} skipped  ·  $${cost.toFixed(4)}${record.costIncomplete ? '+' : ''}\n`,
+        `${counts.skipped} skipped  ·  ${costLabel(cost, record)}\n`,
     );
     if (record.stoppedEarly) write(`stopped early: ${record.stoppedEarly}\n`);
     if (counts.blocked + counts.skipped > 0) write(`read BLOCKED.md for what needs you\n`);

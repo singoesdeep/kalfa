@@ -20,8 +20,8 @@ import { createRenderer } from './render.js';
 import { notify, type NotifyEvent, type NotifyPayload } from './notify.js';
 import { watchRun } from './watch.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
-import { renderBoardPlain } from '../board/board.js';
-import { runDoctor } from '../doctor/doctor.js';
+import { costCaveat, costLabel, renderBoardPlain } from '../board/board.js';
+import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
 import { renderReport } from '../doctor/render.js';
 import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
 import { Runner } from '../runner/runner.js';
@@ -32,7 +32,7 @@ import { Journal } from '../journal/journal.js';
 import { topoOrder } from '../plan/schema.js';
 import { analyseDeps, formatDepWarnings } from '../plan/deps.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
-import { writeStarterFiles } from '../config/init.js';
+import { codexOnPath, writeStarterFiles } from '../config/init.js';
 import * as git from '../git/git.js';
 
 const program = new Command();
@@ -118,11 +118,19 @@ program
   .description('Write a starter kalfa.yaml, kalfa.plan.json, and the agent skill')
   .option('-f, --force', 'overwrite existing files')
   .action((opts: { force?: boolean }) => {
-    for (const file of writeStarterFiles(process.cwd(), opts.force)) {
+    const codexAvailable = codexOnPath(process.cwd());
+    for (const file of writeStarterFiles(process.cwd(), opts.force, codexAvailable)) {
       process.stdout.write(
         file.written
           ? `wrote ${file.path}\n`
           : `skipped ${file.path} (exists — pass --force to overwrite)\n`,
+      );
+    }
+    if (!codexAvailable) {
+      process.stdout.write(
+        '\ncodex is not on PATH, so the reviewer in kalfa.yaml is claude (opus, read-only)\n' +
+          'reviewing a claude builder (sonnet). That works, but a reviewer from a different\n' +
+          'vendor catches more — install codex and switch the reviewer if you can.\n',
       );
     }
     process.stdout.write(
@@ -169,10 +177,11 @@ program
         process.stdout.write(
           config.agents.reviewer.model ? ` (${config.agents.reviewer.model})\n` : '\n',
         );
-        if (config.agents.reviewer.provider === config.agents.builder.provider) {
+        const sameVendor = sameVendorWarning(config);
+        if (sameVendor) {
           process.stdout.write(
-            `  warning:  builder and reviewer are the same provider — a model is a weak\n` +
-              `            reviewer of its own output. Prefer a different vendor.\n`,
+            `  warning:  ${sameVendor.detail}\n` +
+              sameVendor.lines.map((line) => `            ${line}\n`).join(''),
           );
         }
       } else {
@@ -336,11 +345,10 @@ program
       `${counts.done}/${plan.tasks.length} done` +
         (counts.blocked > 0 ? `, ${counts.blocked} blocked` : '') +
         (counts.skipped > 0 ? `, ${counts.skipped} skipped` : '') +
-        `  ·  ${usd(cost)}${run.costIncomplete ? '+' : ''}\n`,
+        `  ·  ${costLabel(cost, run, usd)}\n`,
     );
-    if (run.costIncomplete) {
-      process.stdout.write(`cost is a floor — codex does not report its spend\n`);
-    }
+    const caveat = costCaveat(run);
+    if (caveat) process.stdout.write(`${caveat}\n`);
     const withTests = plan.tasks.filter((t) => (run.tasks[t.id]?.protectedPaths ?? []).length > 0);
     if (withTests.length > 0) {
       process.stdout.write(
@@ -767,6 +775,7 @@ program
           counts: store.counts(),
           costUsd: store.totalCostUsd(),
           ...(store.run.costIncomplete ? { costIncomplete: true } : {}),
+          ...(store.run.costEstimated ? { costEstimated: true } : {}),
           ...(store.run.stoppedEarly ? { stoppedEarly: store.run.stoppedEarly } : {}),
           paths: {
             tasks: 'TASKS.md',
@@ -807,15 +816,11 @@ program
 
     out(
       `\n${counts.done} done, ${counts.blocked} blocked, ${counts.skipped} skipped` +
-        `  ·  ${usd(summary.costUsd)}${store.run.costIncomplete ? '+' : ''}` +
+        `  ·  ${costLabel(summary.costUsd, store.run, usd)}` +
         `  ·  ${seconds(Date.now() - startedAt)}\n`,
     );
-    if (store.run.costIncomplete) {
-      out(
-        `cost shown is a FLOOR: the codex CLI does not report per-run spend, so the\n` +
-          `reviewer's cost is missing — including from the max_run_cost_usd ceiling.\n`,
-      );
-    }
+    const caveat = costCaveat(store.run);
+    if (caveat) out(`${caveat}\n`);
     if (summary.branch) out(`branch ${summary.branch}\n`);
     if (summary.stoppedEarly) out(`stopped early: ${summary.stoppedEarly}\n`);
     if (needsYou) out(`read BLOCKED.md for what needs you\n`);

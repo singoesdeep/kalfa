@@ -35,6 +35,7 @@ import type {
   TaskStatus,
   ToolEvent,
 } from '../types.js';
+import { costQualityOf, type CostQuality } from '../types.js';
 
 export interface RunnerOptions {
   cwd: string;
@@ -199,6 +200,12 @@ export class Runner {
   private previousEvidence: string[] = [];
   /** Sinks handed to the running gate, so its start event can name their paths. */
   private readonly gateSinks = new Map<string, GateSinks>();
+  /**
+   * Set when a cost ceiling stopped the current task mid-way. A `run` ceiling
+   * also stops the run once the task has been blocked; a `task` ceiling stops
+   * only that task. Reset at the start of every task.
+   */
+  private costStop: { scope: 'run' | 'task'; reason: string } | undefined;
 
   constructor(private readonly opts: RunnerOptions) {
     const make =
@@ -206,7 +213,7 @@ export class Runner {
       ((role: 'builder' | 'reviewer') => {
         const agent = role === 'builder' ? opts.config.agents.builder : opts.config.agents.reviewer;
         if (!agent) throw new Error(`agent "${role}" is not configured`);
-        return new AgentInvoker(agent);
+        return new AgentInvoker(agent, opts.config.pricing);
       });
 
     this.builder = make('builder');
@@ -361,6 +368,8 @@ export class Runner {
     /** What the diff actually touches, for checking findings against. */
     changedFiles: string[];
     second?: boolean;
+    /** What this review may spend; undefined when no ceiling is set. */
+    maxBudgetUsd?: number;
   }): Promise<ReviewResult> {
     const { task, attempt, gateCommands, callout, evidence, changedFiles } = opts;
     const second = opts.second ?? false;
@@ -386,6 +395,7 @@ export class Runner {
       cwd: this.opts.cwd,
       gateCommands,
       policy: this.opts.config.policy,
+      ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
       ...(this.opts.signal ? { signal: this.opts.signal } : {}),
       ...(callout ? { protectedCallout: callout } : {}),
       ...(this.opts.config.policy.verify_review_claims ? { changedFiles } : {}),
@@ -527,6 +537,8 @@ export class Runner {
     attempt: number,
     prompt: string,
     evidence: string[],
+    /** What this invocation may spend; undefined when no ceiling is set. */
+    maxBudgetUsd?: number,
   ): Promise<
     AgentRun & { toolCalls: number; toolEventsPath?: string; stdoutPath?: string; stderrPath?: string }
   > {
@@ -541,6 +553,9 @@ export class Runner {
       const run = await this.builder.invoke(prompt, {
         cwd: this.opts.cwd,
         systemPrompt: this.systemPrompt('builder'),
+        // Mechanical, not a request: these hold even under bypassPermissions.
+        denyCommands: this.opts.config.policy.deny_commands,
+        ...(maxBudgetUsd !== undefined ? { maxBudgetUsd } : {}),
         ...(this.opts.signal ? { signal: this.opts.signal } : {}),
         onSpawn: ({ commandLine, pid }) => {
           this.commandStart({
@@ -703,6 +718,14 @@ export class Runner {
       this.emit({ type: 'task_start', task, index, total: tasks.length });
       const status = await this.runTask(task);
 
+      // Checked here, not only at the top of the loop: a ceiling hit on the
+      // last task would otherwise never be reported, and the consecutive-block
+      // abort below would claim a task the ceiling stopped.
+      if (this.costStop?.scope === 'run') {
+        stoppedEarly = this.costStop.reason;
+        break;
+      }
+
       if (status === 'done') {
         consecutiveBlocks = 0;
       } else {
@@ -747,6 +770,80 @@ export class Runner {
   private noteCostIncomplete(): void {
     if (this.opts.store.run.costIncomplete) return;
     this.opts.store.setRunMeta({ costIncomplete: true });
+  }
+
+  /**
+   * Record how far a cost can be trusted: an unknown makes the total a floor,
+   * an estimate makes it approximate. Both are said wherever totals are shown.
+   */
+  private noteCost(quality: CostQuality): void {
+    if (quality === 'unknown') this.noteCostIncomplete();
+    else if (quality === 'estimated' && !this.opts.store.run.costEstimated) {
+      this.opts.store.setRunMeta({ costEstimated: true });
+    }
+  }
+
+  /**
+   * What the next invocation may spend, or which ceiling has already been hit.
+   *
+   * `pendingUsd` is spend from the current attempt that is not in the store
+   * yet — the builder's cost, when asking on behalf of the reviewer. The
+   * remainder is the smaller of what is left of the run and of the task, and
+   * it becomes the invocation's own hard limit.
+   */
+  private budget(
+    taskId: string,
+    pendingUsd = 0,
+  ): { remaining?: number; binding?: 'run' | 'task'; hit?: { scope: 'run' | 'task'; reason: string } } {
+    const { max_run_cost_usd: runCap, max_task_cost_usd: taskCap } = this.opts.config.policy;
+    // A cent's hundredth of slack: claude stops itself at the budget it is
+    // given, and float arithmetic must not read "at" as "just under".
+    const EPSILON = 0.0001;
+    let remaining: number | undefined;
+    let binding: 'run' | 'task' | undefined;
+
+    if (runCap !== undefined) {
+      const left = runCap - this.opts.store.totalCostUsd() - pendingUsd;
+      if (left <= EPSILON) {
+        return { hit: { scope: 'run', reason: `run cost ceiling $${runCap.toFixed(2)} reached` } };
+      }
+      remaining = left;
+      binding = 'run';
+    }
+    if (taskCap !== undefined) {
+      const left = taskCap - this.opts.store.task(taskId).costUsd - pendingUsd;
+      if (left <= EPSILON) {
+        return { hit: { scope: 'task', reason: `task cost ceiling $${taskCap.toFixed(2)} reached` } };
+      }
+      if (remaining === undefined || left < remaining) {
+        remaining = left;
+        binding = 'task';
+      }
+    }
+    return remaining === undefined ? {} : { remaining, ...(binding ? { binding } : {}) };
+  }
+
+  /**
+   * The ceiling an invocation that stopped at its budget ran into.
+   *
+   * Normally the arithmetic says so outright. When it does not — the agent
+   * stopped a hair under its limit — the ceiling that set the limit is the
+   * one that was reached.
+   */
+  private exhausted(
+    taskId: string,
+    pendingUsd: number,
+    binding: 'run' | 'task' | undefined,
+  ): { scope: 'run' | 'task'; reason: string } {
+    const hit = this.budget(taskId, pendingUsd).hit;
+    if (hit) return hit;
+    const scope = binding ?? 'run';
+    const cap =
+      scope === 'run' ? this.opts.config.policy.max_run_cost_usd : this.opts.config.policy.max_task_cost_usd;
+    return {
+      scope,
+      reason: `${scope} cost ceiling${cap !== undefined ? ` $${cap.toFixed(2)}` : ''} reached`,
+    };
   }
 
   /**
@@ -832,9 +929,19 @@ export class Runner {
     this.lastArtifactsDir = undefined;
     this.lastEvidence = [];
     this.previousEvidence = [];
+    this.costStop = undefined;
 
     for (let attempt = 1; attempt <= config.policy.max_attempts; attempt += 1) {
       if (this.opts.signal?.aborted) break;
+
+      // Before every attempt, not only between tasks: one task's retries can
+      // spend what was left of the whole run.
+      const allowance = this.budget(task.id);
+      const stop = this.costStop ?? allowance.hit;
+      if (stop) {
+        this.costStop = stop;
+        break;
+      }
 
       const attemptStart = Date.now();
       const headBefore = git.headSha(cwd);
@@ -916,10 +1023,10 @@ export class Runner {
       }
 
       this.phase(task.id, attempt, 'builder', this.builder.label);
-      const run = await this.invokeBuilder(task.id, attempt, prompt, evidence);
+      const run = await this.invokeBuilder(task.id, attempt, prompt, evidence, allowance.remaining);
 
       this.lastReport = run.text;
-      if (!run.costKnown) this.noteCostIncomplete();
+      this.noteCost(costQualityOf(run));
       const reportRef = this.opts.artifacts?.write(
         task.id,
         attempt,
@@ -973,12 +1080,15 @@ export class Runner {
 
       if (!run.ok) {
         record('agent_failed');
+        // Stopped at its own --max-budget-usd: that is the ceiling, not a
+        // code failure, and another attempt would only be stopped again.
+        if (run.budgetExceeded) this.costStop = this.exhausted(task.id, 0, allowance.binding);
         feedback = this.lastFeedback = [
           { kind: 'agent', source: this.builder.label, detail: run.error ?? 'worker failed' },
         ];
         this.recordDecision(task.id, attempt, {
           outcome: 'agent_failed',
-          next: attempt < config.policy.max_attempts ? 'retry' : 'block',
+          next: attempt < config.policy.max_attempts && !this.costStop ? 'retry' : 'block',
           reason: run.error ?? 'worker failed',
           evidence,
         });
@@ -1108,6 +1218,21 @@ export class Runner {
         touchedProtected.length > 0 ? protectedPathsCallout(touchedProtected) : undefined;
 
       if (wantsReview && this.reviewer) {
+        // The builder's spend this attempt is real but not yet in the store.
+        const reviewAllowance = this.budget(task.id, run.costUsd);
+        if (reviewAllowance.hit) {
+          // Recorded, so the builder's cost lands in the totals; then the task
+          // stops the way an interrupted one does — stashed and reported.
+          record('review_failed', { gates: gateResults });
+          this.recordDecision(task.id, attempt, {
+            outcome: 'review_failed',
+            next: 'block',
+            reason: `${reviewAllowance.hit.reason} before review — the work is unreviewed`,
+            evidence,
+          });
+          this.costStop = reviewAllowance.hit;
+          break;
+        }
         this.phase(task.id, attempt, 'review', this.reviewer.label);
         const review = await this.invokeReview({
           task,
@@ -1116,7 +1241,11 @@ export class Runner {
           callout,
           evidence,
           changedFiles: pendingFiles,
+          ...(reviewAllowance.remaining !== undefined ? { maxBudgetUsd: reviewAllowance.remaining } : {}),
         });
+        if (review.budgetExceeded) {
+          this.costStop = this.exhausted(task.id, run.costUsd + review.costUsd, reviewAllowance.binding);
+        }
         this.emit({
           type: 'review_done',
           taskId: task.id,
@@ -1128,7 +1257,7 @@ export class Runner {
           ...(review.findingsPath ? { findingsPath: review.findingsPath } : {}),
           ...(review.rawPath ? { rawPath: review.rawPath } : {}),
         });
-        if (!review.costKnown) this.noteCostIncomplete();
+        this.noteCost(costQualityOf(review));
         journal.event('review_done', {
           taskId: task.id,
           attempt,
@@ -1177,7 +1306,19 @@ export class Runner {
         // are green and the alternative is throwing the work away, is worth
         // one extra review call.
         const lastChance = attempt === config.policy.max_attempts;
-        if (blocking.length > 0 && lastChance && config.policy.review_second_opinion) {
+        const wantsSecond = blocking.length > 0 && lastChance && config.policy.review_second_opinion;
+        // A second opinion is a review like any other and gets the same check.
+        // Without the budget for it the first finding stands.
+        const secondAllowance = this.budget(task.id, run.costUsd + reviewCostUsd);
+        if (wantsSecond && secondAllowance.hit) {
+          journal.event('second_opinion_skipped', {
+            taskId: task.id,
+            attempt,
+            reason: secondAllowance.hit.reason,
+          });
+          if (secondAllowance.hit.scope === 'run') this.costStop = secondAllowance.hit;
+        }
+        if (wantsSecond && !secondAllowance.hit) {
           this.emit({ type: 'second_opinion', taskId: task.id, attempt });
           this.phase(task.id, attempt, 'second_opinion', this.reviewer.label);
           const second = await this.invokeReview({
@@ -1188,8 +1329,16 @@ export class Runner {
             evidence,
             changedFiles: pendingFiles,
             second: true,
+            ...(secondAllowance.remaining !== undefined ? { maxBudgetUsd: secondAllowance.remaining } : {}),
           });
-          if (!second.costKnown) this.noteCostIncomplete();
+          this.noteCost(costQualityOf(second));
+          if (second.budgetExceeded) {
+            this.costStop = this.exhausted(
+              task.id,
+              run.costUsd + reviewCostUsd + second.costUsd,
+              secondAllowance.binding,
+            );
+          }
           reviewCostUsd += second.costUsd;
           journal.event('second_opinion', {
             taskId: task.id,
@@ -1262,7 +1411,9 @@ export class Runner {
 
     return this.blockTask(
       task,
-      `no attempt passed verification in ${config.policy.max_attempts} attempts`,
+      this.costStop
+        ? `${this.costStop.reason} — stopped after ${store.task(task.id).attempts.length} attempt(s), before the task passed`
+        : `no attempt passed verification in ${config.policy.max_attempts} attempts`,
       adrsBefore,
     );
   }

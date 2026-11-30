@@ -40,6 +40,40 @@ function usd(n: number): string {
   return `$${n.toFixed(4)}`;
 }
 
+/**
+ * A run total, marked by how far it can be trusted.
+ *
+ * `~$x` when some of it is an estimate from token counts, `$x+` when some
+ * agent reported nothing usable and the figure is a floor, `~$x+` when both.
+ * Shared by the board, `kalfa status` and the end-of-run line, so the three
+ * cannot disagree about what a number means.
+ */
+export function costLabel(
+  totalUsd: number,
+  run: Pick<RunRecord, 'costIncomplete' | 'costEstimated'>,
+  format: (n: number) => string = usd,
+): string {
+  return `${run.costEstimated ? '~' : ''}${format(totalUsd)}${run.costIncomplete ? '+' : ''}`;
+}
+
+/** One-line explanation of a costLabel's marks, or undefined when it has none. */
+export function costCaveat(run: Pick<RunRecord, 'costIncomplete' | 'costEstimated'>): string | undefined {
+  const parts: string[] = [];
+  if (run.costEstimated) {
+    parts.push(
+      'part of this cost is ESTIMATED (~) from token counts and a price table — ' +
+        'override `pricing` in kalfa.yaml if your rates differ',
+    );
+  }
+  if (run.costIncomplete) {
+    parts.push(
+      'part of this cost is UNKNOWN (+): an agent reported neither cost nor usable token counts, ' +
+        'so the total is a floor and max_run_cost_usd was enforced against that floor',
+    );
+  }
+  return parts.length > 0 ? parts.join('; ') : undefined;
+}
+
 /** Last attempt's outcome, which is what you want to know about a failure. */
 function lastFailure(record: TaskRecord | undefined): string {
   const last = record?.attempts[record.attempts.length - 1];
@@ -73,8 +107,8 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     counts[run.tasks[task.id]?.status ?? 'pending'] += 1;
   }
   const totalCost = Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0);
-  // Never present a floor as if it were the bill.
-  const costLabel = run.costIncomplete ? `${usd(totalCost)}+` : usd(totalCost);
+  // Never present a floor, or an estimate, as if it were the bill.
+  const totalLabel = costLabel(totalCost, run);
 
   const summary = [
     `${counts.done}/${ordered.length} done`,
@@ -82,7 +116,7 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     counts.skipped > 0 ? `${counts.skipped} skipped` : '',
     counts.running > 0 ? `${counts.running} running` : '',
     counts.pending > 0 ? `${counts.pending} pending` : '',
-    costLabel,
+    totalLabel,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -101,8 +135,15 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     ``,
     ...(run.costIncomplete
       ? [
-          `> Costs are a FLOOR, not a total: the codex CLI does not report per-run`,
-          `> cost, so the reviewer's spend is missing from every figure here.`,
+          `> Costs are a FLOOR, not a total (\`+\`): an agent reported neither its`,
+          `> cost nor token counts Kalfa could price, so its spend is missing here.`,
+          ``,
+        ]
+      : []),
+    ...(run.costEstimated
+      ? [
+          `> Costs marked \`~\` include ESTIMATES: codex reports tokens, not dollars,`,
+          `> and Kalfa priced them from a table (\`pricing\` in kalfa.yaml). Not a bill.`,
           ``,
         ]
       : []),

@@ -1,6 +1,6 @@
 /** Starter files written by `kalfa init`. Kept as strings so they ship in dist. */
 
-export const EXAMPLE_CONFIG = `# kalfa.yaml — the operating envelope for an unattended run.
+const CONFIG_HEADER = `# kalfa.yaml — the operating envelope for an unattended run.
 #
 # The single most important property of this file: builder and reviewer should
 # be DIFFERENT vendors. A model reviewing its own output shares whatever
@@ -13,19 +13,65 @@ agents:
     # bypassPermissions, not acceptEdits: acceptEdits auto-approves edits but
     # NOT Bash, so an unattended builder stops and asks before it can run your
     # tests — and reports success while leaving the work unverified.
+    # policy.deny_commands below still holds under bypassPermissions.
     permission_mode: bypassPermissions
     max_turns: 60
     timeout_ms: 1800000       # 30 min per attempt
+`;
 
+const CODEX_REVIEWER = `
   reviewer:
     provider: codex
     sandbox: read-only        # the reviewer reads the diff; it must not edit
     timeout_ms: 900000
-    # If you use claude as the reviewer instead, deny the write tools — a
-    # reviewer that can edit becomes a second builder and quietly "fixes"
-    # what it should be reporting:
-    # disallowed_tools: [Edit, Write, MultiEdit, NotebookEdit]
+    # codex reports tokens, not dollars: its cost is ESTIMATED from the
+    # \`pricing\` table below and shown as ~$x.
+    #
+    # If you use claude as the reviewer instead, Kalfa makes it read-only by
+    # default (see \`kalfa init\` without codex on PATH for that config).
+`;
 
+/**
+ * The reviewer \`kalfa init\` writes when codex is not installed.
+ *
+ * Same vendor as the builder, so it is told to be a different — stronger —
+ * model, and it is read-only mechanically rather than by request. The tool
+ * lists are spelled out even though they are also the defaults, so that the
+ * config says what it does.
+ */
+const CLAUDE_REVIEWER = `
+  # No codex CLI was found when this file was written, so the reviewer is
+  # claude too. That is a real review, but a weaker one: a model from the same
+  # vendor tends to share the builder's blind spots. A different, stronger
+  # model helps (sonnet builds, opus reviews). A reviewer from a DIFFERENT
+  # vendor is better still — install codex and switch to:
+  #   reviewer: { provider: codex, sandbox: read-only, timeout_ms: 900000 }
+  reviewer:
+    provider: claude
+    model: opus
+    # dontAsk: anything not allowed below is denied rather than prompted for.
+    permission_mode: dontAsk
+    max_turns: 40
+    timeout_ms: 900000
+    # Read-only, mechanically. A reviewer that can edit becomes a second
+    # builder and quietly "fixes" what it should be reporting.
+    allowed_tools:
+      - Read
+      - Grep
+      - Glob
+      - "Bash(git diff:*)"
+      - "Bash(git log:*)"
+      - "Bash(git show:*)"
+      - "Bash(git status:*)"
+    disallowed_tools: [Edit, Write, MultiEdit, NotebookEdit]
+`;
+
+/** The starter kalfa.yaml, with a codex reviewer or, without codex, a claude one. */
+export function exampleConfig(opts: { codexAvailable: boolean }): string {
+  return CONFIG_HEADER + (opts.codexAvailable ? CODEX_REVIEWER : CLAUDE_REVIEWER) + CONFIG_REST;
+}
+
+const CONFIG_REST = `
 # Gates are what replaces your approval. They must be deterministic and
 # non-interactive — anything that opens a pager or reads stdin will hang.
 # Order matters: the first required failure stops the rest, so put the fastest
@@ -73,7 +119,30 @@ policy:
   use_current_branch: false
   stash_failed_work: true     # park abandoned work; recover with \`git stash list\`
   abort_after_consecutive_blocks: 3
-  # max_run_cost_usd: 25.0    # hard ceiling for the whole run
+  # Cost ceilings, checked before every attempt and every review. Each claude
+  # call also gets --max-budget-usd set to what is left, so one runaway call
+  # stops itself; a codex call is killed once its ESTIMATED cost passes it.
+  # max_run_cost_usd: 25.0    # the whole run; hitting it stops the run
+  # max_task_cost_usd: 5.0    # one task, all attempts; hitting it blocks that task
+
+  # Shell commands the claude builder is mechanically denied — passed to it as
+  # permission deny rules, which hold even under bypassPermissions. These are
+  # the actions git cannot undo for you, or that leave the machine. [] disables.
+  # (A codex builder has no equivalent; its workspace-write sandbox has no
+  # network access by default, which is what stops a push there.)
+  deny_commands:
+    - "Bash(git push)"
+    - "Bash(git push:*)"
+    - "Bash(git reset --hard:*)"
+    - "Bash(git clean:*)"
+    - "Bash(git rebase:*)"
+    - "Bash(git filter-branch:*)"
+    - "Bash(git stash drop:*)"
+    - "Bash(git stash clear:*)"
+    - "Bash(npm publish:*)"
+    - "Bash(pnpm publish:*)"
+    - "Bash(yarn publish:*)"
+    - "Bash(rm -rf:*)"
 
 # What the run writes down about itself. Every attempt gets a directory under
 # .kalfa/runs/<run-id>/artifacts/<task>/<attempt>/ holding the builder's
@@ -98,7 +167,22 @@ notify:
   # command: 'curl -sS -X POST -H "content-type: application/json" -d @- "$SLACK_WEBHOOK"'
   on: [completed, blocked, failed]
   timeout_ms: 30000
+
+# Prices for agents that report tokens instead of dollars (codex). Kalfa
+# multiplies token counts by these to ESTIMATE cost — shown as ~$x, never as a
+# bill. Keyed by model id; the provider name ("codex") prices the CLI's default
+# model when no model is set. Built-in estimates cover the common codex models
+# and will drift: set your own rates here. A model with no price is reported
+# as unknown (a $x+ floor), never guessed.
+pricing: {}
+#  codex:
+#    input_per_mtok: 1.25
+#    cached_input_per_mtok: 0.125
+#    output_per_mtok: 10
 `;
+
+/** The codex-reviewer starter config. Kept as a constant for existing callers. */
+export const EXAMPLE_CONFIG = exampleConfig({ codexAvailable: true });
 
 export const EXAMPLE_PLAN = `{
   "version": 1,
@@ -142,13 +226,13 @@ export const EXAMPLE_PLAN = `{
  */
 export const AGENT_SKILL = `---
 name: kalfa
-description: Run an unattended, gate-driven build with the \`kalfa\` CLI — one agent writes, a second vendor reviews, machines approve. Use when the user wants a feature or fix built end-to-end without sitting at the keyboard, when they say "kalfa", "unattended", or "run it overnight", or when a goal is large enough to want a spec, a plan, per-task commits and decision records instead of a single interactive edit session.
+description: Run an unattended, gate-driven build with the \`kalfa\` CLI — one agent writes, a second model (ideally another vendor's) reviews, machines approve. Use when the user wants a feature or fix built end-to-end without sitting at the keyboard, when they say "kalfa", "unattended", or "run it overnight", or when a goal is large enough to want a spec, a plan, per-task commits and decision records instead of a single interactive edit session.
 ---
 
 # Kalfa — driving the unattended build runner
 
 You are the operator, not the builder. Kalfa spawns its own builder (\`claude -p\`)
-and reviewer (\`codex\`) for every task. Your job is to turn the user's prompt
+and reviewer (\`codex\`, or \`claude\` when codex is not installed) for every task. Your job is to turn the user's prompt
 into a spec and a plan they approve, launch the run, and report what came back.
 
 **Do not write the feature yourself while this skill is active.** If the user
@@ -170,8 +254,10 @@ fix the cause it names, or tell the user. The usual ones:
   Commit or stash *your* edits first, including the \`kalfa.yaml\` and
   \`kalfa.plan.json\` you just generated, and tell the user you did.
 - **no commits** — the repository needs an initial commit.
-- **missing \`claude\` or \`codex\`** — both CLIs must be installed and logged in.
-  Kalfa shells out to them; there is no SDK fallback.
+- **missing \`claude\`, or \`codex\` when the config uses it** — each CLI the
+  config names must be installed and logged in. Kalfa shells out to them; there
+  is no SDK fallback. codex is optional: without it, \`kalfa init\` configures a
+  read-only claude reviewer on a stronger model.
 
 If you are running inside a sandboxed agent, kalfa needs to spawn those CLIs
 and reach the network. If \`doctor\` passes but the builder fails immediately,
@@ -215,7 +301,7 @@ Edit those files directly if the user wants changes, then re-run
 \`kalfa validate\`. Regenerate with \`--force\` if the change is large.
 
 Do not launch \`kalfa run\` without explicit approval. It spends real money on
-two vendors' models and it writes commits.
+the builder's and the reviewer's models and it writes commits.
 
 ## Launching the run
 
@@ -310,8 +396,9 @@ Lead with what needs the user:
    convincing rationale for weakening a test is exactly what a bad change looks
    like, so read those diffs and verify the argument rather than weighing it.
 3. **Assumptions** the user may disagree with, from the ADRs.
-4. Cost, noting that it is a **floor**: the codex CLI does not report per-run
-   spend, so the reviewer's cost is missing from every figure kalfa prints.
+4. Cost, saying what kind of number it is: \`~$x\` is partly an **estimate**
+   (codex reports tokens, priced from a table), \`$x+\` is a **floor** (some
+   agent reported nothing usable).
 
 ## Resuming
 
@@ -334,7 +421,8 @@ Do not clean it up first.
 In \`kalfa.yaml\`, before the first run in a repository:
 
 - **builder and reviewer should be different vendors.** \`validate\` warns when
-  they are not; a model is a weak reviewer of its own output.
+  they are not. A claude reviewer works and is read-only by default, but is a
+  weaker review — at least make it a different, stronger model than the builder.
 - **gates** — a typecheck and tests at minimum. With no gates, nothing verifies
   the work but the reviewer.
 - **builder \`permission_mode\`** — \`acceptEdits\` auto-approves edits but *not*
