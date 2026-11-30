@@ -31,6 +31,8 @@ export interface NotifyPayload {
   stoppedEarly?: string;
   /** Set for the 'failed' event: why the run never got going. */
   error?: string;
+  /** The run's worktree, when it ran isolated. TASKS.md and BLOCKED.md are there. */
+  worktree?: string;
   paths: {
     tasks: string;
     blocked: string;
@@ -75,6 +77,7 @@ export async function notify(
           KALFA_SKIPPED: String(payload.counts?.skipped ?? 0),
           KALFA_COST_USD: String(payload.costUsd ?? 0),
           KALFA_RUN_DIR: payload.paths.runDir ?? '',
+          KALFA_WORKTREE: payload.worktree ?? '',
         },
       });
     } catch (err) {

@@ -5,6 +5,7 @@ import { AgentInvoker } from '../agents/provider.js';
 import {
   blockingFailures,
   gatesForTask,
+  runGate,
   runGates,
   type GateObserver,
   type GateSinks,
@@ -37,7 +38,25 @@ import type {
 } from '../types.js';
 
 export interface RunnerOptions {
+  /**
+   * The user's checkout. Kalfa's own state — `.kalfa/` — lives here, through
+   * the store, journal and artifacts handed in below; the Runner itself only
+   * uses it to say where those paths are relative to.
+   */
   cwd: string;
+  /**
+   * Where the work happens: every git command, gate, agent, TASKS.md,
+   * BLOCKED.md and docs/adr. Defaults to `cwd` (isolation mode `none`). With
+   * worktree isolation it is the run's worktree, already on the run branch.
+   */
+  workDir?: string;
+  /**
+   * Commands to run once in `workDir` before the first task, e.g. `npm ci`.
+   * A failure throws SetupError before any agent is spent.
+   */
+  setup?: string[];
+  /** Per-command ceiling for `setup`. */
+  setupTimeoutMs?: number;
   config: KalfaConfig;
   plan: Plan;
   planPath: string;
@@ -64,7 +83,18 @@ export interface RunnerOptions {
  * terminal, `.kalfa/journal.jsonl`, and through it `kalfa status --watch`.
  */
 export type RunnerEvent =
-  | { type: 'run_start'; total: number; branch?: string; runDir?: string }
+  | { type: 'run_start'; total: number; branch?: string; runDir?: string; workDir?: string }
+  /** One `isolation.setup` command, before it runs (no `ok`) and after. */
+  | {
+      type: 'setup';
+      command: string;
+      index: number;
+      total: number;
+      ok?: boolean;
+      exitCode?: number;
+      durationMs?: number;
+      stdoutPath?: string;
+    }
   | { type: 'task_start'; task: Task; index: number; total: number }
   | { type: 'attempt_start'; taskId: string; attempt: number; max: number; artifactsDir?: string }
   /** The active stage of the current attempt. */
@@ -170,6 +200,14 @@ export interface RunSummary {
   stoppedEarly?: string;
 }
 
+/** A setup command failed; nothing was spent on agents. */
+export class SetupError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SetupError';
+  }
+}
+
 /**
  * The unattended loop.
  *
@@ -199,8 +237,11 @@ export class Runner {
   private previousEvidence: string[] = [];
   /** Sinks handed to the running gate, so its start event can name their paths. */
   private readonly gateSinks = new Map<string, GateSinks>();
+  /** See RunnerOptions.workDir. Every git, gate, agent and report call uses this. */
+  private readonly workDir: string;
 
   constructor(private readonly opts: RunnerOptions) {
+    this.workDir = opts.workDir ?? opts.cwd;
     const make =
       opts.makeInvoker ??
       ((role: 'builder' | 'reviewer') => {
@@ -383,7 +424,7 @@ export class Runner {
     const result = await reviewTask({
       reviewer,
       task,
-      cwd: this.opts.cwd,
+      cwd: this.workDir,
       gateCommands,
       policy: this.opts.config.policy,
       ...(this.opts.signal ? { signal: this.opts.signal } : {}),
@@ -493,12 +534,12 @@ export class Runner {
   private captureDiff(taskId: string, attempt: number, evidence: string[]): void {
     if (!this.opts.artifacts) return;
     try {
-      const diff = this.opts.artifacts.write(taskId, attempt, 'diff.patch', git.pendingDiff(this.opts.cwd));
+      const diff = this.opts.artifacts.write(taskId, attempt, 'diff.patch', git.pendingDiff(this.workDir));
       const stat = this.opts.artifacts.write(
         taskId,
         attempt,
         'diff.stat.txt',
-        `${git.pendingDiffStat(this.opts.cwd)}\n`,
+        `${git.pendingDiffStat(this.workDir)}\n`,
       );
       evidence.push(diff.path, stat.path);
     } catch (err) {
@@ -539,7 +580,7 @@ export class Runner {
 
     try {
       const run = await this.builder.invoke(prompt, {
-        cwd: this.opts.cwd,
+        cwd: this.workDir,
         systemPrompt: this.systemPrompt('builder'),
         ...(this.opts.signal ? { signal: this.opts.signal } : {}),
         onSpawn: ({ commandLine, pid }) => {
@@ -638,13 +679,36 @@ export class Runner {
   }
 
   async run(): Promise<RunSummary> {
-    const { cwd, config, plan, store, journal } = this.opts;
+    const { config, plan, store, journal } = this.opts;
+    const cwd = this.workDir;
+    const isolated = this.workDir !== this.opts.cwd;
     const tasks = topoOrder(plan);
 
-    const baseCommit = git.headSha(cwd);
+    // Where the run STARTED, kept across resumes: in a worktree, HEAD on
+    // resume is the run branch's tip, and a base that moved with it would make
+    // every `git diff <base>...` hint show nothing.
+    const baseCommit = store.run.baseCommit ?? git.headSha(cwd);
+    // The branch the run is based on: in place, the one checked out before the
+    // run's own is cut; with a worktree, the one the user's checkout is on.
+    const startBranch = git.currentBranch(isolated ? this.opts.cwd : cwd);
     const branch = this.setupBranch();
     const runDir = this.opts.artifacts ? this.opts.artifacts.rel(this.opts.artifacts.dir) : undefined;
-    store.setRunMeta({ baseCommit, ...(branch ? { branch } : {}), ...(runDir ? { runDir } : {}) });
+    store.setRunMeta({
+      baseCommit,
+      ...(branch ? { branch } : {}),
+      ...(runDir ? { runDir } : {}),
+      // Recorded once. On an in-place resume the checkout is already on the
+      // run branch, which the last condition keeps from being taken as base.
+      ...(!store.run.baseBranch && startBranch !== 'HEAD' && startBranch !== branch
+        ? { baseBranch: startBranch }
+        : {}),
+      ...(isolated ? { isolation: 'worktree' as const, worktree: cwd } : { isolation: 'none' as const }),
+    });
+
+    // Before anything is committed: a setup that leaves files git does not
+    // ignore would otherwise have them swept into the first commit.
+    if (this.opts.setup && this.opts.setup.length > 0) await this.runSetup(this.opts.setup);
+
     // Scaffold the decision record directory and its index before any task
     // runs, so the first worker has somewhere to write and something to read.
     refreshAdrIndex(cwd);
@@ -658,6 +722,7 @@ export class Runner {
       baseCommit,
       goal: plan.goal,
       runDir,
+      worktree: isolated ? cwd : undefined,
       order: tasks.map((t) => t.id),
     });
     this.emit({
@@ -665,6 +730,7 @@ export class Runner {
       total: tasks.length,
       ...(branch ? { branch } : {}),
       ...(runDir ? { runDir } : {}),
+      ...(isolated ? { workDir: cwd } : {}),
     });
 
     let consecutiveBlocks = 0;
@@ -694,7 +760,7 @@ export class Runner {
         store.setStatus(task.id, 'skipped', { reason });
         this.refreshBoard();
         journal.event('task_skipped', { taskId: task.id, reason });
-        journal.recordBlocked(task.id, task.title, reason);
+        journal.recordBlocked(task.id, task.title, reason, undefined, cwd);
         this.commitBookkeeping(`kalfa: skipped ${task.id}`);
         this.emit({ type: 'task_done', taskId: task.id, status: 'skipped', reason });
         continue;
@@ -754,7 +820,7 @@ export class Runner {
    * mid-task still leaves an accurate board on disk.
    */
   private refreshBoard(): void {
-    writeBoard(this.opts.cwd, this.opts.plan, this.opts.store.run);
+    writeBoard(this.workDir, this.opts.plan, this.opts.store.run);
   }
 
   /**
@@ -787,13 +853,14 @@ export class Runner {
    */
   private commitBookkeeping(message: string): void {
     if (!this.opts.config.policy.commit_per_task) return;
-    if (git.isClean(this.opts.cwd)) return;
-    git.commitAll(this.opts.cwd, message);
+    if (git.isClean(this.workDir)) return;
+    git.commitAll(this.workDir, message);
   }
 
   /** Cut the run's branch, unless configured to work in place. */
   private setupBranch(): string | undefined {
-    const { cwd, config, runId } = this.opts;
+    const { config, runId } = this.opts;
+    const cwd = this.workDir;
     if (config.policy.use_current_branch) return git.currentBranch(cwd);
 
     const name = config.policy.branch.replace('{run_id}', runId);
@@ -802,8 +869,96 @@ export class Runner {
     return name;
   }
 
+  /**
+   * `isolation.setup`, once, in the work dir, before any agent is spent.
+   *
+   * A fresh worktree has no node_modules and no build output. Without an
+   * install every gate fails for a reason that has nothing to do with the
+   * work, and each task burns all its attempts discovering that. So a setup
+   * failure stops the run here, with the full output on disk, at the cost of
+   * nothing but the setup itself.
+   */
+  private async runSetup(commands: string[]): Promise<void> {
+    const { journal, store, artifacts } = this.opts;
+    const cwd = this.workDir;
+    const before = new Set(git.statusLines(cwd));
+
+    for (const [index, command] of commands.entries()) {
+      const name = `setup-${index + 1}`;
+      const sinks = artifacts
+        ? { stdout: artifacts.runSink(`setup/${name}.stdout.log`), stderr: artifacts.runSink(`setup/${name}.stderr.log`) }
+        : undefined;
+      sinks?.stdout.write(`# ${new Date().toISOString()}  $ ${command}\n`);
+      this.emit({ type: 'setup', command, index, total: commands.length });
+      journal.event('setup_started', { command, index, stdoutPath: sinks?.stdout.path });
+
+      const result = await runGate(
+        {
+          name,
+          run: command,
+          required: true,
+          timeout_ms: this.opts.setupTimeoutMs ?? 30 * 60 * 1000,
+          max_output_chars: 4000,
+        },
+        cwd,
+        this.opts.signal,
+        sinks ? { sinks: () => sinks } : undefined,
+      );
+
+      this.emit({
+        type: 'setup',
+        command,
+        index,
+        total: commands.length,
+        ok: result.ok,
+        exitCode: result.exitCode,
+        durationMs: result.durationMs,
+        ...(sinks ? { stdoutPath: sinks.stdout.path } : {}),
+      });
+      journal.event('setup_finished', {
+        command,
+        index,
+        ok: result.ok,
+        exitCode: result.exitCode,
+        durationMs: result.durationMs,
+        stdoutPath: sinks?.stdout.path,
+        stderrPath: sinks?.stderr.path,
+      });
+
+      if (!result.ok) {
+        this.failSetup(
+          `setup command \`${command}\` exited ${result.exitCode} in ${cwd} — no agent was started.\n` +
+            (sinks ? `  full output: ${sinks.stdout.path}, ${sinks.stderr.path}\n` : '') +
+            (result.output ? `${result.output.split('\n').slice(-15).map((l) => `  | ${l}`).join('\n')}\n` : ''),
+        );
+      }
+    }
+
+    // Anything setup left that git does not ignore would be committed by the
+    // first `git add --all`, into the user's history, as Kalfa bookkeeping.
+    const left = git.statusLines(cwd).filter((line) => !before.has(line));
+    if (left.length > 0) {
+      this.failSetup(
+        `setup left files git does not ignore in ${cwd}:\n` +
+          left.slice(0, 10).map((l) => `  ${l}`).join('\n') +
+          `\n  They would be committed into the run branch. Add them to .gitignore, commit that, and run again.\n`,
+      );
+    }
+
+    store.setRunMeta({ setupCompletedAt: new Date().toISOString() });
+  }
+
+  private failSetup(message: string): never {
+    this.opts.journal.event('setup_failed', { error: message });
+    throw new SetupError(
+      `${message}Fix it, then resume — the worktree is kept and setup runs again:\n` +
+        `  kalfa run --run-id ${this.opts.runId}`,
+    );
+  }
+
   private async runTask(task: Task): Promise<TaskStatus> {
-    const { cwd, config, store, journal } = this.opts;
+    const { config, store, journal } = this.opts;
+    const cwd = this.workDir;
     const gates = gatesForTask(config.gates, task.gates);
     const gateCommands = gates.map((g) => g.run);
     const wantsReview = task.review ?? config.policy.review;
@@ -1268,7 +1423,8 @@ export class Runner {
   }
 
   private completeTask(task: Task, attempt: number, adrsBefore = 0): TaskStatus {
-    const { cwd, config, store, journal } = this.opts;
+    const { config, store, journal } = this.opts;
+    const cwd = this.workDir;
     const adrsWritten = Math.max(0, readAdrs(cwd).length - adrsBefore);
     const artifactsDir = this.artifactsDir(task.id, attempt);
 
@@ -1348,6 +1504,8 @@ export class Runner {
       parts.push(
         [
           `FULL EVIDENCE: ${this.lastArtifactsDir}/`,
+          // This report is committed in the worktree; the evidence is not.
+          ...(this.workDir !== this.opts.cwd ? [`  (paths are under ${this.opts.cwd})`] : []),
           ...[...new Set(this.lastEvidence)].map((path) => `  ${path}`),
         ].join('\n'),
       );
@@ -1371,7 +1529,8 @@ export class Runner {
   }
 
   private blockTask(task: Task, reason: string, adrsBefore = 0): TaskStatus {
-    const { cwd, config, store, journal } = this.opts;
+    const { config, store, journal } = this.opts;
+    const cwd = this.workDir;
 
     const attempt = store.task(task.id).attempts.length;
 
@@ -1429,13 +1588,17 @@ export class Runner {
         ? [
             `ABANDONED WORK: parked in stash ${stashRef}`,
             `  git stash list          find it`,
-            `  git stash apply         bring it back into the working tree`,
+            // By sha, not `stash@{0}` and never `pop`: the stash stack is
+            // shared by every worktree of the repository, and the top entry
+            // may by now be someone else's.
+            `  git stash apply ${stashRef}`,
+            `                          bring it back into the working tree`,
           ].join('\n')
         : undefined,
     ]
       .filter(Boolean)
       .join('\n\n');
-    journal.recordBlocked(task.id, task.title, reason, detail || undefined);
+    journal.recordBlocked(task.id, task.title, reason, detail || undefined, cwd);
     // BLOCKED.md is written after the stash on purpose: the report must survive
     // even though the work it describes was parked.
     this.commitBookkeeping(`kalfa: blocked ${task.id}`);

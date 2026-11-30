@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { AGENT_SKILL, EXAMPLE_CONFIG, EXAMPLE_PLAN } from './templates.js';
+import { AGENT_SKILL, EXAMPLE_CONFIG, EXAMPLE_PLAN, SETUP_PLACEHOLDER } from './templates.js';
+import { detectSetup } from '../runner/workspace.js';
 
 /**
  * What `kalfa init` puts in a repository, in the order it reports them.
@@ -33,7 +34,24 @@ export function writeStarterFiles(cwd: string, force = false): StarterFile[] {
     const path = resolve(cwd, rel);
     if (existsSync(path) && !force) return { path: rel, written: false };
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content, 'utf8');
+    writeFileSync(path, rel === 'kalfa.yaml' ? configFor(cwd) : content, 'utf8');
     return { path: rel, written: true };
   });
+}
+
+/**
+ * The starter config, with `isolation.setup` filled in from the lockfile.
+ *
+ * A worktree run starts in a bare checkout. Leaving `setup` empty in a project
+ * with a lockfile means every gate fails on missing dependencies, for every
+ * task, for the whole night — so `init` writes the install command it can see
+ * rather than leaving the user to remember it.
+ */
+export function configFor(cwd: string): string {
+  const setup = detectSetup(cwd);
+  if (setup.length === 0) return EXAMPLE_CONFIG;
+  return EXAMPLE_CONFIG.replace(
+    SETUP_PLACEHOLDER,
+    `  setup: [${setup.map((c) => JSON.stringify(c)).join(', ')}]\n`,
+  );
 }

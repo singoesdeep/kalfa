@@ -70,7 +70,16 @@ export class StateStore {
     meta: Partial<
       Pick<
         RunRecord,
-        'branch' | 'baseCommit' | 'finishedAt' | 'costIncomplete' | 'runDir' | 'stoppedEarly'
+        | 'branch'
+        | 'baseCommit'
+        | 'finishedAt'
+        | 'costIncomplete'
+        | 'runDir'
+        | 'stoppedEarly'
+        | 'isolation'
+        | 'worktree'
+        | 'baseBranch'
+        | 'setupCompletedAt'
       >
     >,
   ): void {

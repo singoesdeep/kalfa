@@ -159,6 +159,42 @@ describe('reading state written by an older kalfa', () => {
   });
 });
 
+describe('where a run worked', () => {
+  // Optional fields, no version bump: a record without them is an in-place
+  // run, which is exactly what every record before worktree isolation is.
+  it('reads an older record as an in-place run', () => {
+    writeState({ ...legacyState(), schemaVersion: STATE_SCHEMA_VERSION });
+    const { record, migrated } = readStateFile(statePath())!;
+
+    expect(migrated).toBe(false);
+    expect(record.isolation).toBeUndefined();
+    expect(record.worktree).toBeUndefined();
+  });
+
+  it('round-trips the worktree, base branch and setup marker', () => {
+    const store = new StateStore(dir, 'r1', 'kalfa.plan.json');
+    store.setRunMeta({
+      isolation: 'worktree',
+      worktree: 'C:\\Users\\some one\\.kalfa-worktrees\\repo\\r1',
+      baseBranch: 'main',
+      setupCompletedAt: '2026-11-30T00:00:00.000Z',
+    });
+
+    const record = readRunRecord(dir)!;
+    expect(record.isolation).toBe('worktree');
+    expect(record.worktree).toBe('C:\\Users\\some one\\.kalfa-worktrees\\repo\\r1');
+    expect(record.baseBranch).toBe('main');
+    expect(record.setupCompletedAt).toBe('2026-11-30T00:00:00.000Z');
+    // ...and a resume of the same id sees them.
+    expect(new StateStore(dir, 'r1', 'kalfa.plan.json').run.worktree).toBe(record.worktree);
+  });
+
+  it('rejects an isolation mode it does not know', () => {
+    writeState({ ...legacyState(), schemaVersion: STATE_SCHEMA_VERSION, isolation: 'container' });
+    expect(() => readStateFile(statePath())).toThrow(StateError);
+  });
+});
+
 describe('state this build cannot read', () => {
   it('reports the file and the offending field, not a generic parse error', () => {
     const broken = legacyState();

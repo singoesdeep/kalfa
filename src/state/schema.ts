@@ -90,6 +90,12 @@ export const RunRecordSchema = z
     baseCommit: z.string().optional(),
     runDir: z.string().optional(),
     stoppedEarly: z.string().optional(),
+    // Optional, and no version bump: a record without them is a run made in
+    // the main checkout, which is exactly what every older record is.
+    isolation: z.enum(['worktree', 'none']).optional(),
+    worktree: z.string().optional(),
+    baseBranch: z.string().optional(),
+    setupCompletedAt: z.string().optional(),
     tasks: z.record(z.string(), TaskRecordSchema).default({}),
   })
   .passthrough();

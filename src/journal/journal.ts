@@ -75,9 +75,21 @@ export class Journal {
       });
   }
 
-  /** Kalfa's own blocked entry. Workers append here too, per the contract. */
-  recordBlocked(taskId: string, title: string, reason: string, detail?: string): void {
-    const path = join(this.cwd, 'BLOCKED.md');
+  /**
+   * Kalfa's own blocked entry. Workers append here too, per the contract.
+   *
+   * `dir` is the tree the run works in — with worktree isolation, the
+   * worktree, while this journal stays in the main checkout's `.kalfa/`.
+   * BLOCKED.md is committed on the run branch, so it belongs with the work.
+   */
+  recordBlocked(
+    taskId: string,
+    title: string,
+    reason: string,
+    detail?: string,
+    dir: string = this.cwd,
+  ): void {
+    const path = join(dir, 'BLOCKED.md');
     if (!existsSync(path)) {
       writeFileSync(
         path,

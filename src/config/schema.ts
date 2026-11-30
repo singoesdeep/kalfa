@@ -172,6 +172,47 @@ export const NotifySchema = z
   })
   .strict();
 
+/**
+ * Where the run happens.
+ *
+ * By default a run never touches your checkout: it gets its own git worktree,
+ * on its own branch, outside the repository, and the builder — which runs with
+ * bypassPermissions — is pointed at that copy rather than at yours. You can
+ * keep working while it runs. `.kalfa/` state stays in your checkout, so
+ * `status`, `status --watch` and `doctor` work from where you are.
+ *
+ * `mode: none` is the old behaviour: the run cuts its branch in your checkout
+ * with `git checkout -b`, and refuses to start on a dirty tree.
+ */
+export const IsolationSchema = z
+  .object({
+    mode: z.enum(['worktree', 'none']).default('worktree'),
+    /**
+     * Root directory for run worktrees; each run gets `<dir>/<run-id>`.
+     * Default: `<repo-parent>/.kalfa-worktrees/<repo-name>` — outside the
+     * repository, so your own test runner and type checker never discover a
+     * second copy of the project. Relative paths resolve against the repo.
+     */
+    dir: z.string().min(1).nullable().default(null),
+    /**
+     * Commands run once in a fresh worktree before the first task, e.g.
+     * `npm ci`. A worktree is a bare checkout: no node_modules, no build
+     * output, nothing git ignores. Without this every gate fails for a reason
+     * that has nothing to do with the work. A failing command fails the run
+     * before any agent is spent.
+     */
+    setup: z.array(z.string().min(1)).default([]),
+    /** Per-command ceiling for `setup`. */
+    setup_timeout_ms: z.number().int().positive().default(30 * 60 * 1000),
+    /**
+     * Keep the worktree after the run. The branch is always kept; with
+     * `false` the directory is removed once the run finishes (never when it
+     * crashed, so it can still be resumed).
+     */
+    keep: z.boolean().default(true),
+  })
+  .strict();
+
 export const ConfigSchema = z
   .object({
     agents: z
@@ -186,6 +227,7 @@ export const ConfigSchema = z
     policy: PolicySchema.default({}),
     observability: ObservabilitySchema.default({}),
     notify: NotifySchema.default({}),
+    isolation: IsolationSchema.default({}),
   })
   .strict()
   .superRefine((config, ctx) => {
@@ -200,6 +242,18 @@ export const ConfigSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'policy.review is true but agents.reviewer is not configured',
+      });
+    }
+    // A worktree cannot check out the branch your own checkout is on — git
+    // refuses — and working on your current branch is exactly what isolation
+    // exists to avoid. Said here, where it is free to fix, rather than as a
+    // git error at the start of a night.
+    if (config.policy.use_current_branch && config.isolation.mode === 'worktree') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          'policy.use_current_branch needs isolation.mode: none — a worktree runs on its own branch ' +
+          'and cannot share the one your checkout is on',
       });
     }
     // A redaction pattern that does not compile silently protects nothing, and
@@ -222,6 +276,7 @@ export type GateConfig = z.infer<typeof GateSchema>;
 export type PolicyConfig = z.infer<typeof PolicySchema>;
 export type ObservabilityConfig = z.infer<typeof ObservabilitySchema>;
 export type NotifyConfig = z.infer<typeof NotifySchema>;
+export type IsolationConfig = z.infer<typeof IsolationSchema>;
 export type KalfaConfig = z.infer<typeof ConfigSchema>;
 
 export const SEVERITY_RANK: Record<'minor' | 'major' | 'blocker', number> = {

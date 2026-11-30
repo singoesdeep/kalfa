@@ -72,7 +72,21 @@ export class ArtifactStore {
    * chunk boundary — an accepted trade for output that survives a crash.
    */
   sink(taskId: string, attempt: number, name: string): ArtifactSink {
-    const full = this.path(taskId, attempt, ...name.split('/'));
+    return this.sinkAt(this.path(taskId, attempt, ...name.split('/')));
+  }
+
+  /**
+   * A sink for a run-level step that belongs to no task — worktree setup —
+   * at `.kalfa/runs/<run-id>/<name>`. Appends, so a setup retried on resume
+   * keeps the earlier failure beside the new attempt.
+   */
+  runSink(name: string): ArtifactSink {
+    const full = join(this.dir, ...name.split('/').map(safe));
+    mkdirSync(dirname(full), { recursive: true });
+    return this.sinkAt(full);
+  }
+
+  private sinkAt(full: string): ArtifactSink {
     let fd: number | undefined;
     let redacted = false;
     let bytes = 0;
