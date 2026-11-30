@@ -20,7 +20,7 @@ import { createRenderer } from './render.js';
 import { notify, type NotifyEvent, type NotifyPayload } from './notify.js';
 import { watchRun } from './watch.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
-import { renderBoardPlain } from '../board/board.js';
+import { renderBoardPlain, retiredWithHistory } from '../board/board.js';
 import { runDoctor } from '../doctor/doctor.js';
 import { renderReport } from '../doctor/render.js';
 import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
@@ -31,6 +31,7 @@ import type { RunRecord } from '../types.js';
 import { Journal } from '../journal/journal.js';
 import { topoOrder } from '../plan/schema.js';
 import { analyseDeps, formatDepWarnings } from '../plan/deps.js';
+import { loadRevision } from '../plan/replan.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
 import { writeStarterFiles } from '../config/init.js';
 import * as git from '../git/git.js';
@@ -316,16 +317,22 @@ program
 
     let plan;
     try {
-      ({ plan } = loadPlan(cwd, opts.plan));
+      // A replanned run is reported against the plan it is following, which
+      // is not necessarily the plan file on whatever branch is checked out.
+      plan = run.activePlan ? loadRevision(cwd, run.activePlan.path) : loadPlan(cwd, opts.plan).plan;
     } catch {
       fail(`run ${run.runId} exists but ${opts.plan} could not be read — pass --plan`);
     }
 
     const counts = { done: 0, blocked: 0, skipped: 0, running: 0, pending: 0 };
-    for (const task of plan.tasks) {
+    // A replan takes the task that blocked out of the plan; it still counts.
+    const shown = [...plan.tasks, ...retiredWithHistory(plan, run)];
+    for (const task of shown) {
       counts[run.tasks[task.id]?.status ?? 'pending'] += 1;
     }
-    const cost = Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0);
+    const cost =
+      Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0) +
+      (run.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0);
 
     process.stdout.write(`run ${run.runId}`);
     if (run.branch) process.stdout.write(`  branch ${run.branch}`);
@@ -333,7 +340,7 @@ program
     process.stdout.write(`${plan.goal}\n\n`);
     process.stdout.write(`${renderBoardPlain(plan, run)}\n\n`);
     process.stdout.write(
-      `${counts.done}/${plan.tasks.length} done` +
+      `${counts.done}/${shown.length} done` +
         (counts.blocked > 0 ? `, ${counts.blocked} blocked` : '') +
         (counts.skipped > 0 ? `, ${counts.skipped} skipped` : '') +
         `  ·  ${usd(cost)}${run.costIncomplete ? '+' : ''}\n`,

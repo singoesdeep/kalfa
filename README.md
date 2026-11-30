@@ -48,7 +48,8 @@ plan.json  ──►  for each task, in dependency order:
 
                   anything red? feed the failure back verbatim, retry
                   last attempt, still blocked? ask the reviewer once more
-                  out of attempts? stash it, log it, KEEP GOING
+                  out of attempts? stash it, log it,
+                  ask the planner to revise what is left, KEEP GOING
 ```
 
 Every branch of that loop ends in "keep going". Kalfa stops the whole run only
@@ -175,7 +176,8 @@ The cost is that **each task is amnesiac**, so memory has to live on disk:
 | `.kalfa/state.json` | task status, attempts, cost, schema version | `--run-id` resume |
 | `.kalfa/journal.jsonl` | every event: phases, commands, decisions | you, `status --watch`, your tooling |
 | `.kalfa/runs/<id>/artifacts/` | per attempt: transcripts, gate output, diffs, findings | you, when a summary is not enough |
-| `kalfa.plan.json` | the plan | the run |
+| `kalfa.plan.json` | the plan — rewritten and committed if the run replans | the run |
+| `.kalfa/runs/<id>/plan.rev-N.*` | every revision of the plan, with its rationale | `--run-id` resume, you |
 
 So each task prompt hands over what the session cannot: which tasks already
 landed, an instruction to read `docs/adr/README.md` first, and a pointer to
@@ -653,6 +655,79 @@ Three things, in decreasing order of confidence:
 None of this fails a plan. Deleting an edge you do not need is a one-line edit
 now and a wasted night later.
 
+## When the plan is wrong
+
+A task that blocks is often not a hard task but a wrong one: an acceptance
+criterion the code cannot meet, a task three times too big, an edge to a task
+it never needed. Before replanning existed, that cost every task downstream of
+it — whatever the dependency was worth — and the fix waited for the morning.
+
+Now a block triggers **one** consultation of the planner, read-only, about
+the part of the plan that has not run yet. It is told the goal, the SPEC's
+non-goals, which tasks are done (with their commits), what blocked and why —
+the same gate status, last feedback, worker report and stash `BLOCKED.md`
+gets — and the remaining tasks with their dependencies. It may read the
+repository. It cannot write to it.
+
+What it may do, and must give a one-line reason for each:
+
+| Change | Meaning |
+|---|---|
+| `rewrite` | replace the blocked task — under a **new id** (`T4` → `T4b`), so `T4` in the journal always means the attempt that failed |
+| `split` | replace it with several smaller tasks |
+| `drop` | take it, or a remaining task, out of the plan |
+| `edit` | change a remaining task's details, acceptance, files or deps |
+| `remove_dep` | delete a dependency edge that was never real |
+| `add` | add a task the revision needs |
+
+What it may not do: touch a task that is done, depend on the task that blocked
+or on one it dropped, reuse an id the run has used, or change any task's
+`gates` or `review` — a revision changes the work, not the checks on it.
+
+**Kalfa checks the revision rather than trusting it.** It diffs the planner's
+tasks against the current plan itself; a change that appears in the diff but
+not in the planner's list of changes is a validation error, as are the rules
+above and the usual plan checks (ids resolve, no cycles). Errors go back
+verbatim, up to three tries — the same repair loop as `kalfa plan`. A planner
+that still cannot produce a valid revision is not trusted further: the run
+falls back to skipping the dependents, exactly as before, and says that
+replanning failed.
+
+**Nothing changes silently.** A revision is:
+
+- written to `.kalfa/runs/<id>/plan.rev-N.json` beside a `plan.rev-N.md`
+  rationale (and the original, as `plan.rev-0.json`, for diffing);
+- written over `kalfa.plan.json` on the run branch and committed as
+  `kalfa: replan after T4`, with every change and its reason in the message —
+  so it is in `git log` where the morning reader looks;
+- listed on the board under **Plan revised**, change by change, with the
+  task that blocked still shown as blocked and marked as replanned;
+- appended to `BLOCKED.md` under the block that caused it;
+- a `plan_revised` event in the journal, with the dependency-shape warnings
+  from *What a wrong dependency costs* re-run against the revised graph.
+
+The run then recomputes its order and carries on with the revised plan. A
+resume (`--run-id`) loads the active revision from run state, not the plan it
+was started with — that plan still names the task the revision retired.
+
+**Limits, and why they are where they are:**
+
+- `max_replans` (default 2) bounds consultations per run, failed ones
+  included. A rewritten task that blocks again counts — that is the case the
+  limit is for.
+- A replan does **not** reset `abort_after_consecutive_blocks`. Only a task
+  that lands does. A replanned task blocking straight away is a second block
+  in a row: the plan was revised, money was spent, and whatever is wrong was
+  not fixed — which is exactly what that limit exists to stop on. When a block
+  hits that limit the run stops without replanning, since it would not use the
+  plan.
+- No replan once spend has reached `max_run_cost_usd`. Planner spend counts
+  towards that total and appears on the board.
+- No replan when the block was "the reviewer could not run": a revised plan
+  would meet the same broken reviewer.
+
+Set `policy.replan: false` to get the old behaviour.
+
 ## The autonomy contract
 
 Every agent gets the same preamble. `kalfa contract` prints it in full; the
@@ -713,6 +788,15 @@ policy:
   verify_review_claims: true  # check a finding against the diff before it may block
   abort_after_consecutive_blocks: 3
   # max_run_cost_usd: 25.0
+  replan: true                # revise the remaining plan when a task blocks
+  max_replans: 2              # planner consultations per run, failed ones included
+
+agents:
+  # builder: ... reviewer: ...
+  # planner:                  # optional; who revises the plan mid-run
+  #   provider: claude        # default: read-only claude on the builder's model
+  #   model: opus             # always read-only: write tools denied and acceptEdits
+  #                           # (claude), sandbox read-only (codex)
 ```
 
 Gates run in declaration order and the first required failure stops the rest —
@@ -815,9 +899,16 @@ notify:
   earlier tasks were solved.
 - **An unparseable review blocks the task.** A reviewer that cannot be read is
   never treated as a pass, which means reviewer flakiness costs you tasks.
-- **The planner is never re-consulted.** If the plan turns out to be wrong at
-  task 4, no agent revises it — task 4 is attempted as written, and blocks if
-  it cannot be done. Replanning is your job, in the morning.
+- **The planner is consulted once per block, not continuously.** It is asked
+  only after a task has used all its attempts, and only about what has not
+  run yet (see *When the plan is wrong*). A plan that is wrong in a way that
+  never causes a block — a task that passes its gates and is still the wrong
+  task — is never revisited. Nor is a done task: a revision cannot undo work
+  that landed, however clearly a later block shows it was wrong.
+- **On resume, the run's revision beats the plan file.** A replanned run
+  resumed with `--run-id` follows its latest revision from run state, and a
+  hand-edit to `kalfa.plan.json` made in between is ignored. To change the
+  plan of a replanned run, start a new one.
 - **`kalfa plan` validates structure, not judgement.** It checks that ids
   resolve, dependencies exist and there are no cycles. Nothing checks that the
   tasks are the right tasks.
@@ -830,16 +921,17 @@ notify:
   and what it would cost (see *What a wrong dependency costs*), but that is a
   prompt to read, not a check — telling a real edge from an invented one needs
   to know what the code does.
-- **Tasks that block cascade further than they should**, for the same reason.
-  A skipped task is skipped on its declared dependency, and a declared
-  dependency that is not a real one turns one failure into three. Kalfa prints
-  the blast radius per task before the run; it does not second-guess it during
-  one.
+- **Tasks that block can still cascade further than they should**, for the
+  same reason. A replan can remove an edge that was not real, but only if the
+  planner sees that it was not — and when replanning is off, out of
+  `max_replans`, over the cost ceiling or fails, a skipped task is skipped on
+  its declared dependency exactly as before. Kalfa prints the blast radius per
+  task before the run.
 
 ## Development
 
 ```bash
-npm test         # 364 tests, no API calls
+npm test         # 395 tests, no API calls
 npm run typecheck
 npm run build
 ```

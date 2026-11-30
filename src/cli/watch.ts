@@ -314,6 +314,12 @@ export function describe(event: JournalEvent): string | undefined {
       return `${where} BLOCKED — ${field('reason') ?? ''}`;
     case 'task_skipped':
       return `${where} SKIPPED — ${field('reason') ?? ''}`;
+    case 'plan_revised':
+      return `${where} plan revised (rev ${String(event['revision'] ?? '?')}) — ${
+        ((event['changes'] as unknown[]) ?? []).length
+      } change(s)`;
+    case 'replan_failed':
+      return `${where} replanning failed — dependents will be skipped`;
     case 'run_end':
       return 'run finished';
     default:

@@ -77,14 +77,6 @@ export class Journal {
 
   /** Kalfa's own blocked entry. Workers append here too, per the contract. */
   recordBlocked(taskId: string, title: string, reason: string, detail?: string): void {
-    const path = join(this.cwd, 'BLOCKED.md');
-    if (!existsSync(path)) {
-      writeFileSync(
-        path,
-        ['# Blocked', '', 'Tasks Kalfa would not finish on its own. These need you.', ''].join('\n'),
-        'utf8',
-      );
-    }
     const entry = [
       '',
       `## ${taskId}: ${title}`,
@@ -93,6 +85,22 @@ export class Journal {
       ...(detail ? ['', '```', detail.slice(0, 4000), '```'] : []),
       '',
     ].join('\n');
-    appendFileSync(path, this.redactor.redact(entry).text, 'utf8');
+    this.appendBlocked(entry);
+  }
+
+  /**
+   * Append to BLOCKED.md under whatever entry precedes it — used to say what
+   * a replan decided right below the block that caused it.
+   */
+  appendBlocked(markdown: string): void {
+    const path = join(this.cwd, 'BLOCKED.md');
+    if (!existsSync(path)) {
+      writeFileSync(
+        path,
+        ['# Blocked', '', 'Tasks Kalfa would not finish on its own. These need you.', ''].join('\n'),
+        'utf8',
+      );
+    }
+    appendFileSync(path, this.redactor.redact(markdown).text, 'utf8');
   }
 }

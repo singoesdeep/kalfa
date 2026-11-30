@@ -159,6 +159,50 @@ describe('reading state written by an older kalfa', () => {
   });
 });
 
+describe('v1 -> v2: replanning', () => {
+  const v1State = (): Record<string, unknown> => ({ ...legacyState(), schemaVersion: 1 });
+
+  it('migrates a v1 record to an empty replan history and no active revision', () => {
+    writeState(v1State());
+    const loaded = readStateFile(statePath())!;
+
+    expect(loaded.diskVersion).toBe(1);
+    expect(loaded.migrated).toBe(true);
+    expect(loaded.record.schemaVersion).toBe(2);
+    expect(loaded.record.replans).toEqual([]);
+    expect(loaded.record.activePlan).toBeUndefined();
+    expect(loaded.record.tasks['T1']?.commit).toBe('deadbee');
+  });
+
+  it('keeps a .v1. backup when a v1 run is resumed', () => {
+    writeState(v1State());
+    const store = new StateStore(dir, '20260816-031500', 'kalfa.plan.json');
+
+    expect(store.replanCount()).toBe(0);
+    expect(readdirSync(join(dir, '.kalfa')).filter((f) => f.includes('.v1.'))).toHaveLength(1);
+  });
+
+  it('round-trips a replanned run: history, active revision and planner spend', () => {
+    new StateStore(dir, 'r2', 'kalfa.plan.json').addReplan(
+      {
+        revision: 1,
+        at: 'now',
+        trigger: { id: 'T4', title: 'four' },
+        outcome: 'revised',
+        changes: [{ kind: 'rewrite', task: 'T4', into: ['T4b'], why: 'too big' }],
+        tries: 2,
+        costUsd: 0.3,
+      },
+      { path: '.kalfa/runs/r2/plan.rev-1.json', revision: 1 },
+    );
+    const store = new StateStore(dir, 'r2', 'kalfa.plan.json');
+
+    expect(store.run.activePlan).toEqual({ path: '.kalfa/runs/r2/plan.rev-1.json', revision: 1 });
+    expect(store.run.replans?.[0]?.changes[0]?.into).toEqual(['T4b']);
+    expect(store.totalCostUsd()).toBeCloseTo(0.3);
+  });
+});
+
 describe('state this build cannot read', () => {
   it('reports the file and the offending field, not a generic parse error', () => {
     const broken = legacyState();
