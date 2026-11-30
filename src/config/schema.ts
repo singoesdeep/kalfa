@@ -124,6 +124,19 @@ export const PolicySchema = z
      * mechanical check rather than a judgement left to the reviewer.
      */
     protected_paths: z.array(z.string()).default(DEFAULT_PROTECTED_PATHS),
+    /**
+     * When a task blocks, consult a read-only planner once to revise the part
+     * of the plan that has not run yet, instead of skipping everything that
+     * declared a dependency on it. See src/plan/replan.ts.
+     *
+     * The planner may rewrite or drop the blocked task, edit what is still to
+     * come and remove dependency edges that were never real. It may not touch
+     * a task that is done. Every change it makes is committed, journalled and
+     * listed on the board with its reason.
+     */
+    replan: z.boolean().default(true),
+    /** Planner consultations per run, failed ones included. Each one costs money. */
+    max_replans: z.number().int().min(0).default(2),
   })
   .strict();
 
@@ -180,6 +193,14 @@ export const ConfigSchema = z
         builder: AgentSchema,
         /** Reviews the diff. Should be a different provider than builder. */
         reviewer: AgentSchema.optional(),
+        /**
+         * Revises the remaining plan when a task blocks (`policy.replan`).
+         * Omitted, a read-only claude planner on the builder's model is used.
+         * Whatever is configured here, write tools are denied (claude) or the
+         * sandbox is forced read-only (codex): a planner that edits code has
+         * started the work.
+         */
+        planner: AgentSchema.optional(),
       })
       .strict(),
     gates: z.array(GateSchema).default([]),

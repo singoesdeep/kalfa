@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { topoOrder, type Plan } from '../plan/schema.js';
+import { topoOrder, type Plan, type Task } from '../plan/schema.js';
+import { describeChange } from '../plan/replan.js';
 import type { RunRecord, TaskRecord, TaskStatus } from '../types.js';
 
 /**
@@ -60,8 +61,35 @@ function lastFailure(record: TaskRecord | undefined): string {
   }
 }
 
+/**
+ * Tasks a replan took out of the plan that still have history in this run —
+ * the task that blocked and caused it, above all.
+ *
+ * The revised plan no longer names them, so a board drawn from the plan alone
+ * would quietly lose the one row that explains why the plan changed. They are
+ * listed after the plan's own tasks, with the status they ended in.
+ */
+function retiredWithHistory(plan: Plan, run: RunRecord): Task[] {
+  const inPlan = new Set(plan.tasks.map((t) => t.id));
+  const seen = new Set<string>();
+  const out: Task[] = [];
+  for (const replan of run.replans ?? []) {
+    for (const task of replan.retired ?? []) {
+      if (inPlan.has(task.id) || seen.has(task.id) || !run.tasks[task.id]) continue;
+      seen.add(task.id);
+      out.push({ id: task.id, title: task.title, details: '', deps: [], files: [], acceptance: [] });
+    }
+  }
+  return out;
+}
+
+/** Which revision retired a task, for its row on the board. */
+function retiredBy(run: RunRecord, id: string): number | undefined {
+  return (run.replans ?? []).find((r) => r.retired?.some((t) => t.id === id))?.revision;
+}
+
 export function renderBoard(plan: Plan, run: RunRecord): string {
-  const ordered = topoOrder(plan);
+  const ordered = [...topoOrder(plan), ...retiredWithHistory(plan, run)];
   const counts: Record<TaskStatus, number> = {
     done: 0,
     blocked: 0,
@@ -72,7 +100,9 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
   for (const task of ordered) {
     counts[run.tasks[task.id]?.status ?? 'pending'] += 1;
   }
-  const totalCost = Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0);
+  const totalCost =
+    Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0) +
+    (run.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0);
   // Never present a floor as if it were the bill.
   const costLabel = run.costIncomplete ? `${usd(totalCost)}+` : usd(totalCost);
 
@@ -113,13 +143,55 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
   for (const [i, task] of ordered.entries()) {
     const record = run.tasks[task.id];
     const status = record?.status ?? 'pending';
+    const revision = retiredBy(run, task.id);
     lines.push(
       `| ${i + 1} | \`[${MARKER[status]}]\` ${task.id}: ${task.title} ` +
-        `| ${LABEL[status]} ` +
+        `| ${LABEL[status]}${revision !== undefined && !plan.tasks.some((t) => t.id === task.id) ? `, replanned (rev ${revision})` : ''} ` +
         `| ${record?.attempts.length ?? 0} ` +
         `| ${record?.commit ? `\`${record.commit.slice(0, 8)}\`` : '—'} ` +
         `| ${record ? usd(record.costUsd) : '—'} |`,
     );
+  }
+
+  // The plan the run finished on is not the plan it started with. Said up
+  // front, change by change, because a plan that changed silently overnight
+  // is worse than one that failed loudly.
+  const replans = run.replans ?? [];
+  if (replans.length > 0) {
+    lines.push(
+      ``,
+      `## Plan revised`,
+      ``,
+      `A task blocked and the planner was consulted to revise what had not run yet.`,
+      `Done tasks were never touched. Each change and its stated reason:`,
+      ``,
+    );
+    for (const replan of replans) {
+      if (replan.outcome === 'revised') {
+        lines.push(`### Revision ${replan.revision} — after ${replan.trigger.id} blocked`, ``);
+        if (replan.summary) lines.push(`${replan.summary}`, ``);
+        for (const change of replan.changes) lines.push(`- ${describeChange(change)}`);
+        lines.push(``);
+        if (replan.planFile) {
+          lines.push(
+            `Plan: \`${replan.planFile}\`${replan.rationaleFile ? ` · rationale: \`${replan.rationaleFile}\`` : ''} · ${usd(replan.costUsd)}`,
+            ``,
+          );
+        }
+        if (replan.warnings && replan.warnings.length > 0) {
+          lines.push('```', ...replan.warnings, '```', ``);
+        }
+      } else {
+        lines.push(
+          `### Replanning after ${replan.trigger.id} failed`,
+          ``,
+          `${(replan.error ?? 'no usable revision').split('\n')[0]}`,
+          ``,
+          `Its dependents were skipped, as they would have been without replanning. ${usd(replan.costUsd)}`,
+          ``,
+        );
+      }
+    }
   }
 
   // Above "Needs you", because a test that moved with the implementation is

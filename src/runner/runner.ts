@@ -1,6 +1,7 @@
 import type { KalfaConfig } from '../config/schema.js';
 import type { Plan, Task } from '../plan/schema.js';
 import { topoOrder } from '../plan/schema.js';
+import { loadRevision, replanAfterBlock, replanAgent } from '../plan/replan.js';
 import { AgentInvoker } from '../agents/provider.js';
 import {
   blockingFailures,
@@ -30,6 +31,7 @@ import type {
   Feedback,
   GateResult,
   Phase,
+  ReplanChange,
   ReviewFinding,
   ReviewResult,
   TaskStatus,
@@ -54,6 +56,13 @@ export interface RunnerOptions {
   onEvent?: (event: RunnerEvent) => void;
   /** Injection seam for tests. Defaults to the real subprocess invoker. */
   makeInvoker?: (role: 'builder' | 'reviewer') => AgentInvoker;
+  /**
+   * Injection seam for the replanner (src/plan/replan.ts). Defaults to a
+   * read-only planner subprocess - unless `makeInvoker` is injected, in which
+   * case there is no planner without this too. A stubbed run must never fall
+   * through to a real CLI.
+   */
+  makePlanner?: () => AgentInvoker;
 }
 
 /**
@@ -160,6 +169,18 @@ export type RunnerEvent =
       reason?: string;
       artifactsDir?: string;
     }
+  /** The planner revised the remaining plan after a block; the order changed. */
+  | {
+      type: 'plan_revised';
+      after: string;
+      revision: number;
+      total: number;
+      summary?: string;
+      changes: ReplanChange[];
+      warnings: string[];
+    }
+  /** The planner was consulted and produced nothing usable; dependents are skipped. */
+  | { type: 'replan_failed'; after: string; error: string }
   | { type: 'run_end'; counts: Record<TaskStatus, number>; costUsd: number };
 
 export interface RunSummary {
@@ -199,8 +220,16 @@ export class Runner {
   private previousEvidence: string[] = [];
   /** Sinks handed to the running gate, so its start event can name their paths. */
   private readonly gateSinks = new Map<string, GateSinks>();
+  /**
+   * The plan being executed. Starts as `opts.plan`; replaced by a replan, or
+   * on resume by the revision the run's state says is active.
+   */
+  private plan: Plan;
+  /** What the last block reported, handed to the planner if it replans. */
+  private lastBlockDetail: string | undefined;
 
   constructor(private readonly opts: RunnerOptions) {
+    this.plan = opts.plan;
     const make =
       opts.makeInvoker ??
       ((role: 'builder' | 'reviewer') => {
@@ -638,8 +667,16 @@ export class Runner {
   }
 
   async run(): Promise<RunSummary> {
-    const { cwd, config, plan, store, journal } = this.opts;
-    const tasks = topoOrder(plan);
+    const { cwd, config, store, journal } = this.opts;
+    // A replanned run resumes on its revision. The plan it was started with
+    // still names the task that revision retired.
+    const active = store.run.activePlan;
+    if (active) {
+      this.plan = loadRevision(cwd, active.path);
+      journal.event('plan_resumed', { revision: active.revision, path: active.path });
+    }
+    const plan = this.plan;
+    let tasks = topoOrder(plan);
 
     const baseCommit = git.headSha(cwd);
     const branch = this.setupBranch();
@@ -667,10 +704,22 @@ export class Runner {
       ...(runDir ? { runDir } : {}),
     });
 
+    // A replan does NOT reset this. It counts tasks that blocked in a row,
+    // and a rewritten task blocking again is one more: the replan spent money
+    // and did not fix what was wrong, which is exactly the signal this exists
+    // to stop on. Only a task that lands resets it.
     let consecutiveBlocks = 0;
     let stoppedEarly: string | undefined;
+    // Tasks already dealt with in this invocation. After a replan the order is
+    // recomputed and walked from the top; these are passed over, everything
+    // else - new tasks, edited ones - is taken in the new order.
+    const handled = new Set<string>();
 
-    for (const [index, task] of tasks.entries()) {
+    for (let index = 0; index < tasks.length; index += 1) {
+      const task = tasks[index]!;
+      if (handled.has(task.id)) continue;
+      handled.add(task.id);
+
       if (this.opts.signal?.aborted) {
         stoppedEarly = 'aborted by user';
         break;
@@ -710,6 +759,10 @@ export class Runner {
         if (consecutiveBlocks >= config.policy.abort_after_consecutive_blocks) {
           stoppedEarly = `${consecutiveBlocks} consecutive tasks blocked — stopping rather than burning budget`;
           break;
+        }
+        if (await this.replan(task, handled)) {
+          tasks = topoOrder(this.plan);
+          index = -1;
         }
       }
     }
@@ -754,7 +807,7 @@ export class Runner {
    * mid-task still leaves an accurate board on disk.
    */
   private refreshBoard(): void {
-    writeBoard(this.opts.cwd, this.opts.plan, this.opts.store.run);
+    writeBoard(this.opts.cwd, this.plan, this.opts.store.run);
   }
 
   /**
@@ -767,7 +820,7 @@ export class Runner {
    * them into a corner. It sees a diff and nothing else otherwise.
    */
   private remainingAfter(current: Task): Array<{ id: string; title: string }> {
-    const ordered = topoOrder(this.opts.plan);
+    const ordered = topoOrder(this.plan);
     const index = ordered.findIndex((t) => t.id === current.id);
     return ordered
       .slice(index + 1)
@@ -776,9 +829,60 @@ export class Runner {
   }
 
   private completedSoFar(): Array<{ id: string; title: string }> {
-    return topoOrder(this.opts.plan)
+    return topoOrder(this.plan)
       .filter((task) => this.opts.store.isDone(task.id))
       .map((task) => ({ id: task.id, title: task.title }));
+  }
+
+  /**
+   * After a block: ask the planner to revise what has not run yet. True when
+   * the plan changed and the loop must recompute its order.
+   *
+   * Everything about it - guards, prompt, validation, the files and commit it
+   * leaves - lives in src/plan/replan.ts. This only lends it the run.
+   */
+  private async replan(task: Task, handled: Set<string>): Promise<boolean> {
+    const { cwd, config, store, journal, runId, planPath } = this.opts;
+    const outcome = await replanAfterBlock({
+      cwd,
+      runId,
+      config,
+      planPath,
+      plan: this.plan,
+      store,
+      journal,
+      ...(this.opts.signal ? { signal: this.opts.signal } : {}),
+      planner: () =>
+        this.opts.makePlanner?.() ??
+        (this.opts.makeInvoker ? undefined : new AgentInvoker(replanAgent(config))),
+      trigger: task,
+      reason: store.task(task.id).reason ?? 'blocked',
+      ...(this.lastBlockDetail ? { detail: this.lastBlockDetail } : {}),
+      settled: [...handled].filter((id) => !store.isDone(id)),
+      adopt: (plan) => {
+        this.plan = plan;
+        this.refreshBoard();
+      },
+      commitBookkeeping: (message) => this.commitBookkeeping(message),
+    });
+
+    if (outcome.kind === 'failed') {
+      this.refreshBoard();
+      this.commitBookkeeping(`kalfa: replan after ${task.id} failed`);
+      this.emit({ type: 'replan_failed', after: task.id, error: outcome.record.error ?? 'unknown' });
+      return false;
+    }
+    if (outcome.kind !== 'revised') return false;
+    this.emit({
+      type: 'plan_revised',
+      after: task.id,
+      revision: outcome.record.revision,
+      total: outcome.plan.tasks.length,
+      ...(outcome.record.summary ? { summary: outcome.record.summary } : {}),
+      changes: outcome.record.changes,
+      warnings: outcome.record.warnings ?? [],
+    });
+    return true;
   }
 
   /**
@@ -1436,6 +1540,7 @@ export class Runner {
       .filter(Boolean)
       .join('\n\n');
     journal.recordBlocked(task.id, task.title, reason, detail || undefined);
+    this.lastBlockDetail = detail || undefined;
     // BLOCKED.md is written after the stash on purpose: the report must survive
     // even though the work it describes was parked.
     this.commitBookkeeping(`kalfa: blocked ${task.id}`);

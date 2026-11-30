@@ -163,6 +163,22 @@ export function createRenderer(opts: RenderOptions): (event: RunnerEvent) => voi
         }
         break;
 
+      case 'plan_revised':
+        write(`  plan revised (rev ${event.revision}) after ${event.after} — ${event.total} tasks now\n`);
+        if (event.summary) write(`     ${event.summary}\n`);
+        for (const change of event.changes) {
+          const target = change.into?.length ? `${change.task} -> ${change.into.join(', ')}` : change.task;
+          write(`     ${change.kind} ${target}${change.dep ? ` (dep ${change.dep})` : ''}: ${change.why}\n`);
+        }
+        for (const line of event.warnings) write(`     ${line}\n`);
+        write('\n');
+        break;
+
+      case 'replan_failed':
+        write(`  replanning after ${event.after} failed — dependents will be skipped\n`);
+        write(`     ${event.error.split('\n')[0]}\n\n`);
+        break;
+
       case 'run_end':
         break;
     }

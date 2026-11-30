@@ -253,4 +253,52 @@ export interface RunRecord {
   /** Set when the run stopped before finishing the plan, with the reason. */
   stoppedEarly?: string;
   tasks: Record<string, TaskRecord>;
+  /**
+   * The plan this run is executing, when a replan has replaced the one it
+   * started with. Absent means `planPath` as loaded at start (revision 0).
+   *
+   * A resume reads the plan from here, not from the plan file, because the
+   * original plan still names the task the replan retired.
+   */
+  activePlan?: { path: string; revision: number };
+  /** Every time the planner was consulted mid-run, in order. */
+  replans?: ReplanRecord[];
+}
+
+/** One line of a revision: what the planner changed and its stated reason. */
+export interface ReplanChange {
+  kind: 'rewrite' | 'split' | 'drop' | 'edit' | 'remove_dep' | 'add';
+  /** The task the change is about, as it was named before the revision. */
+  task: string;
+  /** For rewrite/split/add: the ids that replace or are added. */
+  into?: string[];
+  /** For remove_dep: the dependency edge that was removed. */
+  dep?: string;
+  why: string;
+}
+
+/** The planner being consulted after a task blocked. */
+export interface ReplanRecord {
+  /** 1-based; the plan file written is `plan.rev-<revision>.json`. */
+  revision: number;
+  at: string;
+  /** The task whose block caused this replan. */
+  trigger: { id: string; title: string; reason?: string };
+  outcome: 'revised' | 'failed';
+  /** One sentence from the planner on what it decided. */
+  summary?: string;
+  changes: ReplanChange[];
+  /** Tasks taken out of the plan by this revision, with titles for the board. */
+  retired?: Array<{ id: string; title: string }>;
+  /** Dependency-shape warnings on the revised plan (src/plan/deps.ts). */
+  warnings?: string[];
+  /** Repo-relative path of the revised plan in the run's state directory. */
+  planFile?: string;
+  /** Repo-relative path of the human-readable rationale beside it. */
+  rationaleFile?: string;
+  /** Why the replan failed, when it did. Dependents were skipped as before. */
+  error?: string;
+  /** Planner tries, including the repair rounds. */
+  tries: number;
+  costUsd: number;
 }

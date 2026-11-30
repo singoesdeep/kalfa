@@ -13,7 +13,7 @@ import type { RunRecord } from '../types.js';
  * since the beginning; this gives run state the same treatment, plus the
  * version stamp and ordered migrations that a resumable file needs.
  */
-export const STATE_SCHEMA_VERSION = 1;
+export const STATE_SCHEMA_VERSION = 2;
 
 /** What went wrong, for callers that phrase their own advice. */
 export type StateProblem =
@@ -78,6 +78,36 @@ const TaskRecordSchema = z
   })
   .passthrough();
 
+const ReplanRecordSchema = z
+  .object({
+    revision: z.number().int().min(1),
+    at: z.string(),
+    trigger: z.object({ id: z.string(), title: z.string(), reason: z.string().optional() }).passthrough(),
+    outcome: z.enum(['revised', 'failed']),
+    summary: z.string().optional(),
+    changes: z
+      .array(
+        z
+          .object({
+            kind: z.enum(['rewrite', 'split', 'drop', 'edit', 'remove_dep', 'add']),
+            task: z.string(),
+            into: z.array(z.string()).optional(),
+            dep: z.string().optional(),
+            why: z.string(),
+          })
+          .passthrough(),
+      )
+      .default([]),
+    retired: z.array(z.object({ id: z.string(), title: z.string() }).passthrough()).optional(),
+    warnings: z.array(z.string()).optional(),
+    planFile: z.string().optional(),
+    rationaleFile: z.string().optional(),
+    error: z.string().optional(),
+    tries: z.number().default(0),
+    costUsd: z.number().default(0),
+  })
+  .passthrough();
+
 export const RunRecordSchema = z
   .object({
     schemaVersion: z.literal(STATE_SCHEMA_VERSION),
@@ -91,6 +121,8 @@ export const RunRecordSchema = z
     runDir: z.string().optional(),
     stoppedEarly: z.string().optional(),
     tasks: z.record(z.string(), TaskRecordSchema).default({}),
+    activePlan: z.object({ path: z.string().min(1), revision: z.number().int().min(0) }).passthrough().optional(),
+    replans: z.array(ReplanRecordSchema).default([]),
   })
   .passthrough();
 
@@ -116,6 +148,21 @@ const MIGRATIONS: Migration[] = [
      * is what lets a 0.1.0 run resume without repeating a task it finished.
      */
     migrate: (state) => ({ ...state, schemaVersion: 1 }),
+  },
+  {
+    from: 1,
+    to: 2,
+    /**
+     * v2 adds replanning: `replans` (the planner consulted mid-run) and
+     * `activePlan` (the revision a resume must load instead of the plan
+     * file). A v1 run never replanned, so it gets an empty history and no
+     * active revision — it resumes against its plan file exactly as before.
+     *
+     * The bump itself is the point. A v1 reader resuming a v2 run would load
+     * the original plan and re-run the task a replan retired; refusing it as
+     * "too new" is the correct failure.
+     */
+    migrate: (state) => ({ ...state, replans: state['replans'] ?? [], schemaVersion: 2 }),
   },
 ];
 
