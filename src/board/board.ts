@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { topoOrder, type Plan } from '../plan/schema.js';
+import { topoOrder, type Plan, type Task } from '../plan/schema.js';
+import { describeChange } from '../plan/replan.js';
 import type { RunRecord, TaskRecord, TaskStatus } from '../types.js';
 
 /**
@@ -40,10 +41,47 @@ function usd(n: number): string {
   return `$${n.toFixed(4)}`;
 }
 
+/**
+ * A run total, marked by how far it can be trusted.
+ *
+ * `~$x` when some of it is an estimate from token counts, `$x+` when some
+ * agent reported nothing usable and the figure is a floor, `~$x+` when both.
+ * Shared by the board, `kalfa status` and the end-of-run line, so the three
+ * cannot disagree about what a number means.
+ */
+export function costLabel(
+  totalUsd: number,
+  run: Pick<RunRecord, 'costIncomplete' | 'costEstimated'>,
+  format: (n: number) => string = usd,
+): string {
+  return `${run.costEstimated ? '~' : ''}${format(totalUsd)}${run.costIncomplete ? '+' : ''}`;
+}
+
+/** One-line explanation of a costLabel's marks, or undefined when it has none. */
+export function costCaveat(run: Pick<RunRecord, 'costIncomplete' | 'costEstimated'>): string | undefined {
+  const parts: string[] = [];
+  if (run.costEstimated) {
+    parts.push(
+      'part of this cost is ESTIMATED (~) from token counts and a price table — ' +
+        'override `pricing` in kalfa.yaml if your rates differ',
+    );
+  }
+  if (run.costIncomplete) {
+    parts.push(
+      'part of this cost is UNKNOWN (+): an agent reported neither cost nor usable token counts, ' +
+        'so the total is a floor and max_run_cost_usd was enforced against that floor',
+    );
+  }
+  return parts.length > 0 ? parts.join('; ') : undefined;
+}
+
 /** Last attempt's outcome, which is what you want to know about a failure. */
 function lastFailure(record: TaskRecord | undefined): string {
   const last = record?.attempts[record.attempts.length - 1];
   if (!last) return '';
+  if (last.stoppedBy === 'cost_ceiling') return 'stopped by the cost ceiling before review';
+  if (last.landing === 'conflict') return 'passed, then conflicted with work that landed while it ran';
+  if (last.landing === 'reverted') return 'passed, landed, failed the gates on the combined tree, and was reverted';
   switch (last.outcome) {
     case 'gate_failed': {
       const failed = last.gates.filter((g) => !g.ok && !g.skipped).map((g) => g.name);
@@ -60,8 +98,35 @@ function lastFailure(record: TaskRecord | undefined): string {
   }
 }
 
+/**
+ * Tasks a replan took out of the plan that still have history in this run —
+ * the task that blocked and caused it, above all.
+ *
+ * The revised plan no longer names them, so a board drawn from the plan alone
+ * would quietly lose the one row that explains why the plan changed. They are
+ * listed after the plan's own tasks, with the status they ended in.
+ */
+export function retiredWithHistory(plan: Plan, run: RunRecord): Task[] {
+  const inPlan = new Set(plan.tasks.map((t) => t.id));
+  const seen = new Set<string>();
+  const out: Task[] = [];
+  for (const replan of run.replans ?? []) {
+    for (const task of replan.retired ?? []) {
+      if (inPlan.has(task.id) || seen.has(task.id) || !run.tasks[task.id]) continue;
+      seen.add(task.id);
+      out.push({ id: task.id, title: task.title, details: '', deps: [], files: [], acceptance: [] });
+    }
+  }
+  return out;
+}
+
+/** Which revision retired a task, for its row on the board. */
+function retiredBy(run: RunRecord, id: string): number | undefined {
+  return (run.replans ?? []).find((r) => r.retired?.some((t) => t.id === id))?.revision;
+}
+
 export function renderBoard(plan: Plan, run: RunRecord): string {
-  const ordered = topoOrder(plan);
+  const ordered = [...topoOrder(plan), ...retiredWithHistory(plan, run)];
   const counts: Record<TaskStatus, number> = {
     done: 0,
     blocked: 0,
@@ -72,9 +137,11 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
   for (const task of ordered) {
     counts[run.tasks[task.id]?.status ?? 'pending'] += 1;
   }
-  const totalCost = Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0);
-  // Never present a floor as if it were the bill.
-  const costLabel = run.costIncomplete ? `${usd(totalCost)}+` : usd(totalCost);
+  const totalCost =
+    Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0) +
+    (run.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0);
+  // Never present a floor, or an estimate, as if it were the bill.
+  const totalLabel = costLabel(totalCost, run);
 
   const summary = [
     `${counts.done}/${ordered.length} done`,
@@ -82,7 +149,7 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     counts.skipped > 0 ? `${counts.skipped} skipped` : '',
     counts.running > 0 ? `${counts.running} running` : '',
     counts.pending > 0 ? `${counts.pending} pending` : '',
-    costLabel,
+    totalLabel,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -101,8 +168,23 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     ``,
     ...(run.costIncomplete
       ? [
-          `> Costs are a FLOOR, not a total: the codex CLI does not report per-run`,
-          `> cost, so the reviewer's spend is missing from every figure here.`,
+          `> Costs are a FLOOR, not a total (\`+\`): an agent reported neither its`,
+          `> cost nor token counts Kalfa could price, so its spend is missing here.`,
+          ``,
+        ]
+      : []),
+    ...(run.costEstimated
+      ? [
+          `> Costs marked \`~\` include ESTIMATES: codex reports tokens, not dollars,`,
+          `> and Kalfa priced them from a table (\`pricing\` in kalfa.yaml). Not a bill.`,
+          ``,
+        ]
+      : []),
+    ...(run.parallel && run.parallel > 1
+      ? [
+          `Up to ${run.parallel} tasks run at once, each in its own worktree, and land on the`,
+          `run branch one at a time. This board is rewritten at every landing, block and skip;`,
+          `\`kalfa status\` is live.`,
           ``,
         ]
       : []),
@@ -113,13 +195,55 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
   for (const [i, task] of ordered.entries()) {
     const record = run.tasks[task.id];
     const status = record?.status ?? 'pending';
+    const revision = retiredBy(run, task.id);
     lines.push(
       `| ${i + 1} | \`[${MARKER[status]}]\` ${task.id}: ${task.title} ` +
-        `| ${LABEL[status]} ` +
+        `| ${LABEL[status]}${revision !== undefined && !plan.tasks.some((t) => t.id === task.id) ? `, replanned (rev ${revision})` : ''} ` +
         `| ${record?.attempts.length ?? 0} ` +
         `| ${record?.commit ? `\`${record.commit.slice(0, 8)}\`` : '—'} ` +
         `| ${record ? usd(record.costUsd) : '—'} |`,
     );
+  }
+
+  // The plan the run finished on is not the plan it started with. Said up
+  // front, change by change, because a plan that changed silently overnight
+  // is worse than one that failed loudly.
+  const replans = run.replans ?? [];
+  if (replans.length > 0) {
+    lines.push(
+      ``,
+      `## Plan revised`,
+      ``,
+      `A task blocked and the planner was consulted to revise what had not run yet.`,
+      `Done tasks were never touched. Each change and its stated reason:`,
+      ``,
+    );
+    for (const replan of replans) {
+      if (replan.outcome === 'revised') {
+        lines.push(`### Revision ${replan.revision} — after ${replan.trigger.id} blocked`, ``);
+        if (replan.summary) lines.push(`${replan.summary}`, ``);
+        for (const change of replan.changes) lines.push(`- ${describeChange(change)}`);
+        lines.push(``);
+        if (replan.planFile) {
+          lines.push(
+            `Plan: \`${replan.planFile}\`${replan.rationaleFile ? ` · rationale: \`${replan.rationaleFile}\`` : ''} · ${usd(replan.costUsd)}`,
+            ``,
+          );
+        }
+        if (replan.warnings && replan.warnings.length > 0) {
+          lines.push('```', ...replan.warnings, '```', ``);
+        }
+      } else {
+        lines.push(
+          `### Replanning after ${replan.trigger.id} failed`,
+          ``,
+          `${(replan.error ?? 'no usable revision').split('\n')[0]}`,
+          ``,
+          `Its dependents were skipped, as they would have been without replanning. ${usd(replan.costUsd)}`,
+          ``,
+        );
+      }
+    }
   }
 
   // Above "Needs you", because a test that moved with the implementation is
@@ -147,7 +271,9 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
         ``,
         record?.commit
           ? `\`git show ${record.commit.slice(0, 8)}\``
-          : `(not committed — the work is in the stash)`,
+          : record?.blockedBranch
+            ? `(not landed — the work is on \`${record.blockedBranch}\`)`
+            : `(not committed — the work is in the stash)`,
         ``,
       );
     }
@@ -216,7 +342,14 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
       if (record.adrsWritten) {
         lines.push(
           `- **Decisions recorded:** ${record.adrsWritten} — its own account of why, ` +
-            `${record.stashRef ? 'inside the stash below' : 'in `docs/adr/`'}`,
+            `${record.stashRef ? 'inside the stash below' : record.blockedBranch ? 'on the branch below' : 'in `docs/adr/`'}`,
+        );
+      }
+      if (record.blockedBranch) {
+        lines.push(
+          `- **Abandoned work:** committed to branch \`${record.blockedBranch}\` — ` +
+            `\`git log -p ${run.branch ?? 'HEAD'}..${record.blockedBranch}\` to read it, ` +
+            `\`git cherry-pick ${run.branch ?? 'HEAD'}..${record.blockedBranch}\` to bring it over`,
         );
       }
       if (record.stashRef) {
@@ -229,7 +362,10 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     }
   }
 
-  const resumable = counts.pending > 0 || counts.blocked > 0 || counts.skipped > 0;
+  // `running` on a finished run is a task interrupted in a parallel lane; a
+  // resume restarts it. Mid-run it is simply running, and not outstanding.
+  const resumable =
+    counts.pending > 0 || counts.blocked > 0 || counts.skipped > 0 || (Boolean(run.finishedAt) && counts.running > 0);
   lines.push(
     // A heading directly after a table row is not a heading in strict
     // Markdown; it renders as another row of the table.
@@ -239,7 +375,10 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     ...(resumable
       ? [
           `- \`kalfa run --run-id ${run.runId}\` — retry what is unfinished; done tasks are skipped`,
-          `- Fix the plan first if a task blocked because it was wrong, not because it was hard`,
+          run.activePlan
+            ? // A resume follows the run's own revision; an edited plan file is ignored.
+              `- This run was replanned: a resume follows \`${run.activePlan.path}\`, not \`kalfa.plan.json\`. To change the plan by hand, start a new run`
+            : `- Fix the plan first if a task blocked because it was wrong, not because it was hard`,
         ]
       : [`- Nothing outstanding. Review the diff: \`git log --oneline\`, \`docs/adr/\`.`]),
     ``,
@@ -254,7 +393,8 @@ export function writeBoard(cwd: string, plan: Plan, run: RunRecord): void {
 
 /** One line per task, for the terminal. Same data, no markdown. */
 export function renderBoardPlain(plan: Plan, run: RunRecord): string {
-  const ordered = topoOrder(plan);
+  const retired = retiredWithHistory(plan, run);
+  const ordered = [...topoOrder(plan), ...retired];
   const width = Math.max(...ordered.map((t) => t.id.length));
   const lines = ordered.map((task) => {
     const record = run.tasks[task.id];
@@ -264,7 +404,30 @@ export function renderBoardPlain(plan: Plan, run: RunRecord): string {
     // Carried into the terminal view too: a task that rewrote a test is the
     // one thing worth noticing at a glance, not only in the markdown board.
     const tests = record?.protectedPaths?.length ? '  [tests modified]' : '';
-    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${LABEL[status].padEnd(8)}${commit}${attempts}${tests}  ${task.title}`;
+    const revision = retired.includes(task) ? retiredBy(run, task.id) : undefined;
+    const replanned = revision !== undefined ? `  [replanned, rev ${revision}]` : '';
+    const parked = status === 'blocked' && record?.blockedBranch ? `  [work on ${record.blockedBranch}]` : '';
+    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${LABEL[status].padEnd(8)}${commit}${attempts}${tests}${replanned}${parked}  ${task.title}`;
   });
+  // Every running task, with where it is running: with parallel lanes there
+  // can be several, each in a worktree of its own.
+  const running = ordered.filter((t) => run.tasks[t.id]?.status === 'running');
+  if (running.length > 1 || running.some((t) => run.tasks[t.id]?.worktree)) {
+    lines.push('', `  running now: ${running.length}`);
+    for (const task of running) {
+      const where = run.tasks[task.id]?.worktree;
+      lines.push(`    ${task.id}${where ? `  ${where}` : ''}`);
+    }
+  }
+  const replans = run.replans ?? [];
+  if (replans.length > 0) {
+    const revised = replans.filter((r) => r.outcome === 'revised').length;
+    lines.push(
+      '',
+      `  plan revised ${revised} time(s)` +
+        (revised < replans.length ? `, ${replans.length - revised} replan(s) failed` : '') +
+        ' — see "Plan revised" in TASKS.md',
+    );
+  }
   return lines.join('\n');
 }

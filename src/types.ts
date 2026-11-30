@@ -20,9 +20,15 @@ export type Phase =
   | 'retry'
   | 'commit'
   | 'stash'
-  | 'blocked';
+  | 'blocked'
+  /** Parallel lanes: cutting the task's own worktree and running setup in it. */
+  | 'worktree'
+  /** Parallel lanes: rebasing onto the run branch, landing, re-running gates. */
+  | 'landing';
 
 export const PHASE_LABEL: Record<Phase, string> = {
+  worktree: 'preparing its worktree',
+  landing: 'landing on the run branch',
   preparing: 'preparing prompt',
   builder: 'builder running',
   collecting_diff: 'collecting diff',
@@ -43,20 +49,48 @@ export interface Feedback {
   detail: string;
 }
 
+/**
+ * How much a cost figure can be trusted.
+ *
+ * - `reported`: the vendor's CLI said what it charged (claude).
+ * - `estimated`: the CLI reported tokens, and Kalfa multiplied them by a price
+ *   table (codex). Right order of magnitude, not a bill.
+ * - `unknown`: nothing usable was reported; the figure is 0 and any total it
+ *   joins is a floor.
+ */
+export type CostQuality = 'reported' | 'estimated' | 'unknown';
+
+/**
+ * The quality of a run's cost, from whichever field it carries.
+ *
+ * `costKnown` predates the three states and is still accepted, so a stub or a
+ * caller written against it keeps meaning what it meant: known is reported,
+ * not known is unknown.
+ */
+export function costQualityOf(run: { costQuality?: CostQuality | undefined; costKnown?: boolean | undefined }): CostQuality {
+  if (run.costQuality) return run.costQuality;
+  return run.costKnown === false ? 'unknown' : 'reported';
+}
+
 export interface AgentRun {
   /** Final assistant message. */
   text: string;
   ok: boolean;
   costUsd: number;
+  /** See CostQuality. Preferred over costKnown; absent means derive from it. */
+  costQuality?: CostQuality;
   /**
-   * Whether costUsd is real or a placeholder.
-   *
-   * The codex CLI does not report per-run cost, and Kalfa will not invent one
-   * from a local price table. Its runs report 0 with costKnown false, so a
-   * total can be labelled as the floor it actually is rather than passed off
-   * as the whole bill.
+   * Whether costUsd is real or a placeholder. Superseded by costQuality and
+   * kept so existing callers and stubs still type-check; an estimate counts
+   * as known. Read both through costQualityOf.
    */
-  costKnown: boolean;
+  costKnown?: boolean;
+  /**
+   * True when the invocation stopped because it reached the budget it was
+   * given — `--max-budget-usd` for claude, the estimate ceiling for codex.
+   * The runner treats that as the ceiling being hit, not as a code failure.
+   */
+  budgetExceeded?: boolean;
   durationMs: number;
   /** Provider session id, when the provider reports one. */
   sessionId?: string;
@@ -167,8 +201,12 @@ export interface ReviewResult {
    */
   discarded: ReviewFinding[];
   costUsd: number;
-  /** False when the provider does not report cost — see AgentRun.costKnown. */
-  costKnown: boolean;
+  /** See AgentRun.costQuality. */
+  costQuality?: CostQuality;
+  /** Legacy form of costQuality — see AgentRun.costKnown. */
+  costKnown?: boolean;
+  /** The reviewer stopped because it reached its budget — see AgentRun.budgetExceeded. */
+  budgetExceeded?: boolean;
   durationMs: number;
   /** Set when the reviewer itself failed to run or returned unparseable output. */
   error?: string;
@@ -190,6 +228,19 @@ export interface AttemptRecord {
   blockingFindings: number;
   outcome: 'passed' | 'gate_failed' | 'review_failed' | 'agent_failed';
   /**
+   * Set when a cost ceiling ended the attempt before its review ran. The
+   * outcome stays one of the four above, so older readers still parse it;
+   * this says why there were no findings.
+   */
+  stoppedBy?: 'cost_ceiling';
+  /**
+   * Parallel lanes: the attempt passed its own gates and review, then failed
+   * to land. `conflict` — it did not rebase onto work that landed meanwhile;
+   * `reverted` — it landed, the gates failed on the combined tree, and it was
+   * reverted. The outcome is `gate_failed` either way, so older readers parse it.
+   */
+  landing?: 'conflict' | 'reverted';
+  /**
    * Where this attempt's complete evidence lives, repo-relative.
    *
    * Recorded on the attempt rather than derived by the reader, so a retry
@@ -208,6 +259,13 @@ export interface TaskRecord {
   reason?: string;
   /** Stash ref holding the abandoned work, when a blocked task was stashed. */
   stashRef?: string;
+  /**
+   * Parallel lanes: the branch a blocked task's abandoned work was committed
+   * to, instead of a stash. Also used for a resumed task's interrupted work.
+   */
+  blockedBranch?: string;
+  /** Parallel lanes: the task's own worktree, while it is running. */
+  worktree?: string;
   /** Test or check files this task modified. Surfaced for human review. */
   protectedPaths?: string[];
   /**
@@ -243,6 +301,12 @@ export interface RunRecord {
   runId: string;
   /** True when some agent could not report its cost, so totals are a floor. */
   costIncomplete?: boolean;
+  /**
+   * True when some cost in the totals is an estimate from token counts rather
+   * than a figure the vendor reported. Additive and optional: state written
+   * before it existed simply has no estimates in it.
+   */
+  costEstimated?: boolean;
   startedAt: string;
   finishedAt?: string;
   planPath: string;
@@ -252,5 +316,67 @@ export interface RunRecord {
   runDir?: string;
   /** Set when the run stopped before finishing the plan, with the reason. */
   stoppedEarly?: string;
+  /**
+   * Where the run worked. Absent means `none` — in the main checkout — which
+   * is what every run before worktree isolation did, so an interrupted run
+   * from an older Kalfa is resumed the way it was started.
+   */
+  isolation?: 'worktree' | 'none';
+  /** Absolute path of the run's worktree, when `isolation` is `worktree`. */
+  worktree?: string;
+  /** The branch the run started from, for `git log <base>..<branch>` hints. */
+  baseBranch?: string;
+  /** When `isolation.setup` last completed in the current worktree. */
+  setupCompletedAt?: string;
+  /** `policy.parallel` as this run used it, when more than one. */
+  parallel?: number;
   tasks: Record<string, TaskRecord>;
+  /**
+   * The plan this run is executing, when a replan has replaced the one it
+   * started with. Absent means `planPath` as loaded at start (revision 0).
+   *
+   * A resume reads the plan from here, not from the plan file, because the
+   * original plan still names the task the replan retired.
+   */
+  activePlan?: { path: string; revision: number };
+  /** Every time the planner was consulted mid-run, in order. */
+  replans?: ReplanRecord[];
+}
+
+/** One line of a revision: what the planner changed and its stated reason. */
+export interface ReplanChange {
+  kind: 'rewrite' | 'split' | 'drop' | 'edit' | 'remove_dep' | 'add';
+  /** The task the change is about, as it was named before the revision. */
+  task: string;
+  /** For rewrite/split/add: the ids that replace or are added. */
+  into?: string[];
+  /** For remove_dep: the dependency edge that was removed. */
+  dep?: string;
+  why: string;
+}
+
+/** The planner being consulted after a task blocked. */
+export interface ReplanRecord {
+  /** 1-based; the plan file written is `plan.rev-<revision>.json`. */
+  revision: number;
+  at: string;
+  /** The task whose block caused this replan. */
+  trigger: { id: string; title: string; reason?: string };
+  outcome: 'revised' | 'failed';
+  /** One sentence from the planner on what it decided. */
+  summary?: string;
+  changes: ReplanChange[];
+  /** Tasks taken out of the plan by this revision, with titles for the board. */
+  retired?: Array<{ id: string; title: string }>;
+  /** Dependency-shape warnings on the revised plan (src/plan/deps.ts). */
+  warnings?: string[];
+  /** Repo-relative path of the revised plan in the run's state directory. */
+  planFile?: string;
+  /** Repo-relative path of the human-readable rationale beside it. */
+  rationaleFile?: string;
+  /** Why the replan failed, when it did. Dependents were skipped as before. */
+  error?: string;
+  /** Planner tries, including the repair rounds. */
+  tries: number;
+  costUsd: number;
 }

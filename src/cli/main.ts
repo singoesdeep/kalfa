@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import { existsSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { AgentInvoker } from '../agents/provider.js';
 import {
@@ -12,7 +12,18 @@ import {
   PlanGenerationError,
   type Answer,
 } from '../plan/generate.js';
-import { ensureStateDir, isStatePath, repoRelative } from '../state/dir.js';
+import { ensureStateDir, repoRelative } from '../state/dir.js';
+import {
+  WorkspaceError,
+  detectSetup,
+  isInside,
+  prepareWorktree,
+  removeRunWorktree,
+  reviewHints,
+  uncommittedChanges,
+  uncommittedWarning,
+  type Workspace,
+} from '../runner/workspace.js';
 import { ArtifactStore } from '../state/artifacts.js';
 import { Redactor } from '../state/redact.js';
 import { acquireLock, LockError } from '../state/lock.js';
@@ -20,8 +31,8 @@ import { createRenderer } from './render.js';
 import { notify, type NotifyEvent, type NotifyPayload } from './notify.js';
 import { watchRun } from './watch.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
-import { renderBoardPlain } from '../board/board.js';
-import { runDoctor } from '../doctor/doctor.js';
+import { costCaveat, costLabel, renderBoardPlain, retiredWithHistory } from '../board/board.js';
+import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
 import { renderReport } from '../doctor/render.js';
 import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
 import { Runner } from '../runner/runner.js';
@@ -31,8 +42,10 @@ import type { RunRecord } from '../types.js';
 import { Journal } from '../journal/journal.js';
 import { topoOrder } from '../plan/schema.js';
 import { analyseDeps, formatDepWarnings } from '../plan/deps.js';
+import { loadRevision } from '../plan/replan.js';
+import { formatWaves, tasksRootFor } from '../runner/lanes.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
-import { writeStarterFiles } from '../config/init.js';
+import { codexOnPath, writeStarterFiles } from '../config/init.js';
 import * as git from '../git/git.js';
 
 const program = new Command();
@@ -84,7 +97,12 @@ const usd = (n: number): string => `$${n.toFixed(4)}`;
  */
 class PreflightError extends Error {}
 
-function preflight(cwd: string, resuming = false): void {
+function preflight(
+  cwd: string,
+  resuming = false,
+  mode: 'worktree' | 'none' = 'none',
+  say: (text: string) => void = (text) => void process.stdout.write(text),
+): void {
   const refuse = (message: string): never => {
     throw new PreflightError(message);
   };
@@ -97,8 +115,17 @@ function preflight(cwd: string, resuming = false): void {
   // Filtered as well as ignored. The gitignore handles every normal case; a
   // `.kalfa/` path that was committed before the ignore file existed stays
   // tracked forever, and that must not be able to strand a run either.
-  const lines = git.statusLines(cwd).filter((line) => !isStatePath(line.slice(3).trim()));
+  const lines = uncommittedChanges(cwd);
   if (lines.length === 0) return;
+
+  // A worktree starts from HEAD, so uncommitted work in this checkout is not
+  // in the run and cannot be confused with it — the reason the dirty-tree
+  // refusal exists does not apply. What does apply is that the user may not
+  // realise their latest edits are invisible to the agents, so they are told.
+  if (mode === 'worktree') {
+    say(uncommittedWarning(lines));
+    return;
+  }
 
   if (!resuming) {
     refuse(
@@ -106,7 +133,7 @@ function preflight(cwd: string, resuming = false): void {
         lines.slice(0, 10).map((l) => `  ${l}`).join('\n'),
     );
   }
-  process.stdout.write(
+  say(
     `resuming with uncommitted work in the tree — treating it as the interrupted task's:\n` +
       lines.slice(0, 10).map((l) => `  ${l}\n`).join('') +
       `\n`,
@@ -118,11 +145,19 @@ program
   .description('Write a starter kalfa.yaml, kalfa.plan.json, and the agent skill')
   .option('-f, --force', 'overwrite existing files')
   .action((opts: { force?: boolean }) => {
-    for (const file of writeStarterFiles(process.cwd(), opts.force)) {
+    const codexAvailable = codexOnPath(process.cwd());
+    for (const file of writeStarterFiles(process.cwd(), opts.force, codexAvailable)) {
       process.stdout.write(
         file.written
           ? `wrote ${file.path}\n`
           : `skipped ${file.path} (exists — pass --force to overwrite)\n`,
+      );
+    }
+    if (!codexAvailable) {
+      process.stdout.write(
+        '\ncodex is not on PATH, so the reviewer in kalfa.yaml is claude (opus, read-only)\n' +
+          'reviewing a claude builder (sonnet). That works, but a reviewer from a different\n' +
+          'vendor catches more — install codex and switch the reviewer if you can.\n',
       );
     }
     process.stdout.write(
@@ -169,10 +204,11 @@ program
         process.stdout.write(
           config.agents.reviewer.model ? ` (${config.agents.reviewer.model})\n` : '\n',
         );
-        if (config.agents.reviewer.provider === config.agents.builder.provider) {
+        const sameVendor = sameVendorWarning(config);
+        if (sameVendor) {
           process.stdout.write(
-            `  warning:  builder and reviewer are the same provider — a model is a weak\n` +
-              `            reviewer of its own output. Prefer a different vendor.\n`,
+            `  warning:  ${sameVendor.detail}\n` +
+              sameVendor.lines.map((line) => `            ${line}\n`).join(''),
           );
         }
       } else {
@@ -225,6 +261,15 @@ program
         );
       }
       for (const line of formatDepWarnings(plan)) process.stdout.write(`${line}\n`);
+      // What the dependency graph allows to run at once, and what the config
+      // will actually do with it.
+      process.stdout.write('\n');
+      for (const line of formatWaves(plan, config.policy.parallel, '    ')) process.stdout.write(`  ${line}\n`);
+      if (config.policy.parallel > 1 && config.isolation.setup.length > 0) {
+        process.stdout.write(
+          `    each task's worktree runs setup first: ${config.isolation.setup.join(' && ')}\n`,
+        );
+      }
       process.stdout.write('\nok\n');
     } catch (err) {
       if (err instanceof ConfigError) fail(err.message);
@@ -316,16 +361,22 @@ program
 
     let plan;
     try {
-      ({ plan } = loadPlan(cwd, opts.plan));
+      // A replanned run is reported against the plan it is following, which
+      // is not necessarily the plan file on whatever branch is checked out.
+      plan = run.activePlan ? loadRevision(cwd, run.activePlan.path) : loadPlan(cwd, opts.plan).plan;
     } catch {
       fail(`run ${run.runId} exists but ${opts.plan} could not be read — pass --plan`);
     }
 
     const counts = { done: 0, blocked: 0, skipped: 0, running: 0, pending: 0 };
-    for (const task of plan.tasks) {
+    // A replan takes the task that blocked out of the plan; it still counts.
+    const shown = [...plan.tasks, ...retiredWithHistory(plan, run)];
+    for (const task of shown) {
       counts[run.tasks[task.id]?.status ?? 'pending'] += 1;
     }
-    const cost = Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0);
+    const cost =
+      Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0) +
+      (run.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0);
 
     process.stdout.write(`run ${run.runId}`);
     if (run.branch) process.stdout.write(`  branch ${run.branch}`);
@@ -333,14 +384,16 @@ program
     process.stdout.write(`${plan.goal}\n\n`);
     process.stdout.write(`${renderBoardPlain(plan, run)}\n\n`);
     process.stdout.write(
-      `${counts.done}/${plan.tasks.length} done` +
+      `${counts.done}/${shown.length} done` +
         (counts.blocked > 0 ? `, ${counts.blocked} blocked` : '') +
         (counts.skipped > 0 ? `, ${counts.skipped} skipped` : '') +
-        `  ·  ${usd(cost)}${run.costIncomplete ? '+' : ''}\n`,
+        (counts.running > 0
+          ? `, ${counts.running} ${run.finishedAt ? 'interrupted (a resume restarts them)' : 'running'}`
+          : '') +
+        `  ·  ${costLabel(cost, run, usd)}\n`,
     );
-    if (run.costIncomplete) {
-      process.stdout.write(`cost is a floor — codex does not report its spend\n`);
-    }
+    const caveat = costCaveat(run);
+    if (caveat) process.stdout.write(`${caveat}\n`);
     const withTests = plan.tasks.filter((t) => (run.tasks[t.id]?.protectedPaths ?? []).length > 0);
     if (withTests.length > 0) {
       process.stdout.write(
@@ -350,15 +403,20 @@ program
         process.stdout.write(`  ${task.id}  ${(run.tasks[task.id]?.protectedPaths ?? []).join(', ')}\n`);
       }
     }
+    const hints = reviewHints(run);
+    if (hints.length > 0) process.stdout.write(`\n${hints.join('\n')}\n`);
     if (run.runDir) {
       process.stdout.write(`\nfull evidence per attempt in ${run.runDir}/artifacts/\n`);
     }
     if (!run.finishedAt) {
       process.stdout.write(`follow it with: kalfa status --watch\n`);
     }
-    if (counts.blocked + counts.skipped + counts.pending > 0) {
+    const interrupted = run.finishedAt ? counts.running : 0;
+    if (counts.blocked + counts.skipped + counts.pending + interrupted > 0) {
       process.stdout.write(`\nresume with: kalfa run --run-id ${run.runId}\n`);
-      process.stdout.write(`details in TASKS.md and BLOCKED.md\n`);
+      process.stdout.write(
+        `details in TASKS.md and BLOCKED.md${run.worktree ? ' in the worktree' : ''}\n`,
+      );
     }
   });
 
@@ -637,6 +695,8 @@ program
       for (const [i, task] of topoOrder(plan).entries()) {
         process.stdout.write(`${String(i + 1).padStart(2)}. ${task.id}: ${task.title}\n`);
       }
+      process.stdout.write('\n');
+      for (const line of formatWaves(plan, config.policy.parallel)) process.stdout.write(`${line}\n`);
       return;
     }
 
@@ -661,6 +721,25 @@ program
     }
 
     const runId = opts.runId ?? makeRunId();
+
+    // A resumed run continues the way it started, whatever the config says
+    // now. A run from before worktree isolation has its branch checked out in
+    // this very checkout, with the interrupted task's work in the tree; moving
+    // it into a worktree would fail on the branch, and lose the work if it
+    // did not. No recorded mode means exactly that older, in-place run.
+    const mode: 'worktree' | 'none' = resuming
+      ? (previous?.isolation ?? 'none')
+      : config.isolation.mode;
+    // Warnings before the run proper. Under --jsonl stdout is the event stream
+    // and belongs to its consumer, so prose goes to stderr.
+    const say = (text: string): void =>
+      void (opts.jsonl ? process.stderr : process.stdout).write(text);
+    if (resuming && mode !== config.isolation.mode) {
+      say(
+        `note: run ${runId} was started with isolation.mode ${mode}; resuming it that way ` +
+          `(the config now says ${config.isolation.mode}).\n\n`,
+      );
+    }
 
     /**
      * Refuse to start, and tell whoever is not watching.
@@ -693,7 +772,7 @@ program
     };
 
     try {
-      preflight(cwd, resuming);
+      preflight(cwd, resuming, mode, say);
     } catch (err) {
       if (err instanceof PreflightError) await refuseToStart(err.message);
       throw err;
@@ -715,11 +794,75 @@ program
     const release = (): void => releaseLock();
     process.once('exit', release);
 
+    // Where the run works. The worktree is made (or found again) only after
+    // the lock is held, so two runs can never race to create it.
+    let workspace: Workspace = { mode: 'none', repo: cwd, workDir: cwd, action: 'in-place' };
+    if (mode === 'worktree') {
+      try {
+        workspace = prepareWorktree({
+          repo: cwd,
+          runId,
+          policy: config.policy,
+          isolation: config.isolation,
+          ...(resuming && previous?.worktree ? { recordedPath: previous.worktree } : {}),
+        });
+      } catch (err) {
+        if (err instanceof WorkspaceError || err instanceof git.GitError) {
+          release();
+          await refuseToStart(err.message);
+        }
+        throw err;
+      }
+    }
+
     const redactor = new Redactor(config.observability.redact_patterns);
     const store = new StateStore(cwd, runId, planPath);
     const journal = new Journal(cwd, runId, '.kalfa', redactor);
     const keepArtifacts = config.observability.artifacts && opts.artifacts !== false;
     const artifacts = keepArtifacts ? new ArtifactStore(cwd, runId, redactor) : undefined;
+
+    let setup: string[] | undefined;
+    if (workspace.mode === 'worktree') {
+      // Recorded the moment the worktree exists, before setup or any task can
+      // fail: a resume finds it through this, and only through this.
+      const startBranch = git.currentBranch(cwd);
+      store.setRunMeta({
+        isolation: 'worktree',
+        worktree: workspace.workDir,
+        ...(store.run.baseCommit ? {} : { baseCommit: git.headSha(cwd) }),
+        ...(store.run.baseBranch || startBranch === 'HEAD' ? {} : { baseBranch: startBranch }),
+      });
+      journal.event('worktree_ready', {
+        action: workspace.action,
+        worktree: workspace.workDir,
+        branch: workspace.branch,
+      });
+
+      // Setup runs in a fresh checkout, and again in one whose last setup
+      // never finished. A reused worktree that was set up keeps its install.
+      const fresh = workspace.action !== 'reused' || !store.run.setupCompletedAt;
+      if (config.isolation.setup.length > 0 && fresh) setup = config.isolation.setup;
+
+      // The trap this whole feature sets for an existing config: a bare
+      // checkout with no node_modules, and gates that fail on every attempt
+      // of every task for a reason that has nothing to do with the work.
+      const suggested = detectSetup(workspace.workDir);
+      if (config.isolation.setup.length === 0 && suggested.length > 0) {
+        say(
+          `warning: isolation.setup is empty, but this project has a lockfile. The worktree is a\n` +
+            `bare checkout with no installed dependencies, so gates that need them will fail on\n` +
+            `every attempt. Add to kalfa.yaml:\n` +
+            `  isolation:\n    setup: ["${suggested[0]}"]\n\n`,
+        );
+      }
+      if (isInside(cwd, workspace.workDir)) {
+        say(
+          `warning: the worktree is inside the repository (${workspace.workDir}). Your own test\n` +
+            `runner, type checker and linter may pick up this second copy. Point isolation.dir\n` +
+            `outside the repository.\n\n`,
+        );
+      }
+    }
 
     const controller = new AbortController();
     const onSignal = (): void => {
@@ -732,6 +875,18 @@ program
     const startedAt = Date.now();
     if (!opts.jsonl) {
       process.stdout.write(`kalfa run ${runId}\n${plan.goal}\n`);
+      if (workspace.mode === 'worktree') {
+        process.stdout.write(
+          `worktree ${workspace.workDir} (${workspace.action}) on ${workspace.branch} — ` +
+            `your checkout is not touched\n`,
+        );
+        if (config.policy.parallel > 1) {
+          process.stdout.write(
+            `parallel up to ${config.policy.parallel} tasks — each in a worktree under ${tasksRootFor(workspace.workDir)}` +
+              `${config.isolation.setup.length > 0 ? `, set up with ${config.isolation.setup.join(' && ')}` : ''}\n`,
+          );
+        }
+      }
       process.stdout.write(
         `events in ${repoRelative(cwd, journal.path)} · follow with: kalfa status --watch\n\n`,
       );
@@ -744,6 +899,8 @@ program
 
     const runner = new Runner({
       cwd,
+      workDir: workspace.workDir,
+      ...(setup ? { setup, setupTimeoutMs: config.isolation.setup_timeout_ms } : {}),
       config,
       plan,
       planPath,
@@ -754,6 +911,16 @@ program
       signal: controller.signal,
       onEvent: render,
     });
+
+    // Once a `keep: false` worktree is gone, its files are only on the branch.
+    let worktreeRemoved = false;
+    // For people a command to run; for the notify payload a git object name.
+    const inWork = (rel: string, human = true): string =>
+      workspace.mode !== 'worktree'
+        ? rel
+        : worktreeRemoved
+          ? `${human ? 'git show ' : ''}${workspace.branch}:${rel}`
+          : join(workspace.workDir, rel);
 
     /** Terminal-state notification, fired once, on every way out of here. */
     const announce = async (event: NotifyEvent, extra: Partial<NotifyPayload> = {}): Promise<void> => {
@@ -767,12 +934,16 @@ program
           counts: store.counts(),
           costUsd: store.totalCostUsd(),
           ...(store.run.costIncomplete ? { costIncomplete: true } : {}),
+          ...(store.run.costEstimated ? { costEstimated: true } : {}),
           ...(store.run.stoppedEarly ? { stoppedEarly: store.run.stoppedEarly } : {}),
+          ...(workspace.mode === 'worktree' ? { worktree: workspace.workDir } : {}),
+          // The board, the report and the decisions are in the work dir; the
+          // journal and the evidence stay in this checkout's `.kalfa/`.
           paths: {
-            tasks: 'TASKS.md',
-            blocked: 'BLOCKED.md',
+            tasks: inWork('TASKS.md', false),
+            blocked: inWork('BLOCKED.md', false),
             journal: '.kalfa/journal.jsonl',
-            adrs: 'docs/adr/README.md',
+            adrs: inWork('docs/adr/README.md', false),
             ...(store.run.runDir ? { runDir: store.run.runDir } : {}),
           },
           ...extra,
@@ -797,7 +968,9 @@ program
     }
     const { counts } = summary;
 
-    const needsYou = counts.blocked > 0 || counts.skipped > 0;
+    // `running` after the run has ended means interrupted in a parallel lane:
+    // unfinished, and restarted by a resume — not a clean finish.
+    const needsYou = counts.blocked > 0 || counts.skipped > 0 || counts.running > 0;
 
     // In --jsonl mode stdout belongs to the consumer; the human summary goes
     // to stderr rather than corrupting the stream with prose.
@@ -807,19 +980,30 @@ program
 
     out(
       `\n${counts.done} done, ${counts.blocked} blocked, ${counts.skipped} skipped` +
-        `  ·  ${usd(summary.costUsd)}${store.run.costIncomplete ? '+' : ''}` +
+        (counts.running > 0 ? `, ${counts.running} interrupted (a resume restarts them)` : '') +
+        `  ·  ${costLabel(summary.costUsd, store.run, usd)}` +
         `  ·  ${seconds(Date.now() - startedAt)}\n`,
     );
-    if (store.run.costIncomplete) {
-      out(
-        `cost shown is a FLOOR: the codex CLI does not report per-run spend, so the\n` +
-          `reviewer's cost is missing — including from the max_run_cost_usd ceiling.\n`,
-      );
+    const caveat = costCaveat(store.run);
+    if (caveat) out(`${caveat}
+`);
+    // keep: false removes the directory, never the branch, and only here —
+    // after a run that ended on its own. A crashed run keeps its worktree so
+    // it can be resumed.
+    if (workspace.mode === 'worktree' && !config.isolation.keep) {
+      const warning = removeRunWorktree(cwd, workspace.workDir);
+      if (warning) out(`kalfa: ${warning}\n`);
+      else worktreeRemoved = true;
     }
-    if (summary.branch) out(`branch ${summary.branch}\n`);
+
+    if (workspace.mode === 'worktree') {
+      for (const line of reviewHints(store.run)) out(`${line}\n`);
+    } else if (summary.branch) {
+      out(`branch ${summary.branch}\n`);
+    }
     if (summary.stoppedEarly) out(`stopped early: ${summary.stoppedEarly}\n`);
-    if (needsYou) out(`read BLOCKED.md for what needs you\n`);
-    out(`read docs/adr/README.md for what it decided instead of asking\n`);
+    if (needsYou) out(`read ${inWork('BLOCKED.md')} for what needs you\n`);
+    out(`read ${inWork('docs/adr/README.md')} for what it decided instead of asking\n`);
     if (artifacts) out(`every attempt's full evidence is in ${artifacts.rel(artifacts.dir)}/artifacts/\n`);
     if (needsYou) {
       out(`resume with: kalfa run --run-id ${runId}\n`);

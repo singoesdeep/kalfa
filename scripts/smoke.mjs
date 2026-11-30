@@ -117,6 +117,9 @@ policy:
   max_attempts: 2
   review: false
   max_run_cost_usd: 2.0
+# The stages below read TASKS.md and git log in the throwaway repo itself.
+isolation:
+  mode: none
 `;
 
 const CONFIG_WITH_REVIEW = `agents:
@@ -138,6 +141,8 @@ policy:
   review: true
   blocking_severity: major
   max_run_cost_usd: 5.0
+isolation:
+  mode: none
 `;
 
 /**

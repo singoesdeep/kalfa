@@ -7,6 +7,7 @@ import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
 import type { GateConfig, KalfaConfig, Provider } from '../config/schema.js';
 import type { Plan } from '../plan/schema.js';
 import { isStatePath } from '../state/dir.js';
+import { detectSetup, isInside, worktreeRoot } from '../runner/workspace.js';
 import {
   STATE_SCHEMA_VERSION,
   StateError,
@@ -262,8 +263,51 @@ function classifyProbe(
   const known = requiredSet !== undefined;
   const required = known && requiredSet.has(n);
   if (known && required) return { status: 'fail', detail, remedy };
+  // codex is optional: a claude reviewer works without it. Its absence is
+  // only worth a line when something configured would actually call it.
+  if (n === 'codex' && !required) {
+    return {
+      status: 'skip',
+      detail: known
+        ? `not configured — no agent uses codex (${detail})`
+        : `${detail} — optional; only needed if an agent uses provider codex`,
+    };
+  }
   if (known && !required) return { status: 'warn', detail: `${detail} (not used by this config)`, remedy };
   return { status: 'warn', detail, remedy };
+}
+
+/**
+ * The same-vendor warning, shared by `doctor` and `validate`.
+ *
+ * Still a warning, never a failure: a claude reviewer is a supported setup
+ * and real review. It is weaker, because a model from the same vendor tends
+ * to share the builder's blind spots — and the identical model, reviewing
+ * what it would itself have written, is the weakest case of all.
+ */
+export function sameVendorWarning(
+  config: KalfaConfig,
+): { detail: string; lines: string[] } | undefined {
+  const builder = config.agents.builder;
+  const reviewer = config.agents.reviewer;
+  if (!reviewer || reviewer.provider !== builder.provider) return undefined;
+
+  const name = (m: string | undefined): string => m ?? 'the CLI default';
+  const identical = (builder.model ?? '') === (reviewer.model ?? '');
+  return {
+    detail: `builder and reviewer are the same vendor (${builder.provider}) — a same-vendor review is weaker.`,
+    lines: identical
+      ? [
+          `They are also the same model (${name(builder.model)}): the weakest case — the reviewer ` +
+            'shares whatever misunderstanding produced the bug.',
+          'Use a different model for the reviewer at least (e.g. builder sonnet, reviewer opus); ' +
+            'a different vendor is better if you have one.',
+        ]
+      : [
+          `Different models (${name(builder.model)} builds, ${name(reviewer.model)} reviews) help.`,
+          'A different vendor is still better if you have one.',
+        ],
+  };
 }
 
 /** Reproduces, verbatim in wording, the advisory warnings `kalfa validate` emits. */
@@ -289,14 +333,32 @@ function buildConfigAgentsChecks(config: KalfaConfig): Check[] {
     });
   }
 
-  if (config.agents.reviewer && config.agents.reviewer.provider === builder.provider) {
+  const sameVendor = sameVendorWarning(config);
+  if (sameVendor) {
     findings.push({
       id: 'config-agents:same-provider',
       label: 'agents',
       status: 'warn',
-      detail:
-        'builder and reviewer are the same provider — a model is a weak reviewer of its own output.',
-      lines: ['Prefer a different vendor.'],
+      detail: sameVendor.detail,
+      lines: sameVendor.lines,
+    });
+  }
+
+  const reviewer = config.agents.reviewer;
+  if (
+    reviewer?.provider === 'claude' &&
+    !(['Edit', 'Write'] as const).every((tool) => reviewer.disallowed_tools?.includes(tool))
+  ) {
+    findings.push({
+      id: 'config-agents:reviewer-can-edit',
+      label: 'agents',
+      status: 'warn',
+      detail: 'the claude reviewer is not denied Edit and Write.',
+      lines: [
+        'A reviewer that can edit becomes a second builder and "fixes" what it should report.',
+        'Remove allowed_tools/disallowed_tools from the reviewer to get the read-only defaults, ' +
+          'or add Edit, Write, MultiEdit, NotebookEdit to disallowed_tools.',
+      ],
     });
   }
 
@@ -443,6 +505,12 @@ function buildStateCheck(cwd: string): Check {
     `${done}/${tasks.length} task(s) done` + (record.finishedAt ? ', run finished' : ', unfinished'),
   ];
   if (!record.finishedAt) lines.push(`resume it: kalfa run --run-id ${record.runId}`);
+  if (record.worktree) {
+    lines.push(
+      `worktree ${record.worktree}` +
+        (existsSync(record.worktree) ? '' : ' (gone — a resume recreates it from the branch)'),
+    );
+  }
 
   if (migrated) {
     return {
@@ -461,6 +529,85 @@ function buildStateCheck(cwd: string): Check {
     detail: `run ${record.runId} · schema v${diskVersion}`,
     lines,
   };
+}
+
+/**
+ * Where a run will work, and whether it can.
+ *
+ * In worktree mode the three things that go wrong are all cheap to find here
+ * and expensive to find at 3am: a git without `worktree`, a worktree root
+ * nested inside the repository (the user's own test runner then finds a
+ * second copy of every test), and a lockfile with no `setup` to install from
+ * it — a bare checkout on which every gate fails for every task.
+ */
+function buildIsolationCheck(cwd: string, config: KalfaConfig): Check {
+  const id = 'isolation';
+  const label = 'isolation';
+  const isolation = config.isolation;
+
+  if (isolation.mode === 'none') {
+    return {
+      id,
+      label,
+      status: 'ok',
+      detail: 'none — runs in this checkout, on a branch it cuts here',
+      lines: ['the checkout must be clean, and is switched to the run branch while it runs'],
+    };
+  }
+
+  try {
+    git.worktreeList(cwd);
+  } catch (err) {
+    return {
+      id,
+      label,
+      status: 'fail',
+      detail: `\`git worktree\` does not work here: ${(err as Error).message}`,
+      remedy: 'upgrade git, or set isolation.mode: none to run in this checkout',
+    };
+  }
+
+  const root = worktreeRoot(cwd, isolation);
+  const lines = [
+    `worktrees ${join(root, '<run-id>')}`,
+    `setup     ${isolation.setup.length > 0 ? isolation.setup.join(' && ') : '(none)'}`,
+    `keep      ${isolation.keep ? 'yes' : 'no — removed after the run, branch kept'}`,
+    `parallel  ${
+      config.policy.parallel > 1
+        ? `up to ${config.policy.parallel} tasks at once, each in a worktree under ${join(root, '<run-id>.tasks')}` +
+          (isolation.setup.length > 0 ? ` — setup runs in every one` : '')
+        : '1 — one task at a time'
+    }`,
+  ];
+
+  if (isInside(cwd, root)) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: 'worktree · the worktree root is inside the repository',
+      lines,
+      remedy:
+        'point isolation.dir outside the repository — your own test runner, type checker and ' +
+        'linter would otherwise discover a second copy of the project',
+    };
+  }
+
+  const suggested = detectSetup(cwd);
+  if (isolation.setup.length === 0 && suggested.length > 0) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: 'worktree · isolation.setup is empty but this project has a lockfile',
+      lines,
+      remedy:
+        `add \`setup: ["${suggested[0]}"]\` under isolation — a worktree has no installed ` +
+        'dependencies, so gates that need them fail on every attempt',
+    };
+  }
+
+  return { id, label, status: 'ok', detail: 'worktree · your checkout is never touched', lines };
 }
 
 /**
@@ -566,6 +713,19 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
         return { id: 'git-clean', label: 'clean tree', status: 'ok', detail: 'clean' };
       }
       const n = lines.length;
+      // A worktree run starts from HEAD, so uncommitted work cannot be mixed
+      // up with the run's — but it is also invisible to the agents, which is
+      // worth knowing before a night spent without that SPEC.md edit.
+      if (configValue?.isolation.mode === 'worktree') {
+        return {
+          id: 'git-clean',
+          label: 'clean tree',
+          status: 'warn',
+          detail: `${n} uncommitted change${n === 1 ? '' : 's'} — NOT part of a worktree run`,
+          lines: lines.slice(0, 10),
+          remedy: 'commit anything the agents should see; the run starts from HEAD',
+        };
+      }
       return {
         id: 'git-clean',
         label: 'clean tree',
@@ -676,6 +836,14 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     planCheck,
     ...planGatesChecks,
     ...gateChecks,
+    configCheck.status !== 'ok' || gitRepoCheck.status === 'fail'
+      ? {
+          id: 'isolation',
+          label: 'isolation',
+          status: 'skip',
+          detail: configCheck.status !== 'ok' ? 'config could not be loaded' : 'not a git repository',
+        }
+      : guard('isolation', 'isolation', () => buildIsolationCheck(cwd, configValue!)),
     guard('state', 'run state', () => buildStateCheck(cwd)),
   ];
 

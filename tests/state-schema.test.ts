@@ -77,6 +77,37 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * `costEstimated` arrived after v1 shipped. It is optional and additive, so it
+ * needs no version bump — a bump would make every older build refuse the file
+ * — but both directions have to hold.
+ */
+describe('the costEstimated field', () => {
+  const v1 = (): Record<string, unknown> => ({ ...legacyState(), schemaVersion: 1 });
+  const current = (): Record<string, unknown> => ({
+    ...legacyState(),
+    schemaVersion: STATE_SCHEMA_VERSION,
+    replans: [],
+  });
+
+  it('is absent from state written before it existed, and that still loads', () => {
+    writeState(current());
+    const loaded = readStateFile(statePath())!;
+    expect(loaded.migrated).toBe(false);
+    expect(loaded.record.costEstimated).toBeUndefined();
+  });
+
+  it('round-trips through the store without a migration', () => {
+    writeState(current());
+    const store = new StateStore(dir, '20260816-031500', 'kalfa.plan.json');
+    store.setRunMeta({ costEstimated: true });
+    const loaded = readStateFile(statePath())!;
+    expect(loaded.record.schemaVersion).toBe(STATE_SCHEMA_VERSION);
+    expect(loaded.record.costEstimated).toBe(true);
+    expect(loaded.migrated).toBe(false);
+  });
+});
+
 describe('reading state written by an older kalfa', () => {
   it('migrates an unstamped 0.1.0 record instead of rejecting it', () => {
     writeState(legacyState());
@@ -156,6 +187,86 @@ describe('reading state written by an older kalfa', () => {
     expect((record as unknown as { somethingNewer: unknown }).somethingNewer).toEqual({
       keep: 'me',
     });
+  });
+});
+
+describe('v1 -> v2: replanning', () => {
+  const v1State = (): Record<string, unknown> => ({ ...legacyState(), schemaVersion: 1 });
+
+  it('migrates a v1 record to an empty replan history and no active revision', () => {
+    writeState(v1State());
+    const loaded = readStateFile(statePath())!;
+
+    expect(loaded.diskVersion).toBe(1);
+    expect(loaded.migrated).toBe(true);
+    expect(loaded.record.schemaVersion).toBe(2);
+    expect(loaded.record.replans).toEqual([]);
+    expect(loaded.record.activePlan).toBeUndefined();
+    expect(loaded.record.tasks['T1']?.commit).toBe('deadbee');
+  });
+
+  it('keeps a .v1. backup when a v1 run is resumed', () => {
+    writeState(v1State());
+    const store = new StateStore(dir, '20260816-031500', 'kalfa.plan.json');
+
+    expect(store.replanCount()).toBe(0);
+    expect(readdirSync(join(dir, '.kalfa')).filter((f) => f.includes('.v1.'))).toHaveLength(1);
+  });
+
+  it('round-trips a replanned run: history, active revision and planner spend', () => {
+    new StateStore(dir, 'r2', 'kalfa.plan.json').addReplan(
+      {
+        revision: 1,
+        at: 'now',
+        trigger: { id: 'T4', title: 'four' },
+        outcome: 'revised',
+        changes: [{ kind: 'rewrite', task: 'T4', into: ['T4b'], why: 'too big' }],
+        tries: 2,
+        costUsd: 0.3,
+      },
+      { path: '.kalfa/runs/r2/plan.rev-1.json', revision: 1 },
+    );
+    const store = new StateStore(dir, 'r2', 'kalfa.plan.json');
+
+    expect(store.run.activePlan).toEqual({ path: '.kalfa/runs/r2/plan.rev-1.json', revision: 1 });
+    expect(store.run.replans?.[0]?.changes[0]?.into).toEqual(['T4b']);
+    expect(store.totalCostUsd()).toBeCloseTo(0.3);
+  });
+});
+
+describe('where a run worked', () => {
+  // Optional fields, no version bump: a record without them is an in-place
+  // run, which is exactly what every record before worktree isolation is.
+  it('reads an older record as an in-place run', () => {
+    writeState({ ...legacyState(), schemaVersion: STATE_SCHEMA_VERSION });
+    const { record, migrated } = readStateFile(statePath())!;
+
+    expect(migrated).toBe(false);
+    expect(record.isolation).toBeUndefined();
+    expect(record.worktree).toBeUndefined();
+  });
+
+  it('round-trips the worktree, base branch and setup marker', () => {
+    const store = new StateStore(dir, 'r1', 'kalfa.plan.json');
+    store.setRunMeta({
+      isolation: 'worktree',
+      worktree: 'C:\\Users\\some one\\.kalfa-worktrees\\repo\\r1',
+      baseBranch: 'main',
+      setupCompletedAt: '2026-11-30T00:00:00.000Z',
+    });
+
+    const record = readRunRecord(dir)!;
+    expect(record.isolation).toBe('worktree');
+    expect(record.worktree).toBe('C:\\Users\\some one\\.kalfa-worktrees\\repo\\r1');
+    expect(record.baseBranch).toBe('main');
+    expect(record.setupCompletedAt).toBe('2026-11-30T00:00:00.000Z');
+    // ...and a resume of the same id sees them.
+    expect(new StateStore(dir, 'r1', 'kalfa.plan.json').run.worktree).toBe(record.worktree);
+  });
+
+  it('rejects an isolation mode it does not know', () => {
+    writeState({ ...legacyState(), schemaVersion: STATE_SCHEMA_VERSION, isolation: 'container' });
+    expect(() => readStateFile(statePath())).toThrow(StateError);
   });
 });
 

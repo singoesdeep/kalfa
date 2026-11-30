@@ -1,6 +1,6 @@
 import { copyFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AttemptRecord, RunRecord, TaskRecord, TaskStatus } from '../types.js';
+import type { AttemptRecord, ReplanRecord, RunRecord, TaskRecord, TaskStatus } from '../types.js';
 import { ensureStateDir } from './dir.js';
 import { STATE_SCHEMA_VERSION, readStateFile } from './schema.js';
 
@@ -70,7 +70,18 @@ export class StateStore {
     meta: Partial<
       Pick<
         RunRecord,
-        'branch' | 'baseCommit' | 'finishedAt' | 'costIncomplete' | 'runDir' | 'stoppedEarly'
+        | 'branch'
+        | 'baseCommit'
+        | 'finishedAt'
+        | 'costIncomplete'
+        | 'runDir'
+        | 'stoppedEarly'
+        | 'isolation'
+        | 'worktree'
+        | 'baseBranch'
+        | 'setupCompletedAt'
+        | 'costEstimated'
+        | 'parallel'
       >
     >,
   ): void {
@@ -94,6 +105,13 @@ export class StateStore {
     this.flush();
   }
 
+  /** Drop fields from a task's record, e.g. a worktree that no longer exists. */
+  unset(id: string, ...keys: Array<'worktree' | 'blockedBranch' | 'stashRef'>): void {
+    const record = this.task(id);
+    for (const key of keys) delete record[key];
+    this.flush();
+  }
+
   addAttempt(id: string, attempt: AttemptRecord): void {
     const record = this.task(id);
     record.attempts.push(attempt);
@@ -102,13 +120,34 @@ export class StateStore {
     this.flush();
   }
 
+  /**
+   * Record that the planner was consulted, and — when it produced a plan the
+   * run will now follow — which revision a resume must load.
+   *
+   * One write for both, so a crash between them can never leave a run whose
+   * history says "revised" while its resume still loads the old plan.
+   */
+  addReplan(replan: ReplanRecord, activePlan?: RunRecord['activePlan']): void {
+    this.record.replans = [...(this.record.replans ?? []), replan];
+    if (activePlan) this.record.activePlan = activePlan;
+    this.flush();
+  }
+
+  /** Planner consultations so far in this run, failed ones included. */
+  replanCount(): number {
+    return this.record.replans?.length ?? 0;
+  }
+
   /** A task already finished by an earlier run of the same run id. */
   isDone(id: string): boolean {
     return this.record.tasks[id]?.status === 'done';
   }
 
+  /** Every task's spend plus every mid-run planner consultation's. */
   totalCostUsd(): number {
-    return Object.values(this.record.tasks).reduce((sum, t) => sum + t.costUsd, 0);
+    const tasks = Object.values(this.record.tasks).reduce((sum, t) => sum + t.costUsd, 0);
+    const replans = (this.record.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0);
+    return tasks + replans;
   }
 
   counts(): Record<TaskStatus, number> {

@@ -21,7 +21,7 @@ Kalfa makes the opposite trade:
 | | Interactive frameworks | Kalfa |
 |---|---|---|
 | Ambiguity | stops and asks you | assumes, files an ADR, continues |
-| Quality gate | your review | test/typecheck gates + a second vendor's model |
+| Quality gate | your review | test/typecheck gates + a second model, ideally another vendor's |
 | Your review | synchronous, per phase | asynchronous, once, in the morning |
 | Stops for | anything unclear | only irreversible actions |
 
@@ -39,7 +39,7 @@ plan.json  ──►  for each task, in dependency order:
                        ↓ green
                   did it touch a test?             → flag it, tell the reviewer
                        ↓                             to verify, not to weigh
-                  reviewer reads the diff          (codex)
+                  reviewer reads the diff          (codex, or a read-only claude)
                        ↓
                   does the diff support its        → no? discard the finding,
                   claims about what changed?         say so, do not block
@@ -48,11 +48,43 @@ plan.json  ──►  for each task, in dependency order:
 
                   anything red? feed the failure back verbatim, retry
                   last attempt, still blocked? ask the reviewer once more
-                  out of attempts? stash it, log it, KEEP GOING
+                  out of attempts? stash it, log it,
+                  ask the planner to revise what is left, KEEP GOING
 ```
+
+With `policy.parallel: N` the same loop runs in up to N **lanes** at once —
+one per task whose dependencies have landed — each in a worktree of its own,
+and the commit at the end becomes a landing, one lane at a time:
+
+```
+run branch ─●───────────●─────────────●──────────►   only ever moves forward
+             \ lane T1   ↑ landed      ↑ T2 rebased onto T1, gates re-run
+              \──────────┘             │   red? revert it, retry T2 from here
+               \ lane T2 ──────────────┘
+                \ lane T3 ── blocked → work committed to <branch>--T3-blocked
+```
+
+See [Running tasks in parallel](#running-tasks-in-parallel).
 
 Every branch of that loop ends in "keep going". Kalfa stops the whole run only
 for a cost ceiling, repeated blocks, or Ctrl-C.
+
+**All of that happens in a git worktree, not in your checkout.** `kalfa run`
+creates `kalfa/<run-id>` from your current commit, checks it out in a separate
+directory *outside* the repository — `../.kalfa-worktrees/<repo>/<run-id>` by
+default — runs `isolation.setup` there (`npm ci`, say), and points the builder,
+the gates, the reviewer and every git command at that copy. Your checkout is
+never switched, never edited, and you can keep working in it overnight. Run
+state stays in your checkout's `.kalfa/`, so `kalfa status` works from where
+you are.
+
+```
+your-project/                      your checkout: your branch, your edits
+  .kalfa/                          state, journal, artifacts, lock
+../.kalfa-worktrees/your-project/
+  20260816-031500/                 the run: branch kalfa/20260816-031500
+    TASKS.md  BLOCKED.md  docs/adr/   committed on the run branch
+```
 
 ## The documents
 
@@ -136,6 +168,11 @@ Read these diffs first.
 `git show 0da41eeb`
 ```
 
+That board predates codex cost estimates, so its total is a floor (`+`).
+A run today prices the reviewer's reported tokens and shows the total as an
+estimate instead — `~$x`, with a line saying so — and keeps `+` for the case
+where something reported nothing usable. See *Cost ceilings and estimates*.
+
 A blocked task also gets a **Needs you** section naming what stopped it, what
 the last attempt failed on, and the stash its abandoned work is parked in.
 
@@ -168,14 +205,22 @@ The cost is that **each task is amnesiac**, so memory has to live on disk:
 
 | Artifact | Holds | Read by |
 |---|---|---|
-| git commits | the code, one commit per task | every later task |
+| git commits | the code, one commit per task, on `kalfa/<run-id>` | every later task |
 | `docs/adr/` | every decision made instead of asking, one file each | every later task, and you |
 | `TASKS.md` | the board: status, attempts, commits, cost | you, mid-run |
 | `BLOCKED.md` | what it would not do, and why | you |
+
+Those four live in the run's worktree and are committed on its branch. The
+rest live in your checkout — `.kalfa/` is never committed, and the plan is
+read from your checkout when the run starts.
+
+| Artifact | Holds | Read by |
+|---|---|---|
 | `.kalfa/state.json` | task status, attempts, cost, schema version | `--run-id` resume |
 | `.kalfa/journal.jsonl` | every event: phases, commands, decisions | you, `status --watch`, your tooling |
 | `.kalfa/runs/<id>/artifacts/` | per attempt: transcripts, gate output, diffs, findings | you, when a summary is not enough |
-| `kalfa.plan.json` | the plan | the run |
+| `kalfa.plan.json` | the plan — rewritten and committed if the run replans | the run |
+| `.kalfa/runs/<id>/plan.rev-N.*` | every revision of the plan, with its rationale | `--run-id` resume, you |
 
 So each task prompt hands over what the session cannot: which tasks already
 landed, an instruction to read `docs/adr/README.md` first, and a pointer to
@@ -217,8 +262,33 @@ whatever misunderstanding produced the bug also produces the self-assessment. A
 different vendor's model, reading only the diff, does not share that
 misunderstanding.
 
-`kalfa validate` warns when builder and reviewer are the same provider. It will
-still run; it just tells you the review is worth less than you think.
+### When you only have claude
+
+Codex is optional. A claude reviewer is a supported, working setup — not a
+stub — and `kalfa init` writes one when `codex` is not on your PATH. It is a
+weaker review, for the reason above: a model from the same vendor tends to
+share the builder's blind spots. So the generated config narrows the gap
+where it can:
+
+- **a different, stronger model** reviews than builds — sonnet writes, opus
+  reads. The identical model reviewing itself is the weakest case of all, and
+  `kalfa doctor` and `kalfa validate` say so in those words;
+- **read-only, mechanically.** A claude reviewer that names no tools is
+  offered only `Read`, `Grep`, `Glob` and `Bash` (`--tools`), loads none of
+  your MCP servers (`--strict-mcp-config`), has `Edit`, `Write`, `MultiEdit`
+  and `NotebookEdit` disallowed, may run only read-only git (`git diff`, `log`,
+  `show`, `status`), and runs in `permission_mode: dontAsk`, so anything else
+  is denied rather than prompted for. Without `--tools` a `claude -p` session
+  also carries PowerShell, subagents, schedulers and every installed MCP
+  server; with it, the 2.1.x CLI offers exactly those four plus its own
+  `StructuredOutput`. A reviewer that can edit is a second builder: it "fixes"
+  what it should be reporting;
+- **the same structured answer.** Its findings come back through
+  `--json-schema` against the same schema codex is given, so the claim check,
+  the protected-path callout and the second opinion all work unchanged.
+
+The warning stays: same vendor is weaker; a different model helps; a
+different vendor is better if you have one. It will still run.
 
 The reviewer is specifically instructed to hunt for *cheating* — deleted tests,
 weakened assertions, disabled checks, functions stubbed to return constants —
@@ -332,11 +402,16 @@ last word again.
 ## Requirements
 
 - Node 20+
-- A git repository with at least one commit, and a clean working tree
-- [`claude`](https://claude.com/claude-code) and [`codex`](https://github.com/openai/codex)
-  CLIs installed and logged in
+- A git repository with at least one commit. Uncommitted changes are not part
+  of a run (it starts from HEAD in its own worktree); with
+  `isolation.mode: none` the working tree must be clean
+- the [`claude`](https://claude.com/claude-code) CLI (2.1 or later), installed and logged in
+- optionally, the [`codex`](https://github.com/openai/codex) CLI, installed and
+  logged in — the recommended reviewer, because it is a different vendor.
+  Without it the reviewer is claude (see *When you only have claude*), and
+  `kalfa doctor` reports codex as "not configured" rather than as a failure
 
-Kalfa shells out to both CLIs rather than importing an SDK, so it uses whatever
+Kalfa shells out to the CLIs rather than importing an SDK, so it uses whatever
 credentials you already have and does not pin you to an SDK version.
 
 ## Install
@@ -356,19 +431,32 @@ kalfa init                              # kalfa.yaml, a plan template, the agent
 kalfa spec "add rate limiting to the webhook dispatcher"   # PRD + SPEC
 kalfa plan                              # tasks, from the spec
 kalfa validate                          # checks config + plan, execution order
-kalfa run                               # go to bed
+git commit -am "spec and plan"          # the run starts from HEAD — commit what it should see
+kalfa run                               # go to bed; keep working if you like
 ```
 
-In the morning:
+In the morning, from your checkout:
 
 ```bash
-kalfa status               # where it got to
+kalfa status                               # where it got to, the worktree, the branch
+git log --oneline main..kalfa/<id>         # one commit per task
+git diff main...kalfa/<id>                 # everything it changed
+kalfa run --run-id <id>                    # resume: finished tasks are skipped
+```
+
+and in the worktree `kalfa status` names:
+
+```bash
+cd ../.kalfa-worktrees/<repo>/<id>
 cat TASKS.md               # the board, with what needs you
 cat docs/adr/README.md     # every decision it made instead of asking
 cat BLOCKED.md             # what it refused to do, and why
-git log --oneline          # one commit per task
-kalfa run --run-id <id>    # resume: finished tasks are skipped
 ```
+
+To take the result, merge or cherry-pick `kalfa/<id>` from your checkout. The
+branch is checked out in the worktree, so to check it out in your own checkout
+instead, remove the worktree first: `git worktree remove <path>` (the branch
+stays).
 
 | Command | What it does |
 |---|---|
@@ -521,8 +609,12 @@ every check in it exists because something actually went wrong here first:
   ok    plan        4 tasks
   ok    plan gates  all task gate references resolve
   ok    gate check  npm  /usr/local/bin/npm
+  ok    isolation   worktree · your checkout is never touched
+                    worktrees /home/you/.kalfa-worktrees/project/<run-id>
+                    setup     npm ci
+                    keep      yes
 
-10 ok
+11 ok
 
 ready — nothing here would stop `kalfa run`.
 ```
@@ -653,6 +745,79 @@ Three things, in decreasing order of confidence:
 None of this fails a plan. Deleting an edge you do not need is a one-line edit
 now and a wasted night later.
 
+## When the plan is wrong
+
+A task that blocks is often not a hard task but a wrong one: an acceptance
+criterion the code cannot meet, a task three times too big, an edge to a task
+it never needed. Before replanning existed, that cost every task downstream of
+it — whatever the dependency was worth — and the fix waited for the morning.
+
+Now a block triggers **one** consultation of the planner, read-only, about
+the part of the plan that has not run yet. It is told the goal, the SPEC's
+non-goals, which tasks are done (with their commits), what blocked and why —
+the same gate status, last feedback, worker report and stash `BLOCKED.md`
+gets — and the remaining tasks with their dependencies. It may read the
+repository. It cannot write to it.
+
+What it may do, and must give a one-line reason for each:
+
+| Change | Meaning |
+|---|---|
+| `rewrite` | replace the blocked task — under a **new id** (`T4` → `T4b`), so `T4` in the journal always means the attempt that failed |
+| `split` | replace it with several smaller tasks |
+| `drop` | take it, or a remaining task, out of the plan |
+| `edit` | change a remaining task's details, acceptance, files or deps |
+| `remove_dep` | delete a dependency edge that was never real |
+| `add` | add a task the revision needs |
+
+What it may not do: touch a task that is done, depend on the task that blocked
+or on one it dropped, reuse an id the run has used, or change any task's
+`gates` or `review` — a revision changes the work, not the checks on it.
+
+**Kalfa checks the revision rather than trusting it.** It diffs the planner's
+tasks against the current plan itself; a change that appears in the diff but
+not in the planner's list of changes is a validation error, as are the rules
+above and the usual plan checks (ids resolve, no cycles). Errors go back
+verbatim, up to three tries — the same repair loop as `kalfa plan`. A planner
+that still cannot produce a valid revision is not trusted further: the run
+falls back to skipping the dependents, exactly as before, and says that
+replanning failed.
+
+**Nothing changes silently.** A revision is:
+
+- written to `.kalfa/runs/<id>/plan.rev-N.json` beside a `plan.rev-N.md`
+  rationale (and the original, as `plan.rev-0.json`, for diffing);
+- written over `kalfa.plan.json` on the run branch and committed as
+  `kalfa: replan after T4`, with every change and its reason in the message —
+  so it is in `git log` where the morning reader looks;
+- listed on the board under **Plan revised**, change by change, with the
+  task that blocked still shown as blocked and marked as replanned;
+- appended to `BLOCKED.md` under the block that caused it;
+- a `plan_revised` event in the journal, with the dependency-shape warnings
+  from *What a wrong dependency costs* re-run against the revised graph.
+
+The run then recomputes its order and carries on with the revised plan. A
+resume (`--run-id`) loads the active revision from run state, not the plan it
+was started with — that plan still names the task the revision retired.
+
+**Limits, and why they are where they are:**
+
+- `max_replans` (default 2) bounds consultations per run, failed ones
+  included. A rewritten task that blocks again counts — that is the case the
+  limit is for.
+- A replan does **not** reset `abort_after_consecutive_blocks`. Only a task
+  that lands does. A replanned task blocking straight away is a second block
+  in a row: the plan was revised, money was spent, and whatever is wrong was
+  not fixed — which is exactly what that limit exists to stop on. When a block
+  hits that limit the run stops without replanning, since it would not use the
+  plan.
+- No replan once spend has reached `max_run_cost_usd`. Planner spend counts
+  towards that total and appears on the board.
+- No replan when the block was "the reviewer could not run": a revised plan
+  would meet the same broken reviewer.
+
+Set `policy.replan: false` to get the old behaviour.
+
 ## The autonomy contract
 
 Every agent gets the same preamble. `kalfa contract` prints it in full; the
@@ -676,27 +841,81 @@ keyboard does so by treating ambiguity as a blocker.
 
 ## Safety
 
-What Kalfa can do: edit files in your repo, run your configured gate commands,
-commit to a branch it created, and `git stash`.
+What Kalfa can do: create a git worktree for the run, run `isolation.setup`
+and your gate commands in it, let the builder edit files in it, commit to a
+branch it created, and `git stash`.
 
-What it never does: push, force-push, rewrite history, touch a remote, or
-delete a stash. Nothing it does is unrecoverable through git.
+What it never does: push, force-push, rewrite history, touch a remote, delete
+a stash, delete a branch, or force-remove a worktree. Nothing it does is
+unrecoverable through git.
 
-- **Preflight refuses to start** on a dirty tree, so its work is always
-  distinguishable from yours.
+- **Your checkout is not the agent's.** By default every run works in its own
+  git worktree, outside the repository, on a new branch `kalfa/<run-id>` cut
+  from your HEAD. The builder runs with `bypassPermissions` — that copy is
+  what it has, not your checkout. Your branch is never switched and your files
+  are never written; Kalfa only writes its own `.kalfa/` there.
+  It is a separate directory, not a sandbox: an agent with shell access can
+  still reach any path your user can. What isolation buys is that nothing
+  Kalfa *tells* it to touch is yours.
+- **Your uncommitted work is not in the run** — and is left exactly where it
+  is. The worktree starts from HEAD, so Kalfa's work can never be mixed up
+  with yours; it warns and lists what was left out, because an uncommitted
+  `docs/SPEC.md` is one the agents never see.
+- **The worktree lives outside the repository**, so your own test runner, type
+  checker and linter never discover a second copy of the project.
+- **Setup fails before anything is spent.** `isolation.setup` runs once in a
+  fresh worktree; a failing command, or one that leaves files git would
+  commit, stops the run with its output saved before the first agent starts.
+- **`isolation.mode: none`** is the old behaviour: the run cuts its branch in
+  your checkout with `git checkout -b`, and **preflight refuses to start** on a
+  dirty tree so its work is always distinguishable from yours.
+
+**The builder is held to that mechanically, not only by the contract.** The
+contract tells it to stop before irreversible actions; a prompt is a request.
+So a claude builder is also started with a `--settings` file whose
+`permissions.deny` rules hold even under `bypassPermissions`: `git push`,
+`git reset --hard`, `git clean`, `git rebase`, `git filter-branch`,
+`git stash drop`/`clear`, `npm`/`pnpm`/`yarn publish` and `rm -rf`. Each git
+and publish rule is stated for `PowerShell(...)` as well as `Bash(...)`: on
+Windows the CLI offers the builder a PowerShell tool beside Bash, and a
+Bash-only list would leave `git push` one tool away. The list is
+`policy.deny_commands`; `[]` turns it off. The rules are Claude Code
+permission rules and match a command by prefix — a determined enough command
+line (a script that pushes, say, or a command-running tool other than those
+two) is not a match, so this is a guard rail rather than a sandbox.
+
+A **codex** builder has no equivalent flag. Its `workspace-write` sandbox has
+no network access by default, which is what stops a push or a publish there;
+`danger-full-access` removes that, and Kalfa cannot put it back.
+
 - **A new branch per run** (`kalfa/<run-id>`), unless you set
-  `use_current_branch`.
+  `use_current_branch` (which needs `isolation.mode: none`).
 - **One commit per task**, so a failure at task 9 never loses tasks 1–8.
 - **Failed work is stashed**, not left in the tree, so the next task does not
-  build on a broken base. It is fully recoverable — `git stash list`.
+  build on a broken base. It is fully recoverable — `git stash list`. The
+  stash stack is shared by every worktree of a repository, so `BLOCKED.md`
+  names the stash by sha (`git stash apply <sha>`); a bare `git stash pop` in
+  your checkout could pick up a blocked task's work instead of your own.
 - **`.kalfa/` ignores itself** from within, so run state is never committed to
-  your history and never swept up by a stash.
-- **`max_run_cost_usd`** stops the run before the next task when hit.
+  your history and never swept up by a stash. It exists only in your checkout;
+  nothing creates it in a worktree.
+- **A resume continues where the run was.** `--run-id` reuses the run's
+  worktree, or recreates it from the branch if you deleted the directory. A
+  run started before worktree isolation existed is resumed in place, the way
+  it was started.
+- **`max_run_cost_usd`** is checked before every attempt and every review,
+  not just between tasks, and each claude call is started with
+  `--max-budget-usd` set to what is left — so neither a task's retries nor one
+  runaway call can spend through it. Hitting it mid-task stops the run the way
+  an interruption does: the task's work is stashed, the task is blocked with
+  the reason, and `stoppedEarly` says which ceiling. `max_task_cost_usd` does
+  the same for one task and lets the run carry on.
 - **An interrupted run is not silently repeated.** `kalfa run` refuses to
   start a new run while an earlier one never finished, and tells you the id to
   resume — starting over would redo work you have already paid for. Resuming
   is also allowed to find a dirty tree, because that dirt is the interrupted
-  task's own half-finished work.
+  task's own half-finished work — in the worktree, or in place for
+  `isolation.mode: none`.
 - **One run at a time per repository.** A lock file records the pid; a second
   run refuses to start rather than interleaving commits and clobbering state
   with the first. A lock whose process is gone is treated as stale and taken
@@ -712,8 +931,57 @@ policy:
   blocking_severity: major    # which review findings force a retry
   verify_review_claims: true  # check a finding against the diff before it may block
   abort_after_consecutive_blocks: 3
-  # max_run_cost_usd: 25.0
+  # max_run_cost_usd: 25.0    # whole run; checked before every attempt and review
+  # max_task_cost_usd: 5.0    # one task, all attempts; blocks that task, run continues
+  deny_commands:              # denied to a claude builder even under bypassPermissions
+    - "Bash(git push:*)"      # ...the full default list is in `kalfa init`'s kalfa.yaml
+                              # [] turns it off
+  replan: true                # revise the remaining plan when a task blocks
+  max_replans: 2              # planner consultations per run, failed ones included
+  parallel: 1                 # independent tasks at once; 2–3 is a good start.
+                              # >1 needs isolation.mode: worktree and commit_per_task
+
+agents:
+  # builder: ... reviewer: ...
+  # planner:                  # optional; who revises the plan mid-run
+  #   provider: claude        # default: read-only claude on the builder's model
+  #   model: opus             # always read-only: write tools denied and acceptEdits
+  #                           # (claude), sandbox read-only (codex)
 ```
+
+### Cost ceilings and estimates
+
+Every figure Kalfa prints says what kind of number it is:
+
+| Shown | Means |
+|---|---|
+| `$1.2345` | every agent reported what it charged (claude does) |
+| `~$1.2345` | part of it is an **estimate**: codex reports tokens, not dollars, and Kalfa priced them |
+| `$1.2345+` | part of it is **unknown**: an agent reported nothing usable, so the total is a floor |
+
+Codex is run with `--json`, and the token usage in its `turn.completed` events
+is multiplied by a price table. Kalfa ships estimates for the common codex
+models; they are list prices as Kalfa last knew them, they will drift, and
+they know nothing of your plan or discounts. Override or extend them:
+
+```yaml
+pricing:
+  codex:                      # no `model:` set — the CLI's default model
+    input_per_mtok: 1.25
+    cached_input_per_mtok: 0.125
+    output_per_mtok: 10
+  gpt-5-mini:                 # an agent with `model: gpt-5-mini`
+    input_per_mtok: 0.25
+    output_per_mtok: 2
+```
+
+A model with no price row is reported as unknown (`+`) rather than priced at
+some other model's rate.
+
+The ceilings use these figures, so a ceiling over estimated spend is enforced
+against an estimate. Claude calls get `--max-budget-usd` set to the smaller of
+what is left of the run and of the task; a codex call is killed once its
+running estimate passes the same figure.
 
 Gates run in declaration order and the first required failure stops the rest —
 a type error makes test output noise, and the worker is better served by one
@@ -730,18 +998,196 @@ notify:
   command: null               # one shell command; run summary as JSON on stdin
   on: [completed, blocked, failed]
   timeout_ms: 30000
+
+isolation:
+  mode: worktree              # worktree | none (none = work in your checkout, the old way)
+  dir: null                   # worktree root; default ../.kalfa-worktrees/<repo-name>
+  setup: ["npm ci"]           # run once in a fresh worktree, before the first task
+  setup_timeout_ms: 1800000   # per setup command
+  keep: true                  # keep the worktree after the run; the branch is always kept
 ```
+
+`kalfa init` fills `setup` from the lockfile it finds: `package-lock.json` →
+`npm ci`, `pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `yarn.lock` →
+`yarn install --frozen-lockfile`, `bun.lockb` → `bun install`. A worktree is a
+bare checkout — no `node_modules`, nothing git ignores — so without it every
+gate that needs dependencies fails, on every attempt of every task. `kalfa
+doctor` and `kalfa run` both warn when a lockfile has no setup to go with it.
+
+Setup runs again on resume only if the worktree had to be recreated, or the
+last setup never finished. Its output is kept under
+`.kalfa/runs/<run-id>/setup/`.
+
+## Running tasks in parallel
+
+By default a run takes one task at a time and its wall-clock is the sum of the
+plan. `policy.parallel: N` runs up to N tasks at once. `kalfa validate` and
+`kalfa run --dry-run` print the plan in **waves** — wave 1 has no dependencies,
+wave 2 depends only on wave 1, and so on — which is how much parallelism your
+dependency graph actually allows. The real schedule is greedy: a task starts the
+moment its last dependency has landed and a lane is free, in topological order.
+
+**Each running task gets its own worktree**, on a scratch branch
+`<run-branch>--<task>` cut from the run branch's tip at the moment it starts,
+under `<run-id>.tasks/` beside the run's worktree — never inside it, and never
+inside your checkout. Builder, gates, reviewer, the diff the reviewer is shown
+and the ADR index refresh all happen there. (`--` rather than `/`: git cannot
+have a branch `kalfa/<run-id>` and a branch `kalfa/<run-id>/T1` at once.)
+
+**`isolation.setup` runs in every task's worktree**, every time one is cut.
+Copying or linking `node_modules` from the run worktree would share mutable
+state between tasks running at once, so it is not done: with `npm ci` as setup
+and `parallel: 3`, expect three installs at the start and one more for every
+retry that follows a failed landing. Its output is under the attempt's
+`setup/` artifact directory.
+
+### Landing
+
+A task that passes its gates and review is **landed**, one landing at a time:
+
+1. Kalfa's own files (TASKS.md, BLOCKED.md, the ADR index) are taken out of the
+   task's work — they are written only on the run branch — and the task is
+   committed in its worktree: one commit, the same message as always.
+2. That commit is **rebased onto the run branch's current tip**. If it does not
+   apply cleanly, the rebase is aborted and the attempt fails with *"your change
+   conflicts with T1, T4 that landed while you worked; here is the conflict"*,
+   the conflicting files and the markers. The task is retried in a **fresh
+   worktree cut from the new tip**; it counts toward `max_attempts`.
+3. The run branch is **fast-forwarded** to the rebased commit. History stays
+   linear, one commit per task, no merge commits.
+4. If any other task landed since this one's worktree was cut, its **required
+   gates run again in the run worktree** — each change passed on its own, the
+   combination never ran. If they fail, the landing is undone with
+   **`git revert`** (never a reset: the run branch is only ever added to), and
+   the attempt fails with the gate output and the names of the tasks it landed
+   on top of. Retried from the new tip, like a conflict. A task that landed with
+   nothing new under it — a plain fast-forward — skips this; its gates already
+   ran on exactly that tree.
+
+Kalfa's bookkeeping commits on the run branch do not count as "something
+landed": only task commits and reverts do.
+
+**Decision records cannot collide.** Two lanes cut from the same tip are both
+told "your next ADR is 0007". At landing, a lane's new records are checked
+against the run branch; if any number is taken, all of them are renumbered from
+the next free one — filename, heading, and the lane's own references to the old
+number — before the rebase, so `0007-x.md` written by two tasks is neither an
+add/add conflict nor two records with one number. The journal records each
+renumbering (`adr_renumbered`).
+
+### Blocks, replans and the consecutive-block stop
+
+- **A blocked task's work goes to a branch, not the stash.** There is no shared
+  tree to keep clean, so the abandoned work is committed onto
+  `<run-branch>--<task>-blocked`, and BLOCKED.md and TASKS.md say so, with the
+  `git log -p` and `git cherry-pick` to read and recover it. One at a time
+  (`parallel: 1`) still stashes, as before.
+- **Replanning sees a still world.** Completions are handled one at a time;
+  nothing new starts and nothing lands while the planner works. Tasks already
+  running are shown to it as *running now*: it may not change them, but unlike
+  blocked ones it **may** make a remaining task depend on them — they may yet
+  land. Their lanes carry on untouched.
+- **`abort_after_consecutive_blocks` counts in completion order.** A task that
+  lands resets the count; a block adds one, whichever lane it came from. When it
+  trips, nothing new is started and the tasks already running are allowed to
+  finish — they have been paid for.
+- **Dependents of a blocked task are skipped** after the replan has had its say,
+  exactly as one at a time.
+
+### Cost
+
+The run ceiling is shared. Each invocation's `--max-budget-usd` is its **share
+of what is left**: Kalfa keeps a ledger of what it has granted to invocations in
+flight (plus what their attempt has spent and not yet recorded), subtracts that,
+and splits the rest evenly between the asking task and every running task that
+has not asked yet. So N tasks cannot each spend the whole remainder, and the
+grants never add up to more than is left.
+
+Worst-case overshoot is therefore what each concurrent invocation can overrun
+its own budget by — claude checks `--max-budget-usd` between turns, codex is
+priced when a turn completes — so at most about **N model turns** past the
+ceiling, against one turn one at a time. An invocation that runs out of its
+*share* blocks that task (the run carries on, and what it did not spend goes
+back to the others); only the real run ceiling stops the run.
+
+`max_task_cost_usd` is per task and unaffected.
+
+### Watching it
+
+`kalfa status` counts and lists every running task with its worktree;
+`status --watch` and the terminal tag each line with its task (`[T2]   gate
+test pass`) once more than one can be in flight, and print landings, conflicts
+and reverts as they happen. TASKS.md is rewritten at every landing, block and
+skip rather than at every status change, because the run worktree must stay
+still while a landing's gates run there; `kalfa status` is the live view.
+
+### Ctrl-C and resume
+
+Ctrl-C kills every running agent and leaves the tasks that were in flight
+**running**, with their worktrees on disk — not blocked, not parked, not
+replanned. `kalfa run --run-id <id>` then **restarts them from the run tip**:
+any work in an interrupted worktree is committed to
+`<run-branch>--<task>-interrupted` (nothing is thrown away silently), the
+worktree and its branch are removed, and the journal says so (`task_restarted`).
+Continuing from a half-finished builder's tree, cut from a tip that has since
+moved, would be cheaper and less honest. This happens on resume whatever
+`parallel` is now.
 
 ## Known limitations
 
-- **Codex cost is not reported at all.** The `codex exec` CLI does not print
-  per-run cost, and Kalfa will not invent a number from a local price table.
-  Every total is therefore the builder's spend only. Kalfa marks such totals
-  with a trailing `+` and says so in `TASKS.md`, in `kalfa status` and at the
-  end of a run — including the warning that `max_run_cost_usd` is enforced
-  against that floor, so real spend can exceed the ceiling you set.
-- **Tasks run one at a time.** Independent tasks could run in parallel; they
-  don't yet. Wall-clock is the sum of the plan.
+- **Codex cost is an estimate.** `codex exec` reports tokens, not dollars, so
+  its share of every total is tokens times a price table — marked `~$x`
+  everywhere it appears. The built-in prices will drift from the real ones and
+  ignore plans and discounts; set `pricing` if it matters. A codex version
+  that reports no usage, or a model with no price, makes the total a floor
+  (`$x+`) again.
+- **A codex call can overshoot its budget by one turn.** Codex reports usage
+  when a turn completes, not as it accrues, so the kill on a running estimate
+  is a backstop for long multi-turn runs rather than a meter: a single long
+  turn is only priced once it has already been paid for. The ceiling checks
+  Kalfa makes before every attempt and review are the real defence. Claude's
+  `--max-budget-usd` is enforced by the CLI itself, between turns.
+- **A claude reviewer is same-vendor review.** It works, it is read-only, and
+  it catches real defects — but it is more likely than a codex reviewer to
+  share the builder's blind spots. Prefer a different vendor when you have one.
+  Its read-only Bash allowlist is prefix-matched (`git diff:*` also admits
+  `git diff --output=<file>`); the write tools themselves are removed outright.
+- **Parallel tasks pay for their isolation.** With `policy.parallel` above 1,
+  every task worktree runs `isolation.setup` (an install per task, and per
+  retry after a failed landing), and two tasks that touch the same lines will
+  conflict — the later one is retried from the new tip and spends an attempt
+  doing it. Plans with honest dependencies get the most out of it; a plan that
+  is one long chain gets nothing. The ceiling's worst-case overshoot grows to
+  about one model turn per lane. Within one run only: there is still one run
+  lock and one `state.json` per repository, so two *runs* cannot share a
+  checkout.
+- **A landing's re-run gates are the task's own.** After a rebase over other
+  work, the required gates of the landing task run on the combined tree. A
+  breakage only another task's gates would catch is caught when that task
+  lands next — or not at all, if it already has.
+- **A worktree is a separate directory, not a sandbox.** The builder runs with
+  `bypassPermissions` and a shell; nothing stops it from `cd`-ing into your
+  checkout. Isolation keeps Kalfa's own operations — and the agent's default
+  working directory — off your files; it does not contain a misbehaving agent.
+- **Worktrees are never pruned.** With `keep: true` (the default) every run
+  leaves a full checkout, plus whatever `setup` installed into it, under
+  `.kalfa-worktrees/`. Remove them with `git worktree remove <path>`; set
+  `keep: false` to have each one removed when its run finishes.
+- **The run branch is checked out in its worktree.** Git will not check it out
+  a second time, so `git checkout kalfa/<id>` in your own checkout fails until
+  the worktree is removed. Merging, diffing and cherry-picking it work as usual.
+- **Setup is yours to get right.** Kalfa detects the lockfile for `init` and
+  warns when setup is missing, but anything else a gate needs — generated code,
+  a `.env`, a build step — has to be in `isolation.setup` too, because nothing
+  git ignores is in a worktree.
+- **An older Kalfa does not know about worktrees.** Run state gained optional
+  fields rather than a new schema version, so an older Kalfa resuming a
+  worktree run would read it as an in-place run and work in your checkout.
+  Resume with the version that started the run.
+- **Windows path length.** A worktree is one checkout deeper than your repo;
+  Kalfa passes `core.longpaths=true` to the commands that create it, but tools
+  run inside it (npm, your gates) still need long paths enabled to go past
+  260 characters. Set `isolation.dir` to a short path if that bites.
 - **Artifacts are never pruned.** A long run keeps every attempt's transcript,
   gate output and diff under `.kalfa/runs/`, and nothing deletes them. They
   are git-ignored, so they cost disk rather than history — but on a large plan
@@ -779,10 +1225,11 @@ notify:
   `timeout_ms` — it is the ceiling on what the misbehaviour costs.
 - **Only the claude provider reports tool-level activity.** `claude -p` is run
   with `--output-format stream-json`, so every tool call the builder makes is
-  an event you can watch. `codex exec` reports nothing comparable, so a codex
-  reviewer is a silent four minutes with only its command line, pid, stdout
-  artifact and last-output time to go on. Kalfa says so rather than leaving
-  the silence to be read as a hang.
+  an event you can watch. `codex exec --json` does emit item events, and they
+  land raw in the reviewer's stdout artifact, but Kalfa reads only their token
+  usage — so on the terminal a codex reviewer is still a silent four minutes
+  with its command line, pid, stdout artifact and last-output time to go on.
+  Kalfa says so rather than leaving the silence to be read as a hang.
 - **An attempt is only counted once it finishes.** A run killed mid-builder
   leaves that attempt out of the task's record, so the board can show one
   fewer attempt than really happened. The journal records every attempt on
@@ -815,9 +1262,16 @@ notify:
   earlier tasks were solved.
 - **An unparseable review blocks the task.** A reviewer that cannot be read is
   never treated as a pass, which means reviewer flakiness costs you tasks.
-- **The planner is never re-consulted.** If the plan turns out to be wrong at
-  task 4, no agent revises it — task 4 is attempted as written, and blocks if
-  it cannot be done. Replanning is your job, in the morning.
+- **The planner is consulted once per block, not continuously.** It is asked
+  only after a task has used all its attempts, and only about what has not
+  run yet (see *When the plan is wrong*). A plan that is wrong in a way that
+  never causes a block — a task that passes its gates and is still the wrong
+  task — is never revisited. Nor is a done task: a revision cannot undo work
+  that landed, however clearly a later block shows it was wrong.
+- **On resume, the run's revision beats the plan file.** A replanned run
+  resumed with `--run-id` follows its latest revision from run state, and a
+  hand-edit to `kalfa.plan.json` made in between is ignored. To change the
+  plan of a replanned run, start a new one.
 - **`kalfa plan` validates structure, not judgement.** It checks that ids
   resolve, dependencies exist and there are no cycles. Nothing checks that the
   tasks are the right tasks.
@@ -830,16 +1284,17 @@ notify:
   and what it would cost (see *What a wrong dependency costs*), but that is a
   prompt to read, not a check — telling a real edge from an invented one needs
   to know what the code does.
-- **Tasks that block cascade further than they should**, for the same reason.
-  A skipped task is skipped on its declared dependency, and a declared
-  dependency that is not a real one turns one failure into three. Kalfa prints
-  the blast radius per task before the run; it does not second-guess it during
-  one.
+- **Tasks that block can still cascade further than they should**, for the
+  same reason. A replan can remove an edge that was not real, but only if the
+  planner sees that it was not — and when replanning is off, out of
+  `max_replans`, over the cost ceiling or fails, a skipped task is skipped on
+  its declared dependency exactly as before. Kalfa prints the blast radius per
+  task before the run.
 
 ## Development
 
 ```bash
-npm test         # 364 tests, no API calls
+npm test         # 400+ tests, no API calls
 npm run typecheck
 npm run build
 ```

@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentConfig } from '../config/schema.js';
-import type { AgentRun, ToolEvent } from '../types.js';
+import { DEFAULT_PRICING, type AgentConfig, type PriceConfig } from '../config/schema.js';
+import type { AgentRun, CostQuality, ToolEvent } from '../types.js';
 
 /**
  * Both agents are driven as subprocesses rather than through an SDK.
@@ -22,8 +22,23 @@ export interface InvokeOptions {
   cwd: string;
   /** Appended after Kalfa's autonomy contract. */
   systemPrompt?: string;
-  /** Forces JSON output conforming to this schema. Codex only. */
+  /**
+   * Forces JSON output conforming to this schema — `--output-schema` for
+   * codex, `--json-schema` for claude.
+   */
   outputSchema?: unknown;
+  /**
+   * The most this one invocation may spend. claude gets it as
+   * `--max-budget-usd`; codex is killed once its estimated cost passes it.
+   * Omitted means no ceiling.
+   */
+  maxBudgetUsd?: number;
+  /**
+   * Claude Code permission rules to deny, e.g. `Bash(git push:*)`. Passed as
+   * `permissions.deny` in a settings file, which holds even under
+   * bypassPermissions. claude only; codex has no equivalent.
+   */
+  denyCommands?: string[];
   signal?: AbortSignal;
   /** The command line and pid, the moment the child exists. */
   onSpawn?: (info: { commandLine: string; pid?: number }) => void;
@@ -60,7 +75,36 @@ export interface SpawnResult {
  * never travel this way — they go on stdin precisely to avoid this problem.
  */
 export function quoteForCmd(arg: string): string {
-  return /[\s"^&|<>()%!]/.test(arg) ? `"${arg}"` : arg;
+  if (!/[\s"^&|<>()%!]/.test(arg)) return arg;
+  // Unchanged for everything that worked before: no embedded quote, so
+  // wrapping is enough and cmd.exe sees the whole argument as quoted.
+  if (!arg.includes('"')) return `"${arg}"`;
+
+  /**
+   * An argument with `"` in it — a JSON schema for `--json-schema` is the
+   * case that needs this. Two parsers read it, and they disagree:
+   *
+   *  - the program's own argv parser (MSVCRT rules, which Node and the claude
+   *    binary follow) wants `\"` for a literal quote, and a run of backslashes
+   *    before a quote doubled;
+   *  - cmd.exe knows nothing of backslashes and flips its "inside quotes"
+   *    state on every `"`, so after an escaped quote it believes it is
+   *    outside one, and `&`, `|`, `<`, `>` there would be live.
+   *
+   * So escape for the first, then walk the result tracking cmd's idea of the
+   * quote state and caret-escape any metacharacter it would treat as live.
+   * Not covered, and avoided by every caller: `%VAR%` (expanded by cmd even
+   * inside quotes), and a `.cmd` shim, which re-parses the line once more.
+   */
+  const escaped = `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+  let out = '';
+  let inQuotes = false;
+  for (const ch of escaped) {
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && /[&|<>^()%!]/.test(ch)) out += '^';
+    out += ch;
+  }
+  return out;
 }
 
 /**
@@ -134,9 +178,35 @@ export function codexOutcome(res: {
   timedOut: boolean;
   timeoutMs: number;
   stderr: string;
-}): { text: string; ok: boolean; lingered: boolean; note?: string; error?: string } {
+  /**
+   * Set when Kalfa killed the process because its estimated cost passed the
+   * budget it was given. Distinct from a timeout: the process was not stuck,
+   * it was expensive.
+   */
+  budgetKill?: { estimateUsd: number; budgetUsd: number } | undefined;
+}): {
+  text: string;
+  ok: boolean;
+  lingered: boolean;
+  budgetExceeded?: boolean;
+  note?: string;
+  error?: string;
+} {
   const answer = res.answerFile?.trim() ?? '';
   const text = answer.length > 0 ? answer : res.stdout.trim();
+
+  if (res.budgetKill) {
+    // Usage arrives when a turn completes, so by the time the estimate can
+    // pass the budget the answer is often already on disk and paid for.
+    // Throwing it away would save nothing; using it costs nothing more.
+    const what =
+      `estimated cost ~$${res.budgetKill.estimateUsd.toFixed(4)} passed the ` +
+      `remaining budget $${res.budgetKill.budgetUsd.toFixed(4)}`;
+    return answer.length > 0
+      ? { text, ok: true, lingered: false, budgetExceeded: true, note: `codex killed: ${what}; its written answer used` }
+      : { text, ok: false, lingered: false, budgetExceeded: true, error: `codex killed: ${what}` };
+  }
+
   const lingered = res.timedOut && answer.length > 0;
   const ok = lingered || (res.code === 0 && !res.timedOut);
 
@@ -189,6 +259,14 @@ export function runProcess(
     // puts the quoting under our control and silences the warning honestly,
     // rather than by suppressing it.
     const isWindows = process.platform === 'win32';
+    // cmd.exe ends the command at a line break, silently: everything after it
+    // — the rest of that argument and every flag behind it — never reaches
+    // the program. That is how a multi-line system prompt once cost the
+    // builder all of its later flags. Multi-line content goes in a file.
+    if (isWindows && args.some((arg) => /[\r\n]/.test(arg))) {
+      reject(new Error('refusing to pass a multi-line argument through cmd.exe — use a file'));
+      return;
+    }
     // The command is quoted like every argument. In production it is a bare
     // `claude` or `codex` off PATH, which quoting leaves alone — but an
     // absolute path to an interpreter under "C:\Program Files\" is a command
@@ -297,7 +375,36 @@ export function runProcess(
   });
 }
 
-function argsForClaude(agent: AgentConfig, systemPrompt?: string): string[] {
+/** What a claude invocation needs beyond the agent's own config. */
+export interface ClaudeArgExtras {
+  /** A file holding the text for --append-system-prompt-file. */
+  systemPromptFile?: string;
+  /** Forces the final answer to this JSON schema; passed inline, minified. */
+  jsonSchema?: unknown;
+  /** A settings file — Kalfa uses it for permissions.deny. */
+  settingsFile?: string;
+  /** Hard spend limit for this one invocation. */
+  maxBudgetUsd?: number;
+}
+
+/**
+ * A budget as claude's `--max-budget-usd` should see it.
+ *
+ * Rounded down, never up: the remainder is a ceiling, and a figure rounded up
+ * would hand the agent a fraction of a cent it was not given. Floored at a
+ * hundredth of a cent so a nearly-spent budget is still a valid number rather
+ * than zero, which the caller should not have invoked with anyway.
+ */
+export function formatBudget(usd: number): string {
+  return String(Math.max(0.0001, Math.floor(usd * 10000) / 10000));
+}
+
+/** The settings document that carries the deny rules. */
+export function denySettings(denyCommands: string[]): { permissions: { deny: string[] } } {
+  return { permissions: { deny: [...denyCommands] } };
+}
+
+export function claudeArgs(agent: AgentConfig, extras: ClaudeArgExtras = {}): string[] {
   // stream-json, not json.
   //
   // Both formats end with the same result object, so nothing downstream had to
@@ -316,7 +423,18 @@ function argsForClaude(agent: AgentConfig, systemPrompt?: string): string[] {
   ];
   if (agent.model) args.push('--model', agent.model);
   if (agent.max_turns !== undefined) args.push('--max-turns', String(agent.max_turns));
-  if (systemPrompt) args.push('--append-system-prompt', systemPrompt);
+  // A file, never the text itself. The contract is many lines long, and on
+  // Windows cmd.exe ends the command line at the first line break — every
+  // flag after the system prompt used to be silently dropped there.
+  if (extras.systemPromptFile) args.push('--append-system-prompt-file', extras.systemPromptFile);
+  // Inline, because --json-schema takes JSON and not a path (checked against
+  // CLI 2.1.x: a path is rejected as "not valid JSON"). Minified, so it holds
+  // no whitespace and no line breaks; quoteForCmd escapes its quotes.
+  if (extras.jsonSchema !== undefined) args.push('--json-schema', JSON.stringify(extras.jsonSchema));
+  if (extras.settingsFile) args.push('--settings', extras.settingsFile);
+  if (extras.maxBudgetUsd !== undefined) args.push('--max-budget-usd', formatBudget(extras.maxBudgetUsd));
+  if (agent.tools?.length) args.push('--tools', agent.tools.join(','));
+  if (agent.strict_mcp_config) args.push('--strict-mcp-config');
   if (agent.allowed_tools?.length) args.push('--allowed-tools', ...agent.allowed_tools);
   if (agent.disallowed_tools?.length) args.push('--disallowed-tools', ...agent.disallowed_tools);
   for (const dir of agent.add_dirs) args.push('--add-dir', dir);
@@ -324,13 +442,158 @@ function argsForClaude(agent: AgentConfig, systemPrompt?: string): string[] {
   return args;
 }
 
-function argsForCodex(agent: AgentConfig, schemaPath?: string): string[] {
-  // `-` makes codex read the prompt from stdin.
-  const args = ['exec', '-', '--sandbox', agent.sandbox, '--skip-git-repo-check'];
+export function codexArgs(agent: AgentConfig, schemaPath?: string): string[] {
+  // `-` makes codex read the prompt from stdin. `--json` turns stdout into
+  // JSONL events, which is where codex reports token usage; the answer still
+  // comes from --output-last-message.
+  const args = ['exec', '-', '--json', '--sandbox', agent.sandbox, '--skip-git-repo-check'];
   if (agent.model) args.push('--model', agent.model);
   if (schemaPath) args.push('--output-schema', schemaPath);
   for (const dir of agent.add_dirs) args.push('--add-dir', dir);
   return args;
+}
+
+/** Token counts as codex reports them. `input` includes `cachedInput`. */
+export interface TokenUsage {
+  input: number;
+  cachedInput: number;
+  output: number;
+}
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+function usageFrom(raw: unknown): TokenUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const u = raw as Record<string, unknown>;
+  if (u['input_tokens'] === undefined && u['output_tokens'] === undefined) return undefined;
+  return {
+    input: num(u['input_tokens']),
+    cachedInput: num(u['cached_input_tokens']),
+    // OpenAI usage counts reasoning inside output_tokens; reasoning_output_tokens
+    // is a breakdown of it, so it is not added a second time.
+    output: num(u['output_tokens']),
+  };
+}
+
+/**
+ * Running token total from a `codex exec --json` event stream.
+ *
+ * Tolerant on purpose, because the event format has changed between codex
+ * releases and a parse failure here must cost an estimate, never a review:
+ *
+ *  - `{"type":"turn.completed","usage":{...}}` — current; per turn, summed.
+ *  - `info.total_token_usage` under the event, `msg` or `payload` — older
+ *    `token_count` events; already cumulative, so the latest one wins.
+ *
+ * Anything else, including a line that is not JSON, is ignored.
+ */
+export class CodexUsage {
+  private turns: TokenUsage = { input: 0, cachedInput: 0, output: 0 };
+  private cumulative: TokenUsage | undefined;
+  /** True once any usage at all has been seen. */
+  seen = false;
+
+  add(line: string): void {
+    let event: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (!parsed || typeof parsed !== 'object') return;
+      event = parsed as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    if (event['type'] === 'turn.completed') {
+      const usage = usageFrom(event['usage']);
+      if (usage) {
+        this.turns = {
+          input: this.turns.input + usage.input,
+          cachedInput: this.turns.cachedInput + usage.cachedInput,
+          output: this.turns.output + usage.output,
+        };
+        this.seen = true;
+      }
+      return;
+    }
+
+    for (const holder of [event, event['msg'], event['payload']]) {
+      const info = (holder as { info?: { total_token_usage?: unknown } } | undefined)?.info;
+      const usage = usageFrom(info?.total_token_usage);
+      if (usage) {
+        this.cumulative = usage;
+        this.seen = true;
+        return;
+      }
+    }
+  }
+
+  /** The larger of the two accountings, so neither format can under-count the other. */
+  total(): TokenUsage {
+    const c = this.cumulative;
+    if (!c) return { ...this.turns };
+    return {
+      input: Math.max(c.input, this.turns.input),
+      cachedInput: Math.max(c.cachedInput, this.turns.cachedInput),
+      output: Math.max(c.output, this.turns.output),
+    };
+  }
+}
+
+/**
+ * The price row for an agent, or undefined when there is none to trust.
+ *
+ * With a model set, only that model's row is used: pricing an unknown model at
+ * the default model's rate would produce a confident wrong number. With no
+ * model, the provider's row stands for "whatever the CLI defaults to". The
+ * user's table is consulted before the built-in one.
+ */
+export function priceFor(
+  agent: Pick<AgentConfig, 'provider' | 'model'>,
+  pricing: Record<string, PriceConfig> = {},
+): PriceConfig | undefined {
+  const key = agent.model ?? agent.provider;
+  return pricing[key] ?? DEFAULT_PRICING[key];
+}
+
+/** Dollars, from tokens and a per-million price row. An estimate, always. */
+export function estimateCostUsd(usage: TokenUsage, price: PriceConfig): number {
+  const cached = Math.min(usage.cachedInput, usage.input);
+  const cachedRate = price.cached_input_per_mtok ?? price.input_per_mtok;
+  return (
+    ((usage.input - cached) * price.input_per_mtok +
+      cached * cachedRate +
+      usage.output * price.output_per_mtok) /
+    1_000_000
+  );
+}
+
+/**
+ * The agent's final message out of a `codex exec --json` stream.
+ *
+ * Only a fallback: the answer normally comes from --output-last-message. With
+ * --json, raw stdout is a JSONL event log, and handing that to the review
+ * parser would be worse than handing it nothing.
+ */
+export function codexMessageFromJsonl(stdout: string): string | undefined {
+  let text: string | undefined;
+  for (const line of stdout.split('\n')) {
+    if (!line.trim().startsWith('{')) continue;
+    try {
+      const event = JSON.parse(line) as { type?: string; item?: Record<string, unknown> };
+      const item = event.item;
+      if (
+        event.type === 'item.completed' &&
+        item &&
+        (item['type'] === 'agent_message' || item['item_type'] === 'assistant_message') &&
+        typeof item['text'] === 'string'
+      ) {
+        text = item['text'];
+      }
+    } catch {
+      // Not an event; skip it.
+    }
+  }
+  return text;
 }
 
 export interface ClaudeResult {
@@ -349,25 +612,42 @@ export interface ClaudeResult {
    * happened to pass, commit the partial work as done.
    */
   aborted: boolean;
+  /** The run stopped at its --max-budget-usd. */
+  budgetExceeded?: boolean;
 }
 
-/** `claude -p --output-format json` returns one object with usage and cost. */
+/**
+ * `claude -p --output-format json` returns one object with usage and cost.
+ *
+ * Under `--json-schema` the answer is in `structured_output`, as an object,
+ * and that is preferred over `result`: `result` is the model's last text,
+ * which may be prose around the JSON or empty. (Read from the 2.1.x CLI
+ * itself: `result` falls back to the stringified structured output only when
+ * the text is empty.) Stringified here so the review parser, which already
+ * handles codex's JSON text, needs no second path.
+ */
 export function parseClaudeResult(stdout: string): ClaudeResult {
   try {
     const parsed = JSON.parse(stdout) as {
       result?: string;
+      structured_output?: unknown;
       total_cost_usd?: number;
       session_id?: string;
       is_error?: boolean;
       subtype?: string;
     };
     const subtype = parsed.subtype ?? 'success';
+    const structured =
+      parsed.structured_output !== undefined && parsed.structured_output !== null
+        ? JSON.stringify(parsed.structured_output)
+        : undefined;
     return {
-      text: parsed.result ?? '',
+      text: structured ?? parsed.result ?? '',
       costUsd: parsed.total_cost_usd ?? 0,
       ...(parsed.session_id ? { sessionId: parsed.session_id } : {}),
       subtype,
       aborted: parsed.is_error === true || subtype !== 'success',
+      ...(subtype === 'error_max_budget_usd' ? { budgetExceeded: true } : {}),
     };
   } catch {
     // Fall back to raw text rather than losing the worker's output entirely.
@@ -452,13 +732,30 @@ export function describeAbort(subtype: string): string {
       );
     case 'error_during_execution':
       return 'the worker hit an error partway through — its work is incomplete.';
+    case 'error_max_budget_usd':
+      return (
+        'the agent reached the cost budget it was given (--max-budget-usd) and was stopped — ' +
+        'its work is incomplete. The run or task cost ceiling is what set that budget.'
+      );
+    case 'error_max_structured_output_retries':
+      return (
+        'the agent could not produce output matching the required JSON schema, ' +
+        'and gave up after retrying.'
+      );
     default:
       return `the worker ended with subtype "${subtype}" rather than completing.`;
   }
 }
 
 export class AgentInvoker {
-  constructor(private readonly agent: AgentConfig) {}
+  /**
+   * @param pricing the config's `pricing` table, for providers that report
+   *   tokens rather than dollars. Built-in estimates fill whatever it omits.
+   */
+  constructor(
+    private readonly agent: AgentConfig,
+    private readonly pricing: Record<string, PriceConfig> = {},
+  ) {}
 
   get provider(): string {
     return this.agent.provider;
@@ -480,45 +777,69 @@ export class AgentInvoker {
     opts: InvokeOptions,
     started: number,
   ): Promise<AgentRun> {
-    const args = argsForClaude(this.agent, opts.systemPrompt);
-    const res = await runProcess('claude', args, prompt, {
-      cwd: opts.cwd,
-      timeoutMs: this.agent.timeout_ms,
-      ...(opts.signal ? { signal: opts.signal } : {}),
-      ...(opts.onSpawn ? { onSpawn: opts.onSpawn } : {}),
-      ...(opts.onOutput ? { onOutput: opts.onOutput } : {}),
-      ...(opts.onToolEvent
-        ? {
-            onLine: (line: string): void => {
-              for (const event of toolEventsFromLine(line)) opts.onToolEvent?.(event);
-            },
-          }
-        : {}),
-    });
+    // The system prompt and the deny settings travel as files. Both are
+    // content rather than flags, and content does not survive cmd.exe.
+    const deny = opts.denyCommands ?? [];
+    const needsDir = Boolean(opts.systemPrompt) || deny.length > 0;
+    const dir = needsDir ? mkdtempSync(join(tmpdir(), 'kalfa-')) : undefined;
 
-    const parsed = parseClaudeStream(res.stdout);
-    const durationMs = Date.now() - started;
-    const ok = res.code === 0 && !res.timedOut && !parsed.aborted;
+    try {
+      const extras: ClaudeArgExtras = {};
+      if (dir && opts.systemPrompt) {
+        extras.systemPromptFile = join(dir, 'system-prompt.md');
+        writeFileSync(extras.systemPromptFile, opts.systemPrompt, 'utf8');
+      }
+      if (dir && deny.length > 0) {
+        extras.settingsFile = join(dir, 'settings.json');
+        writeFileSync(extras.settingsFile, JSON.stringify(denySettings(deny), null, 2), 'utf8');
+      }
+      if (opts.outputSchema !== undefined) extras.jsonSchema = opts.outputSchema;
+      if (opts.maxBudgetUsd !== undefined) extras.maxBudgetUsd = opts.maxBudgetUsd;
 
-    const error = res.timedOut
-      ? `timed out after ${this.agent.timeout_ms}ms`
-      : parsed.aborted
-        ? describeAbort(parsed.subtype)
-        : `claude exited ${res.code}: ${res.stderr.trim().slice(-2000)}`;
+      const args = claudeArgs(this.agent, extras);
+      const res = await runProcess('claude', args, prompt, {
+        cwd: opts.cwd,
+        timeoutMs: this.agent.timeout_ms,
+        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(opts.onSpawn ? { onSpawn: opts.onSpawn } : {}),
+        ...(opts.onOutput ? { onOutput: opts.onOutput } : {}),
+        ...(opts.onToolEvent
+          ? {
+              onLine: (line: string): void => {
+                for (const event of toolEventsFromLine(line)) opts.onToolEvent?.(event);
+              },
+            }
+          : {}),
+      });
 
-    return {
-      text: parsed.text,
-      ok,
-      costUsd: parsed.costUsd,
-      costKnown: true,
-      durationMs,
-      toolEventsSupported: true,
-      commandLine: res.commandLine,
-      ...(res.pid !== undefined ? { pid: res.pid } : {}),
-      ...(res.lastOutputAt ? { lastOutputAt: res.lastOutputAt } : {}),
-      ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
-      ...(ok ? {} : { error }),
-    };
+      const parsed = parseClaudeStream(res.stdout);
+      const durationMs = Date.now() - started;
+      const ok = res.code === 0 && !res.timedOut && !parsed.aborted;
+
+      const error = res.timedOut
+        ? `timed out after ${this.agent.timeout_ms}ms`
+        : parsed.aborted
+          ? describeAbort(parsed.subtype)
+          : `claude exited ${res.code}: ${res.stderr.trim().slice(-2000)}`;
+
+      return {
+        text: parsed.text,
+        ok,
+        costUsd: parsed.costUsd,
+        costQuality: 'reported',
+        costKnown: true,
+        durationMs,
+        toolEventsSupported: true,
+        commandLine: res.commandLine,
+        ...(parsed.budgetExceeded ? { budgetExceeded: true } : {}),
+        ...(res.pid !== undefined ? { pid: res.pid } : {}),
+        ...(res.lastOutputAt ? { lastOutputAt: res.lastOutputAt } : {}),
+        ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
+        ...(ok ? {} : { error }),
+      };
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
   }
 
   private async invokeCodex(
@@ -536,18 +857,50 @@ export class AgentInvoker {
     }
 
     try {
-      const args = argsForCodex(this.agent, schemaPath);
+      const args = codexArgs(this.agent, schemaPath);
       args.push('--output-last-message', lastMessagePath);
       // Codex has no --append-system-prompt; the contract rides in the prompt.
       const fullPrompt = opts.systemPrompt ? `${opts.systemPrompt}\n\n---\n\n${prompt}` : prompt;
 
-      const res = await runProcess('codex', args, fullPrompt, {
-        cwd: opts.cwd,
-        timeoutMs: this.agent.timeout_ms,
-        ...(opts.signal ? { signal: opts.signal } : {}),
-        ...(opts.onSpawn ? { onSpawn: opts.onSpawn } : {}),
-        ...(opts.onOutput ? { onOutput: opts.onOutput } : {}),
-      });
+      // Codex reports tokens, not dollars. The running estimate is what lets
+      // a ceiling apply to it at all — but usage arrives when a turn
+      // completes, not as it accrues, so killing on it is a backstop for a
+      // long multi-turn run rather than a meter. The ceiling checks Kalfa
+      // makes before every invocation are the main defence.
+      const usage = new CodexUsage();
+      const price = priceFor(this.agent, this.pricing);
+      const estimate = (): number | undefined =>
+        usage.seen && price ? estimateCostUsd(usage.total(), price) : undefined;
+      const killer = new AbortController();
+      const forwardAbort = (): void => killer.abort();
+      opts.signal?.addEventListener('abort', forwardAbort, { once: true });
+      let budgetKill: { estimateUsd: number; budgetUsd: number } | undefined;
+
+      let res: SpawnResult;
+      try {
+        res = await runProcess('codex', args, fullPrompt, {
+          cwd: opts.cwd,
+          timeoutMs: this.agent.timeout_ms,
+          signal: killer.signal,
+          ...(opts.onSpawn ? { onSpawn: opts.onSpawn } : {}),
+          ...(opts.onOutput ? { onOutput: opts.onOutput } : {}),
+          onLine: (line) => {
+            usage.add(line);
+            const spent = estimate();
+            if (
+              budgetKill === undefined &&
+              opts.maxBudgetUsd !== undefined &&
+              spent !== undefined &&
+              spent > opts.maxBudgetUsd
+            ) {
+              budgetKill = { estimateUsd: spent, budgetUsd: opts.maxBudgetUsd };
+              killer.abort();
+            }
+          },
+        });
+      } finally {
+        opts.signal?.removeEventListener('abort', forwardAbort);
+      }
 
       let answerFile: string | undefined;
       try {
@@ -559,21 +912,28 @@ export class AgentInvoker {
 
       const outcome = codexOutcome({
         answerFile,
-        stdout: res.stdout,
+        // stdout is a JSONL event log under --json; the fallback answer is
+        // the last agent message in it, not the log itself.
+        stdout: codexMessageFromJsonl(res.stdout) ?? res.stdout,
         code: res.code,
         timedOut: res.timedOut,
         timeoutMs: this.agent.timeout_ms,
         stderr: res.stderr,
+        budgetKill,
       });
       const { text, ok, lingered } = outcome;
+      const estimated = estimate();
+      const costQuality: CostQuality = estimated !== undefined ? 'estimated' : 'unknown';
       return {
         text,
         ok,
-        // Codex does not report per-run cost on stdout. Reporting 0 with
-        // costKnown false keeps the total honest as a floor; inventing a
-        // number from a local price table would be worse than admitting it.
-        costUsd: 0,
-        costKnown: false,
+        // An estimate from token counts and a price table, labelled as such
+        // everywhere it is shown. With no usage reported, or no price for the
+        // model, it is 0 and unknown — a floor, never a guess.
+        costUsd: estimated ?? 0,
+        costQuality,
+        costKnown: costQuality !== 'unknown',
+        ...(outcome.budgetExceeded ? { budgetExceeded: true } : {}),
         durationMs: Date.now() - started,
         // `codex exec` reports no per-turn tool activity on stdout. Said
         // plainly rather than left as silence: an operator watching a reviewer

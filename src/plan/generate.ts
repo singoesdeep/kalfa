@@ -58,7 +58,7 @@ is to leave as little to assumption as possible.
 
 Tasks run ONE AT A TIME, in dependency order, each starting from the commit the
 previous task produced. After each task, configured gates (typecheck, tests)
-run, and a reviewer from a different vendor reads the diff. A task that fails
+run, and a second model (ideally another vendor's) reviews the diff. A task that fails
 its gates three times is abandoned and stashed.`;
 
 export function interviewPrompt(goal: string, maxQuestions: number): string {

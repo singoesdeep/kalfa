@@ -75,16 +75,20 @@ export class Journal {
       });
   }
 
-  /** Kalfa's own blocked entry. Workers append here too, per the contract. */
-  recordBlocked(taskId: string, title: string, reason: string, detail?: string): void {
-    const path = join(this.cwd, 'BLOCKED.md');
-    if (!existsSync(path)) {
-      writeFileSync(
-        path,
-        ['# Blocked', '', 'Tasks Kalfa would not finish on its own. These need you.', ''].join('\n'),
-        'utf8',
-      );
-    }
+  /**
+   * Kalfa's own blocked entry. Workers append here too, per the contract.
+   *
+   * `dir` is the tree the run works in — with worktree isolation, the
+   * worktree, while this journal stays in the main checkout's `.kalfa/`.
+   * BLOCKED.md is committed on the run branch, so it belongs with the work.
+   */
+  recordBlocked(
+    taskId: string,
+    title: string,
+    reason: string,
+    detail?: string,
+    dir: string = this.cwd,
+  ): void {
     const entry = [
       '',
       `## ${taskId}: ${title}`,
@@ -93,6 +97,22 @@ export class Journal {
       ...(detail ? ['', '```', detail.slice(0, 4000), '```'] : []),
       '',
     ].join('\n');
-    appendFileSync(path, this.redactor.redact(entry).text, 'utf8');
+    this.appendBlocked(entry, dir);
+  }
+
+  /**
+   * Append to BLOCKED.md under whatever entry precedes it — used to say what
+   * a replan decided right below the block that caused it.
+   */
+  appendBlocked(markdown: string, dir: string = this.cwd): void {
+    const path = join(dir, 'BLOCKED.md');
+    if (!existsSync(path)) {
+      writeFileSync(
+        path,
+        ['# Blocked', '', 'Tasks Kalfa would not finish on its own. These need you.', ''].join('\n'),
+        'utf8',
+      );
+    }
+    appendFileSync(path, this.redactor.redact(markdown).text, 'utf8');
   }
 }

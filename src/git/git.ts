@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * Git is Kalfa's undo button. Every guarantee the runner makes — "a failed
@@ -199,4 +201,198 @@ export function pendingDiffStat(cwd: string): string {
 
 export function diffStat(cwd: string, sinceSha: string): string {
   return git(['diff', '--stat', `${sinceSha}..HEAD`], cwd);
+}
+
+/**
+ * Worktrees: a second checkout of the same repository, on its own branch.
+ *
+ * This is how a run stays out of the user's checkout. None of these rewrite
+ * history: `add` creates a directory and (optionally) a branch at a commit
+ * that already exists, `remove` refuses a dirty worktree unless forced — and
+ * Kalfa never forces it — and `prune` only drops git's bookkeeping for
+ * worktree directories that no longer exist on disk.
+ *
+ * `core.longpaths` is set per command, not in the user's config: a worktree
+ * nested a few directories deep on Windows reaches MAX_PATH sooner than the
+ * checkout it was made from.
+ */
+const LONGPATHS = ['-c', 'core.longpaths=true'];
+
+/** Create a worktree at `path` on a NEW branch `branch`, starting at `startPoint`. */
+export function addWorktree(cwd: string, path: string, branch: string, startPoint: string): void {
+  git([...LONGPATHS, 'worktree', 'add', '-b', branch, path, startPoint], cwd);
+}
+
+/** Create a worktree at `path` checking out an EXISTING branch. */
+export function addWorktreeForBranch(cwd: string, path: string, branch: string): void {
+  git([...LONGPATHS, 'worktree', 'add', path, branch], cwd);
+}
+
+/** Remove a worktree. Refuses (throws) when it has uncommitted changes. */
+export function removeWorktree(cwd: string, path: string): void {
+  git(['worktree', 'remove', path], cwd);
+}
+
+/** Forget worktrees whose directories were deleted by hand. Metadata only. */
+export function pruneWorktrees(cwd: string): void {
+  git(['worktree', 'prune'], cwd);
+}
+
+export interface WorktreeEntry {
+  path: string;
+  head?: string;
+  /** Short branch name, absent for a detached worktree. */
+  branch?: string;
+}
+
+/** `git worktree list --porcelain`, parsed. The first entry is the main checkout. */
+export function worktreeList(cwd: string): WorktreeEntry[] {
+  const entries: WorktreeEntry[] = [];
+  let current: WorktreeEntry | undefined;
+  for (const line of git(['worktree', 'list', '--porcelain'], cwd).split('\n')) {
+    if (line.startsWith('worktree ')) {
+      current = { path: line.slice('worktree '.length).trim() };
+      entries.push(current);
+    } else if (current && line.startsWith('HEAD ')) {
+      current.head = line.slice('HEAD '.length).trim();
+    } else if (current && line.startsWith('branch ')) {
+      current.branch = line.slice('branch '.length).trim().replace(/^refs\/heads\//, '');
+    }
+  }
+  return entries;
+}
+
+/**
+ * Parallel lanes (src/runner/lanes.ts).
+ *
+ * Each lane works on a scratch branch of Kalfa's own, in a worktree of its
+ * own. These helpers may reset, rebase and delete THOSE branches; nothing
+ * here rewrites the run branch, which only ever moves forward — by a
+ * fast-forward to a commit that already sits on top of it, or by a revert.
+ */
+
+/**
+ * A worktree at `path` on branch `branch`, (re)set to `startPoint`. `-B`
+ * because a retry reuses the lane's branch name: whatever an abandoned
+ * attempt left on it was parked or captured as evidence first.
+ */
+export function addWorktreeReset(cwd: string, path: string, branch: string, startPoint: string): void {
+  git([...LONGPATHS, 'worktree', 'add', '-B', branch, path, startPoint], cwd);
+}
+
+/**
+ * Remove a lane's worktree even when it is dirty. Only ever called on a
+ * worktree whose work has already been committed somewhere, or that a resume
+ * is discarding on purpose and has recorded in the journal.
+ */
+export function removeWorktreeForce(cwd: string, path: string): void {
+  git(['worktree', 'remove', '--force', '--force', path], cwd);
+}
+
+export function deleteBranch(cwd: string, name: string): void {
+  git(['branch', '-D', name], cwd);
+}
+
+/** Point `name` at `sha`, creating it if need be. */
+export function setBranch(cwd: string, name: string, sha: string): void {
+  git(['branch', '-f', name, sha], cwd);
+}
+
+export function revParse(cwd: string, rev: string): string {
+  return git(['rev-parse', rev], cwd);
+}
+
+/** Is `ancestor` reachable from `descendant`? */
+export function isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
+  try {
+    git(['merge-base', '--is-ancestor', ancestor, descendant], cwd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Does HEAD have a file at `path`? */
+export function inHead(cwd: string, path: string): boolean {
+  try {
+    git(['cat-file', '-e', `HEAD:${path.replace(/\\/g, '/')}`], cwd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Put `path` back as HEAD has it, staged and on disk. */
+export function restoreFromHead(cwd: string, path: string): void {
+  git(['checkout', 'HEAD', '--', path.replace(/\\/g, '/')], cwd);
+}
+
+/** A file's content as HEAD has it. */
+export function showHead(cwd: string, path: string): string {
+  return git(['show', `HEAD:${path.replace(/\\/g, '/')}`], cwd);
+}
+
+/**
+ * No hooks for Kalfa's own landing operations, for the reason `commitAll`
+ * passes --no-verify: hooks are the user's gates, Kalfa runs its own, and a
+ * hook that prompts would hang an unattended run. A rebase and a fast-forward
+ * have hooks --no-verify does not reach (post-rewrite, post-merge,
+ * post-checkout), so they are pointed at a directory that does not exist.
+ */
+const NO_HOOKS = ['-c', `core.hooksPath=${join(tmpdir(), 'kalfa-no-hooks', String(process.pid))}`];
+
+export type RebaseResult =
+  | { ok: true }
+  | { ok: false; files: string[]; conflict: string };
+
+/**
+ * Replay the current branch's commits onto `onto`. On a conflict, says which
+ * files and what the markers look like — then aborts, leaving the branch
+ * exactly as it was.
+ */
+export function rebaseOnto(cwd: string, onto: string): RebaseResult {
+  try {
+    git([...NO_HOOKS, '-c', 'core.editor=true', 'rebase', '--no-verify', onto], cwd);
+    return { ok: true };
+  } catch (err) {
+    let files: string[] = [];
+    let conflict = (err as Error).message;
+    try {
+      files = git(['diff', '--name-only', '--diff-filter=U'], cwd).split('\n').filter(Boolean);
+      if (files.length > 0) conflict = git(['diff'], cwd);
+    } catch {
+      // Not mid-rebase after all; the message is what there is.
+    }
+    try {
+      git(['rebase', '--abort'], cwd);
+    } catch {
+      // Nothing to abort.
+    }
+    return { ok: false, files, conflict };
+  }
+}
+
+/** Move the checked-out branch forward to `rev`; refuses anything but a fast-forward. */
+export function mergeFastForward(cwd: string, rev: string): void {
+  git([...NO_HOOKS, 'merge', '--ff-only', '-q', rev], cwd);
+}
+
+/** Undo `sha` with a new commit. History keeps both. */
+export function revertCommit(cwd: string, sha: string, message: string): string {
+  git([...NO_HOOKS, 'revert', '--no-commit', sha], cwd);
+  git(['commit', '--no-verify', '-m', message], cwd);
+  return headSha(cwd);
+}
+
+/** Files committed in `sha`, as paths. */
+export function filesIn(cwd: string, sha: string): string[] {
+  return git(['show', '--name-only', '--format=', sha], cwd).split('\n').filter(Boolean);
+}
+
+/**
+ * The top of the working tree `cwd` is in. For a linked worktree this is the
+ * worktree's own root, not the main checkout's.
+ */
+export function topLevel(cwd: string): string {
+  return git(['rev-parse', '--show-toplevel'], cwd);
 }
