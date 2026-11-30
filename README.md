@@ -792,9 +792,11 @@ policy:
   max_replans: 2              # planner consultations per run, failed ones included
 
 agents:
+  # builder: ... reviewer: ...
   # planner:                  # optional; who revises the plan mid-run
   #   provider: claude        # default: read-only claude on the builder's model
-  #   model: opus             # write tools are always denied, codex is always read-only
+  #   model: opus             # always read-only: write tools denied and acceptEdits
+  #                           # (claude), sandbox read-only (codex)
 ```
 
 Gates run in declaration order and the first required failure stops the rest —
@@ -929,7 +931,7 @@ notify:
 ## Development
 
 ```bash
-npm test         # 393 tests, no API calls
+npm test         # 395 tests, no API calls
 npm run typecheck
 npm run build
 ```

@@ -69,7 +69,7 @@ function lastFailure(record: TaskRecord | undefined): string {
  * would quietly lose the one row that explains why the plan changed. They are
  * listed after the plan's own tasks, with the status they ended in.
  */
-function retiredWithHistory(plan: Plan, run: RunRecord): Task[] {
+export function retiredWithHistory(plan: Plan, run: RunRecord): Task[] {
   const inPlan = new Set(plan.tasks.map((t) => t.id));
   const seen = new Set<string>();
   const out: Task[] = [];
@@ -311,7 +311,10 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     ...(resumable
       ? [
           `- \`kalfa run --run-id ${run.runId}\` — retry what is unfinished; done tasks are skipped`,
-          `- Fix the plan first if a task blocked because it was wrong, not because it was hard`,
+          run.activePlan
+            ? // A resume follows the run's own revision; an edited plan file is ignored.
+              `- This run was replanned: a resume follows \`${run.activePlan.path}\`, not \`kalfa.plan.json\`. To change the plan by hand, start a new run`
+            : `- Fix the plan first if a task blocked because it was wrong, not because it was hard`,
         ]
       : [`- Nothing outstanding. Review the diff: \`git log --oneline\`, \`docs/adr/\`.`]),
     ``,
@@ -326,7 +329,8 @@ export function writeBoard(cwd: string, plan: Plan, run: RunRecord): void {
 
 /** One line per task, for the terminal. Same data, no markdown. */
 export function renderBoardPlain(plan: Plan, run: RunRecord): string {
-  const ordered = topoOrder(plan);
+  const retired = retiredWithHistory(plan, run);
+  const ordered = [...topoOrder(plan), ...retired];
   const width = Math.max(...ordered.map((t) => t.id.length));
   const lines = ordered.map((task) => {
     const record = run.tasks[task.id];
@@ -336,7 +340,19 @@ export function renderBoardPlain(plan: Plan, run: RunRecord): string {
     // Carried into the terminal view too: a task that rewrote a test is the
     // one thing worth noticing at a glance, not only in the markdown board.
     const tests = record?.protectedPaths?.length ? '  [tests modified]' : '';
-    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${LABEL[status].padEnd(8)}${commit}${attempts}${tests}  ${task.title}`;
+    const revision = retired.includes(task) ? retiredBy(run, task.id) : undefined;
+    const replanned = revision !== undefined ? `  [replanned, rev ${revision}]` : '';
+    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${LABEL[status].padEnd(8)}${commit}${attempts}${tests}${replanned}  ${task.title}`;
   });
+  const replans = run.replans ?? [];
+  if (replans.length > 0) {
+    const revised = replans.filter((r) => r.outcome === 'revised').length;
+    lines.push(
+      '',
+      `  plan revised ${revised} time(s)` +
+        (revised < replans.length ? `, ${replans.length - revised} replan(s) failed` : '') +
+        ' — see "Plan revised" in TASKS.md',
+    );
+  }
   return lines.join('\n');
 }

@@ -11,7 +11,7 @@ import {
   validateRevision,
   type ReplanInput,
 } from '../src/plan/replan.js';
-import { renderBoard } from '../src/board/board.js';
+import { renderBoard, renderBoardPlain } from '../src/board/board.js';
 import { Runner } from '../src/runner/runner.js';
 import { StateStore } from '../src/state/store.js';
 import { Journal } from '../src/journal/journal.js';
@@ -320,6 +320,42 @@ describe('replanning after a block', () => {
     expect(store.run.replans ?? []).toHaveLength(0);
   });
 
+  it('replans with commit_per_task off, where the board is legitimately uncommitted', async () => {
+    const builder = scripted([writes('a.txt'), writes('bad.txt'), writes('b.txt'), writes('c.txt')]);
+    const planner = scripted([answer(GOOD_REVISION)], 'planner');
+    const { runner, store } = setup({
+      policy: { commit_per_task: false },
+      tasks: THREE,
+      builder: builder.agent,
+      planner: planner.agent,
+    });
+
+    await runner.run();
+
+    expect(store.run.replans![0]!.outcome).toBe('revised');
+    expect(store.task('T3').status).toBe('done');
+    expect(existsSync(join(repo, 'TASKS.md'))).toBe(true);
+    expect(git(['stash', 'list'])).not.toContain('replan');
+  });
+
+  it('fails the replan, and says why, when the planner writes to the repository', async () => {
+    const builder = scripted([writes('a.txt'), writes('bad.txt')]);
+    const planner = scripted([
+      () => {
+        writeFileSync(join(repo, 'sneaky.txt'), 'x\n', 'utf8');
+        return answer(GOOD_REVISION)();
+      },
+    ]);
+    const { runner, store } = setup({ tasks: THREE, builder: builder.agent, planner: planner.agent });
+
+    await runner.run();
+
+    expect(store.run.replans![0]!.outcome).toBe('failed');
+    expect(store.run.replans![0]!.error).toContain('changed the repository');
+    expect(store.task('T3').status).toBe('skipped');
+    expect(git(['ls-files'])).not.toContain('sneaky.txt');
+  });
+
   it('counts planner spend in the run total', async () => {
     const builder = scripted([writes('a.txt'), writes('bad.txt'), writes('b.txt'), writes('c.txt')]);
     const planner = scripted([answer(GOOD_REVISION)], 'planner');
@@ -541,6 +577,7 @@ describe('the board after a replan', () => {
       runId: 'r',
       startedAt: 'now',
       planPath: 'kalfa.plan.json',
+      activePlan: { path: '.kalfa/runs/r/plan.rev-1.json', revision: 1 },
       tasks: {
         T1: { id: 'T1', status: 'blocked', attempts: [], reason: 'nope', costUsd: 0.1, durationMs: 1 },
       },
@@ -566,5 +603,10 @@ describe('the board after a replan', () => {
     expect(board).toContain('T1: one | blocked, replanned (rev 1)');
     expect(board).toContain('### T1: one'); // still under Needs you
     expect(board).toContain('$0.3000');
+    expect(board).toContain('a resume follows');
+
+    const plain = renderBoardPlain({ ...plan, tasks: [plan.tasks[1]!] }, run);
+    expect(plain).toMatch(/\[!\] T1 .*\[replanned, rev 1\]/);
+    expect(plain).toContain('plan revised 1 time(s)');
   });
 });

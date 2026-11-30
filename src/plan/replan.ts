@@ -115,7 +115,8 @@ export function replanAgent(config: KalfaConfig): AgentConfig {
   return AgentSchema.parse({
     ...override,
     disallowed_tools: [...new Set([...(override.disallowed_tools ?? []), ...denied])],
-    ...(override.provider === 'codex' ? { sandbox: 'read-only' } : {}),
+    // bypassPermissions, the builder default, would let Bash write anyway.
+    ...(override.provider === 'claude' ? { permission_mode: 'acceptEdits' } : { sandbox: 'read-only' }),
   });
 }
 
@@ -611,7 +612,10 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
   if (nonGoals) input.nonGoals = nonGoals;
 
   journal.event('replan_start', { taskId: trigger.id, revision, reason: host.reason, planner: planner.label });
+  // Compared before and after, rather than "is the tree clean": with
+  // commit_per_task off, the board and BLOCKED.md are legitimately dirty here.
   const headBefore = git.headSha(cwd);
+  const statusBefore = git.statusLines(cwd).join('\n');
   const result = await requestRevision(planner, input, {
     cwd,
     ...(host.signal ? { signal: host.signal } : {}),
@@ -619,13 +623,26 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
   });
   if (!result.costKnown) store.setRunMeta({ costIncomplete: true });
 
+  // Ctrl-C while the planner ran is not the planner failing. It does not use
+  // up a replan or write a failure note; its spend is put on the blocked task
+  // so the total stays honest.
+  if (host.signal?.aborted && !result.revision) {
+    const blocked = store.task(trigger.id);
+    store.setStatus(trigger.id, blocked.status, { costUsd: blocked.costUsd + result.costUsd });
+    journal.event('replan_skipped', { taskId: trigger.id, reason: 'aborted by user', costUsd: result.costUsd });
+    return { kind: 'skipped', reason: 'aborted by user' };
+  }
+
   // The planner is read-only by configuration. Checked anyway: the next
   // commit is `git add --all`, and it must not carry anything the planner left.
   let error = result.error;
-  if (git.headSha(cwd) !== headBefore || !git.isClean(cwd)) {
-    const stash = git.isClean(cwd)
-      ? undefined
-      : git.stashAll(cwd, `kalfa ${host.runId} replan after ${trigger.id} left changes`);
+  if (git.headSha(cwd) !== headBefore || git.statusLines(cwd).join('\n') !== statusBefore) {
+    // Only parked when the tree was clean before, so a stash can never take
+    // Kalfa's own uncommitted bookkeeping with it.
+    const stash =
+      statusBefore === '' && !git.isClean(cwd)
+        ? git.stashAll(cwd, `kalfa ${host.runId} replan after ${trigger.id} left changes`)
+        : undefined;
     error = `the planner changed the repository, which it must not do${stash ? ` (parked in stash ${stash.slice(0, 8)})` : ''}`;
   }
 

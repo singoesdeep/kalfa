@@ -673,7 +673,12 @@ export class Runner {
     const active = store.run.activePlan;
     if (active) {
       this.plan = loadRevision(cwd, active.path);
-      journal.event('plan_resumed', { revision: active.revision, path: active.path });
+      journal.event('plan_resumed', {
+        revision: active.revision,
+        path: active.path,
+        // Said out loud: a plan file edited since the replan is not followed.
+        planFileIgnored: JSON.stringify(this.opts.plan) !== JSON.stringify(this.plan),
+      });
     }
     const plan = this.plan;
     let tasks = topoOrder(plan);
