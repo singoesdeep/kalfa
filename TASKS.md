@@ -1,0 +1,29 @@
+# Tasks
+
+Written by Kalfa. Regenerated on every status change — edits here are lost.
+
+**Goal:** Fix the seven Kalfa weaknesses specified in docs/SPEC.md (W1–W7: real regression tests in the contract, status liveness and kalfa stop, ADR reference rewriting on renumber, kalfa followup with a committed findings ledger, follow-up convergence caps, chain cost budget, accurate --new note) plus docs, keeping old run state loadable and resumable.
+
+**Run:** `20261201-223849` · branch `kalfa/20261201-223849` · started 2026-12-01T19:38:49.344Z
+**Status:** in progress
+
+0/7 done · 7 pending · $0.0000
+
+Up to 2 tasks run at once, each in its own worktree, and land on the
+run branch one at a time. This board is rewritten at every landing, block and skip;
+`kalfa status` is live.
+
+| # | Task | Status | Attempts | Commit | Cost |
+|---|---|---|---|---|---|
+| 1 | `[ ]` K1: Contract: require regression tests on the real code path | pending | 0 | — | — |
+| 2 | `[ ]` K2: ADR renumbering rewrites references and records the map | pending | 0 | — | — |
+| 3 | `[ ]` K3: status liveness, kalfa stop, and an accurate --new note | pending | 0 | — | — |
+| 4 | `[ ]` K4: kalfa followup and the committed findings ledger | pending | 0 | — | — |
+| 5 | `[ ]` K5: Follow-up convergence: round cap, reopened findings, trend | pending | 0 | — | — |
+| 6 | `[ ]` K6: Chain cost budget across follow-up runs | pending | 0 | — | — |
+| 7 | `[ ]` K7: Docs: README and operator skill text | pending | 0 | — | — |
+
+## Next
+
+- `kalfa run --run-id 20261201-223849` — retry what is unfinished; done tasks are skipped
+- Fix the plan first if a task blocked because it was wrong, not because it was hard
