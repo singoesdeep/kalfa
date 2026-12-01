@@ -31,6 +31,7 @@ import { createRenderer } from './render.js';
 import { notify, type NotifyEvent, type NotifyPayload } from './notify.js';
 import { watchRun } from './watch.js';
 import { showStatus } from './status.js';
+import { stopRun, systemTreeKill } from '../runner/stop.js';
 import { freshRunNote } from './run-note.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
 import { costCaveat, costLabel } from '../board/board.js';
@@ -357,6 +358,17 @@ program
       planPath: opts.plan,
       json: Boolean(opts.json),
       write: (text) => void (text.startsWith('kalfa: ') ? process.stderr : process.stdout).write(text),
+    });
+  });
+
+program
+  .command('stop')
+  .description('End the running kalfa process and its descendants; the run stays resumable')
+  .action(async () => {
+    process.exitCode = await stopRun({
+      cwd: process.cwd(),
+      treeKill: systemTreeKill(),
+      write: (text) => void process.stdout.write(text),
     });
   });
 
