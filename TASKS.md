@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261201-223849` · branch `kalfa/20261201-223849` · started 2026-12-01T19:38:49.344Z
 **Status:** in progress
 
-4/10 done · 2 blocked · 1 running · 3 pending · ~$31.3424
+4/10 done · 3 blocked · 3 pending · ~$40.3681
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -22,7 +22,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 2 | `[x]` K2: ADR renumbering rewrites references and records the map | done | 3 | `4d72f12d` | $5.6507 |
 | 3 | `[x]` K3b: status liveness and an accurate --new note | done | 1 | `7f2b00e9` | $2.1478 |
 | 4 | `[x]` K3cb: kalfa stop: spec-minimal, behind an injectable process-tree kill | done | 2 | `df87f9b8` | $3.5215 |
-| 5 | `[~]` K4: kalfa followup and the committed findings ledger | running | 0 | — | $0.0000 |
+| 5 | `[!]` K4: kalfa followup and the committed findings ledger | blocked | 3 | — | $9.0257 |
 | 6 | `[ ]` K5: Follow-up convergence: round cap, reopened findings, trend | pending | 0 | — | — |
 | 7 | `[ ]` K6: Chain cost budget across follow-up runs | pending | 0 | — | — |
 | 8 | `[ ]` K7: Docs: README and operator skill text | pending | 0 | — | — |
@@ -111,6 +111,13 @@ Read these diffs first.
 
 `git show df87f9b8`
 
+### K4: kalfa followup and the committed findings ledger
+
+- `tests/artifacts.test.ts`
+- `tests/followup.test.ts`
+
+(not landed — the work is on `kalfa/20261201-223849--K4-blocked`)
+
 ### K3: status liveness, kalfa stop, and an accurate --new note
 
 - `tests/run-note.test.ts`
@@ -127,6 +134,14 @@ Read these diffs first.
 
 
 ## Needs you
+
+### K4: kalfa followup and the committed findings ledger
+
+- **Status:** blocked
+- **Reason:** task cost ceiling $9.00 reached — stopped after 3 attempt(s), before the task passed
+- **Last attempt:** the worker did not complete
+- **Decisions recorded:** 3 — its own account of why, on the branch below
+- **Abandoned work:** committed to branch `kalfa/20261201-223849--K4-blocked` — `git log -p kalfa/20261201-223849..kalfa/20261201-223849--K4-blocked` to read it, `git cherry-pick kalfa/20261201-223849..kalfa/20261201-223849--K4-blocked` to bring it over
 
 ### K3: status liveness, kalfa stop, and an accurate --new note
 
