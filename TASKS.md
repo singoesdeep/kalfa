@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261201-223849` · branch `kalfa/20261201-223849` · started 2026-12-01T19:38:49.344Z
 **Status:** in progress
 
-3/10 done · 2 blocked · 5 pending · ~$27.8208
+4/10 done · 2 blocked · 1 running · 3 pending · ~$31.3424
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -21,8 +21,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 1 | `[x]` K1: Contract: require regression tests on the real code path | done | 1 | `39ef40d2` | $0.5851 |
 | 2 | `[x]` K2: ADR renumbering rewrites references and records the map | done | 3 | `4d72f12d` | $5.6507 |
 | 3 | `[x]` K3b: status liveness and an accurate --new note | done | 1 | `7f2b00e9` | $2.1478 |
-| 4 | `[ ]` K3cb: kalfa stop: spec-minimal, behind an injectable process-tree kill | pending | 0 | — | — |
-| 5 | `[ ]` K4: kalfa followup and the committed findings ledger | pending | 0 | — | — |
+| 4 | `[x]` K3cb: kalfa stop: spec-minimal, behind an injectable process-tree kill | done | 2 | `df87f9b8` | $3.5215 |
+| 5 | `[~]` K4: kalfa followup and the committed findings ledger | running | 0 | — | $0.0000 |
 | 6 | `[ ]` K5: Follow-up convergence: round cap, reopened findings, trend | pending | 0 | — | — |
 | 7 | `[ ]` K6: Chain cost budget across follow-up runs | pending | 0 | — | — |
 | 8 | `[ ]` K7: Docs: README and operator skill text | pending | 0 | — | — |
@@ -104,6 +104,12 @@ Read these diffs first.
 - `tests/status-liveness.test.ts`
 
 `git show 7f2b00e9`
+
+### K3cb: kalfa stop: spec-minimal, behind an injectable process-tree kill
+
+- `tests/stop.test.ts`
+
+`git show df87f9b8`
 
 ### K3: status liveness, kalfa stop, and an accurate --new note
 

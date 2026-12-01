@@ -12,6 +12,9 @@ this index before starting work; open only the records that bear on it.
 | [0002](./0002-adr-reference-rewrite-fails-landing-on-unreadable-files.md) | Fail the landing when an ADR reference rewrite cannot read or write a changed file | accepted | K2 |
 | [0003](./0003-run-liveness-requires-matching-lock-and-live-pid.md) | A run is live only when the lock names that run and its pid is alive | accepted | K3b |
 | [0004](./0004-fresh-run-note-takes-parent-run-id-as-a-parameter.md) | The fresh-run note takes the parent run id as a parameter, not from the plan schema | accepted | K3b |
+| [0005](./0005-kalfa-stop-trusts-the-lock-pid-without-pid-reuse-detection.md) | `kalfa stop` trusts the lock's pid, with no pid-reuse detection | accepted | K3cb |
+| [0006](./0006-posix-tree-kill-signals-each-descendant-from-ps.md) | On POSIX, `kalfa stop` signals each descendant found with `ps`, not the process group | accepted | K3cb |
+| [0007](./0007-an-incomplete-tree-kill-is-reported-and-exits-non-zero.md) | An incomplete tree kill is reported and makes `kalfa stop` exit non-zero | accepted | K3cb |
 
 ## Superseding a decision
 
