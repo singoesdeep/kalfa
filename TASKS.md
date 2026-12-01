@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261201-223849` · branch `kalfa/20261201-223849` · started 2026-12-01T19:38:49.344Z
 **Status:** in progress
 
-2/9 done · 1 blocked · 6 pending · ~$16.1931
+3/9 done · 1 blocked · 5 pending · ~$18.3409
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -20,7 +20,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` K1: Contract: require regression tests on the real code path | done | 1 | `39ef40d2` | $0.5851 |
 | 2 | `[x]` K2: ADR renumbering rewrites references and records the map | done | 3 | `4d72f12d` | $5.6507 |
-| 3 | `[ ]` K3b: status liveness and an accurate --new note | pending | 0 | — | — |
+| 3 | `[x]` K3b: status liveness and an accurate --new note | done | 1 | `7f2b00e9` | $2.1478 |
 | 4 | `[ ]` K3c: kalfa stop behind an injectable process-tree kill | pending | 0 | — | — |
 | 5 | `[ ]` K4: kalfa followup and the committed findings ledger | pending | 0 | — | — |
 | 6 | `[ ]` K5: Follow-up convergence: round cap, reopened findings, trend | pending | 0 | — | — |
@@ -74,6 +74,13 @@ Read these diffs first.
 - `tests/parallel.test.ts`
 
 `git show 4d72f12d`
+
+### K3b: status liveness and an accurate --new note
+
+- `tests/run-note.test.ts`
+- `tests/status-liveness.test.ts`
+
+`git show 7f2b00e9`
 
 ### K3: status liveness, kalfa stop, and an accurate --new note
 
