@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261201-223849` · branch `kalfa/20261201-223849` · started 2026-12-01T19:38:49.344Z
 **Status:** in progress
 
-4/10 done · 3 blocked · 1 skipped · 2 pending · ~$40.3681
+4/10 done · 3 blocked · 2 skipped · 1 pending · ~$40.3681
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -24,7 +24,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 4 | `[x]` K3cb: kalfa stop: spec-minimal, behind an injectable process-tree kill | done | 2 | `df87f9b8` | $3.5215 |
 | 5 | `[!]` K4: kalfa followup and the committed findings ledger | blocked | 3 | — | $9.0257 |
 | 6 | `[-]` K5: Follow-up convergence: round cap, reopened findings, trend | skipped | 0 | — | $0.0000 |
-| 7 | `[ ]` K6: Chain cost budget across follow-up runs | pending | 0 | — | — |
+| 7 | `[-]` K6: Chain cost budget across follow-up runs | skipped | 0 | — | $0.0000 |
 | 8 | `[ ]` K7: Docs: README and operator skill text | pending | 0 | — | — |
 | 9 | `[!]` K3: status liveness, kalfa stop, and an accurate --new note | blocked, replanned (rev 1) | 2 | — | $9.1366 |
 | 10 | `[!]` K3c: kalfa stop behind an injectable process-tree kill | blocked, replanned (rev 2) | 3 | — | $8.9936 |
@@ -147,6 +147,11 @@ Read these diffs first.
 
 - **Status:** skipped
 - **Reason:** dependencies not satisfied: K4
+
+### K6: Chain cost budget across follow-up runs
+
+- **Status:** skipped
+- **Reason:** dependencies not satisfied: K5
 
 ### K3: status liveness, kalfa stop, and an accurate --new note
 
