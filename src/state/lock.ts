@@ -68,6 +68,24 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
+/**
+ * Is a process still running `runId`?
+ *
+ * Only if the lock exists, names that run, and its pid is alive. A run that
+ * has no `finishedAt` but fails this check was killed, crashed, or lost its
+ * machine: it is interrupted, not in progress. A lock naming another run
+ * means that run took over, which also says nothing is running this one.
+ */
+export function isRunLive(
+  cwd: string,
+  runId: string,
+  opts: { stateDir?: string; isAlive?: (pid: number) => boolean } = {},
+): boolean {
+  const lock = readLock(cwd, opts.stateDir ?? '.kalfa');
+  if (!lock || lock.runId !== runId) return false;
+  return (opts.isAlive ?? isProcessAlive)(lock.pid);
+}
+
 export interface AcquireOptions {
   runId: string;
   command: string;
