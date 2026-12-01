@@ -121,3 +121,10 @@ ABANDONED WORK: committed to branch kalfa/20261201-223849--K4-blocked
   git cherry-pick kalfa/20261201-223849..kalfa/20261201-223849--K4-blocked
                           bring it onto the branch you are on
 ```
+
+### Not replanned after K4
+- max_replans (2) already used in this run. Its dependents are skipped.
+
+## K5: Follow-up convergence: round cap, reopened findings, trend
+- **When:** 2026-12-01T21:48:00.751Z
+- **Reason:** dependencies not satisfied: K4
