@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "goal": "Fix the seven Kalfa weaknesses specified in docs/SPEC.md (W1–W7: real regression tests in the contract, status liveness and kalfa stop, ADR reference rewriting on renumber, kalfa followup with a committed findings ledger, follow-up convergence caps, chain cost budget, accurate --new note) plus docs, keeping old run state loadable and resumable.",
+  "tasks": [
+    {
+      "id": "K1",
+      "title": "Contract: require regression tests on the real code path",
+      "details": "Implement docs/SPEC.md section W1. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [],
+      "files": [
+        "src/prompts/contract.ts",
+        "tests/contract.test.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "the autonomy contract and review prompt contain the new rule; contract tests assert it",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K2",
+      "title": "ADR renumbering rewrites references and records the map",
+      "details": "Implement docs/SPEC.md section W3. Use a real temp git repo in tests (as existing worktree/parallel tests do) to show a lane whose source comment and markdown link to a clashing ADR are rewritten while a bare four-digit number in code is not. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [],
+      "files": [
+        "src/runner/lanes.ts",
+        "src/runner/runner.ts",
+        "src/adr/adr.ts",
+        "tests/adr-renumber.test.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "references in lane-changed files are rewritten; bare numbers untouched",
+        "adrs_renumbered journal event and decision.json mapping recorded",
+        "an exported helper applies a mapping to text",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K3",
+      "title": "status liveness, kalfa stop, and an accurate --new note",
+      "details": "Implement docs/SPEC.md section W2 and W7. Use tests/fixtures/state/interrupted-run.state.json and tests/fixtures/state/stale.run.lock (copied into a temp .kalfa/) to show that status reports the run as interrupted with R1 and R5 listed and the resume command, and that the state still loads unchanged. The process-tree kill must be behind an injectable interface; test both the Windows (taskkill /T /F) and POSIX command construction without running them. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [],
+      "files": [
+        "src/cli/main.ts",
+        "src/state/lock.ts",
+        "src/runner/stop.ts",
+        "src/cli/watch.ts",
+        "src/board/board.ts",
+        "tests/stop.test.ts",
+        "tests/status-liveness.test.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "status on the fixture prints interrupted, not in progress; --json has live:false",
+        "kalfa stop with a dead or missing pid kills nothing and exits 0; with a live (injected) pid it calls the injected tree-kill, appends run_stopped, and leaves finishedAt unset",
+        "the --new note distinguishes overlapping task ids from a new plan",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K4",
+      "title": "kalfa followup and the committed findings ledger",
+      "details": "Implement docs/SPEC.md section W4. Build the test fixture as a temp repo with a .kalfa/runs/<id>/artifacts/<task>/<attempt>/review.findings.json layout (two attempts for one task, so the last one is the one used) and a state file. Use K2's mapping helper to rewrite ADR numbers in finding text when the run journal recorded a renumber. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [
+        "K2",
+        "K3"
+      ],
+      "files": [
+        "src/followup/followup.ts",
+        "src/followup/ledger.ts",
+        "src/cli/main.ts",
+        "src/plan/schema.ts",
+        "tests/followup.test.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "followup writes kalfa.findings.json, docs/review/findings-<runId>.md and a plan with parentRunId whose tasks chain on shared files",
+        "re-running followup for the same run is idempotent",
+        "an unrelated existing kalfa.plan.json is not overwritten without --force",
+        "the plan schema accepts an optional parentRunId and old plans still load",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K5",
+      "title": "Follow-up convergence: round cap, reopened findings, trend",
+      "details": "Implement docs/SPEC.md section W5. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [
+        "K4"
+      ],
+      "files": [
+        "src/followup/followup.ts",
+        "src/followup/ledger.ts",
+        "src/config/schema.ts",
+        "tests/followup.test.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "followup refuses past policy.max_followup_rounds (default 3) and prints residual open findings",
+        "a finding near a rejected ledger entry, or citing its ADR, is tagged reopens and lands in a separate final task",
+        "the summary prints a per-round findings and cost trend",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K6",
+      "title": "Chain cost budget across follow-up runs",
+      "details": "Implement docs/SPEC.md section W6. Follow how max_run_cost_usd is enforced today and test with injected ancestor state files. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [
+        "K2",
+        "K5"
+      ],
+      "files": [
+        "src/runner/runner.ts",
+        "src/state/schema.ts",
+        "src/config/schema.ts",
+        "src/cli/main.ts",
+        "src/board/board.ts",
+        "tests/ceiling.test.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "parentRunId is copied from the plan into run state as an optional field; the interrupted-run fixture still loads",
+        "hitting max_chain_cost_usd stops the run like the run cap, naming the chain cap",
+        "a missing ancestor counts as 0 with one warning; status shows the chain total",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K7",
+      "title": "Docs: README and operator skill text",
+      "details": "Implement the Docs section of docs/SPEC.md. Describe exactly what the code now does; read the code rather than the spec where they differ, and note any difference in your report. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [
+        "K1",
+        "K6"
+      ],
+      "files": [
+        "README.md",
+        "src/config/templates.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "README and the skill template document stop, status liveness, followup and the ledger, max_followup_rounds and max_chain_cost_usd",
+        "no existing assertion weakened or deleted"
+      ]
+    }
+  ]
+}
