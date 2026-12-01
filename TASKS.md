@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261201-223849` · branch `kalfa/20261201-223849` · started 2026-12-01T19:38:49.344Z
 **Status:** in progress
 
-2/7 done · 1 blocked · 4 pending · ~$15.3725
+2/9 done · 1 blocked · 6 pending · ~$16.1931
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -20,11 +20,41 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` K1: Contract: require regression tests on the real code path | done | 1 | `39ef40d2` | $0.5851 |
 | 2 | `[x]` K2: ADR renumbering rewrites references and records the map | done | 3 | `4d72f12d` | $5.6507 |
-| 3 | `[!]` K3: status liveness, kalfa stop, and an accurate --new note | blocked | 2 | — | $9.1366 |
-| 4 | `[ ]` K4: kalfa followup and the committed findings ledger | pending | 0 | — | — |
-| 5 | `[ ]` K5: Follow-up convergence: round cap, reopened findings, trend | pending | 0 | — | — |
-| 6 | `[ ]` K6: Chain cost budget across follow-up runs | pending | 0 | — | — |
-| 7 | `[ ]` K7: Docs: README and operator skill text | pending | 0 | — | — |
+| 3 | `[ ]` K3b: status liveness and an accurate --new note | pending | 0 | — | — |
+| 4 | `[ ]` K3c: kalfa stop behind an injectable process-tree kill | pending | 0 | — | — |
+| 5 | `[ ]` K4: kalfa followup and the committed findings ledger | pending | 0 | — | — |
+| 6 | `[ ]` K5: Follow-up convergence: round cap, reopened findings, trend | pending | 0 | — | — |
+| 7 | `[ ]` K6: Chain cost budget across follow-up runs | pending | 0 | — | — |
+| 8 | `[ ]` K7: Docs: README and operator skill text | pending | 0 | — | — |
+| 9 | `[!]` K3: status liveness, kalfa stop, and an accurate --new note | blocked, replanned (rev 1) | 2 | — | $9.1366 |
+
+## Plan revised
+
+A task blocked and the planner was consulted to revise what had not run yet.
+Done tasks were never touched. Each change and its stated reason:
+
+### Revision 1 — after K3 blocked
+
+K3 ran out of budget, not out of ideas. Its gates passed, but W2 status liveness, W2 kalfa stop and W7 were too much for one $9 task. It is split into K3b (status liveness and the --new note) and K3c (kalfa stop), and each starts from the abandoned branch. K4 drops its dependency on K3 and waits for K3c instead, because they share src/cli/main.ts.
+
+- **split** K3 -> K3b, K3c — K3's gates passed but it hit the $9 task cost cap, so it was too big rather than impossible; liveness plus the --new note and stop each fit a budget on their own, starting from the abandoned branch.
+- **remove_dep** K4 no longer depends on K3 — K3 was split and cannot be depended on; K4 needs none of K3's liveness code, only to come after it in src/cli/main.ts.
+- **edit** K4 — K4 now depends on K3c (which comes after K3b), so its src/cli/main.ts edits start from the finished status and stop code and do not conflict with them.
+
+Plan: `.kalfa/runs/20261201-223849/plan.rev-1.json` · rationale: `.kalfa/runs/20261201-223849/plan.rev-1.md` · $0.8206
+
+```
+note:     K3b carries the most — 5 tasks would be skipped
+if it blocked. Worth being sure they all really need it.
+note:     3 dependencies connect tasks that share no declared files:
+K4 <- K2   (src/followup/followup.ts, src/followup/ledger.ts, src/cli/main.ts, src/plan/schema.ts, tests/followup.test.ts vs src/runner/lanes.ts, src/runner/runner.ts, src/adr/adr.ts, tests/adr-renumber.test.ts)
+K7 <- K1   (README.md, src/config/templates.ts vs src/prompts/contract.ts, tests/contract.test.ts)
+K7 <- K6   (README.md, src/config/templates.ts vs src/runner/runner.ts, src/state/schema.ts, src/config/schema.ts, src/cli/main.ts, src/board/board.ts, tests/ceiling.test.ts)
+That can be legitimate — a task may import what an earlier one
+wrote without touching its files — but it is where an invented
+dependency shows up.
+```
+
 
 ## Tests and checks were modified
 
@@ -68,4 +98,4 @@ Read these diffs first.
 ## Next
 
 - `kalfa run --run-id 20261201-223849` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- This run was replanned: a resume follows `.kalfa/runs/20261201-223849/plan.rev-1.json`, not `kalfa.plan.json`. To change the plan by hand, start a new run

@@ -37,24 +37,44 @@
       ]
     },
     {
-      "id": "K3",
-      "title": "status liveness, kalfa stop, and an accurate --new note",
-      "details": "Implement docs/SPEC.md section W2 and W7. Use tests/fixtures/state/interrupted-run.state.json and tests/fixtures/state/stale.run.lock (copied into a temp .kalfa/) to show that status reports the run as interrupted with R1 and R5 listed and the resume command, and that the state still loads unchanged. The process-tree kill must be behind an injectable interface; test both the Windows (taskkill /T /F) and POSIX command construction without running them. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "id": "K3b",
+      "title": "status liveness and an accurate --new note",
+      "details": "Implement only docs/SPEC.md W2's status-liveness part (not kalfa stop) and W7. Start from the abandoned work on branch kalfa/20261201-223849--K3-blocked (git log -p kalfa/20261201-223849..kalfa/20261201-223849--K3-blocked). Reuse its src/state/lock.ts, src/cli/status.ts, src/cli/run-note.ts, board/watch changes and tests/status-liveness.test.ts and tests/run-note.test.ts where they are correct, but leave src/runner/stop.ts and tests/stop.test.ts out: those belong to task K3c. Do NOT add parentRunId to src/plan/schema.ts: that is W4's job. Use tests/fixtures/state/interrupted-run.state.json and tests/fixtures/state/stale.run.lock, copied into a temp .kalfa/, to show that status reports the run as interrupted, lists R1 and R5 and gives the resume command, and that the state still loads unchanged. Liveness checks use an injected pid-alive function. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add. Tests use temp dirs and injected process/clock functions. They must never signal, kill or inspect real processes they did not spawn, and must never touch a real .kalfa/ directory. Never weaken or delete an existing assertion. If a behaviour change makes an existing expectation wrong, update it and explain why in your report. Keep the change small. Run npm run typecheck, npm test and npm run build before finishing.",
       "deps": [],
       "files": [
         "src/cli/main.ts",
+        "src/cli/status.ts",
+        "src/cli/run-note.ts",
         "src/state/lock.ts",
-        "src/runner/stop.ts",
         "src/cli/watch.ts",
         "src/board/board.ts",
-        "tests/stop.test.ts",
-        "tests/status-liveness.test.ts"
+        "tests/status-liveness.test.ts",
+        "tests/run-note.test.ts"
       ],
       "acceptance": [
         "npm run typecheck, npm test and npm run build pass",
         "status on the fixture prints interrupted, not in progress; --json has live:false",
-        "kalfa stop with a dead or missing pid kills nothing and exits 0; with a live (injected) pid it calls the injected tree-kill, appends run_stopped, and leaves finishedAt unset",
         "the --new note distinguishes overlapping task ids from a new plan",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K3c",
+      "title": "kalfa stop behind an injectable process-tree kill",
+      "details": "Implement the kalfa stop part of docs/SPEC.md W2, using K3b's lock and liveness helpers. Start from src/runner/stop.ts and tests/stop.test.ts on branch kalfa/20261201-223849--K3-blocked, and from its ADR drafts on stop under docs/adr/, but trim anything beyond what the spec requires. The process-tree kill must be behind an injectable interface. Test that it builds the Windows command (taskkill /T /F) and the POSIX command correctly without running either. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add. Tests use temp dirs and injected process/clock functions. They must never signal, kill or inspect real processes they did not spawn, and must never touch a real .kalfa/ directory. Never weaken or delete an existing assertion. If a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "deps": [
+        "K3b"
+      ],
+      "files": [
+        "src/runner/stop.ts",
+        "src/cli/main.ts",
+        "src/state/lock.ts",
+        "tests/stop.test.ts"
+      ],
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "kalfa stop with a dead or missing pid kills nothing and exits 0; with a live (injected) pid it calls the injected tree-kill, appends run_stopped, and leaves finishedAt unset",
+        "both Windows (taskkill /T /F) and POSIX tree-kill command construction are tested without executing them",
         "no existing assertion weakened or deleted"
       ]
     },
@@ -64,7 +84,7 @@
       "details": "Implement docs/SPEC.md section W4. Build the test fixture as a temp repo with a .kalfa/runs/<id>/artifacts/<task>/<attempt>/review.findings.json layout (two attempts for one task, so the last one is the one used) and a state file. Use K2's mapping helper to rewrite ADR numbers in finding text when the run journal recorded a renumber. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
       "deps": [
         "K2",
-        "K3"
+        "K3c"
       ],
       "files": [
         "src/followup/followup.ts",
