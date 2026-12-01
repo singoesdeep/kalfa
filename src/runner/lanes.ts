@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
-import { ADR_DIR, readAdrs } from '../adr/adr.js';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { ADR_DIR, applyAdrRenumbering, readAdrs, type AdrRenumbering } from '../adr/adr.js';
 import { topoOrder, type Plan } from '../plan/schema.js';
 import * as git from '../git/git.js';
 
@@ -275,7 +275,7 @@ const ADR_NAME = /^(\d{4})-(.+)\.md$/;
  * number is taken, all of them are renumbered from the next free one —
  * filename, heading, and the lane's own references to the old numbers.
  */
-export function renumberAdrs(laneDir: string, runDir: string): Array<{ from: string; to: string }> {
+export function renumberAdrs(laneDir: string, runDir: string): AdrRenumbering[] {
   const dir = join(laneDir, ADR_DIR);
   if (!existsSync(dir)) return [];
   const added = readdirSync(dir)
@@ -313,6 +313,67 @@ export function renumberAdrs(laneDir: string, runDir: string): Array<{ from: str
     writeFileSync(join(dir, `${entry.to}-${entry.slug}.md`), content, 'utf8');
   }
   return plan.map((p) => ({ from: `${p.from}-${p.slug}.md`, to: `${p.to}-${p.slug}.md` }));
+}
+
+/**
+ * After `renumberAdrs`: rewrite references to the old numbers in every text
+ * file the lane added or modified since `base` — source comments, tests, docs.
+ *
+ * Only reference-shaped occurrences change (see `applyAdrRenumbering`); a bare
+ * four-digit number in code is left alone. The renumbered records themselves
+ * are skipped: `renumberAdrs` already rewrote them, and a second pass would
+ * chain (0001 -> 0002, then that 0002 -> 0003). Files outside the lane's
+ * change set are never touched. Returns the paths rewritten, as git prints them.
+ */
+export function rewriteAdrReferences(laneDir: string, base: string, renumbered: AdrRenumbering[]): string[] {
+  if (renumbered.length === 0) return [];
+  const adrDir = ADR_DIR.split(/[\\/]/).join('/');
+  const records = new Set(renumbered.flatMap((r) => [`${adrDir}/${r.from}`, `${adrDir}/${r.to}`]));
+  const rootReal = realpathSync(laneDir);
+  const rewritten: string[] = [];
+  for (const rel of git.filesChangedSince(laneDir, base).sort()) {
+    if (records.has(rel)) continue;
+    const path = join(laneDir, rel);
+    let bytes: Buffer;
+    try {
+      // lstat, not stat: a symlink the lane added must not be followed, or
+      // the rewrite would land on its target — possibly outside the lane, and
+      // in any case a file git does not report as changed.
+      if (!lstatSync(path).isFile()) continue;
+      // A parent directory may itself be a symlink; refuse anything whose
+      // real location is not inside the lane worktree.
+      const inside = relative(rootReal, realpathSync(path));
+      if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) continue;
+      bytes = readFileSync(path);
+    } catch (err) {
+      // The lane deleted it (or replaced a parent directory with a file):
+      // nothing left to cite the old number. Anything else — permissions,
+      // I/O — would leave a stale reference behind, so it stops the landing.
+      if (isMissing(err)) continue;
+      throw new Error(`rewriting ADR references: cannot read ${rel}: ${(err as Error).message}`, { cause: err });
+    }
+    // Binary: a NUL byte near the start, as git itself decides.
+    if (bytes.subarray(0, 8000).includes(0)) continue;
+    const before = bytes.toString('utf8');
+    // Not UTF-8: rewriting would mangle the bytes around the reference.
+    if (!Buffer.from(before, 'utf8').equals(bytes)) continue;
+    const after = applyAdrRenumbering(before, renumbered);
+    if (after !== before) {
+      try {
+        writeFileSync(path, after, 'utf8');
+      } catch (err) {
+        throw new Error(`rewriting ADR references: cannot write ${rel}: ${(err as Error).message}`, { cause: err });
+      }
+      rewritten.push(rel);
+    }
+  }
+  return rewritten;
+}
+
+/** A path that no longer exists, as opposed to one that could not be read. */
+function isMissing(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   parkTaskWork,
   renumberAdrs,
   restoreBookkeeping,
+  rewriteAdrReferences,
   restoreTree,
   runShare,
   type LaneHost,
@@ -40,7 +41,7 @@ import { Journal } from '../journal/journal.js';
 import { StateStore } from '../state/store.js';
 import type { ArtifactStore } from '../state/artifacts.js';
 import { writeBoard } from '../board/board.js';
-import { adrInstructions, nextAdrNumber, readAdrs, refreshAdrIndex } from '../adr/adr.js';
+import { adrInstructions, nextAdrNumber, readAdrs, refreshAdrIndex, type AdrRenumbering } from '../adr/adr.js';
 import * as git from '../git/git.js';
 import type {
   AgentRun,
@@ -498,6 +499,8 @@ export class Runner {
       blocking?: ReviewFinding[];
       gates?: unknown[];
       evidence: string[];
+      /** Set at landing when the lane's decision records were renumbered: old file -> new file. */
+      adrsRenumbered?: AdrRenumbering[];
     },
   ): void {
     this.opts.artifacts?.writeJson(taskId, attempt, 'decision.json', {
@@ -1690,7 +1693,12 @@ export class Runner {
       const adrsWritten = Math.max(0, readAdrs(lane.worktree).length - adrsBefore);
       const carried = restoreBookkeeping(lane.worktree);
       const renumbered = renumberAdrs(lane.worktree, this.workDir);
-      if (renumbered.length > 0) journal.event('adr_renumbered', { taskId: task.id, attempt, renumbered });
+      if (renumbered.length > 0) {
+        // The lane's own source comments, tests and docs still cite the old
+        // numbers; the reviewer's findings do too, hence the map on record.
+        const rewritten = rewriteAdrReferences(lane.worktree, lane.base, renumbered);
+        journal.event('adrs_renumbered', { taskId: task.id, attempt, renumbered, rewritten });
+      }
       const own = git.commitAll(lane.worktree, this.commitMessage(task, attempt));
 
       const tip = git.headSha(this.workDir);
@@ -1780,7 +1788,12 @@ export class Runner {
       }
 
       record('passed');
-      this.recordDecision(task.id, attempt, { outcome: 'passed', next: 'commit', evidence });
+      this.recordDecision(task.id, attempt, {
+        outcome: 'passed',
+        next: 'commit',
+        evidence,
+        ...(renumbered.length > 0 ? { adrsRenumbered: renumbered } : {}),
+      });
       if (carried.blockedNote) journal.appendBlocked(carried.blockedNote, this.workDir);
       refreshAdrIndex(this.workDir);
       store.setStatus(task.id, 'done', { adrsWritten, ...(commit ? { commit } : {}) });

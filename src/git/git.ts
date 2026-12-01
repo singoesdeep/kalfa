@@ -166,6 +166,18 @@ export function changedFiles(cwd: string, sinceSha: string): string[] {
 }
 
 /**
+ * Files the working tree adds or changes relative to a given commit: tracked
+ * changes, committed or not, plus untracked files git does not ignore. Paths
+ * are as git prints them (forward slashes), deletions included.
+ */
+export function filesChangedSince(cwd: string, sinceSha: string): string[] {
+  const split = (out: string): string[] => out.split('\0').filter((p) => p.length > 0);
+  const tracked = split(git(['diff', '--name-only', '-z', sinceSha], cwd));
+  const untracked = split(git(['ls-files', '--others', '--exclude-standard', '-z'], cwd));
+  return [...new Set([...tracked, ...untracked])];
+}
+
+/**
  * Files the working tree changes relative to HEAD, untracked included.
  *
  * This is what the reviewer is about to look at, so it is what protected-path

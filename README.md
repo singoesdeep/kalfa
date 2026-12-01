@@ -1072,8 +1072,14 @@ told "your next ADR is 0007". At landing, a lane's new records are checked
 against the run branch; if any number is taken, all of them are renumbered from
 the next free one — filename, heading, and the lane's own references to the old
 number — before the rebase, so `0007-x.md` written by two tasks is neither an
-add/add conflict nor two records with one number. The journal records each
-renumbering (`adr_renumbered`).
+add/add conflict nor two records with one number. References to the old numbers
+in every text file the lane added or modified are rewritten too: `ADR 0007`,
+`ADR-0007`, `adr/0007-…` and markdown links to `0007-<slug>.md` — never a bare
+four-digit number in code. The journal records each renumbering
+(`adrs_renumbered`, with the task id, the `{from, to}` file-name pairs and the
+files rewritten), and the attempt's `decision.json` carries the same pairs as
+`adrsRenumbered`. `applyAdrRenumbering` in `src/adr/adr.ts` applies such a map
+to any other text that cites the old numbers.
 
 ### Blocks, replans and the consecutive-block stop
 
