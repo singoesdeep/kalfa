@@ -87,3 +87,10 @@ FULL EVIDENCE: .kalfa/runs/20261201-223849/artifacts/K3c/3/
 WORKER'S FINAL REPORT:
 `kalfa stop` now removes a dead runner's lock and checks that the live pid really is the runner before it kills anything. That fixes both review blockers from attempt 2. `npm run typecheck`, `npm test` (593 tests, 33 files) and `npm run build` all passed. I made one change after that run: I converted CRLF line endings back to
 ```
+
+### Replanned after K3c (revision 2)
+- **Decided:** K3c passed its gates on all 3 attempts but never converged in review: it went past the spec into pid-reuse start-time checks and a lock guard-file protocol, and the reviewer found new races in those extras each time. So I rewrote it as K3cb, limited to exactly what the W2 spec says, with those concerns ruled out of scope and to be written fresh, and I dropped K4's dependency on the stop code, which K4 never needed.
+- **rewrite** K3c -> K3cb — K3c passed its gates on all 3 attempts but kept adding pid-reuse and guard-file machinery the spec does not ask for, and the reviewer found new races in it each time. K3cb does only what the spec requires, rules those extras out of scope, and records the limitation in an ADR.
+- **remove_dep** K4 no longer depends on K3c — followup and the ledger (W4) use none of kalfa stop's code; the edge was never real and would otherwise skip K4-K7.
+- **edit** K7 — K7 does not depend on K3cb, so the docs must not claim kalfa stop exists if K3cb does not land.
+- **Revised plan:** committed as `kalfa: replan after K3c`; rationale in `.kalfa/runs/20261201-223849/plan.rev-2.md`

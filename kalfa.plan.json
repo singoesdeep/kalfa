@@ -59,9 +59,9 @@
       ]
     },
     {
-      "id": "K3c",
-      "title": "kalfa stop behind an injectable process-tree kill",
-      "details": "Implement the kalfa stop part of docs/SPEC.md W2, using K3b's lock and liveness helpers. Start from src/runner/stop.ts and tests/stop.test.ts on branch kalfa/20261201-223849--K3-blocked, and from its ADR drafts on stop under docs/adr/, but trim anything beyond what the spec requires. The process-tree kill must be behind an injectable interface. Test that it builds the Windows command (taskkill /T /F) and the POSIX command correctly without running either. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add. Tests use temp dirs and injected process/clock functions. They must never signal, kill or inspect real processes they did not spawn, and must never touch a real .kalfa/ directory. Never weaken or delete an existing assertion. If a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "id": "K3cb",
+      "title": "kalfa stop: spec-minimal, behind an injectable process-tree kill",
+      "details": "Implement ONLY the 'Fix, part 2: kalfa stop' bullets of docs/SPEC.md W2, using K3b's existing readLock / isProcessAlive / isRunLive helpers in src/state/lock.ts. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Required behaviour: (1) read the lock; if there is no lock, or its pid is not alive (injected isAlive), print that nothing is running and exit 0 without killing anything; (2) if the pid is alive, call an injected TreeKill interface for that pid. The real implementation runs `taskkill /PID <pid> /T /F` on Windows, and on POSIX sends SIGTERM to the process group (or to each descendant), then SIGKILL after a grace period. Build the command or signal plan with a pure function so tests can check it without executing anything; (3) append a run_stopped journal event; (4) after the kill, re-check liveness with the injected isAlive, and remove the lock only if the pid is confirmed dead AND the lock on disk still has the same pid and runId as the lock read at the start. This is the same best-effort check that acquireLock's release already uses. Otherwise leave the lock and say so; (5) never set finishedAt; (6) print the stopped run id, how many tasks were interrupted (tasks in a running/in-progress state) and the resume command `kalfa run --run-id <id>`. Wire `kalfa stop` into src/cli/main.ts. EXPLICITLY OUT OF SCOPE, and do not implement any of them: pid-reuse detection or process start-time verification, recording process identity in the lock, guard files or any new lock-acquisition protocol, and changes to acquireLock. The spec trusts the lock's pid, exactly as acquireLock and status liveness already do. Record this in one short ADR under docs/adr/ (numbered as the existing README index requires) as an accepted limitation shared with the existing lock design, so reviewers treat it as a known, decided trade-off. Write src/runner/stop.ts and tests/stop.test.ts fresh. You may read branch kalfa/20261201-223849--K3c-blocked for ideas, but do not copy its start-time or guard-file code or its ADRs. tests/stop.test.ts does not exist at HEAD, so no earlier assertions in it bind you. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add. Tests use temp dirs and injected isAlive/TreeKill/clock functions and must never signal, kill, spawn or inspect real processes, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
       "deps": [
         "K3b"
       ],
@@ -69,12 +69,16 @@
         "src/runner/stop.ts",
         "src/cli/main.ts",
         "src/state/lock.ts",
-        "tests/stop.test.ts"
+        "tests/stop.test.ts",
+        "docs/adr/"
       ],
       "acceptance": [
         "npm run typecheck, npm test and npm run build pass",
         "kalfa stop with a dead or missing pid kills nothing and exits 0; with a live (injected) pid it calls the injected tree-kill, appends run_stopped, and leaves finishedAt unset",
-        "both Windows (taskkill /T /F) and POSIX tree-kill command construction are tested without executing them",
+        "the lock is removed only when the pid is confirmed dead after the kill and the lock still names the same pid and runId; otherwise it is left and the output says so",
+        "output names the stopped run, the count of interrupted tasks, and `kalfa run --run-id <id>`",
+        "both Windows (taskkill /PID <pid> /T /F) and POSIX tree-kill command construction are tested without executing them",
+        "no pid-reuse/start-time verification or lock guard protocol is added; acquireLock is unchanged",
         "no existing assertion weakened or deleted"
       ]
     },
@@ -83,8 +87,7 @@
       "title": "kalfa followup and the committed findings ledger",
       "details": "Implement docs/SPEC.md section W4. Build the test fixture as a temp repo with a .kalfa/runs/<id>/artifacts/<task>/<attempt>/review.findings.json layout (two attempts for one task, so the last one is the one used) and a state file. Use K2's mapping helper to rewrite ADR numbers in finding text when the run journal recorded a renumber. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
       "deps": [
-        "K2",
-        "K3c"
+        "K2"
       ],
       "files": [
         "src/followup/followup.ts",
@@ -150,7 +153,7 @@
     {
       "id": "K7",
       "title": "Docs: README and operator skill text",
-      "details": "Implement the Docs section of docs/SPEC.md. Describe exactly what the code now does; read the code rather than the spec where they differ, and note any difference in your report. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
+      "details": "Implement the Docs section of docs/SPEC.md. Describe exactly what the code now does; read the code rather than the spec where they differ, and note any difference in your report. If a command the spec lists (for example `kalfa stop`) is not present in the code, do not document it as existing; say so in your report instead. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Follow the existing code style (relative imports end in .js; no new runtime dependencies). Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions and must never signal, kill or inspect real processes they did not spawn, nor touch a real .kalfa/ directory. Never weaken or delete an existing assertion; if a behaviour change makes an existing expectation wrong, update it and explain why in your report. Run npm run typecheck, npm test and npm run build before finishing.",
       "deps": [
         "K1",
         "K6"

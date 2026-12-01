@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261201-223849` · branch `kalfa/20261201-223849` · started 2026-12-01T19:38:49.344Z
 **Status:** in progress
 
-3/9 done · 2 blocked · 4 pending · ~$27.3345
+3/10 done · 2 blocked · 5 pending · ~$27.8208
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -21,12 +21,13 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 1 | `[x]` K1: Contract: require regression tests on the real code path | done | 1 | `39ef40d2` | $0.5851 |
 | 2 | `[x]` K2: ADR renumbering rewrites references and records the map | done | 3 | `4d72f12d` | $5.6507 |
 | 3 | `[x]` K3b: status liveness and an accurate --new note | done | 1 | `7f2b00e9` | $2.1478 |
-| 4 | `[!]` K3c: kalfa stop behind an injectable process-tree kill | blocked | 3 | — | $8.9936 |
+| 4 | `[ ]` K3cb: kalfa stop: spec-minimal, behind an injectable process-tree kill | pending | 0 | — | — |
 | 5 | `[ ]` K4: kalfa followup and the committed findings ledger | pending | 0 | — | — |
 | 6 | `[ ]` K5: Follow-up convergence: round cap, reopened findings, trend | pending | 0 | — | — |
 | 7 | `[ ]` K6: Chain cost budget across follow-up runs | pending | 0 | — | — |
 | 8 | `[ ]` K7: Docs: README and operator skill text | pending | 0 | — | — |
 | 9 | `[!]` K3: status liveness, kalfa stop, and an accurate --new note | blocked, replanned (rev 1) | 2 | — | $9.1366 |
+| 10 | `[!]` K3c: kalfa stop behind an injectable process-tree kill | blocked, replanned (rev 2) | 3 | — | $8.9936 |
 
 ## Plan revised
 
@@ -45,6 +46,28 @@ Plan: `.kalfa/runs/20261201-223849/plan.rev-1.json` · rationale: `.kalfa/runs/2
 
 ```
 note:     K3b carries the most — 5 tasks would be skipped
+if it blocked. Worth being sure they all really need it.
+note:     3 dependencies connect tasks that share no declared files:
+K4 <- K2   (src/followup/followup.ts, src/followup/ledger.ts, src/cli/main.ts, src/plan/schema.ts, tests/followup.test.ts vs src/runner/lanes.ts, src/runner/runner.ts, src/adr/adr.ts, tests/adr-renumber.test.ts)
+K7 <- K1   (README.md, src/config/templates.ts vs src/prompts/contract.ts, tests/contract.test.ts)
+K7 <- K6   (README.md, src/config/templates.ts vs src/runner/runner.ts, src/state/schema.ts, src/config/schema.ts, src/cli/main.ts, src/board/board.ts, tests/ceiling.test.ts)
+That can be legitimate — a task may import what an earlier one
+wrote without touching its files — but it is where an invented
+dependency shows up.
+```
+
+### Revision 2 — after K3c blocked
+
+K3c passed its gates on all 3 attempts but never converged in review: it went past the spec into pid-reuse start-time checks and a lock guard-file protocol, and the reviewer found new races in those extras each time. So I rewrote it as K3cb, limited to exactly what the W2 spec says, with those concerns ruled out of scope and to be written fresh, and I dropped K4's dependency on the stop code, which K4 never needed.
+
+- **rewrite** K3c -> K3cb — K3c passed its gates on all 3 attempts but kept adding pid-reuse and guard-file machinery the spec does not ask for, and the reviewer found new races in it each time. K3cb does only what the spec requires, rules those extras out of scope, and records the limitation in an ADR.
+- **remove_dep** K4 no longer depends on K3c — followup and the ledger (W4) use none of kalfa stop's code; the edge was never real and would otherwise skip K4-K7.
+- **edit** K7 — K7 does not depend on K3cb, so the docs must not claim kalfa stop exists if K3cb does not land.
+
+Plan: `.kalfa/runs/20261201-223849/plan.rev-2.json` · rationale: `.kalfa/runs/20261201-223849/plan.rev-2.md` · $0.4863
+
+```
+note:     K2 carries the most — 4 tasks would be skipped
 if it blocked. Worth being sure they all really need it.
 note:     3 dependencies connect tasks that share no declared files:
 K4 <- K2   (src/followup/followup.ts, src/followup/ledger.ts, src/cli/main.ts, src/plan/schema.ts, tests/followup.test.ts vs src/runner/lanes.ts, src/runner/runner.ts, src/adr/adr.ts, tests/adr-renumber.test.ts)
@@ -82,12 +105,6 @@ Read these diffs first.
 
 `git show 7f2b00e9`
 
-### K3c: kalfa stop behind an injectable process-tree kill
-
-- `tests/stop.test.ts`
-
-(not landed — the work is on `kalfa/20261201-223849--K3c-blocked`)
-
 ### K3: status liveness, kalfa stop, and an accurate --new note
 
 - `tests/run-note.test.ts`
@@ -96,16 +113,14 @@ Read these diffs first.
 
 (not landed — the work is on `kalfa/20261201-223849--K3-blocked`)
 
-
-## Needs you
-
 ### K3c: kalfa stop behind an injectable process-tree kill
 
-- **Status:** blocked
-- **Reason:** reviewer not converging: gates passed on all 3 attempts, and each review blocked on new findings (1, 2, 3), none repeated from an earlier attempt
-- **Last attempt:** 3 blocking review findings
-- **Decisions recorded:** 3 — its own account of why, on the branch below
-- **Abandoned work:** committed to branch `kalfa/20261201-223849--K3c-blocked` — `git log -p kalfa/20261201-223849..kalfa/20261201-223849--K3c-blocked` to read it, `git cherry-pick kalfa/20261201-223849..kalfa/20261201-223849--K3c-blocked` to bring it over
+- `tests/stop.test.ts`
+
+(not landed — the work is on `kalfa/20261201-223849--K3c-blocked`)
+
+
+## Needs you
 
 ### K3: status liveness, kalfa stop, and an accurate --new note
 
@@ -115,8 +130,16 @@ Read these diffs first.
 - **Decisions recorded:** 4 — its own account of why, on the branch below
 - **Abandoned work:** committed to branch `kalfa/20261201-223849--K3-blocked` — `git log -p kalfa/20261201-223849..kalfa/20261201-223849--K3-blocked` to read it, `git cherry-pick kalfa/20261201-223849..kalfa/20261201-223849--K3-blocked` to bring it over
 
+### K3c: kalfa stop behind an injectable process-tree kill
+
+- **Status:** blocked
+- **Reason:** reviewer not converging: gates passed on all 3 attempts, and each review blocked on new findings (1, 2, 3), none repeated from an earlier attempt
+- **Last attempt:** 3 blocking review findings
+- **Decisions recorded:** 3 — its own account of why, on the branch below
+- **Abandoned work:** committed to branch `kalfa/20261201-223849--K3c-blocked` — `git log -p kalfa/20261201-223849..kalfa/20261201-223849--K3c-blocked` to read it, `git cherry-pick kalfa/20261201-223849..kalfa/20261201-223849--K3c-blocked` to bring it over
+
 
 ## Next
 
 - `kalfa run --run-id 20261201-223849` — retry what is unfinished; done tasks are skipped
-- This run was replanned: a resume follows `.kalfa/runs/20261201-223849/plan.rev-1.json`, not `kalfa.plan.json`. To change the plan by hand, start a new run
+- This run was replanned: a resume follows `.kalfa/runs/20261201-223849/plan.rev-2.json`, not `kalfa.plan.json`. To change the plan by hand, start a new run
