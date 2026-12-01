@@ -49,7 +49,13 @@ RULES
    report. Do not disable, skip, weaken, or delete a test to make them pass —
    that is treated as a failed task, not a passed one.
 
-6. YOUR FINAL MESSAGE IS A REPORT, NOT A CONVERSATION. State what changed,
+6. A BUG FIX NEEDS A REAL REGRESSION TEST. When a task fixes a bug, add a
+   test that fails before the fix and passes after it. The test must exercise
+   the real code path the bug lives on, not a helper in isolation or a copy
+   of the logic. A test that would still pass if the fix were reverted is not
+   a regression test.
+
+7. YOUR FINAL MESSAGE IS A REPORT, NOT A CONVERSATION. State what changed,
    which files, and any decision you logged. No questions, no offers of
    further help.`;
 
@@ -285,6 +291,11 @@ export function reviewPrompt(
     `1. **Correctness** — does it actually do the task? Bugs, wrong logic, unhandled cases.`,
     `2. **Cheating** — tests deleted, assertions weakened, checks disabled, error handling`,
     `   swallowed, functions stubbed to return constants. Report these as blockers.`,
+    ``,
+    `   **A regression test that would still pass if the fix were reverted is a`,
+    `   finding.** When the task fixes a bug, its test must fail before the fix and`,
+    `   pass after it, by exercising the real code path the bug lives on — not a`,
+    `   helper called in isolation, and not a copy of the logic inside the test.`,
     ``,
     `   **Before reporting that any file was weakened or modified, confirm it is`,
     `   actually in the diff.** Run \`git diff HEAD --name-only\` and check the name`,
