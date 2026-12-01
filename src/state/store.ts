@@ -89,6 +89,18 @@ export class StateStore {
     this.flush();
   }
 
+  /**
+   * Clear what marks the run as over, for a resume. A resumed run that kept
+   * its old `finishedAt` read as finished to every watcher, so
+   * `status --watch` exited at once and left the run going unobserved.
+   */
+  reopen(): void {
+    if (this.record.finishedAt === undefined && this.record.stoppedEarly === undefined) return;
+    delete this.record.finishedAt;
+    delete this.record.stoppedEarly;
+    this.flush();
+  }
+
   task(id: string): TaskRecord {
     let record = this.record.tasks[id];
     if (!record) {

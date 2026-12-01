@@ -126,6 +126,12 @@ export interface ReviewOptions {
   gateCommands: string[];
   policy: PolicyConfig;
   signal?: AbortSignal;
+  /**
+   * `agents.reviewer.system_prompt_append`: the project's own instructions
+   * for its reviewer. claude takes it as an appended system prompt, codex
+   * ahead of the review prompt — the invoker decides which.
+   */
+  systemPrompt?: string;
   protectedCallout?: string;
   upcoming?: Array<{ id: string; title: string }>;
   /**
@@ -207,6 +213,7 @@ export async function reviewTask(opts: ReviewOptions): Promise<ReviewResult> {
   const run = await reviewer.invoke(prompt, {
     cwd,
     outputSchema: REVIEW_OUTPUT_SCHEMA,
+    ...(opts.systemPrompt ? { systemPrompt: opts.systemPrompt } : {}),
     ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.observe?.onSpawn ? { onSpawn: opts.observe.onSpawn } : {}),
