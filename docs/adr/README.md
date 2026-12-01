@@ -6,7 +6,10 @@ are lost. Edit the records themselves.
 Each record is a decision that was made instead of stopping to ask. Read
 this index before starting work; open only the records that bear on it.
 
-No decisions recorded yet.
+| # | Decision | Status | Task |
+|---|---|---|---|
+| [0001](./0001-record-adr-renumber-map-as-file-name-pairs.md) | Record the ADR renumber map as file-name pairs, under the event `adrs_renumbered` | accepted | K2 |
+| [0002](./0002-adr-reference-rewrite-fails-landing-on-unreadable-files.md) | Fail the landing when an ADR reference rewrite cannot read or write a changed file | accepted | K2 |
 
 ## Superseding a decision
 
