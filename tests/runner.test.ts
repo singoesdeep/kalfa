@@ -561,11 +561,138 @@ describe('runner: resume', () => {
     await second.runner.run();
 
     expect(calls).toBe(0);
-    // Only bookkeeping moved: the board's "finished" timestamp changed. No
-    // task was re-run, so no task commit was added.
-    const added = git(['log', '--oneline']).split('\n').length - commitsAfterFirst;
-    expect(added).toBeLessThanOrEqual(1);
-    expect(git(['log', '-1', '--format=%s'])).toMatch(/^kalfa: /);
+    // Only bookkeeping moved: the board went back to "in progress" for the
+    // resume and then to finished again. No task was re-run, so every commit
+    // added is Kalfa's own.
+    const subjects = git(['log', '--format=%s']).split('\n');
+    const added = subjects.slice(0, subjects.length - commitsAfterFirst);
+    expect(added.length).toBeLessThanOrEqual(2);
+    for (const subject of added) expect(subject).toMatch(/^kalfa: (begin|finish) run /);
+  });
+});
+
+describe('runner: a review that does not converge', () => {
+  const blocks = (summary: string): (() => AgentRun) => () => ({
+    text: JSON.stringify({ findings: [{ severity: 'major', summary }] }),
+    ok: true,
+    costUsd: 0,
+    costKnown: true,
+    durationMs: 1,
+  });
+  const config = {
+    agents: { builder: { provider: 'claude' }, reviewer: { provider: 'codex' } },
+    // The second read is a separate safeguard; off, so each attempt is one review.
+    policy: { review: true, blocking_severity: 'major', max_attempts: 3, review_second_opinion: false },
+  };
+  const builder = () =>
+    stubAgent([writes('a.txt', '1\n'), writes('a.txt', '2\n'), writes('a.txt', '3\n')]);
+
+  it('says so, and suggests blocking only on blockers, when every attempt blocked on something new', async () => {
+    const { runner, store } = harness(config, [{ id: 'T1', title: 'first' }], {
+      builder: builder(),
+      reviewer: stubAgent([
+        blocks('quoted paths with tabs are not unescaped'),
+        blocks('binary file headers lose the rename'),
+        blocks('mode-only changes are reported as edits'),
+      ]),
+    });
+
+    const summary = await runner.run();
+    expect(summary.counts.blocked).toBe(1);
+    expect(store.task('T1').reason).toContain('reviewer not converging');
+    const report = readFileSync(join(repo, 'BLOCKED.md'), 'utf8');
+    expect(report).toContain('REVIEW NOT CONVERGING');
+    expect(report).toContain('blocking_severity: blocker');
+  });
+
+  it('blocks the ordinary way when the same finding comes back', async () => {
+    const { runner, store } = harness(config, [{ id: 'T1', title: 'first' }], {
+      builder: builder(),
+      reviewer: stubAgent([
+        blocks('quoted paths with tabs are not unescaped'),
+        blocks('binary file headers lose the rename'),
+        blocks('quoted paths containing tabs are still not unescaped'),
+      ]),
+    });
+
+    await runner.run();
+    expect(store.task('T1').reason).toContain('no attempt passed verification');
+    expect(readFileSync(join(repo, 'BLOCKED.md'), 'utf8')).not.toContain('REVIEW NOT CONVERGING');
+  });
+});
+
+describe('runner: the reviewer gets its project instructions', () => {
+  const reviewerSeeing = (seen: Array<string | undefined>): AgentInvoker =>
+    ({
+      label: 'reviewer',
+      provider: 'codex',
+      invoke: async (_prompt: string, opts: { systemPrompt?: string }) => {
+        seen.push(opts.systemPrompt);
+        return { text: JSON.stringify({ findings: [] }), ok: true, costUsd: 0, costKnown: true, durationMs: 1 };
+      },
+    }) as unknown as AgentInvoker;
+
+  it('passes agents.reviewer.system_prompt_append to the reviewer', async () => {
+    const seen: Array<string | undefined> = [];
+    const { runner } = harness(
+      {
+        agents: {
+          builder: { provider: 'claude' },
+          reviewer: { provider: 'codex', system_prompt_append: 'Only block on data loss.' },
+        },
+        policy: { review: true },
+      },
+      [{ id: 'T1', title: 'first' }],
+      { builder: stubAgent([writes('a.txt')]), reviewer: reviewerSeeing(seen) },
+    );
+
+    await runner.run();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain('Only block on data loss.');
+    // The builder's autonomy contract is not the reviewer's to follow.
+    expect(seen[0]).not.toContain('NO HUMAN IS AVAILABLE');
+  });
+
+  it('sends no system prompt when the project configured none', async () => {
+    const seen: Array<string | undefined> = [];
+    const { runner } = harness(
+      { agents: { builder: { provider: 'claude' }, reviewer: { provider: 'codex' } }, policy: { review: true } },
+      [{ id: 'T1', title: 'first' }],
+      { builder: stubAgent([writes('a.txt')]), reviewer: reviewerSeeing(seen) },
+    );
+
+    await runner.run();
+    expect(seen).toEqual([undefined]);
+  });
+});
+
+describe('runner: a resumed run is running again', () => {
+  it('clears the earlier finish, so a watcher does not take the resume for over', async () => {
+    // A finished run with a blocked task, the shape a resume is for.
+    const first = harness(
+      { gates: [{ name: 'always-fails', run: 'exit 1' }], policy: { review: false, max_attempts: 1 } },
+      [{ id: 'T1', title: 'a' }],
+      { builder: stubAgent([writes('a.txt')]) },
+    );
+    await first.runner.run();
+    expect(first.store.run.finishedAt).toBeDefined();
+
+    let finishedDuringResume: string | undefined = 'unset';
+    const second = harness({}, [{ id: 'T1', title: 'a' }], {
+      builder: stubAgent([
+        () => {
+          finishedDuringResume = second.store.run.finishedAt;
+          return writes('a.txt')();
+        },
+      ]),
+    });
+    // Put the task back in the queue so the resume has work to do; what
+    // matters is the end marker while that work is running.
+    second.store.setStatus('T1', 'pending');
+    await second.runner.run();
+
+    expect(finishedDuringResume).toBeUndefined();
+    expect(second.store.run.finishedAt).toBeDefined();
   });
 });
 

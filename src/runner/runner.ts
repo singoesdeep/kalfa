@@ -29,6 +29,7 @@ import {
 import { protectedAmong, protectedPathsCallout } from '../gates/protected.js';
 import { formatFindings, reviewTask } from '../review/review.js';
 import { formatDiscarded } from '../review/claims.js';
+import { detectNonConvergence, type NonConvergence } from '../review/convergence.js';
 import {
   AUTONOMY_CONTRACT,
   retryPrompt,
@@ -286,6 +287,14 @@ export interface TaskContext {
   costStop: { scope: 'run' | 'task'; reason: string } | undefined;
   /** What the block reported, handed to the planner if it replans. */
   blockDetail: string | undefined;
+  /**
+   * The blocking findings of each attempt the reviewer blocked, in order. When
+   * every attempt ended there with nothing repeated, the block says the review
+   * did not converge rather than that the work failed.
+   */
+  reviewRounds: ReviewFinding[][];
+  /** Set by the block when the review did not converge. */
+  nonConvergence?: NonConvergence | undefined;
   /** Parallel lanes only: the task's own worktree and landing state. */
   lane?: LaneState;
 }
@@ -303,6 +312,7 @@ export function newTaskContext(dir: string): TaskContext {
     gateSinks: new Map(),
     costStop: undefined,
     blockDetail: undefined,
+    reviewRounds: [],
   };
 }
 
@@ -542,12 +552,14 @@ export class Runner {
     const stdout = this.opts.artifacts?.sink(task.id, attempt, `${prefix}.stdout.log`);
     const stderr = this.opts.artifacts?.sink(task.id, attempt, `${prefix}.stderr.log`);
 
+    const reviewerSystemPrompt = this.reviewerSystemPrompt();
     const result = await reviewTask({
       reviewer,
       task,
       cwd: opts.ctx.dir,
       gateCommands,
       policy: this.opts.config.policy,
+      ...(reviewerSystemPrompt ? { systemPrompt: reviewerSystemPrompt } : {}),
       ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
       ...(this.opts.signal ? { signal: this.opts.signal } : {}),
       ...(callout ? { protectedCallout: callout } : {}),
@@ -799,17 +811,28 @@ export class Runner {
     }
   }
 
-  private systemPrompt(role: 'builder' | 'reviewer'): string {
-    const agent =
-      role === 'builder' ? this.opts.config.agents.builder : this.opts.config.agents.reviewer;
-    const extra = agent?.system_prompt_append;
+  private systemPrompt(role: 'builder'): string {
+    const extra = this.opts.config.agents[role].system_prompt_append;
     return extra ? `${AUTONOMY_CONTRACT}\n\n## Project-specific instructions\n\n${extra}` : AUTONOMY_CONTRACT;
+  }
+
+  /**
+   * The reviewer's own system prompt: only what the project added. The
+   * autonomy contract is the builder's; the reviewer's instructions are its
+   * review prompt, so with nothing configured there is nothing to send.
+   */
+  private reviewerSystemPrompt(): string | undefined {
+    const extra = this.opts.config.agents.reviewer?.system_prompt_append;
+    return extra ? `## Project-specific instructions\n\n${extra}` : undefined;
   }
 
   async run(): Promise<RunSummary> {
     const { config, store, journal } = this.opts;
     const cwd = this.workDir;
     const isolated = this.workDir !== this.opts.cwd;
+    // A resume of a run that finished (blocked, skipped or stopped early) is
+    // running again: say so before any watcher reads the old end marker.
+    store.reopen();
     // A replanned run resumes on its revision. The plan it was started with
     // still names the task that revision retired.
     const active = store.run.activePlan;
@@ -2378,6 +2401,7 @@ export class Runner {
             outcome: 'review_failed',
             ...(artifactsDir ? { artifactsDir } : {}),
           });
+          ctx.reviewRounds.push(blocking);
           feedback = ctx.lastFeedback = [
             {
               kind: 'review',
@@ -2430,11 +2454,29 @@ export class Runner {
       return 'running';
     }
 
+    // Every attempt reached review and blocked there, each time on something
+    // new: the work kept passing its gates while the bar kept moving.
+    if (!ctx.costStop && ctx.reviewRounds.length === config.policy.max_attempts) {
+      ctx.nonConvergence = detectNonConvergence(ctx.reviewRounds);
+    }
+    if (ctx.nonConvergence) {
+      journal.event('review_not_converging', {
+        taskId: task.id,
+        attempts: ctx.nonConvergence.attempts,
+        blockingPerAttempt: ctx.nonConvergence.blockingPerAttempt,
+        blockingSeverity: config.policy.blocking_severity,
+      });
+    }
+
     return this.blockTask(
       task,
       ctx.costStop
         ? `${ctx.costStop.reason} — stopped after ${store.task(task.id).attempts.length} attempt(s), before the task passed`
-        : `no attempt passed verification in ${config.policy.max_attempts} attempts`,
+        : ctx.nonConvergence
+          ? `reviewer not converging: gates passed on all ${ctx.nonConvergence.attempts} attempts, ` +
+            `and each review blocked on new findings (${ctx.nonConvergence.blockingPerAttempt.join(', ')}), ` +
+            `none repeated from an earlier attempt`
+          : `no attempt passed verification in ${config.policy.max_attempts} attempts`,
       adrsBefore,
       ctx,
     );
@@ -2570,6 +2612,35 @@ export class Runner {
     return this.blockTaskNow(task, reason, adrsBefore, ctx);
   }
 
+  /**
+   * What to do about a review that did not converge. The findings may all be
+   * real; what the report must not do is read like the work was broken.
+   */
+  private nonConvergenceDetail(nc: NonConvergence): string {
+    const severity = this.opts.config.policy.blocking_severity;
+    const lines = [
+      `REVIEW NOT CONVERGING: the gates passed on all ${nc.attempts} attempts and every review blocked, ` +
+        `each time on findings no earlier attempt had (${nc.blockingPerAttempt.join(', ')} blocking).`,
+      `  The work may be sound and the reviewer finding ever more edge cases. Read the findings below`,
+      `  and the evidence before deciding which it is.`,
+    ];
+    if (severity !== 'blocker') {
+      lines.push(
+        `  If findings at '${severity}' are not worth blocking on, set in kalfa.yaml:`,
+        `    policy:`,
+        `      blocking_severity: blocker`,
+        `  then resume: kalfa run --run-id ${this.opts.runId}`,
+      );
+    } else {
+      lines.push(
+        `  It is already blocking only on 'blocker' findings. Consider narrowing the review with`,
+        `  agents.reviewer.system_prompt_append, or tightening the task's details, then resume:`,
+        `  kalfa run --run-id ${this.opts.runId}`,
+      );
+    }
+    return lines.join('\n');
+  }
+
   private blockTaskNow(task: Task, reason: string, adrsBefore: number, ctx: TaskContext): TaskStatus {
     const { config, store, journal } = this.opts;
     // Where the report, the board and the bookkeeping commit go. The work
@@ -2632,6 +2703,7 @@ export class Runner {
       evidence: [...new Set(ctx.lastEvidence)],
     });
     const detail = [
+      ctx.nonConvergence ? this.nonConvergenceDetail(ctx.nonConvergence) : undefined,
       this.blockedDetail(ctx),
       // The records are the worker's own account of why it did what it did,
       // and on a blocked task they are inside the stash rather than the tree.

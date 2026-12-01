@@ -145,6 +145,21 @@ describe('watchRun', () => {
     expect(out).toContain('read BLOCKED.md');
   });
 
+  it('does not take a resumed run for finished because an earlier run_end is in the journal', async () => {
+    // Finished once, then resumed under the same id: the resume cleared
+    // finishedAt and wrote a new run_start. If it then died, that is what the
+    // watcher must say, not that the run finished.
+    state({ runId: 'r1', tasks: { T1: taskRecord('running') } });
+    journal(
+      { runId: 'r1', type: 'run_start' },
+      { runId: 'r1', type: 'run_end' },
+      { runId: 'r1', type: 'run_start' },
+    );
+
+    const { code } = await capture();
+    expect(code).toBe(WATCH_EXIT.died);
+  });
+
   it('exits 3 rather than waiting forever for a run that died', async () => {
     // No lock, no finishedAt, no run_end: the process was killed or the
     // machine rebooted. Waiting for an event that will never arrive is the one

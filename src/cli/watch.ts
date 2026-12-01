@@ -232,7 +232,7 @@ class TransitionPrinter {
   ) {}
 
   catchUp(event: JournalEvent): void {
-    if (event.type === 'run_end') this.sawRunEnd = true;
+    this.track(event);
     this.caughtUp.push(event);
   }
 
@@ -266,8 +266,17 @@ class TransitionPrinter {
     this.caughtUp = [];
   }
 
-  live(event: JournalEvent): void {
+  /**
+   * A resume writes a fresh `run_start` after the previous `run_end` under
+   * the same run id. Only the latest of the two says whether it is over.
+   */
+  private track(event: JournalEvent): void {
     if (event.type === 'run_end') this.sawRunEnd = true;
+    else if (event.type === 'run_start') this.sawRunEnd = false;
+  }
+
+  live(event: JournalEvent): void {
+    this.track(event);
     if (this.opts.json) {
       this.write(`${JSON.stringify(event)}\n`);
       return;
