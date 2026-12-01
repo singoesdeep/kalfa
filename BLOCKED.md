@@ -132,3 +132,7 @@ ABANDONED WORK: committed to branch kalfa/20261201-223849--K4-blocked
 ## K6: Chain cost budget across follow-up runs
 - **When:** 2026-12-01T21:48:00.943Z
 - **Reason:** dependencies not satisfied: K5
+
+## K7: Docs: README and operator skill text
+- **When:** 2026-12-01T21:48:01.125Z
+- **Reason:** dependencies not satisfied: K6
