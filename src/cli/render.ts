@@ -202,6 +202,12 @@ export function createRenderer(opts: RenderOptions): (event: RunnerEvent) => voi
         write('\n');
         break;
 
+      case 'chain_ancestor_missing':
+        write(
+          `warning: ancestor run ${event.runId} has no readable state — it counts as $0 toward max_chain_cost_usd\n`,
+        );
+        break;
+
       case 'replan_failed':
         write(`  replanning after ${event.after} failed — dependents will be skipped\n`);
         write(`     ${event.error.split('\n')[0]}\n\n`);

@@ -39,6 +39,7 @@ import {
 } from '../prompts/contract.js';
 import { Journal } from '../journal/journal.js';
 import { StateStore } from '../state/store.js';
+import { ancestorCost } from '../state/chain.js';
 import type { ArtifactStore } from '../state/artifacts.js';
 import { writeBoard } from '../board/board.js';
 import { adrInstructions, nextAdrNumber, readAdrs, refreshAdrIndex, type AdrRenumbering } from '../adr/adr.js';
@@ -256,6 +257,8 @@ export type RunnerEvent =
     }
   /** The planner was consulted and produced nothing usable; dependents are skipped. */
   | { type: 'replan_failed'; after: string; error: string }
+  /** An ancestor named by `parentRunId` whose state cannot be read; it counts as $0 toward the chain cap. */
+  | { type: 'chain_ancestor_missing'; runId: string }
   | { type: 'run_end'; counts: Record<TaskStatus, number>; costUsd: number };
 
 /**
@@ -318,7 +321,7 @@ export function newTaskContext(dir: string): TaskContext {
 }
 
 /** Which limit set an invocation's budget; `share` is a parallel lane's slice of the run's. */
-type Binding = 'run' | 'task' | 'share';
+type Binding = 'run' | 'chain' | 'task' | 'share';
 
 export interface RunSummary {
   counts: Record<TaskStatus, number>;
@@ -367,6 +370,12 @@ export class Runner {
    * on the one-at-a-time path, which never touches it.
    */
   private lanes: LaneHost | undefined;
+  /**
+   * What this run's ancestors spent, read once when the run starts: they
+   * are earlier runs, and their state does not move under this one. Counted
+   * against `policy.max_chain_cost_usd` together with this run's own spend.
+   */
+  private ancestorsUsd = 0;
 
   constructor(private readonly opts: RunnerOptions) {
     this.plan = opts.plan;
@@ -851,6 +860,17 @@ export class Runner {
     const plan = this.plan;
     let tasks = topoOrder(plan);
 
+    // Copied once: a resume keeps the parent the run started with.
+    if (!store.run.parentRunId && plan.parentRunId) store.setRunMeta({ parentRunId: plan.parentRunId });
+    if (config.policy.max_chain_cost_usd !== undefined) {
+      const ancestors = ancestorCost(this.opts.cwd, store.run.parentRunId);
+      this.ancestorsUsd = ancestors.costUsd;
+      for (const missing of ancestors.missing) {
+        journal.event('chain_ancestor_missing', { ancestor: missing });
+        this.emit({ type: 'chain_ancestor_missing', runId: missing });
+      }
+    }
+
     // Where the run STARTED, kept across resumes: in a worktree, HEAD on
     // resume is the run branch's tip, and a base that moved with it would make
     // every `git diff <base>...` hint show nothing.
@@ -966,9 +986,9 @@ export class Runner {
         break;
       }
 
-      const ceiling = config.policy.max_run_cost_usd;
-      if (ceiling !== undefined && store.totalCostUsd() >= ceiling) {
-        stoppedEarly = `run cost ceiling $${ceiling.toFixed(2)} reached`;
+      const ceilingHit = this.runCeilingHit();
+      if (ceilingHit) {
+        stoppedEarly = ceilingHit;
         break;
       }
 
@@ -1055,20 +1075,36 @@ export class Runner {
     taskId: string,
     pendingUsd = 0,
   ): { remaining?: number; binding?: Binding; hit?: { scope: 'run' | 'task'; reason: string } } {
-    const { max_run_cost_usd: runCap, max_task_cost_usd: taskCap } = this.opts.config.policy;
+    const { max_run_cost_usd: runCap, max_chain_cost_usd: chainCap, max_task_cost_usd: taskCap } =
+      this.opts.config.policy;
     // A cent's hundredth of slack: claude stops itself at the budget it is
     // given, and float arithmetic must not read "at" as "just under".
     const EPSILON = 0.0001;
     let remaining: number | undefined;
     let binding: Binding | undefined;
 
+    // The run cap and the chain cap both stop the run; whichever leaves less
+    // sets the run-level remainder. The run cap is checked first, so where
+    // both are hit it is the one named.
+    let runLevel: { left: number; binding: 'run' | 'chain'; cap: number } | undefined;
     if (runCap !== undefined) {
       const left = runCap - this.opts.store.totalCostUsd() - pendingUsd;
       if (left <= EPSILON) {
         return { hit: { scope: 'run', reason: `run cost ceiling $${runCap.toFixed(2)} reached` } };
       }
+      runLevel = { left, binding: 'run', cap: runCap };
+    }
+    if (chainCap !== undefined) {
+      const left = chainCap - this.ancestorsUsd - this.opts.store.totalCostUsd() - pendingUsd;
+      if (left <= EPSILON) {
+        return { hit: { scope: 'run', reason: `chain cost ceiling $${chainCap.toFixed(2)} reached` } };
+      }
+      if (!runLevel || left < runLevel.left) runLevel = { left, binding: 'chain', cap: chainCap };
+    }
+    if (runLevel) {
+      const { left } = runLevel;
       remaining = left;
-      binding = 'run';
+      binding = runLevel.binding;
       // Parallel lanes share what is left. See lanes.ts `runShare`: grants
       // other lanes hold are not theirs to spend twice, and what is not
       // granted is split between this task and the lanes still to ask.
@@ -1080,7 +1116,7 @@ export class Runner {
           return {
             hit: {
               scope: 'task',
-              reason: `no share of the run budget left — what remains under the $${runCap.toFixed(2)} ceiling is held by tasks running in parallel`,
+              reason: `no share of the run budget left — what remains under the $${runLevel.cap.toFixed(2)} ${runLevel.binding === 'chain' ? 'chain ' : ''}ceiling is held by tasks running in parallel`,
             },
           };
         }
@@ -1110,7 +1146,8 @@ export class Runner {
    * which time the spend is in the store.
    */
   private grant(taskId: string, pendingUsd: number, remaining: number | undefined): void {
-    if (!this.lanes || this.opts.config.policy.max_run_cost_usd === undefined) return;
+    const { max_run_cost_usd: runCap, max_chain_cost_usd: chainCap } = this.opts.config.policy;
+    if (!this.lanes || (runCap === undefined && chainCap === undefined)) return;
     this.lanes.grants.set(taskId, pendingUsd + (remaining ?? 0));
   }
 
@@ -1137,13 +1174,29 @@ export class Runner {
         reason: `its share of the run budget ran out${cap !== undefined ? ` ($${cap.toFixed(2)} ceiling, shared by parallel tasks)` : ''}`,
       };
     }
-    const scope = binding ?? 'run';
-    const cap =
-      scope === 'run' ? this.opts.config.policy.max_run_cost_usd : this.opts.config.policy.max_task_cost_usd;
+    const { max_run_cost_usd: runCap, max_chain_cost_usd: chainCap, max_task_cost_usd: taskCap } =
+      this.opts.config.policy;
+    const which = binding ?? 'run';
+    const cap = which === 'chain' ? chainCap : which === 'task' ? taskCap : runCap;
     return {
-      scope,
-      reason: `${scope} cost ceiling${cap !== undefined ? ` $${cap.toFixed(2)}` : ''} reached`,
+      // A chain ceiling stops the run, exactly as the run ceiling does.
+      scope: which === 'task' ? 'task' : 'run',
+      reason: `${which} cost ceiling${cap !== undefined ? ` $${cap.toFixed(2)}` : ''} reached`,
     };
+  }
+
+  /**
+   * Between tasks: the run ceiling, then the chain ceiling (this run's spend
+   * plus its ancestors'), as a `stoppedEarly` reason when either is reached.
+   */
+  private runCeilingHit(): string | undefined {
+    const { max_run_cost_usd: runCap, max_chain_cost_usd: chainCap } = this.opts.config.policy;
+    const spent = this.opts.store.totalCostUsd();
+    if (runCap !== undefined && spent >= runCap) return `run cost ceiling $${runCap.toFixed(2)} reached`;
+    if (chainCap !== undefined && this.ancestorsUsd + spent >= chainCap) {
+      return `chain cost ceiling $${chainCap.toFixed(2)} reached`;
+    }
+    return undefined;
   }
 
   /**
@@ -1486,9 +1539,9 @@ export class Runner {
           }
           if (unmet.length > 0) continue; // waits for a dependency in flight or still to come
 
-          const ceiling = config.policy.max_run_cost_usd;
-          if (ceiling !== undefined && store.totalCostUsd() >= ceiling) {
-            stoppedEarly = `run cost ceiling $${ceiling.toFixed(2)} reached`;
+          const ceilingHit = this.runCeilingHit();
+          if (ceilingHit) {
+            stoppedEarly = ceilingHit;
             break;
           }
 

@@ -5,6 +5,7 @@ import { costCaveat, costLabel, renderBoardPlain, retiredWithHistory } from '../
 import { reviewHints } from '../runner/workspace.js';
 import { isRunLive } from '../state/lock.js';
 import { readRunRecord } from '../state/store.js';
+import { ancestorCost, recordCostUsd, type AncestorCost } from '../state/chain.js';
 import { StateError, remedyFor } from '../state/schema.js';
 import type { RunRecord } from '../types.js';
 
@@ -55,8 +56,12 @@ export function showStatus(opts: StatusOptions): number {
     !run.finishedAt &&
     isRunLive(cwd, run.runId, { stateDir, ...(opts.isAlive ? { isAlive: opts.isAlive } : {}) });
 
+  // Only a follow-up run has a chain worth showing (SPEC W6).
+  const ancestors = run.parentRunId ? ancestorCost(cwd, run.parentRunId, stateDir) : undefined;
+
   if (opts.json) {
-    write(`${JSON.stringify({ ...run, live }, null, 2)}\n`);
+    const chain = ancestors ? { chainCostUsd: recordCostUsd(run) + ancestors.costUsd } : {};
+    write(`${JSON.stringify({ ...run, live, ...chain }, null, 2)}\n`);
     return 0;
   }
 
@@ -69,12 +74,12 @@ export function showStatus(opts: StatusOptions): number {
     return fail(`run ${run.runId} exists but ${opts.planPath} could not be read — pass --plan`);
   }
 
-  write(renderStatus(plan, run, live));
+  write(renderStatus(plan, run, live, ancestors));
   return 0;
 }
 
 /** The human-readable report, for a run whose liveness is already known. */
-export function renderStatus(plan: Plan, run: RunRecord, live: boolean): string {
+export function renderStatus(plan: Plan, run: RunRecord, live: boolean, ancestors?: AncestorCost): string {
   const out: string[] = [];
   const write = (text: string): void => void out.push(text);
 
@@ -84,9 +89,7 @@ export function renderStatus(plan: Plan, run: RunRecord, live: boolean): string 
   for (const task of shown) {
     counts[run.tasks[task.id]?.status ?? 'pending'] += 1;
   }
-  const cost =
-    Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0) +
-    (run.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0);
+  const cost = recordCostUsd(run);
 
   // `running` means running only while something is: after the run ended, or
   // after its process died, those tasks are interrupted and a resume restarts them.
@@ -107,6 +110,16 @@ export function renderStatus(plan: Plan, run: RunRecord, live: boolean): string 
         : '') +
       `  ·  ${costLabel(cost, run, usd)}\n`,
   );
+  if (run.parentRunId && ancestors) {
+    write(
+      `chain total ${usd(cost + ancestors.costUsd)} over ${1 + ancestors.found.length} run(s), ` +
+        `following up ${run.parentRunId}` +
+        (ancestors.missing.length > 0
+          ? ` — no readable state for ${ancestors.missing.join(', ')}, counted as $0`
+          : '') +
+        '\n',
+    );
+  }
   const caveat = costCaveat(run);
   if (caveat) write(`${caveat}\n`);
 

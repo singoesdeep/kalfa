@@ -1,4 +1,4 @@
-import { copyFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AttemptRecord, ReplanRecord, RunRecord, TaskRecord, TaskStatus } from '../types.js';
 import { ensureStateDir } from './dir.js';
@@ -43,6 +43,14 @@ export class StateStore {
       }
       return;
     }
+    if (existing) {
+      // A new run is about to replace another run's state. Keep that run's
+      // record where its run directory is, so a follow-up chain can still add
+      // up what it spent (SPEC W6, ADR 0014).
+      const keep = join(this.dir, 'runs', existing.record.runId);
+      mkdirSync(keep, { recursive: true });
+      copyFileSync(this.path, join(keep, 'state.json'));
+    }
 
     this.record = {
       schemaVersion: STATE_SCHEMA_VERSION,
@@ -82,6 +90,7 @@ export class StateStore {
         | 'setupCompletedAt'
         | 'costEstimated'
         | 'parallel'
+        | 'parentRunId'
       >
     >,
   ): void {

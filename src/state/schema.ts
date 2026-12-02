@@ -135,6 +135,8 @@ export const RunRecordSchema = z
     baseBranch: z.string().optional(),
     setupCompletedAt: z.string().optional(),
     parallel: z.number().int().min(1).optional(),
+    // Optional, no version bump: absent means the run follows up nothing.
+    parentRunId: z.string().min(1).optional(),
     tasks: z.record(z.string(), TaskRecordSchema).default({}),
     activePlan: z.object({ path: z.string().min(1), revision: z.number().int().min(0) }).passthrough().optional(),
     replans: z.array(ReplanRecordSchema).default([]),

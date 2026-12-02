@@ -166,6 +166,13 @@ export const PolicySchema = z
      */
     max_run_cost_usd: z.number().positive().optional(),
     /**
+     * Ceiling for a chain of follow-up runs: this run plus every ancestor
+     * reached through `parentRunId`. Checked where max_run_cost_usd is, and
+     * hitting it stops the run the same way (SPEC W6). An ancestor whose
+     * state cannot be read counts as $0, with one warning.
+     */
+    max_chain_cost_usd: z.number().positive().optional(),
+    /**
      * Globs for files a task should not normally be rewriting — tests and
      * checks. Touching one is not forbidden, it is *reported*: the reviewer is
      * told to verify rather than accept the justification, and the change is

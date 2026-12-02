@@ -331,6 +331,8 @@ export function describe(event: JournalEvent): string | undefined {
     }
     case 'agent_note':
       return `${where} ! ${field('name') ?? ''}: ${field('note') ?? ''}`;
+    case 'chain_ancestor_missing':
+      return `${where} warning: ancestor run ${field('ancestor') ?? ''} has no readable state — counted as $0 toward the chain cap`;
     case 'retry_decision':
       return `${where} retrying${event['causedBy'] ? ` — evidence ${String(event['causedBy'])}/` : ''}`;
     case 'task_done':

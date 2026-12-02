@@ -330,6 +330,12 @@ export interface RunRecord {
   setupCompletedAt?: string;
   /** `policy.parallel` as this run used it, when more than one. */
   parallel?: number;
+  /**
+   * The run this one follows up, copied from the plan when the run starts.
+   * Its chain — itself plus every ancestor by `parentRunId` — is what
+   * `policy.max_chain_cost_usd` caps.
+   */
+  parentRunId?: string;
   tasks: Record<string, TaskRecord>;
   /**
    * The plan this run is executing, when a replan has replaced the one it

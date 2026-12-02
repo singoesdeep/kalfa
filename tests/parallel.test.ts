@@ -711,6 +711,30 @@ describe('parallel: cost', () => {
     expect(budgets.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(10 + 1e-9);
   });
 
+  it('splits what is left of the chain budget the same way when only the chain cap is set', async () => {
+    const meet = barrier(2);
+    const calls: Call[] = [];
+    const step: Step = async (call) => {
+      await meet.arrive();
+      writeFileSync(join(call.cwd, `${call.taskId}.txt`), 'x\n', 'utf8');
+      return ok(1);
+    };
+    const { runner } = setup({
+      policy: { max_chain_cost_usd: 10 },
+      tasks: [
+        { id: 'T1', title: 'one' },
+        { id: 'T2', title: 'two' },
+      ],
+      builder: builder({ T1: step, T2: step }, calls),
+    });
+    await runner.run();
+
+    const budgets = calls.map((c) => c.maxBudgetUsd!);
+    expect(budgets).toHaveLength(2);
+    for (const b of budgets) expect(b).toBeLessThanOrEqual(5 + 1e-9);
+    expect(budgets.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(10 + 1e-9);
+  });
+
   it('runShare: grants held by others are taken, the rest is split with those still to ask', () => {
     const host = newLaneHost({ parallel: 3, runBranch: 'b', runDir: join(base, 'w') });
     host.running = new Set(['A', 'B', 'C']);
