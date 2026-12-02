@@ -15,6 +15,9 @@ this index before starting work; open only the records that bear on it.
 | [0005](./0005-kalfa-stop-trusts-the-lock-pid-without-pid-reuse-detection.md) | `kalfa stop` trusts the lock's pid, with no pid-reuse detection | accepted | K3cb |
 | [0006](./0006-posix-tree-kill-signals-each-descendant-from-ps.md) | On POSIX, `kalfa stop` signals each descendant found with `ps`, not the process group | accepted | K3cb |
 | [0007](./0007-an-incomplete-tree-kill-is-reported-and-exits-non-zero.md) | An incomplete tree kill is reported and makes `kalfa stop` exit non-zero | accepted | K3cb |
+| [0008](./0008-findings-ledger-is-append-only-by-stable-id.md) | The findings ledger is append-only by stable id, and handled findings name their evidence in `test` or `adr` | accepted | K4 |
+| [0009](./0009-followup-plan-chains-on-files-the-findings-name.md) | Follow-up plan tasks list the files their findings name, never the ledger, and chain on those | accepted | K4 |
+| [0010](./0010-followup-fails-on-an-unreadable-latest-review.md) | `kalfa followup` fails, writing nothing, when a task's latest review artifact is unreadable | accepted | K4 |
 
 ## Superseding a decision
 
