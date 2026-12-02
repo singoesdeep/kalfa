@@ -21,6 +21,7 @@ this index before starting work; open only the records that bear on it.
 | [0011](./0011-followup-round-cap-refuses-before-writing-and-ignores-force.md) | `kalfa followup` refuses a round past `policy.max_followup_rounds` before writing anything, and `--force` does not lift it | accepted | K5 |
 | [0012](./0012-round-trend-counts-recorded-findings-and-run-cost-from-state-or-journal.md) | The round trend counts every finding recorded in a round, and takes run cost from state or the last `run_end` | accepted | K5 |
 | [0013](./0013-reopened-findings-are-tagged-once-in-the-ledger-and-planned-last.md) | Reopened findings are tagged once, in the ledger, and planned in a last "Challenges to earlier decisions" task | accepted | K5 |
+| [0014](./0014-keep-each-run-state-in-its-run-directory-for-the-chain-cap.md) | Keep a replaced run's state in its run directory, and read the chain's ancestors from there | accepted | K6 |
 
 ## Superseding a decision
 
