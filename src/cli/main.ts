@@ -33,6 +33,7 @@ import { watchRun } from './watch.js';
 import { showStatus } from './status.js';
 import { stopRun, systemTreeKill } from '../runner/stop.js';
 import { freshRunNote } from './run-note.js';
+import { followup } from '../followup/followup.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
 import { costCaveat, costLabel } from '../board/board.js';
 import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
@@ -362,6 +363,23 @@ program
   });
 
 program
+  .command('followup')
+  .description(
+    "Carry a run's review findings forward: the kalfa.findings.json ledger, a findings list and a follow-up plan",
+  )
+  .option('--run-id <id>', 'the run to follow up (default: the most recent one)')
+  .option('--force', 'overwrite an existing kalfa.plan.json')
+  .action((opts: { runId?: string; force?: boolean }) => {
+    // Reads .kalfa/ and writes three files. Calls no agents and spends nothing.
+    process.exitCode = followup({
+      cwd: process.cwd(),
+      ...(opts.runId ? { runId: opts.runId } : {}),
+      force: Boolean(opts.force),
+      write: (text) => void (text.startsWith('kalfa: ') ? process.stderr : process.stdout).write(text),
+    });
+  });
+
+program
   .command('stop')
   .description('End the running kalfa process and its descendants; the run stays resumable')
   .action(async () => {
@@ -666,7 +684,7 @@ program
       );
     }
     if (!opts.runId && previous?.finishedAt) {
-      process.stdout.write(freshRunNote(previous, plan));
+      process.stdout.write(freshRunNote(previous, plan, plan.parentRunId));
     }
 
     const runId = opts.runId ?? makeRunId();

@@ -36,6 +36,11 @@ export const PlanSchema = z
   .object({
     version: z.literal(1),
     goal: z.string().min(1),
+    /**
+     * The run whose review findings this plan follows up, as written by
+     * `kalfa followup`. Optional: a plan without it is an ordinary plan.
+     */
+    parentRunId: z.string().min(1).optional(),
     tasks: z.array(TaskSchema).min(1),
   })
   .strict()

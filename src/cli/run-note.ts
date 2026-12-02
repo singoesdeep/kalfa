@@ -9,9 +9,8 @@ import type { RunRecord } from '../types.js';
  * which redoes nothing. Only a task id present in both, and done before, is
  * work this run will redo.
  *
- * `parentRunId` is the run the plan follows up, when it has one. The plan
- * schema does not carry that field yet (W4 adds it), so the caller passes it
- * in rather than this reading it off the plan.
+ * `parentRunId` is the run the plan follows up, when it has one: the
+ * caller passes the plan's `parentRunId` (see ADR 0004).
  */
 export function freshRunNote(previous: RunRecord, plan: Plan, parentRunId?: string): string {
   const planIds = new Set(plan.tasks.map((t) => t.id));

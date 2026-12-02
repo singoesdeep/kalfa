@@ -349,7 +349,13 @@ export function validateRevision(
 
   // Done and settled tasks are carried over verbatim, in their original order.
   const carried = input.plan.tasks.filter((t) => doneIds.has(t.id) || settled.has(t.id) || running.has(t.id));
-  const assembled = PlanSchema.safeParse({ version: 1, goal: input.plan.goal, tasks: [...carried, ...out] });
+  const assembled = PlanSchema.safeParse({
+    version: 1,
+    goal: input.plan.goal,
+    // A revised follow-up plan is still a follow-up of the same run.
+    ...(input.plan.parentRunId ? { parentRunId: input.plan.parentRunId } : {}),
+    tasks: [...carried, ...out],
+  });
   if (!assembled.success) errors.push(formatValidationErrors(assembled.error));
 
   if (errors.length > 0 || !assembled.success) return { ok: false, errors: [...new Set(errors)].join('\n') };
