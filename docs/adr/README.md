@@ -18,6 +18,9 @@ this index before starting work; open only the records that bear on it.
 | [0008](./0008-findings-ledger-is-append-only-by-stable-id.md) | The findings ledger is append-only by stable id, and handled findings name their evidence in `test` or `adr` | accepted | K4 |
 | [0009](./0009-followup-plan-chains-on-files-the-findings-name.md) | Follow-up plan tasks list the files their findings name, never the ledger, and chain on those | accepted | K4 |
 | [0010](./0010-followup-fails-on-an-unreadable-latest-review.md) | `kalfa followup` fails, writing nothing, when a task's latest review artifact is unreadable | accepted | K4 |
+| [0011](./0011-followup-round-cap-refuses-before-writing-and-ignores-force.md) | `kalfa followup` refuses a round past `policy.max_followup_rounds` before writing anything, and `--force` does not lift it | accepted | K5 |
+| [0012](./0012-round-trend-counts-recorded-findings-and-run-cost-from-state-or-journal.md) | The round trend counts every finding recorded in a round, and takes run cost from state or the last `run_end` | accepted | K5 |
+| [0013](./0013-reopened-findings-are-tagged-once-in-the-ledger-and-planned-last.md) | Reopened findings are tagged once, in the ledger, and planned in a last "Challenges to earlier decisions" task | accepted | K5 |
 
 ## Superseding a decision
 
