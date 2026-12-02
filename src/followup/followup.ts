@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { applyAdrRenumbering, type AdrRenumbering } from '../adr/adr.js';
+import { findConfigPath, loadConfig } from '../config/load.js';
 import { PlanSchema, type Plan, type Task } from '../plan/schema.js';
 import { STATE_DIR } from '../state/dir.js';
 import { readRunRecord } from '../state/store.js';
@@ -8,6 +9,8 @@ import {
   LEDGER_FILE,
   mergeIntoLedger,
   readLedger,
+  reopenedEntry,
+  REOPEN_LINE_WINDOW,
   roundFor,
   writeLedger,
   type LedgerEntry,
@@ -40,8 +43,24 @@ export interface FollowupOptions {
   /** Overwrite an existing `kalfa.plan.json`. */
   force?: boolean;
   stateDir?: string;
+  /** `policy.max_followup_rounds`: the last round followup will plan. Default 3. */
+  maxFollowupRounds?: number;
   write: (text: string) => void;
 }
+
+export const DEFAULT_MAX_FOLLOWUP_ROUNDS = 3;
+
+/**
+ * `policy.max_followup_rounds` from the repository's config. followup works
+ * without a config, so none means the default; an invalid one throws.
+ */
+export function maxFollowupRoundsFor(cwd: string, configPath?: string): number {
+  if (!existsSync(findConfigPath(cwd, configPath))) return DEFAULT_MAX_FOLLOWUP_ROUNDS;
+  return loadConfig(cwd, configPath).config.policy.max_followup_rounds;
+}
+
+/** The title of the final plan task that holds reopened findings (SPEC W5). */
+export const CHALLENGES_TITLE = 'Challenges to earlier decisions';
 
 /** One finding as the reviewer stored it, with Kalfa's verdict on it. */
 interface StoredFinding {
@@ -306,11 +325,20 @@ function findingLine(f: LedgerEntry): string {
  * findings without a file last. A task depends on each earlier task that
  * lists one of its files. Returns undefined when there is nothing open.
  */
-export function buildFollowupPlan(runId: string, round: number, open: ReadonlyArray<LedgerEntry>): Plan | undefined {
+export function buildFollowupPlan(
+  runId: string,
+  round: number,
+  open: ReadonlyArray<LedgerEntry>,
+  ledger: ReadonlyArray<LedgerEntry> = [],
+): Plan | undefined {
   if (open.length === 0) return undefined;
 
+  // Reopened findings challenge a decision, not an area: they get their own
+  // final task (SPEC W5) and stay out of the area tasks.
+  const reopened = open.filter((f) => f.reopens);
   const groups = new Map<string, LedgerEntry[]>();
   for (const f of open) {
+    if (f.reopens) continue;
     const area = sourceArea(f.file);
     groups.set(area, [...(groups.get(area) ?? []), f]);
   }
@@ -319,9 +347,7 @@ export function buildFollowupPlan(runId: string, round: number, open: ReadonlyAr
   );
 
   const lastWith = new Map<string, string>();
-  const tasks: Task[] = areas.map((area, i) => {
-    const findings = groups.get(area)!;
-    const id = `F${round}.${i + 1}`;
+  const filesAndDeps = (id: string, findings: ReadonlyArray<LedgerEntry>): { files: string[]; deps: string[] } => {
     const files = [
       ...new Set(
         findings.flatMap((f) => [
@@ -332,6 +358,12 @@ export function buildFollowupPlan(runId: string, round: number, open: ReadonlyAr
     ].sort();
     const deps = [...new Set(files.flatMap((file) => (lastWith.has(file) ? [lastWith.get(file)!] : [])))];
     for (const file of files) lastWith.set(file, id);
+    return { files, deps };
+  };
+  const tasks: Task[] = areas.map((area, i) => {
+    const findings = groups.get(area)!;
+    const id = `F${round}.${i + 1}`;
+    const { files, deps } = filesAndDeps(id, findings);
 
     const label = area === '(no file)' ? 'findings without a file' : area === '.' ? 'the repository root' : area;
     return {
@@ -355,6 +387,46 @@ export function buildFollowupPlan(runId: string, round: number, open: ReadonlyAr
       ],
     };
   });
+
+  if (reopened.length > 0) {
+    const id = `F${round}.${tasks.length + 1}`;
+    const { files, deps } = filesAndDeps(id, reopened);
+    const byId = new Map(ledger.map((e) => [e.id, e]));
+    const challengeLine = (f: LedgerEntry): string => {
+      const earlier = byId.get(f.reopens!);
+      const adr = earlier?.adr ? `, rejected with ADR ${earlier.adr}` : '';
+      return `${findingLine(f)}\n  reopens: ${f.reopens}${adr}`;
+    };
+    tasks.push({
+      id,
+      title: CHALLENGES_TITLE,
+      details: [
+        `${reopened.length} open review finding(s) from run ${runId} (round ${round}) reopen findings an earlier ` +
+          `round rejected with an ADR: each is in the same file as the rejected one, and within ` +
+          `${REOPEN_LINE_WINDOW} lines of it or citing its ADR. Each is recorded in ${LEDGER_FILE} under its id, ` +
+          `with "reopens" naming the rejected entry.`,
+        '',
+        'For every finding listed below:',
+        '1. Re-examine it against the code and against the ADR that rejected the finding it reopens. Either may be wrong.',
+        '2. To reverse the decision: write a new ADR in docs/adr/ that names the record it supersedes, set that ' +
+          `record's Status to "superseded by NNNN", fix the code with a regression test on the real code path, and ` +
+          `set the finding's "status" to "fixed", its "test" to that test and its "adr" to the new ADR number.`,
+        `3. To keep the decision: set the finding's "status" to "rejected" and its "adr" to the ADR that stands.`,
+        '4. Never weaken or delete an existing assertion.',
+        `5. Change no other entry in ${LEDGER_FILE}.`,
+        '',
+        'Findings:',
+        ...reopened.map(challengeLine),
+      ].join('\n'),
+      deps,
+      files,
+      acceptance: [
+        `every finding listed in the details has status "fixed" with a "test" and a superseding "adr", or "rejected" with an "adr", in ${LEDGER_FILE}`,
+        'a reversed decision has a superseding ADR that names the record it replaces',
+        'no existing assertion weakened or deleted',
+      ],
+    });
+  }
 
   return PlanSchema.parse({
     version: 1,
@@ -401,6 +473,102 @@ export function renderFindingsDoc(runId: string, round: number, open: ReadonlyAr
   return lines.join('\n');
 }
 
+/**
+ * What a run cost, or undefined when nothing records it.
+ *
+ * `.kalfa/state.json` holds the current run, resumes included; an earlier
+ * run's total survives only as the `costUsd` of its last `run_end` journal
+ * event (cumulative across resumes). See ADR 0011.
+ */
+export function runCostUsd(cwd: string, runId: string, stateDir = STATE_DIR): number | undefined {
+  try {
+    const record = readRunRecord(cwd, stateDir);
+    if (record && record.runId === runId) {
+      return (
+        Object.values(record.tasks).reduce((sum, t) => sum + t.costUsd, 0) +
+        (record.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0)
+      );
+    }
+  } catch {
+    // Unreadable state: fall back to the journal.
+  }
+  const journal = join(cwd, stateDir, 'journal.jsonl');
+  if (!existsSync(journal)) return undefined;
+  let cost: number | undefined;
+  for (const line of readFileSync(journal, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (event['type'] === 'run_end' && event['runId'] === runId && typeof event['costUsd'] === 'number') {
+      cost = event['costUsd'];
+    }
+  }
+  return cost;
+}
+
+export interface RoundTrend {
+  round: number;
+  /** Findings recorded for the round, whatever their status now. */
+  findings: number;
+  /** Total cost of the round's runs; undefined when any run's cost is unknown. */
+  costUsd: number | undefined;
+}
+
+/**
+ * Findings and cost per round, from the ledger. The run being followed up
+ * counts in its round even when it left no findings.
+ */
+export function roundTrend(
+  cwd: string,
+  stateDir: string,
+  ledger: ReadonlyArray<LedgerEntry>,
+  current?: { runId: string; round: number },
+): RoundTrend[] {
+  const rounds = new Map<number, { findings: number; runs: Set<string> }>();
+  const slot = (round: number): { findings: number; runs: Set<string> } => {
+    let s = rounds.get(round);
+    if (!s) rounds.set(round, (s = { findings: 0, runs: new Set() }));
+    return s;
+  };
+  for (const f of ledger) {
+    const s = slot(f.round);
+    s.findings += 1;
+    s.runs.add(f.runId);
+  }
+  if (current) slot(current.round).runs.add(current.runId);
+  return [...rounds.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([round, s]) => {
+      let costUsd: number | undefined = 0;
+      for (const run of [...s.runs].sort()) {
+        const cost = runCostUsd(cwd, run, stateDir);
+        costUsd = cost === undefined || costUsd === undefined ? undefined : costUsd + cost;
+      }
+      return { round, findings: s.findings, costUsd };
+    });
+}
+
+/** `round 1: 45 findings $51.00 · round 2: 22 findings $47.00` */
+export function renderTrend(trend: ReadonlyArray<RoundTrend>): string {
+  return trend
+    .map((t) => `round ${t.round}: ${t.findings} findings ${t.costUsd === undefined ? '$?' : `$${t.costUsd.toFixed(2)}`}`)
+    .join(' · ');
+}
+
+function trendLine(
+  cwd: string,
+  stateDir: string,
+  ledger: ReadonlyArray<LedgerEntry>,
+  runId: string,
+  round: number,
+): string {
+  return `trend: ${renderTrend(roundTrend(cwd, stateDir, ledger, { runId, round }))}`;
+}
+
 /** Run `kalfa followup`. Returns the exit code. */
 export function followup(opts: FollowupOptions): number {
   const { cwd, write } = opts;
@@ -430,13 +598,6 @@ export function followup(opts: FollowupOptions): number {
     return failWith((err as Error).message);
   }
 
-  // SPEC W4 step 5: an existing plan file is never replaced without --force,
-  // and there is no other test. Checked before anything is written, so a
-  // refusal leaves the ledger, the findings list and the plan as they were.
-  if (!opts.force && existsSync(join(cwd, PLAN_FILE))) {
-    return failWith(`${PLAN_FILE} already exists; not overwriting it. Pass --force to replace it.`);
-  }
-
   let ledger;
   try {
     ledger = readLedger(cwd);
@@ -445,10 +606,42 @@ export function followup(opts: FollowupOptions): number {
   }
 
   const round = roundFor(ledger, runId, parentOf(cwd, runId, stateDir));
+  // A new finding that lands on a rejected one is tagged once, when it is
+  // added; entries already in the ledger are never retagged (ADR 0008).
   const { ledger: merged, added } = mergeIntoLedger(
     ledger,
-    collected.findings.map((f) => ({ ...f, round })),
+    collected.findings.map((f) => {
+      const earlier = reopenedEntry(ledger, f);
+      return { ...f, round, ...(earlier ? { reopens: earlier.id } : {}) };
+    }),
   );
+
+  // SPEC W5 round cap. Checked before the plan-file test, which a follow-up
+  // round nearly always trips (its parent is found through that plan), and
+  // not lifted by --force. Nothing is written.
+  const maxRounds = opts.maxFollowupRounds ?? DEFAULT_MAX_FOLLOWUP_ROUNDS;
+  if (round > maxRounds) {
+    const residual = merged.findings.filter((f) => f.status === 'open');
+    const lines = [
+      `kalfa: run ${runId} is follow-up round ${round}, past policy.max_followup_rounds (${maxRounds}); ` +
+        'not planning another round. Nothing was written.',
+      '',
+      `residual risk: ${residual.length} open finding(s) (${countsLine(severityCounts(residual))})`,
+      ...residual.map(findingLine),
+      '',
+      trendLine(cwd, stateDir, merged.findings, runId, round),
+    ];
+    write(`${lines.join('\n')}\n`);
+    return 1;
+  }
+
+  // SPEC W4 step 5: an existing plan file is never replaced without --force,
+  // and there is no other test. Checked before anything is written, so a
+  // refusal leaves the ledger, the findings list and the plan as they were.
+  if (!opts.force && existsSync(join(cwd, PLAN_FILE))) {
+    return failWith(`${PLAN_FILE} already exists; not overwriting it. Pass --force to replace it.`);
+  }
+
   const fromRun = merged.findings.filter((f) => f.runId === runId);
   const open = fromRun.filter((f) => f.status === 'open');
 
@@ -458,7 +651,7 @@ export function followup(opts: FollowupOptions): number {
   writeFileSync(docPath, renderFindingsDoc(runId, round, open), 'utf8');
   const docRel = `docs/review/findings-${runId}.md`;
 
-  const plan = buildFollowupPlan(runId, round, open);
+  const plan = buildFollowupPlan(runId, round, open, merged.findings);
   // `kalfa run` refuses to start fresh over an unfinished run in state.
   let unfinished = false;
   try {
@@ -473,6 +666,7 @@ export function followup(opts: FollowupOptions): number {
   const out: string[] = [
     `run ${runId}, round ${round}: ${fromRun.length} finding(s) in the ledger, ${added.length} new.`,
     `open: ${open.length} (${countsLine(severityCounts(open))})`,
+    trendLine(cwd, stateDir, merged.findings, runId, round),
     '',
     `wrote ${LEDGER_FILE}`,
     `wrote ${docRel}`,

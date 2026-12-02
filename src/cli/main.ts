@@ -33,7 +33,7 @@ import { watchRun } from './watch.js';
 import { showStatus } from './status.js';
 import { stopRun, systemTreeKill } from '../runner/stop.js';
 import { freshRunNote } from './run-note.js';
-import { followup } from '../followup/followup.js';
+import { followup, maxFollowupRoundsFor } from '../followup/followup.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
 import { costCaveat, costLabel } from '../board/board.js';
 import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
@@ -371,10 +371,20 @@ program
   .option('--force', 'overwrite an existing kalfa.plan.json')
   .action((opts: { runId?: string; force?: boolean }) => {
     // Reads .kalfa/ and writes three files. Calls no agents and spends nothing.
+    const cwd = process.cwd();
+    let maxFollowupRounds: number;
+    try {
+      maxFollowupRounds = maxFollowupRoundsFor(cwd);
+    } catch (err) {
+      process.stderr.write(`kalfa: ${(err as Error).message}\n`);
+      process.exitCode = 1;
+      return;
+    }
     process.exitCode = followup({
-      cwd: process.cwd(),
+      cwd,
       ...(opts.runId ? { runId: opts.runId } : {}),
       force: Boolean(opts.force),
+      maxFollowupRounds,
       write: (text) => void (text.startsWith('kalfa: ') ? process.stderr : process.stdout).write(text),
     });
   });

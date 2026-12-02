@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { citesAdr } from '../adr/adr.js';
 
 /**
  * The committed findings ledger, `kalfa.findings.json` at the repo root.
@@ -40,6 +41,12 @@ export const LedgerEntrySchema = z
     test: z.string().optional(),
     /** For `rejected`: the ADR number, e.g. `0007`. */
     adr: z.string().optional(),
+    /**
+     * The id of the `rejected` entry this finding challenges (SPEC W5): same
+     * file, and a line within 15 of it or text citing its ADR. Set once, when
+     * the finding is first added.
+     */
+    reopens: z.string().optional(),
   })
   // Builders edit this file by hand; whatever they add must survive a rewrite.
   .passthrough();
@@ -133,4 +140,33 @@ export function roundFor(ledger: Ledger, runId: string, parentRunId?: string): n
     if (parentRounds.length > 0) return Math.max(...parentRounds) + 1;
   }
   return 1;
+}
+
+/** How close, in lines, a finding must be to a rejected one in the same file to reopen it. */
+export const REOPEN_LINE_WINDOW = 15;
+
+/**
+ * The `rejected` ledger entry a new finding challenges, if any (SPEC W5).
+ *
+ * Mechanical: the files must be the same, and either both have lines no more
+ * than 15 apart, or the finding's text cites the rejected entry's ADR. When
+ * several entries qualify, the first in ledger order wins.
+ */
+export function reopenedEntry(
+  ledger: Ledger,
+  finding: Pick<LedgerEntry, 'file' | 'line' | 'message' | 'suggestion'>,
+): LedgerEntry | undefined {
+  if (!finding.file) return undefined;
+  const text = `${finding.message}\n${finding.suggestion ?? ''}`;
+  return ledger.findings.find((entry) => {
+    if (entry.status !== 'rejected' || entry.file !== finding.file) return false;
+    const near =
+      entry.line !== undefined &&
+      finding.line !== undefined &&
+      Math.abs(entry.line - finding.line) <= REOPEN_LINE_WINDOW;
+    // Recorded as `0007`; `7` or `ADR 0007` by hand mean the same record.
+    const adr = entry.adr?.match(/\d+/)?.[0]?.padStart(4, '0');
+    const cites = adr !== undefined && citesAdr(text, adr);
+    return near || cites;
+  });
 }

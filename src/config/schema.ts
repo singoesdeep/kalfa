@@ -189,6 +189,12 @@ export const PolicySchema = z
     /** Planner consultations per run, failed ones included. Each one costs money. */
     max_replans: z.number().int().min(0).default(2),
     /**
+     * Follow-up rounds `kalfa followup` will plan. A run's round is its
+     * parent's plus 1, from the findings ledger; past this, followup refuses
+     * and prints the open findings as residual risk (SPEC W5).
+     */
+    max_followup_rounds: z.number().int().min(1).default(3),
+    /**
      * Ceiling for one task, across all its attempts and reviews. A task that
      * reaches it is blocked and stashed; the run carries on with the next one.
      * Combined with max_run_cost_usd: each invocation gets the smaller of the

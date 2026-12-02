@@ -244,3 +244,15 @@ export function applyAdrRenumbering(text: string, mapping: ReadonlyArray<AdrRenu
     },
   );
 }
+
+/**
+ * Whether a piece of text cites the record numbered `num` (`0007`), by the
+ * same rule as `applyAdrRenumbering`: `ADR 0007`, `ADR-0007`, `adr/0007-…`
+ * or a link to `0007-….md`. A bare four-digit number is not a citation.
+ */
+export function citesAdr(text: string, num: string): boolean {
+  for (const m of text.matchAll(ADR_REFERENCE)) {
+    if ((m[2] ?? m[5] ?? m[8]) === num) return true;
+  }
+  return false;
+}

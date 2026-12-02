@@ -3,14 +3,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadPlan } from '../src/config/load.js';
+import { PolicySchema } from '../src/config/schema.js';
 import {
   buildFollowupPlan,
+  CHALLENGES_TITLE,
+  maxFollowupRoundsFor,
   followup,
   readRunFindings,
   renumberMapFor,
   sourceArea,
 } from '../src/followup/followup.js';
-import { mergeIntoLedger, readLedger, roundFor, type Ledger, type LedgerEntry } from '../src/followup/ledger.js';
+import {
+  mergeIntoLedger,
+  readLedger,
+  reopenedEntry,
+  roundFor,
+  type Ledger,
+  type LedgerEntry,
+} from '../src/followup/ledger.js';
 import { validateRevision, type ReplanInput } from '../src/plan/replan.js';
 import { PlanSchema } from '../src/plan/schema.js';
 
@@ -121,7 +131,7 @@ function buildFixture(): void {
 }
 
 /** Runs `followup` with `--force` unless told otherwise: the fixture has a plan file in place. */
-function run(opts: { runId?: string; force?: boolean } = {}): { code: number; out: string } {
+function run(opts: { runId?: string; force?: boolean; maxFollowupRounds?: number } = {}): { code: number; out: string } {
   let out = '';
   const code = followup({ cwd: dir, force: true, ...opts, write: (text) => void (out += text) });
   return { code, out };
@@ -536,5 +546,299 @@ describe('plan schema: parentRunId', () => {
     });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.revision.plan.parentRunId).toBe(RUN);
+  });
+});
+
+/**
+ * W5. Follow-up rounds did not converge, and nothing told the operator when
+ * to stop.
+ */
+describe('W5: the round cap', () => {
+  const parentEntry = (round: number, extra: Partial<LedgerEntry> = {}): LedgerEntry => ({
+    id: 'parent:T9:1',
+    round,
+    runId: 'parent',
+    task: 'T9',
+    severity: 'major',
+    file: 'src/plan/deps.ts',
+    line: 3,
+    message: 'parent finding still open',
+    status: 'open',
+    ...extra,
+  });
+  /** This run executed a follow-up plan of `parent`, which is in the ledger at `round`. */
+  const followingParentAt = (round: number): void => {
+    write('kalfa.findings.json', { version: 1, findings: [parentEntry(round)] });
+    write('kalfa.plan.json', { ...RUN_PLAN, parentRunId: 'parent' });
+  };
+
+  it('defaults policy.max_followup_rounds to 3', () => {
+    expect(PolicySchema.parse({}).max_followup_rounds).toBe(3);
+    expect(PolicySchema.parse({ max_followup_rounds: 5 }).max_followup_rounds).toBe(5);
+    expect(PolicySchema.safeParse({ max_followup_rounds: 0 }).success).toBe(false);
+  });
+
+  it('plans round 3 under the default cap', () => {
+    followingParentAt(2);
+    const { code, out } = run();
+    expect(code).toBe(0);
+    expect(out).toContain('round 3');
+    expect(loadPlan(dir, 'kalfa.plan.json').plan.tasks[0]!.id).toBe('F3.1');
+  });
+
+  it('refuses round 4 under the default cap, even with --force, and writes nothing', () => {
+    followingParentAt(3);
+    const before = { ledger: read('kalfa.findings.json'), plan: read('kalfa.plan.json') };
+    const { code, out } = run({ force: true });
+    expect(code).toBe(1);
+    expect(out).toContain('round 4, past policy.max_followup_rounds (3)');
+    expect(read('kalfa.findings.json')).toBe(before.ledger);
+    expect(read('kalfa.plan.json')).toBe(before.plan);
+    expect(existsSync(join(dir, 'docs', 'review'))).toBe(false);
+  });
+
+  it('prints the open findings as residual risk, this run\'s included, and not handled ones', () => {
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [
+        parentEntry(3),
+        parentEntry(3, { id: 'parent:T9:2', message: 'handled long ago', status: 'fixed', test: 't' }),
+      ],
+    });
+    write('kalfa.plan.json', { ...RUN_PLAN, parentRunId: 'parent' });
+    const { code, out } = run({ force: false });
+    expect(code).toBe(1);
+    // Refused for the cap, not for the plan file that is in place.
+    expect(out).not.toContain('already exists');
+    expect(out).toContain('residual risk: 5 open finding(s) (0 blocker, 3 major, 2 minor)');
+    expect(out).toContain('[parent:T9:1] major src/plan/deps.ts:3: parent finding still open');
+    expect(out).toContain(`[${RUN}:T1:1] major src/runner/lanes.ts:42`);
+    expect(out).toContain(`[${RUN}:T3:1] minor: README never mentions followup`);
+    expect(out).not.toContain('handled long ago');
+  });
+
+  it('takes the cap from the option', () => {
+    followingParentAt(3);
+    expect(run({ maxFollowupRounds: 4 }).code).toBe(0);
+    expect(loadPlan(dir, 'kalfa.plan.json').plan.tasks[0]!.id).toBe('F4.1');
+
+    followingParentAt(1);
+    const { code, out } = run({ maxFollowupRounds: 1 });
+    expect(code).toBe(1);
+    expect(out).toContain('round 2, past policy.max_followup_rounds (1)');
+  });
+});
+
+describe('W5: reopened findings', () => {
+  /** A rejected finding from an earlier round, in the file the fixture's T1:1 names (line 42, cites ADR 0009). */
+  const rejected = (extra: Partial<LedgerEntry> = {}): LedgerEntry => ({
+    id: 'old:T1:1',
+    round: 1,
+    runId: 'old',
+    task: 'T1',
+    severity: 'major',
+    file: 'src/runner/lanes.ts',
+    line: 400,
+    message: 'lanes land out of order',
+    status: 'rejected',
+    adr: '0004',
+    ...extra,
+  });
+  const reopensOf = (id: string): string | undefined =>
+    readLedger(dir).findings.find((f) => f.id === id)?.reopens;
+
+  it('tags a finding within 15 lines of a rejected one in the same file', () => {
+    write('kalfa.findings.json', { version: 1, findings: [rejected({ line: 57 })] });
+    expect(run().code).toBe(0);
+    expect(reopensOf(`${RUN}:T1:1`)).toBe('old:T1:1');
+    // The other finding in the same file is 50 lines away.
+    expect(reopensOf(`${RUN}:T1:3`)).toBeUndefined();
+  });
+
+  it('does not tag one 16 lines away', () => {
+    write('kalfa.findings.json', { version: 1, findings: [rejected({ line: 58 })] });
+    expect(run().code).toBe(0);
+    expect(reopensOf(`${RUN}:T1:1`)).toBeUndefined();
+  });
+
+  it('tags a finding in the same file that cites the rejected entry\'s ADR, at any distance', () => {
+    write('kalfa.findings.json', { version: 1, findings: [rejected({ adr: '0009' })] });
+    expect(run().code).toBe(0);
+    expect(reopensOf(`${RUN}:T1:1`)).toBe('old:T1:1');
+  });
+
+  it('does not tag on an ADR cited from a different file, or on an entry that is not rejected', () => {
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [
+        rejected({ id: 'old:T1:1', file: 'src/runner/other.ts', adr: '0009' }),
+        rejected({ id: 'old:T1:2', line: 42, status: 'fixed', adr: undefined, test: 't' }),
+        rejected({ id: 'old:T1:3', line: 42, status: 'open', adr: undefined }),
+      ],
+    });
+    expect(run().code).toBe(0);
+    expect(reopensOf(`${RUN}:T1:1`)).toBeUndefined();
+  });
+
+  it('matches ADR citations as references only, and takes the first qualifying entry', () => {
+    const ledger: Ledger = {
+      version: 1,
+      findings: [
+        rejected({ id: 'a', adr: '0012' }),
+        rejected({ id: 'b', adr: '12' }),
+        rejected({ id: 'c', line: 10 }),
+      ],
+    };
+    const finding = { file: 'src/runner/lanes.ts', message: 'see line 0012 of the table' };
+    expect(reopenedEntry(ledger, finding)).toBeUndefined();
+    expect(reopenedEntry(ledger, { ...finding, message: 'contradicts ADR-0012' })?.id).toBe('a');
+    expect(reopenedEntry(ledger, { ...finding, message: 'x', suggestion: 'per docs/adr/0012-lanes.md' })?.id).toBe('a');
+    expect(reopenedEntry(ledger, { ...finding, line: 1 })?.id).toBe('c');
+    expect(reopenedEntry(ledger, { message: 'ADR 0012', line: 400 })).toBeUndefined();
+  });
+
+  it('never retags an entry already in the ledger', () => {
+    expect(run().code).toBe(0);
+    const ledger = readLedger(dir);
+    ledger.findings.push(rejected({ line: 40 }));
+    write('kalfa.findings.json', ledger);
+    expect(run().code).toBe(0);
+    expect(reopensOf(`${RUN}:T1:1`)).toBeUndefined();
+  });
+
+  it('puts reopened findings in a final "Challenges to earlier decisions" task, and in no other', () => {
+    write('kalfa.findings.json', { version: 1, findings: [rejected({ adr: '0009' })] });
+    const { out } = run();
+    const { plan } = loadPlan(dir, 'kalfa.plan.json');
+    expect(plan.tasks.map((t) => [t.id, t.title])).toEqual([
+      ['F1.1', 'Review findings in src/cli (1)'],
+      ['F1.2', 'Review findings in src/runner (1)'],
+      ['F1.3', 'Review findings in findings without a file (1)'],
+      ['F1.4', CHALLENGES_TITLE],
+    ]);
+    const challenges = plan.tasks.at(-1)!;
+    for (const task of plan.tasks.slice(0, -1)) expect(task.details).not.toContain(`[${RUN}:T1:1]`);
+    expect(challenges.details).toContain(`[${RUN}:T1:1] major src/runner/lanes.ts:42`);
+    expect(challenges.details).toContain('reopens: old:T1:1, rejected with ADR 0009');
+    expect(challenges.details).toContain('names the record it supersedes');
+    expect(challenges.details).toContain('To keep the decision');
+    expect(challenges.details).not.toContain(`[${RUN}:T1:3]`);
+    // Chained like any other task on the files it shares.
+    expect(challenges.files).toEqual(['src/runner/lanes.ts']);
+    // src/cli's finding names src/runner/lanes.ts; the src/runner task no longer lists it.
+    expect(challenges.deps).toEqual(['F1.1']);
+    expect(out).toContain(`F1.4: ${CHALLENGES_TITLE} (after F1.1)`);
+  });
+
+  it('is idempotent with reopened findings', () => {
+    write('kalfa.findings.json', { version: 1, findings: [rejected({ line: 50 })] });
+    expect(run().code).toBe(0);
+    const files = ['kalfa.findings.json', `docs/review/findings-${RUN}.md`, 'kalfa.plan.json'];
+    const first = files.map(read);
+    expect(run().code).toBe(0);
+    expect(files.map(read)).toEqual(first);
+  });
+
+  it('adds no challenges task when nothing reopens', () => {
+    const plan = buildFollowupPlan(RUN, 1, [rejected({ status: 'open' })]);
+    expect(plan!.tasks.map((t) => t.title)).not.toContain(CHALLENGES_TITLE);
+  });
+});
+
+describe('W5: the trend line', () => {
+  const entry = (id: string, round: number, runId: string, status: LedgerEntry['status']): LedgerEntry => ({
+    id,
+    round,
+    runId,
+    task: 'T1',
+    severity: 'minor',
+    message: id,
+    status,
+    ...(status === 'fixed' ? { test: 't' } : status === 'rejected' ? { adr: '0001' } : {}),
+  });
+
+  it('prints findings and cost per round, earlier rounds counted whatever their status now', () => {
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [
+        entry('p:T1:1', 1, 'p', 'fixed'),
+        entry('p:T1:2', 1, 'p', 'rejected'),
+        entry('p:T1:3', 1, 'p', 'open'),
+      ],
+    });
+    write('kalfa.plan.json', { ...RUN_PLAN, parentRunId: 'p' });
+    // The parent was resumed once: its last run_end carries the cumulative total.
+    const journal = read('.kalfa/journal.jsonl');
+    write(
+      '.kalfa/journal.jsonl',
+      journal +
+        [
+          { at: 'x', runId: 'p', type: 'run_end', costUsd: 20 },
+          { at: 'x', runId: 'p', type: 'run_end', costUsd: 51 },
+          { at: 'x', runId: RUN, type: 'run_end', costUsd: 99 },
+        ]
+          .map((e) => JSON.stringify(e))
+          .join('\n') +
+        '\n',
+    );
+    // The current run's cost comes from state.json, its tasks and replans.
+    const s = state();
+    (s['tasks'] as Record<string, { costUsd: number }>)['T1']!.costUsd = 10;
+    (s['tasks'] as Record<string, { costUsd: number }>)['T2']!.costUsd = 2.25;
+    s['replans'] = [{ revision: 1, at: 'x', trigger: { id: 'T3', title: 'docs' }, outcome: 'revised', costUsd: 0.25 }];
+    write('.kalfa/state.json', s);
+
+    const { code, out } = run();
+    expect(code).toBe(0);
+    expect(out).toContain('trend: round 1: 3 findings $51.00 · round 2: 4 findings $12.50');
+  });
+
+  it('prints $? for a round whose cost nothing records, and counts a run with no findings', () => {
+    for (const task of ['T1', 'T2', 'T3']) {
+      rmSync(join(dir, `.kalfa/runs/${RUN}/artifacts/${task}`), { recursive: true, force: true });
+    }
+    write('kalfa.findings.json', { version: 1, findings: [entry('gone:T1:1', 1, 'gone', 'fixed')] });
+    write('kalfa.plan.json', { ...RUN_PLAN, parentRunId: 'gone' });
+    const { code, out } = run();
+    expect(code).toBe(0);
+    expect(out).toContain('trend: round 1: 1 findings $? · round 2: 0 findings $0.00');
+  });
+
+  it('is printed when the cap refuses too', () => {
+    write('kalfa.findings.json', { version: 1, findings: [entry('p:T1:1', 3, 'p', 'open')] });
+    write('kalfa.plan.json', { ...RUN_PLAN, parentRunId: 'p' });
+    const { code, out } = run();
+    expect(code).toBe(1);
+    expect(out).toContain('trend: round 3: 1 findings $? · round 4: 4 findings $0.00');
+  });
+});
+
+describe('W5: the cap from kalfa.yaml', () => {
+  const config = (policy: string): void =>
+    write('kalfa.yaml', `agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n${policy}`);
+
+  it('is the default without a config file, or without the field', () => {
+    expect(maxFollowupRoundsFor(dir)).toBe(3);
+    config('');
+    expect(maxFollowupRoundsFor(dir)).toBe(3);
+  });
+
+  it('reads policy.max_followup_rounds, and fails on an invalid config', () => {
+    config('  max_followup_rounds: 1\n');
+    expect(maxFollowupRoundsFor(dir)).toBe(1);
+    config('  max_followup_rounds: 0\n');
+    expect(() => maxFollowupRoundsFor(dir)).toThrow(/max_followup_rounds/);
+  });
+
+  it('makes followup refuse a round past the configured cap', () => {
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{ id: 'p:T1:1', round: 1, runId: 'p', task: 'T1', severity: 'minor', message: 'm', status: 'open' }],
+    });
+    write('kalfa.plan.json', { ...RUN_PLAN, parentRunId: 'p' });
+    config('  max_followup_rounds: 1\n');
+    const { code, out } = run({ maxFollowupRounds: maxFollowupRoundsFor(dir) });
+    expect(code).toBe(1);
+    expect(out).toContain('round 2, past policy.max_followup_rounds (1)');
   });
 });
