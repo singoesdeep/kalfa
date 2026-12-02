@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Finish the Kalfa weaknesses left after run 20261201-223849: kalfa followup with a committed findings ledger (W4, with the simplified overwrite rule), follow-up convergence (W5), chain cost budget (W6), and docs. W1, W2, W3 and W7 already landed; do not rework them.
 
 **Run:** `20261202-072218` · branch `kalfa/20261202-072218` · started 2026-12-02T04:22:18.521Z
-**Status:** in progress
+**Finished:** 2026-12-02T21:58:28.523Z
 
 4/4 done · ~$17.1255
 
