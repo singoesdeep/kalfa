@@ -116,8 +116,11 @@ defaults to the most recent one.
      (naming the test) or `rejected` (naming the ADR).
    - The plan records `"parentRunId": "<runId>"`. Add an optional field to the plan
      schema for it.
-5. Refuse to overwrite an existing `kalfa.plan.json` that is not the parent run's plan
-   unless `--force` is given.
+5. If `kalfa.plan.json` exists, refuse and change nothing (no ledger, no findings doc,
+   no plan) unless `--force` is given. There is no other test, heuristic or ownership
+   check: no comparing task ids, goals, `parentRunId` or hashes. With `--force` it is
+   overwritten. (Revised after run `20261201-223849`, where a heuristic "is this the
+   parent run's plan" guard never converged in review.)
 6. Print a summary: findings per severity, the tasks created, and the commands to
    validate, commit and run.
 

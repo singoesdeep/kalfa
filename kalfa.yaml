@@ -84,8 +84,8 @@ policy:
   # Cost ceilings, checked before every attempt and every review. Each claude
   # call also gets --max-budget-usd set to what is left, so one runaway call
   # stops itself; a codex call is killed once its ESTIMATED cost passes it.
-  max_run_cost_usd: 60.0     # the whole run; hitting it stops the run
-  max_task_cost_usd: 9.0     # one task, all attempts; hitting it blocks that task
+  max_run_cost_usd: 35.0     # the whole run; hitting it stops the run
+  max_task_cost_usd: 12.0     # one task, all attempts; hitting it blocks that task
 
   # Shell commands the claude builder is mechanically denied — passed to it as
   # permission deny rules, which hold even under bypassPermissions. These are
