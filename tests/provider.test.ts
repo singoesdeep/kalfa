@@ -186,6 +186,12 @@ describe('AgentInvoker: a claude run with no result object', () => {
     expect(run.costQuality).toBe('unknown');
     expect(run.text).toBe(init);
     expect(run.error).toBe(describeAbort('unparseable'));
+    // Spelled out, not taken from the helper: reverting the R5:2 punctuation
+    // fix in describeAbort must fail this invocation-level test too.
+    expect(run.error).toBe(
+      'the claude CLI ended without a result object, so the work cannot be taken as complete. ' +
+        'Its cost is unknown.',
+    );
   }, 40_000);
 
   it('reports a normal result line as before', async () => {

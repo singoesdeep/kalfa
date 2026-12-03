@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { AGENT_SKILL, EXAMPLE_CONFIG } from '../src/config/templates.js';
 import { ConfigSchema } from '../src/config/schema.js';
@@ -259,6 +263,141 @@ describe('F2.1: the soft reset and the landing retry are described as the runner
     expect(RUNNER_TS).toContain("this.opts.artifacts.write(taskId, attempt, 'diff.patch'");
     expect(RUNNER_TS).toContain("this.opts.artifacts?.write(task.id, attempt, 'landing.conflict.txt', f.conflict)");
   });
+});
+
+/**
+ * Review finding 20261203-134720:F1.1:1. The wording checks above tie the
+ * docs to strings in the code; these drive the documented `isolation.keep:
+ * false` cleanup through the real `kalfa run` entry point, in a subprocess, with
+ * a stand-in `claude` on PATH that writes one file. A clean finished worktree
+ * is removed with `git worktree remove` and the run branch kept; one with
+ * uncommitted work (`commit_per_task: false` leaves the worker's file
+ * uncommitted) is refused by the unforced remove, kept, and reported. The
+ * soft reset and the conflicting-landing retry are exercised through the
+ * runner in tests/runner.test.ts ("a worker that commits its own work") and
+ * tests/parallel.test.ts ("parallel: landing").
+ */
+describe('F2.3: kalfa run with isolation.keep: false, through the CLI', () => {
+  const MAIN_TS = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
+  const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+
+  const gitIn = (cwd: string, ...args: string[]): string =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+  /** A repo with a committed config and plan, and a fake claude in `bin`. */
+  const setup = (base: string, commitPerTask: boolean): { repo: string; bin: string } => {
+    const repo = join(base, 'repo');
+    const bin = join(base, 'bin');
+    mkdirSync(repo);
+    mkdirSync(bin);
+    gitIn(repo, 'init', '-q');
+    gitIn(repo, 'config', 'user.email', 'test@example.com');
+    gitIn(repo, 'config', 'user.name', 'Test');
+    gitIn(repo, 'config', 'commit.gpgsign', 'false');
+    gitIn(repo, 'config', 'core.autocrlf', 'false');
+    writeFileSync(join(repo, 'seed.txt'), 'seed\n', 'utf8');
+    writeFileSync(
+      join(repo, 'kalfa.yaml'),
+      'agents:\n  builder:\n    provider: claude\n' +
+        `policy:\n  review: false\n  commit_per_task: ${commitPerTask}\n` +
+        `isolation:\n  keep: false\n  dir: ${JSON.stringify(join(base, 'worktrees'))}\n`,
+      'utf8',
+    );
+    writeFileSync(
+      join(repo, 'kalfa.plan.json'),
+      JSON.stringify({ version: 1, goal: 'write a file', tasks: [{ id: 'T1', title: 'write built.txt' }] }),
+      'utf8',
+    );
+    gitIn(repo, 'add', '.');
+    gitIn(repo, 'commit', '-q', '-m', 'seed');
+
+    const script = join(bin, 'fake-claude.cjs');
+    const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0 });
+    writeFileSync(
+      script,
+      `process.stdin.resume(); process.stdin.on('end', () => {
+         require('fs').writeFileSync('built.txt', 'built\\n');
+         process.stdout.write(${JSON.stringify(result + '\n')});
+       });`,
+      'utf8',
+    );
+    if (process.platform === 'win32') {
+      writeFileSync(join(bin, 'claude.cmd'), `@"${process.execPath}" "${script}" %*\r\n`, 'utf8');
+    } else {
+      writeFileSync(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, 'utf8');
+      chmodSync(join(bin, 'claude'), 0o755);
+    }
+    return { repo, bin };
+  };
+
+  /** `kalfa run` in `repo`, as an operator would start it. */
+  const kalfaRun = (repo: string, bin: string): Promise<{ code: number | null; out: string }> =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, ['--import', TSX, MAIN_TS, 'run'], {
+        cwd: repo,
+        env: { ...process.env, PATH: bin + delimiter + (process.env.PATH ?? '') },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (c: string) => (out += c));
+      child.stderr.on('data', (c: string) => (out += c));
+      const t = setTimeout(() => child.kill('SIGKILL'), 90_000);
+      child.on('close', (code) => {
+        clearTimeout(t);
+        resolve({ code, out });
+      });
+    });
+
+  it('removes a clean finished run worktree and keeps the run branch with its commit', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'kalfa-keep-false-'));
+    try {
+      const { repo, bin } = setup(base, true);
+      const { code, out } = await kalfaRun(repo, bin);
+
+      expect(code, out).toBe(0);
+      expect(out).toContain('1 done');
+      expect(out).not.toContain('kept the worktree');
+      // Only the user's checkout is left as a worktree.
+      expect(gitIn(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1);
+      const branches = gitIn(repo, 'branch', '--format=%(refname:short)').split('\n');
+      const runBranch = branches.find((b) => b.startsWith('kalfa/'));
+      expect(runBranch, branches.join(', ')).toBeDefined();
+      expect(gitIn(repo, 'log', '--format=%s', runBranch as string)).toMatch(/^T1:/m);
+      expect(gitIn(repo, 'show', `${runBranch as string}:built.txt`)).toBe('built');
+      // The user's checkout was never touched.
+      expect(existsSync(join(repo, 'built.txt'))).toBe(false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('keeps a run worktree that has uncommitted work, says so, and does not force it', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'kalfa-keep-false-dirty-'));
+    try {
+      const { repo, bin } = setup(base, false);
+      const { code, out } = await kalfaRun(repo, bin);
+
+      expect(code, out).toBe(0);
+      expect(out).toContain('1 done');
+      expect(out).toContain('kalfa: kept the worktree at');
+      // Two worktrees: the user's checkout and the kept run worktree, whose
+      // uncommitted file is still there.
+      const listed = gitIn(repo, 'worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((l) => l.startsWith('worktree '))
+        .map((l) => l.slice('worktree '.length));
+      expect(listed).toHaveLength(2);
+      // Found by its content, not its path: a tmpdir behind a symlink or a
+      // short name would not prefix-match the path git reports.
+      const kept = listed.find((p) => existsSync(join(p, 'built.txt')));
+      expect(kept, listed.join(', ')).toBeDefined();
+      expect(readFileSync(join(kept as string, 'built.txt'), 'utf8')).toBe('built\n');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
 
 describe('SPEC R6: README typos', () => {
