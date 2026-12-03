@@ -107,24 +107,28 @@ export function acquireLock(cwd: string, opts: AcquireOptions): () => void {
   const alive = opts.isAlive ?? isProcessAlive;
   ensureStateDir(cwd, stateDir);
 
-  const existing = readLock(cwd, stateDir);
-  if (existing && !opts.force && alive(existing.pid)) {
-    throw new LockError(
-      `another kalfa run is already active in this repository:\n` +
-        `  run ${existing.runId}, pid ${existing.pid}, started ${existing.startedAt}\n` +
-        `Two runs in one working tree corrupt each other's commits and state.\n` +
-        `Wait for it, stop that process, or pass --force if you are certain it is gone.`,
-      existing,
-    );
-  }
-
+  const path = lockPath(cwd, stateDir);
   const info: LockInfo = {
     pid: process.pid,
     runId: opts.runId,
     startedAt: new Date().toISOString(),
     command: opts.command,
   };
-  writeFileSync(lockPath(cwd, stateDir), JSON.stringify(info, null, 2), 'utf8');
+
+  // The create is exclusive (`wx`): reading the lock and then writing it
+  // leaves a window in which two runs started together both see no lock and
+  // both write one. With `wx` exactly one create succeeds; the other sees
+  // EEXIST and has to judge the lock that is actually on disk.
+  if (!tryCreateLock(path, info)) {
+    const existing = readLock(cwd, stateDir);
+    if (existing && !opts.force && alive(existing.pid)) throw heldError(existing);
+
+    // Stale, unreadable, or forced: remove it and try exactly once more. If
+    // that create also hits EEXIST, another process took the lock in the
+    // meantime — it won the race, and we must not replace its lock.
+    removeLockFile(path);
+    if (!tryCreateLock(path, info)) throw heldError(readLock(cwd, stateDir) ?? unreadableLock());
+  }
 
   let released = false;
   return () => {
@@ -139,4 +143,42 @@ export function acquireLock(cwd: string, opts: AcquireOptions): () => void {
       // A stale lock is recoverable; throwing here is not worth it.
     }
   };
+}
+
+/** Create the lock file only if none exists. False on EEXIST; other errors throw. */
+function tryCreateLock(path: string, info: LockInfo): boolean {
+  try {
+    writeFileSync(path, JSON.stringify(info, null, 2), { encoding: 'utf8', flag: 'wx' });
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw err;
+  }
+}
+
+/** Remove a lock being taken over. Already gone is fine — the retry decides. */
+function removeLockFile(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+}
+
+/**
+ * Stands in for a lock that exists but cannot be parsed when we must report
+ * it — the winner of a race may not have finished writing it yet.
+ */
+function unreadableLock(): LockInfo {
+  return { pid: 0, runId: 'unknown', startedAt: 'unknown', command: 'unknown' };
+}
+
+function heldError(existing: LockInfo): LockError {
+  return new LockError(
+    `another kalfa run is already active in this repository:\n` +
+      `  run ${existing.runId}, pid ${existing.pid}, started ${existing.startedAt}\n` +
+      `Two runs in one working tree corrupt each other's commits and state.\n` +
+      `Wait for it, stop that process, or pass --force if you are certain it is gone.`,
+    existing,
+  );
 }
