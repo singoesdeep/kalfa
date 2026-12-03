@@ -29,6 +29,9 @@ beforeEach(() => {
   run('config', 'user.email', 'test@example.com');
   run('config', 'user.name', 'Test');
   run('config', 'core.autocrlf', 'false');
+  // Git's default, set so a user's global `core.quotePath false` cannot hide
+  // the octal-escaped C strings that porcelain output without `-z` carries.
+  run('config', 'core.quotePath', 'true');
   mkdirSync(join(dir, 'docs'), { recursive: true });
   writeFileSync(join(dir, 'docs', 'SPEC.md'), '# spec\n', 'utf8');
   writeFileSync(join(dir, 'src.txt'), 'original\n', 'utf8');
@@ -78,6 +81,17 @@ describe('pendingFiles', () => {
 
     expect(git.pendingFiles(dir)).toEqual(['renamed.txt']);
     expect(git.statusEntries(dir)).toEqual([{ code: 'R ', path: 'renamed.txt', origPath: 'zz.txt' }]);
+  });
+
+  // Review finding 20261203-124337:R2:3: the plain rename above passed with
+  // the old line-slicing parser too; a quoted destination does not.
+  it('reports the new path of a rename whose destination has a space and non-ASCII characters', () => {
+    run('mv', 'zz.txt', `renamed ${ODD}`);
+
+    const files = git.pendingFiles(dir);
+    expect(files).toEqual([`renamed ${ODD}`]);
+    expect(existsSync(join(dir, files[0]!))).toBe(true);
+    expect(git.statusEntries(dir)).toEqual([{ code: 'R ', path: `renamed ${ODD}`, origPath: 'zz.txt' }]);
   });
 });
 

@@ -50,7 +50,8 @@
       "line": 101,
       "message": "Both new regression tests would still pass if the exit-plus-drain fallback were removed. The fixtures expect the whole tree to die, so successful termination closes the pipes and lets the old close-only settlement pass both tests.",
       "suggestion": "Add a real runGate case where the shell exits while a test-owned descendant keeps a pipe open. Verify the gate returns before the descendant exits and clean up the descendant.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/gates.test.ts > runGate when the shell exits but a descendant keeps the pipes > returns through the drain before the descendant exits"
     },
     {
       "id": "20261203-124337:R1:5",
@@ -62,7 +63,8 @@
       "line": 82,
       "message": "The Linux death assertion can fail after a successful kill. `process.kill(pid, 0)` succeeds for a zombie, so a descendant reparented to a slow or non-reaping PID 1 can fail `settleDeath` even though it has stopped and released its pipes.",
       "suggestion": "Treat the Linux zombie state as terminated in the test while still failing if the descendant is running.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/gates.test.ts > runGate tree kill leaving a zombie descendant > counts the killed, unreaped descendant as dead in the death assertion"
     },
     {
       "id": "20261203-124337:R2:1",
@@ -100,7 +102,8 @@
       "line": 79,
       "message": "The rename test's `pendingFiles` assertion also passes with the old implementation, which already returned `renamed.txt` for `zz.txt -> renamed.txt`. The `statusEntries` assertion covers the new API, but the public caller assertion does not exercise the quoted-path bug.",
       "suggestion": "Rename to a destination containing a space and a non-ASCII character, and set `core.quotePath=true` in the fixture so the old `pendingFiles` implementation fails the destination assertion on both platforms.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/git-status.test.ts > pendingFiles > reports the new path of a rename whose destination has a space and non-ASCII characters"
     },
     {
       "id": "20261203-124337:R2:4",
@@ -189,7 +192,8 @@
       "line": 110,
       "message": "The new test “names the lane branch shapes the code creates” invokes three unchanged naming helpers in isolation. It passes with every R6 change reverted and does not check whether either document uses those names.",
       "suggestion": "Remove the standalone helper test or compare the documented naming patterns with the helper results in the safety wording tests.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > SPEC R6: what Kalfa deletes, forces and rewrites is stated precisely > names the lane branch shapes the code creates"
     }
   ]
 }

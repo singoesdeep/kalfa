@@ -109,10 +109,28 @@ describe('README', () => {
 
 describe('SPEC R6: what Kalfa deletes, forces and rewrites is stated precisely', () => {
   // The placeholders the docs use name the real branch shapes the lanes create.
+  // Review finding 20261203-124337:R6:3: the helpers alone say nothing about
+  // the docs, so the patterns are built from them and looked for in README
+  // Safety and the git.ts header.
   it('names the lane branch shapes the code creates', () => {
     expect(laneBranch('kalfa/r', 'T1')).toBe('kalfa/r--T1');
     expect(blockedBranchFor('kalfa/r', 'T1')).toBe('kalfa/r--T1-blocked');
     expect(interruptedBranchFor('kalfa/r', 'T1')).toBe('kalfa/r--T1-interrupted');
+
+    const lane = laneBranch('<run-branch>', '<task>');
+    const blocked = blockedBranchFor('<run-branch>', '<task>');
+    const interrupted = interruptedBranchFor('<run-branch>', '<task>');
+    expect(blocked.startsWith(lane)).toBe(true);
+    expect(interrupted.startsWith(lane)).toBe(true);
+    const interruptedSuffix = interrupted.slice(lane.length);
+
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    const header = GIT_HEADER.replace(/\s*\*\s*/g, ' ');
+    for (const text of [safety, header]) {
+      expect(text).toContain(`\`${lane}\``);
+      expect(text).toContain(`\`${blocked}\``);
+      expect(text).toContain(`\`${interruptedSuffix}\``);
+    }
   });
 
   it('README Safety no longer claims Kalfa never deletes a branch or force-removes a worktree', () => {
