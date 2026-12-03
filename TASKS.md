@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261203-134720` · branch `kalfa/20261203-134720` · started 2026-12-03T10:47:20.515Z
 **Status:** in progress
 
-8/9 done · 1 running · ~$12.6470
+9/9 done · ~$18.2882
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -26,7 +26,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 6 | `[x]` F1.6: Review findings in src/process (1) | done | 1 | `32e87ba1` | $0.7166 |
 | 7 | `[x]` F1.4: Review findings in src/gates (2) | done | 1 | `107de486` | $2.7270 |
 | 8 | `[x]` F1.8: Review findings in src/state (1) | done | 2 | `f1f86e58` | $1.5904 |
-| 9 | `[~]` F1.9: Review findings in tests (4) | running | 0 | — | $0.0000 |
+| 9 | `[x]` F1.9: Review findings in tests (4) | done | 3 | `390be2d7` | $5.6413 |
 
 ## Tests and checks were modified
 
@@ -83,6 +83,14 @@ Read these diffs first.
 - `tests/lock-partial-write.test.ts`
 
 `git show f1f86e58`
+
+### F1.9: Review findings in tests (4)
+
+- `tests/gates.test.ts`
+- `tests/git-status.test.ts`
+- `tests/operator-docs.test.ts`
+
+`git show 390be2d7`
 
 
 ## Next
