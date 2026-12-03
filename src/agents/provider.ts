@@ -595,6 +595,7 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
       is_error?: boolean;
       subtype?: string;
     };
+    if (!isResultObject(parsed)) throw new Error('not a result object');
     const subtype = parsed.subtype ?? 'success';
     const structured =
       parsed.structured_output !== undefined && parsed.structured_output !== null
@@ -614,6 +615,24 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
     // abort, and its cost (the 0 here) is not known.
     return { text: stdout.trim(), costUsd: 0, subtype: 'unparseable', aborted: true };
   }
+}
+
+/**
+ * Whether a parsed value is a result object: the stream's `type: "result"`
+ * line, or the legacy non-stream object, which has no `type` but carries at
+ * least one result field (`result`, `structured_output`, `subtype`,
+ * `is_error`, `total_cost_usd`). Any other stream event — a lone
+ * `system/init`, an assistant message — is valid JSON but not a result, and
+ * must not be read as a $0 success.
+ */
+function isResultObject(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const fields = value as Record<string, unknown>;
+  if (fields['type'] === 'result') return true;
+  return (
+    fields['type'] === undefined &&
+    ['result', 'structured_output', 'subtype', 'is_error', 'total_cost_usd'].some((key) => key in fields)
+  );
 }
 
 /**
@@ -688,8 +707,8 @@ export function describeAbort(subtype: string): string {
   switch (subtype) {
     case 'unparseable':
       return (
-        'the claude CLI ended without a result object, so the work cannot be taken as complete ' +
-        'its cost is unknown.'
+        'the claude CLI ended without a result object, so the work cannot be taken as complete. ' +
+        'Its cost is unknown.'
       );
     case 'error_max_turns':
       return (

@@ -130,7 +130,8 @@
       "line": 683,
       "message": "A transcript containing only a `system/init` event still succeeds with a reported cost of $0 if Claude exits 0. With no `type: 'result'` line, `parseClaudeStream` passes the whole event to `parseClaudeResult`, which accepts the JSON, defaults its subtype to `success`, and drops the raw text. The new two-event test reaches the abort fallback because its two JSON lines cannot be parsed as one JSON value.",
       "suggestion": "Require the fallback input to have the shape of a non-stream result before accepting it. Preserve support for the legacy `{ result: '...' }` format and add a regression test for a single `system/init` event that verifies the raw text, abort status, and unknown cost.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider.test.ts > parseClaudeStream > treats a transcript of only a system/init event as an abort of unknown cost; tests/provider.test.ts > AgentInvoker: a claude run with no result object > is aborted with unknown cost when the transcript is only a system/init event"
     },
     {
       "id": "20261203-124337:R5:2",
@@ -142,7 +143,8 @@
       "line": 691,
       "message": "The new abort message joins two clauses without punctuation or a conjunction, producing `the work cannot be taken as complete its cost is unknown`.",
       "suggestion": "End the first sentence after `complete` and start the next sentence with `Its cost is unknown.`",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider.test.ts > describeAbort > says a run with no result object is incomplete and of unknown cost, in two sentences"
     },
     {
       "id": "20261203-124337:R6:1",
