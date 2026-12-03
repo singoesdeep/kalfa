@@ -195,13 +195,14 @@ export function removeRunWorktree(repo: string, path: string): string | undefine
  * from HEAD — and the user needs telling, because the common case is a
  * just-written docs/SPEC.md or plan the agents will then never see.
  */
-export function uncommittedChanges(repo: string): string[] {
-  return git.statusLines(repo).filter((line) => !isStatePath(line.slice(3).trim()));
+export function uncommittedChanges(repo: string): git.StatusEntry[] {
+  return git.statusEntries(repo).filter((entry) => !isStatePath(entry.path));
 }
 
 /** The lines worth saying about uncommitted changes a worktree run leaves out. */
-export function uncommittedWarning(lines: string[]): string {
-  const files = lines.map((l) => l.slice(3).trim().replace(/^"|"$/g, ''));
+export function uncommittedWarning(entries: git.StatusEntry[]): string {
+  const lines = entries.map(git.formatStatusLine);
+  const files = entries.map((entry) => entry.path);
   const docs = files.filter((f) => /^docs\//.test(f) || /^kalfa\./.test(f));
   return (
     `warning: uncommitted changes in your checkout are NOT part of this run — the\n` +
