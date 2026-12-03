@@ -708,7 +708,10 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       // run state and the operator's redirected logs, and reporting those as
       // "commit or stash first" sends someone to fix a problem they do not
       // have — see the note on preflight in src/cli/main.ts.
-      const lines = git.statusLines(cwd).filter((line) => !isStatePath(line.slice(3).trim()));
+      const lines = git
+        .statusEntries(cwd)
+        .filter((entry) => !isStatePath(entry.path))
+        .map(git.formatStatusLine);
       if (lines.length === 0) {
         return { id: 'git-clean', label: 'clean tree', status: 'ok', detail: 'clean' };
       }

@@ -198,7 +198,7 @@ const realEffects: KillEffects = {
 };
 
 /** `ps -A -o pid=,ppid=` output. Throws when ps cannot run or fails. */
-function listProcesses(): string {
+export function listProcesses(): string {
   const ps = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' });
   if (ps.error) throw ps.error;
   if (ps.status !== 0) {

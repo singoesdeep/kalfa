@@ -379,13 +379,13 @@ function isMissing(err: unknown): boolean {
 /**
  * Put back whatever a command left in the run worktree: tracked files it
  * changed, and files it created that git does not ignore. Used after gates run
- * there, so their output never rides into a bookkeeping commit.
+ * there, so their output never rides into a bookkeeping commit. `before` is
+ * `git.statusLines(dir)` taken before the command ran.
  */
 export function restoreTree(dir: string, before: Set<string>): void {
-  for (const line of git.statusLines(dir)) {
-    if (before.has(line)) continue;
-    const path = line.slice(3).trim().replace(/^"|"$/g, '');
-    const target = path.includes(' -> ') ? path.split(' -> ')[1]! : path;
+  for (const entry of git.statusEntries(dir)) {
+    if (before.has(git.formatStatusLine(entry))) continue;
+    const target = entry.path;
     try {
       if (git.inHead(dir, target)) git.restoreFromHead(dir, target);
       else rmSync(join(dir, target), { recursive: true, force: true });

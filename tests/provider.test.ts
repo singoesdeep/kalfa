@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import {
+  AgentInvoker,
   codexOutcome,
   describeAbort,
   parseClaudeResult,
+  parseClaudeStream,
   quoteForCmd,
   runProcess,
 } from '../src/agents/provider.js';
+import { AgentSchema } from '../src/config/schema.js';
 
 /**
  * The exit code lies.
@@ -61,9 +64,122 @@ describe('parseClaudeResult', () => {
     const result = parseClaudeResult('not json');
     expect(result.text).toBe('not json');
     expect(result.subtype).toBe('unparseable');
-    // Not an abort: the run may well have succeeded and printed plain text.
-    expect(result.aborted).toBe(false);
+    // An abort: without a result object the run did not finish normally (R5).
+    expect(result.aborted).toBe(true);
   });
+});
+
+/**
+ * Kalfa always runs claude with stream-json, whose last line is the result
+ * object. A transcript without one did not finish normally: the text is kept,
+ * but the run is an abort and its cost is unknown, not $0.
+ */
+describe('parseClaudeStream', () => {
+  const init = JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' });
+  const assistant = JSON.stringify({
+    type: 'assistant',
+    message: { content: [{ type: 'text', text: 'working on it' }] },
+  });
+
+  it('keeps the text of a transcript with no result line, as an abort', () => {
+    const stdout = `${init}\n${assistant}\n`;
+    const result = parseClaudeStream(stdout);
+    expect(result.aborted).toBe(true);
+    expect(result.subtype).toBe('unparseable');
+    expect(result.text).toBe(stdout.trim());
+  });
+
+  it('handles a normal result line exactly as before', () => {
+    const resultLine = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'done',
+      total_cost_usd: 0.25,
+      session_id: 's1',
+    });
+    const result = parseClaudeStream(`${init}\n${assistant}\n${resultLine}\n`);
+    expect(result).toEqual({ text: 'done', costUsd: 0.25, sessionId: 's1', subtype: 'success', aborted: false });
+  });
+});
+
+/**
+ * The invoker end to end: a stand-in `claude` on PATH prints a transcript
+ * with no result line and exits 0. That is not a $0 success.
+ */
+describe('AgentInvoker: a claude run with no result object', () => {
+  let dir: string;
+  const originalPath = process.env.PATH;
+
+  const install = (body: string): void => {
+    const script = join(dir, 'fake-claude.cjs');
+    writeFileSync(script, body, 'utf8');
+    if (process.platform === 'win32') {
+      writeFileSync(join(dir, 'claude.cmd'), `@"${process.execPath}" "${script}" %*\r\n`, 'utf8');
+    } else {
+      const bin = join(dir, 'claude');
+      writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, 'utf8');
+      chmodSync(bin, 0o755);
+    }
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'kalfa-fake-claude-'));
+    process.env.PATH = dir + delimiter + (originalPath ?? '');
+  });
+
+  afterEach(() => {
+    process.env.PATH = originalPath;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // A finished child may hold the directory briefly on Windows.
+    }
+  });
+
+  it('is aborted, keeps the text and reports its cost as unknown', async () => {
+    const lines = [
+      JSON.stringify({ type: 'system', subtype: 'init' }),
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'half done' }] } }),
+    ];
+    install(
+      `process.stdin.resume(); process.stdin.on('end', () => {
+         process.stdout.write(${JSON.stringify(lines.join('\n') + '\n')});
+       });`,
+    );
+    const agent = AgentSchema.parse({ provider: 'claude', timeout_ms: 30_000 });
+    const run = await new AgentInvoker(agent).invoke('do the task', { cwd: dir });
+
+    expect(run.ok).toBe(false);
+    expect(run.costKnown).toBe(false);
+    expect(run.costQuality).toBe('unknown');
+    expect(run.text).toContain('half done');
+    expect(run.error).toBe(describeAbort('unparseable'));
+    expect(run.error).toMatch(/without a result object/);
+  }, 40_000);
+
+  it('reports a normal result line as before', async () => {
+    const line = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'done',
+      total_cost_usd: 0.5,
+    });
+    install(
+      `process.stdin.resume(); process.stdin.on('end', () => {
+         process.stdout.write(${JSON.stringify(line + '\n')});
+       });`,
+    );
+    const agent = AgentSchema.parse({ provider: 'claude', timeout_ms: 30_000 });
+    const run = await new AgentInvoker(agent).invoke('do the task', { cwd: dir });
+
+    expect(run.ok).toBe(true);
+    expect(run.text).toBe('done');
+    expect(run.costUsd).toBe(0.5);
+    expect(run.costQuality).toBe('reported');
+    expect(run.costKnown).toBe(true);
+  }, 40_000);
 });
 
 describe('describeAbort', () => {
@@ -239,4 +355,48 @@ describe('codexOutcome', () => {
     expect(out.ok).toBe(false);
     expect(out.error).toContain('codex exited 1');
   });
+});
+
+/**
+ * SPEC R4. A UTF-8 character whose bytes arrive in two chunks used to be
+ * decoded chunk by chunk, so each half became U+FFFD. The child writes the
+ * halves in two writes with a pause between, so they reach us as two chunks.
+ */
+describe('runProcess: a multi-byte character split across chunks', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'kalfa-utf8-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('arrives intact on stdout, stderr and onLine', async () => {
+    const path = join(dir, 'split.cjs');
+    writeFileSync(
+      path,
+      `const euro = Buffer.from('\u20ac', 'utf8');
+       const s = Buffer.from('\u015f', 'utf8');
+       process.stdout.write(Buffer.concat([Buffer.from('a'), euro.subarray(0, 1)]));
+       process.stderr.write(Buffer.concat([Buffer.from('b'), s.subarray(0, 1)]));
+       setTimeout(() => {
+         process.stdout.write(Buffer.concat([euro.subarray(1), Buffer.from('z\\n')]));
+         process.stderr.write(Buffer.concat([s.subarray(1), Buffer.from('y')]));
+       }, 300);`,
+      'utf8',
+    );
+    const lines: string[] = [];
+    const result = await runProcess(process.execPath, [path], '', {
+      cwd: dir,
+      timeoutMs: 30_000,
+      onLine: (line) => lines.push(line),
+    });
+
+    expect(result.stdout).toBe('a€z\n');
+    expect(result.stderr).toBe('bşy');
+    expect(lines).toEqual(['a€z']);
+    expect(result.stdout + result.stderr).not.toContain('�');
+  }, 45_000);
 });

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { GateConfig } from '../config/schema.js';
 import type { GateResult } from '../types.js';
+import { killTree, STDIO_DRAIN_MS } from '../process/kill-tree.js';
 
 /**
  * Gates are the thing that replaces your approval. They must be cheap,
@@ -57,12 +58,17 @@ function runShell(
     let timedOut = false;
     let settled = false;
 
+    let drain: NodeJS.Timeout | undefined;
+
+    // The gate runs under a shell, so the real command is a grandchild that
+    // holds the pipes: killing only the shell leaves it running and `close`
+    // waiting on it. Take the whole tree.
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      killTree(child, { descendants: true });
     }, timeoutMs);
     const onAbort = (): void => {
-      child.kill('SIGKILL');
+      killTree(child, { descendants: true });
     };
     signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -70,12 +76,15 @@ function runShell(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (drain) clearTimeout(drain);
       signal?.removeEventListener('abort', onAbort);
       fn();
     };
 
-    const take = (stream: 'stdout' | 'stderr') => (c: Buffer) => {
-      const text = c.toString('utf8');
+    const take = (stream: 'stdout' | 'stderr') => (text: string) => {
+      // After a drain-settle a survivor may still write; the caller has
+      // already closed its sinks and returned, so late output is dropped.
+      if (settled) return;
       // The merged copy is what the agent reads back on failure; interleaving
       // the two streams in arrival order is how a human would have read them
       // in a terminal, and how a compiler's error lines line up with its
@@ -84,10 +93,21 @@ function runShell(
       onChunk?.(stream, text);
     };
 
+    // One decoder per stream, flushed at end: a multi-byte character split
+    // across two chunks must not become two U+FFFD.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', take('stdout'));
     child.stderr.on('data', take('stderr'));
     child.on('error', (err) => finish(() => reject(err)));
-    child.on('close', (code) => finish(() => resolve({ code, output, timedOut })));
+    const settleWith = (code: number | null): void => finish(() => resolve({ code, output, timedOut }));
+    // As in `runProcess`: `close` is preferred, but a descendant that survived
+    // the kill and still holds a pipe must not keep the gate from returning,
+    // so `exit` starts a bounded drain.
+    child.on('exit', (code) => {
+      drain = setTimeout(() => settleWith(code), STDIO_DRAIN_MS);
+    });
+    child.on('close', (code) => settleWith(code));
   });
 }
 

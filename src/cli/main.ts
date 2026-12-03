@@ -118,17 +118,19 @@ function preflight(
   // Filtered as well as ignored. The gitignore handles every normal case; a
   // `.kalfa/` path that was committed before the ignore file existed stays
   // tracked forever, and that must not be able to strand a run either.
-  const lines = uncommittedChanges(cwd);
-  if (lines.length === 0) return;
+  const changes = uncommittedChanges(cwd);
+  if (changes.length === 0) return;
 
   // A worktree starts from HEAD, so uncommitted work in this checkout is not
   // in the run and cannot be confused with it — the reason the dirty-tree
   // refusal exists does not apply. What does apply is that the user may not
   // realise their latest edits are invisible to the agents, so they are told.
   if (mode === 'worktree') {
-    say(uncommittedWarning(lines));
+    say(uncommittedWarning(changes));
     return;
   }
+
+  const lines = changes.map(git.formatStatusLine);
 
   if (!resuming) {
     refuse(

@@ -7,8 +7,18 @@ import { join } from 'node:path';
  * task never poisons the next one", "you can read what it did in the morning",
  * "nothing is lost" — is really a git guarantee.
  *
- * Nothing here rewrites history or touches a remote. The worst it does is
+ * Nothing here touches a remote, and nothing here deletes, force-moves or
+ * rewrites the run branch, the user's branches or the run's worktree; the run
+ * branch is only ever added to, and the worst done to the user's work is a
  * stash, which is recoverable.
+ *
+ * The exception is Kalfa's own scratch for parallel lanes. A lane scratch
+ * branch (`<run-branch>--<task>`) is rebased and deleted with `branch -D`; a
+ * lane worktree is removed with `worktree remove --force --force`; and the
+ * lane branch that parks a blocked or interrupted lane's work
+ * (`<run-branch>--<task>-blocked` / `-interrupted`) is set with `branch -f`.
+ * That happens only once the lane's work is committed elsewhere, or when a
+ * resume discards a lane on purpose and records it in the journal.
  */
 
 export class GitError extends Error {
@@ -19,6 +29,11 @@ export class GitError extends Error {
 }
 
 function git(args: string[], cwd: string): string {
+  return gitRaw(args, cwd).trim();
+}
+
+/** `git` without the trim, for output whose leading whitespace means something. */
+function gitRaw(args: string[], cwd: string): string {
   try {
     return execFileSync('git', args, {
       cwd,
@@ -34,7 +49,7 @@ function git(args: string[], cwd: string): string {
       // "fatal:" line in the middle of a successful run reads as a crash.
       // Failures still surface — the catch below reads stderr off the error.
       stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim();
+    });
   } catch (err) {
     const e = err as { stderr?: string; message: string };
     throw new GitError(`git ${args.join(' ')} failed: ${(e.stderr ?? e.message).trim()}`);
@@ -57,15 +72,57 @@ export function headSha(cwd: string): string {
   return git(['rev-parse', 'HEAD'], cwd);
 }
 
-/** Porcelain status lines. Empty means a clean tree, untracked files included. */
+/**
+ * One entry of `git status --porcelain`: the two-character status column
+ * (`" M"`, `"??"`, `"R "`, ...), the path as it is on disk relative to the
+ * top of the tree, and for a rename or copy the path it came from.
+ */
+export interface StatusEntry {
+  code: string;
+  path: string;
+  origPath?: string;
+}
+
+/**
+ * The working tree's status, parsed. Empty means a clean tree, untracked
+ * files included.
+ *
+ * Read with `-z` and never trimmed: the first column is significant even when
+ * it is a space, and `-z` prints paths verbatim — no C-string quoting of
+ * spaces or non-ASCII bytes — so a path here is the file's real name.
+ */
+export function statusEntries(cwd: string): StatusEntry[] {
+  const fields = gitRaw(['status', '--porcelain', '-z', '--untracked-files=all'], cwd).split('\0');
+  const entries: StatusEntry[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]!;
+    if (field.length < 4) continue;
+    const entry: StatusEntry = { code: field.slice(0, 2), path: field.slice(3) };
+    // A rename or copy is followed by its original path as a field of its own.
+    if (/[RC]/.test(entry.code)) {
+      const orig = fields[++i];
+      if (orig) entry.origPath = orig;
+    }
+    entries.push(entry);
+  }
+  return entries;
+}
+
+/** An entry as one human-readable line: `XY path`, or `XY orig -> path`. */
+export function formatStatusLine(entry: StatusEntry): string {
+  return `${entry.code} ${entry.origPath !== undefined ? `${entry.origPath} -> ` : ''}${entry.path}`;
+}
+
+/**
+ * Porcelain status lines, for comparing before and after and for printing.
+ * The two-character status column is always intact. Empty means a clean tree.
+ */
 export function statusLines(cwd: string): string[] {
-  return git(['status', '--porcelain', '--untracked-files=all'], cwd)
-    .split('\n')
-    .filter((line) => line.trim().length > 0);
+  return statusEntries(cwd).map(formatStatusLine);
 }
 
 export function isClean(cwd: string): boolean {
-  return statusLines(cwd).length === 0;
+  return statusEntries(cwd).length === 0;
 }
 
 export function hasCommits(cwd: string): boolean {
@@ -184,12 +241,8 @@ export function filesChangedSince(cwd: string, sinceSha: string): string[] {
  * detection has to run against — the committed diff is too late.
  */
 export function pendingFiles(cwd: string): string[] {
-  return statusLines(cwd)
-    .map((line) => line.slice(3).trim())
-    // Renames appear as "old -> new"; the new path is what was written.
-    .map((path) => (path.includes(' -> ') ? path.split(' -> ')[1]! : path))
-    .map((path) => path.replace(/^"|"$/g, ''))
-    .filter((path) => path.length > 0);
+  // For a rename, the new path is what was written.
+  return statusEntries(cwd).map((entry) => entry.path);
 }
 
 /**

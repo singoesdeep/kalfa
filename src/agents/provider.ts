@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_PRICING, type AgentConfig, type PriceConfig } from '../config/schema.js';
 import type { AgentRun, CostQuality, ToolEvent } from '../types.js';
+import { killTree, STDIO_DRAIN_MS } from '../process/kill-tree.js';
 
 /**
  * Both agents are driven as subprocesses rather than through an SDK.
@@ -105,51 +106,6 @@ export function quoteForCmd(arg: string): string {
     out += ch;
   }
   return out;
-}
-
-/**
- * How long to wait for stdio to drain after the child has exited.
- *
- * `close` is the correct event to resolve on — it means the process is gone
- * AND its pipes are done — but it can never arrive (see `killTree`), and an
- * unattended runner that waits forever for it is worse than one that resolves
- * a few bytes short. Long enough for an ordinary flush, short enough that a
- * stuck pipe costs seconds instead of the night.
- */
-const STDIO_DRAIN_MS = 2000;
-
-/**
- * Kill a child and everything it started.
- *
- * On Windows `spawn` runs through `cmd.exe` — the vendor CLIs are `.cmd` shims
- * that cannot be executed directly — so the agent is a *grandchild*, and
- * `child.kill()` kills only the shell. That is not a tidiness problem, it is
- * the bug that hung a live run: the orphaned agent kept the inherited stdout
- * and stderr pipes open, `close` never fired, and the promise below never
- * settled. The 30-minute timeout fired on schedule and could not save it,
- * because its own escape route ran through the same pipe.
- *
- * `taskkill /T` walks the tree. On POSIX there is no shell wrapper — `spawn`
- * runs the binary directly — so the child is the agent and a plain kill
- * reaches it. (Anything the agent itself spawned survives on POSIX; that is a
- * smaller problem than changing process-group semantics for Ctrl-C.)
- */
-function killTree(child: ReturnType<typeof spawn>): void {
-  if (child.pid === undefined) return;
-  if (process.platform === 'win32') {
-    try {
-      // Fire and forget: this runs on a timeout path where there is nobody to
-      // report to, and a failure here must not replace the real outcome.
-      spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on(
-        'error',
-        () => {},
-      );
-    } catch {
-      child.kill('SIGKILL');
-    }
-    return;
-  }
-  child.kill('SIGKILL');
 }
 
 /**
@@ -313,9 +269,13 @@ export function runProcess(
       fn();
     };
 
+    // One decoder per stream, flushed at end: a multi-byte character split
+    // across two chunks must not become two U+FFFD.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+
     let pending = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
+    child.stdout.on('data', (text: string) => {
       stdout += text;
       lastOutputAt = new Date().toISOString();
       opts.onOutput?.('stdout', text);
@@ -325,8 +285,7 @@ export function runProcess(
       pending = lines.pop() ?? '';
       for (const line of lines) if (line.trim()) opts.onLine(line);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
+    child.stderr.on('data', (text: string) => {
       stderr += text;
       lastOutputAt = new Date().toISOString();
       opts.onOutput?.('stderr', text);
@@ -650,8 +609,10 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
       ...(subtype === 'error_max_budget_usd' ? { budgetExceeded: true } : {}),
     };
   } catch {
-    // Fall back to raw text rather than losing the worker's output entirely.
-    return { text: stdout.trim(), costUsd: 0, subtype: 'unparseable', aborted: false };
+    // Keep the raw text rather than losing the worker's output entirely — but
+    // without a result object the run did not finish normally, so it is an
+    // abort, and its cost (the 0 here) is not known.
+    return { text: stdout.trim(), costUsd: 0, subtype: 'unparseable', aborted: true };
   }
 }
 
@@ -725,6 +686,11 @@ export function parseClaudeStream(stdout: string): ClaudeResult {
 /** Turn an abort subtype into something the retry prompt can act on. */
 export function describeAbort(subtype: string): string {
   switch (subtype) {
+    case 'unparseable':
+      return (
+        'the claude CLI ended without a result object, so the work cannot be taken as complete ' +
+        'its cost is unknown.'
+      );
     case 'error_max_turns':
       return (
         'the worker ran out of turns before finishing — its work is incomplete. ' +
@@ -815,10 +781,12 @@ export class AgentInvoker {
       const parsed = parseClaudeStream(res.stdout);
       const durationMs = Date.now() - started;
       const ok = res.code === 0 && !res.timedOut && !parsed.aborted;
+      // No result object: the CLI never reported a cost, so 0 is not a cost.
+      const costKnown = parsed.subtype !== 'unparseable';
 
       const error = res.timedOut
         ? `timed out after ${this.agent.timeout_ms}ms`
-        : parsed.aborted
+        : parsed.aborted && (costKnown || res.code === 0)
           ? describeAbort(parsed.subtype)
           : `claude exited ${res.code}: ${res.stderr.trim().slice(-2000)}`;
 
@@ -826,8 +794,8 @@ export class AgentInvoker {
         text: parsed.text,
         ok,
         costUsd: parsed.costUsd,
-        costQuality: 'reported',
-        costKnown: true,
+        costQuality: costKnown ? 'reported' : 'unknown',
+        costKnown,
         durationMs,
         toolEventsSupported: true,
         commandLine: res.commandLine,

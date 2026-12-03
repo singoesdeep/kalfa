@@ -1,0 +1,139 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as git from '../src/git/git.js';
+import { restoreTree } from '../src/runner/lanes.js';
+import { uncommittedChanges, uncommittedWarning } from '../src/runner/workspace.js';
+
+/**
+ * SPEC R2: `git status --porcelain` parsed once, correctly.
+ *
+ * The first status line of an unstaged change starts with a space. Trimming
+ * the whole output stripped it, so slicing three characters off that line
+ * lost the first letter of the path. And without `-z`, git quotes paths with
+ * spaces or non-ASCII bytes as octal-escaped C strings.
+ */
+
+let dir: string;
+
+const run = (...args: string[]): string =>
+  execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+const ODD = 'türkçe dosya.txt';
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'kalfa-gitstatus-'));
+  run('init', '-q');
+  run('config', 'user.email', 'test@example.com');
+  run('config', 'user.name', 'Test');
+  run('config', 'core.autocrlf', 'false');
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  writeFileSync(join(dir, 'docs', 'SPEC.md'), '# spec\n', 'utf8');
+  writeFileSync(join(dir, 'src.txt'), 'original\n', 'utf8');
+  writeFileSync(join(dir, 'zz.txt'), 'original\n', 'utf8');
+  writeFileSync(join(dir, ODD), 'original\n', 'utf8');
+  run('add', '.');
+  run('commit', '-q', '-m', 'initial');
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('statusEntries', () => {
+  it('keeps the leading status column of the first line', () => {
+    writeFileSync(join(dir, 'src.txt'), 'changed\n', 'utf8');
+
+    expect(git.statusEntries(dir)).toEqual([{ code: ' M', path: 'src.txt' }]);
+    expect(git.statusLines(dir)).toEqual([' M src.txt']);
+    expect(git.isClean(dir)).toBe(false);
+  });
+
+  it('is empty for a clean tree', () => {
+    expect(git.statusEntries(dir)).toEqual([]);
+    expect(git.isClean(dir)).toBe(true);
+  });
+});
+
+describe('pendingFiles', () => {
+  it('reports the full path of an unstaged modification that sorts first', () => {
+    writeFileSync(join(dir, 'src.txt'), 'changed\n', 'utf8');
+    writeFileSync(join(dir, 'zz.txt'), 'changed\n', 'utf8');
+
+    expect(git.pendingFiles(dir)).toEqual(['src.txt', 'zz.txt']);
+  });
+
+  it('returns a path with a space and non-ASCII characters as it is on disk', () => {
+    writeFileSync(join(dir, ODD), 'changed\n', 'utf8');
+
+    const files = git.pendingFiles(dir);
+    expect(files).toEqual([ODD]);
+    expect(existsSync(join(dir, files[0]!))).toBe(true);
+  });
+
+  it('reports the new path of a rename', () => {
+    run('mv', 'zz.txt', 'renamed.txt');
+
+    expect(git.pendingFiles(dir)).toEqual(['renamed.txt']);
+    expect(git.statusEntries(dir)).toEqual([{ code: 'R ', path: 'renamed.txt', origPath: 'zz.txt' }]);
+  });
+});
+
+describe('restoreTree', () => {
+  it('restores an unstaged modification that sorts first', () => {
+    const before = new Set(git.statusLines(dir));
+    writeFileSync(join(dir, 'src.txt'), 'changed by a gate\n', 'utf8');
+
+    restoreTree(dir, before);
+
+    expect(readFileSync(join(dir, 'src.txt'), 'utf8')).toBe('original\n');
+    expect(git.isClean(dir)).toBe(true);
+  });
+
+  it('restores a file whose name has a space and non-ASCII characters', () => {
+    const before = new Set(git.statusLines(dir));
+    writeFileSync(join(dir, ODD), 'changed by a gate\n', 'utf8');
+    writeFileSync(join(dir, `new ${ODD}`), 'created by a gate\n', 'utf8');
+
+    restoreTree(dir, before);
+
+    expect(readFileSync(join(dir, ODD), 'utf8')).toBe('original\n');
+    expect(existsSync(join(dir, `new ${ODD}`))).toBe(false);
+    expect(git.isClean(dir)).toBe(true);
+  });
+
+  it('leaves alone what was already there before', () => {
+    writeFileSync(join(dir, 'src.txt'), 'the user\'s own edit\n', 'utf8');
+    const before = new Set(git.statusLines(dir));
+    writeFileSync(join(dir, 'zz.txt'), 'changed by a gate\n', 'utf8');
+
+    restoreTree(dir, before);
+
+    expect(readFileSync(join(dir, 'src.txt'), 'utf8')).toBe('the user\'s own edit\n');
+    expect(readFileSync(join(dir, 'zz.txt'), 'utf8')).toBe('original\n');
+  });
+});
+
+describe('uncommittedWarning', () => {
+  it('names docs/SPEC.md when it is modified and unstaged', () => {
+    writeFileSync(join(dir, 'docs', 'SPEC.md'), '# spec, edited\n', 'utf8');
+
+    const warning = uncommittedWarning(uncommittedChanges(dir));
+
+    expect(warning).toContain('The agents will not see docs/SPEC.md.');
+    expect(warning).toContain('   M docs/SPEC.md\n');
+  });
+
+  it('leaves out a tracked .kalfa file modified and unstaged, even when it sorts first', () => {
+    mkdirSync(join(dir, '.kalfa'), { recursive: true });
+    writeFileSync(join(dir, '.kalfa', 'old.json'), '{}\n', 'utf8');
+    run('add', '-f', '.kalfa/old.json');
+    run('commit', '-q', '-m', 'state committed before the ignore file existed');
+    writeFileSync(join(dir, '.kalfa', 'old.json'), '{"changed":true}\n', 'utf8');
+    writeFileSync(join(dir, 'zz.txt'), 'changed\n', 'utf8');
+
+    expect(uncommittedChanges(dir)).toEqual([{ code: ' M', path: 'zz.txt' }]);
+  });
+});
