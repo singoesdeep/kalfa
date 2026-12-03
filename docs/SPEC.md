@@ -1,196 +1,183 @@
-# Kalfa: fixes for weaknesses observed in the tohum runs
+# Kalfa: fixes from the December 2026 code review
 
-Kalfa was used to build tohum, a Rust QUIC v1 implementation, over three runs:
-`20261201-095253`, `20261201-121027`, and the interrupted `20261201-152808`. Those runs
-exposed six weaknesses. This document specifies the fix for each. Every task in
-`kalfa.plan.json` points back to a section here.
+A read-through of Kalfa's own source found two reproduced bugs and a handful of smaller
+defects. This document specifies the fix for each. Every task in `kalfa.plan.json` points
+back to a section here. (The previous contents of this file, the W1–W7 spec for the tohum
+weaknesses, are in git history; comments in the code that say "SPEC W4" refer to that.)
 
 ## Ground rules for every task
 
-- **Compatibility.** Run state from before this change must still load and resume. That
-  includes the fixture `tests/fixtures/state/interrupted-run.state.json`, which is the real
-  state of the interrupted tohum run with its paths sanitized. Any new field in run state,
-  plan or config is optional and defaults to the old behaviour. Do not bump
-  `schemaVersion` unless a migration is written and tested against that fixture.
-- **No real side effects in tests.** Tests use temp directories, and injected `isAlive`,
-  `kill` and clock functions. No test may signal, kill or inspect a real process other than
-  one it spawned itself. No test may read or write a real `.kalfa/` outside a temp dir.
+- **Compatibility.** Run state, plans and configs from before this change must still load
+  and resume, including the fixture `tests/fixtures/state/interrupted-run.state.json`.
+  Do not bump `schemaVersion`. No new config keys.
+- **No real side effects in tests.** Tests use temp directories. A test may spawn, signal
+  and kill only processes it started itself. No test may read or write a real `.kalfa/`
+  outside a temp dir.
+- **Regression tests are real.** Every fix comes with a test that fails before the fix and
+  passes after it, and that exercises the real code path (the exported function the runner
+  calls), not a copy of the logic.
+- **Both platforms.** CI runs on Ubuntu and Windows. Every test added here must pass on
+  both; guard with `process.platform` only where behaviour truly differs.
 - **Paths.** Relative imports in `src/` end in `.js`. No new runtime dependencies.
 - **Existing tests.** Never weaken or delete an existing assertion. When a behaviour
   change makes an existing test wrong, update its expectation in the same task and say
   why in the task report.
+- **Scope.** Do exactly what the section says. If you see a risk outside it, note it in
+  your report instead of building for it.
 
-## W1. The builder contract does not require real regression tests
+## R1. A gate's `timeout_ms` is not enforced
 
-In tohum, the reviewer three times flagged a "regression test" that called a helper in
-isolation and would still pass if the real code path regressed (G1, G17, G20).
+`runShell` in `src/gates/gates.ts` spawns the gate with `shell: true`, and on timeout (or
+abort) calls `child.kill('SIGKILL')` and then waits for `close`. That kills only the shell.
+The real command is a grandchild that keeps the inherited stdout/stderr pipes open, so
+`close` does not fire until the grandchild exits by itself. Reproduced on Windows: the gate
+`node -e "setTimeout(()=>{},15000)"` with `timeout_ms: 1000` returned after 15 seconds. A
+gate that never exits (a test runner in watch mode) hangs the run for good. Ctrl-C has the
+same problem. `isolation.setup` commands and the gates re-run at landing go through the
+same `runGate`, so they are affected too.
 
-**Fix.** Add a rule to `AUTONOMY_CONTRACT` in `src/prompts/contract.ts`. When a task fixes
-a bug, add a test that fails before the fix and passes after it. The test must exercise
-the real code path the bug lives on, not a helper or a copy of the logic. Add a matching
-check to the review prompt: "a regression test that would still pass if the fix were
-reverted" is a finding. Keep the contract's existing numbering style, and keep its
-"never ask a question" wording intact.
-
-## W2. `kalfa status` reports a dead run as "in progress", and there is no `kalfa stop`
-
-The interrupted tohum run was stopped by killing more than 30 processes by hand. After
-that, `kalfa status` still printed `in progress`, and the lock in `.kalfa/run.lock` still
-named the dead pid 45632.
-
-**Fix, part 1: liveness in `status`.**
-- When the state has no `finishedAt`, read the lock and check its pid with
-  `isProcessAlive` from `src/state/lock.ts`. The check must be injectable.
-- If no live process holds the lock, `status` prints `interrupted` instead of
-  `in progress`. It also lists the tasks still marked `running` as interrupted, and
-  prints the resume command.
-- `status --json` gains `"live": boolean`.
-- `status --watch` keeps its current exit codes. Where it can already detect that the run
-  died, it should also use the pid check.
-
-**Fix, part 2: `kalfa stop`.**
-- `kalfa stop` reads the lock. If the pid is alive, it ends that process and all of its
-  descendants.
-  - On Windows: `taskkill /PID <pid> /T /F`.
-  - Elsewhere: SIGTERM to the process group, or each descendant, then SIGKILL after a
-    grace period.
-- It appends a `run_stopped` journal event, and removes the lock only when the pid is
-  confirmed dead.
-- It does not set `finishedAt`: a stopped run stays resumable with
-  `kalfa run --run-id <id>`.
-- Its output says which run was stopped, how many tasks were interrupted, and the resume
-  command.
-- If there is no lock, or the pid is already dead, it says so and exits 0 without
-  killing anything.
-- The process-killing part sits behind an injectable interface, and tests never kill real
-  processes.
-
-## W3. ADR renumbering at landing breaks references
-
-When parallel lanes land, `renumberAdrs` in `src/runner/lanes.ts` renumbers a lane's new
-ADRs. Today it rewrites only the ADR files themselves. As a result:
-
-- source comments such as `(ADR 0011)`, tests and docs that the same lane changed keep
-  the old number;
-- the reviewer's findings, written before landing, cite the old number. In tohum a
-  finding cited "ADR 0019" for a record that landed as 0021.
+`src/agents/provider.ts` already solved this for agents: `killTree` (`taskkill /T /F` on
+Windows) and a bounded drain started on `exit` (`STDIO_DRAIN_MS`), so the promise settles
+even when `close` never comes.
 
 **Fix.**
-1. At renumbering, also rewrite padded four-digit ADR references in every text file the
-   lane added or modified relative to its base. Only rewrite occurrences that look like
-   ADR references: `ADR 0007`, `ADR-0007`, `adr/0007-`, or a markdown link to
-   `0007-<slug>.md`. Do not rewrite bare four-digit numbers in code.
-2. Record the mapping in a journal event (`adrs_renumbered`, with task id and
-   `{from, to}` pairs) and in that attempt's `decision.json` when artifacts are on.
-3. Export a helper that applies such a mapping to a piece of text, so W4 can rewrite ADR
-   references inside stored findings.
 
-## W4. Non-blocking findings vanish: no follow-up command
+1. On timeout and on abort, kill the gate's whole process tree, not just the shell. On
+   Windows use `taskkill /PID <pid> /T /F` as `provider.ts` does. Elsewhere kill the
+   shell's descendants as well as the shell; `src/runner/stop.ts` already has the
+   `ps`-based descendant listing — reuse it rather than writing a second one. Share one
+   tree-kill helper between `provider.ts` and `gates.ts` (move it to a small module both
+   import); do not change what `provider.ts` does on POSIX today beyond that move.
+2. Settle on `exit` plus a bounded drain as well as on `close`, exactly as `runProcess`
+   does, so a surviving descendant that holds a pipe cannot keep the gate from returning.
+3. A timed-out gate still reports `ok: false`, the `Gate "<name>" timed out after <n>ms.`
+   line, and whatever output arrived.
 
-With `blocking_severity: blocker`, major findings land silently and nothing carries them
-forward. Twice, the operator hand-wrote a script that collected the last attempt's
-`review.findings.json` per task into a findings document and a grouped plan.
+**Tests.** A gate running `node -e "setTimeout(()=>{},30000)"` with `timeout_ms` of about
+500 returns `ok: false` within a few seconds, on both platforms. The same for an abort
+signal fired shortly after start. Clean up any process the test leaves behind.
 
-**Fix: `kalfa followup [--run-id <id>] [--force]`.**
+## R2. The first line of `git status` is mis-parsed
 
-This command codifies that script. It calls no agents and spends nothing. The run
-defaults to the most recent one.
+`git()` in `src/git/git.ts` trims the whole output. `git status --porcelain` lines are
+`XY <path>` with a significant leading space when X is blank, so when the first line is
+` M src.txt` the trim turns it into `M src.txt`, and every caller that does
+`line.slice(3)` reads `rc.txt`. Reproduced:
 
-1. For each task in the run, take the findings of its last reviewed attempt. Apply that
-   task's ADR renumber map (W3) to the finding text.
-2. Merge the findings into a committed ledger at `kalfa.findings.json` in the repo root.
-   It is committed so that worktrees see it. Each finding gets a stable id
-   (`<runId>:<task>:<n>`), `round`, `runId`, `task`, `severity`, `file`, `line`,
-   `message`, and `status: "open"`. Re-running `followup` for the same run is idempotent.
-3. Write `docs/review/findings-<runId>.md`, the human-readable list of the open findings
-   from that run.
-4. Write a new `kalfa.plan.json`.
-   - Group findings into tasks by top-level source area: the first two path segments, so
-     `crates/tohum-proto` or `src/runner`.
-   - Chain tasks that share a file through `deps`, and fill each task's `files`
-     accurately.
-   - Each task's details carry the standard wording: verify each claim, fix with a
-     regression test on the real code path or reject it with an ADR citing code, never
-     weaken assertions.
-   - Each task also says to set every handled finding's ledger status to `fixed`
-     (naming the test) or `rejected` (naming the ADR).
-   - The plan records `"parentRunId": "<runId>"`. Add an optional field to the plan
-     schema for it.
-5. If `kalfa.plan.json` exists, refuse and change nothing (no ledger, no findings doc,
-   no plan) unless `--force` is given. There is no other test, heuristic or ownership
-   check: no comparing task ids, goals, `parentRunId` or hashes. With `--force` it is
-   overwritten. (Revised after run `20261201-223849`, where a heuristic "is this the
-   parent run's plan" guard never converged in review.)
-6. Print a summary: findings per severity, the tasks created, and the commands to
-   validate, commit and run.
+- `pendingFiles()` returns `["rc.txt"]` for an unstaged change to `src.txt`.
+- `restoreTree()` in `src/runner/lanes.ts` then fails to restore that file after landing
+  gates modified it, so the change rides into the next `kalfa: landed <task>` commit.
+- `uncommittedWarning(uncommittedChanges(repo))` in `src/runner/workspace.ts` omits the
+  "The agents will not see docs/SPEC.md" lines when `docs/SPEC.md` is modified but not
+  staged and sorts first; staged, it prints them.
+- `src/doctor/doctor.ts` (the `clean tree` check) parses the same lines the same way.
 
-## W5. Follow-up rounds do not converge
+Separately, git quotes a path that contains spaces or non-ASCII bytes as a C string with
+octal escapes (`"t\303\274rk\303\247e.txt"`). The callers strip the quotes and never undo
+the escapes, so such a path does not match the file on disk.
 
-tohum went from 45 findings to 22, and the 22 were mostly gaps in the previous round's
-fixes, at about $50 a round. Nothing told the operator when to stop.
+**Fix.** Parse status once, correctly, in `src/git/git.ts`: read
+`git status --porcelain -z --untracked-files=all` (NUL-separated, paths never quoted,
+a rename's original path as the following field) without trimming away the leading
+status column, and expose entries of the form `{ code: string; path: string; origPath?: string }`.
+Rebuild `statusLines`, `pendingFiles`, `isClean` and every caller listed above on top of
+it, so no caller slices a raw line any more. `statusLines` may keep returning strings for
+the callers that only compare before/after or print them, but those strings must keep the
+two-character status column intact. Do not change what any other `git()` call returns.
 
-**Fix.**
-- **Round cap.** `kalfa followup` computes the round as the parent's round plus 1, from
-  the ledger. It refuses past `policy.max_followup_rounds`, a new optional config field
-  with default 3. When it refuses, it prints the remaining open findings as residual risk
-  instead.
-- **Reopened findings.** A new finding whose file matches a ledger entry marked
-  `rejected`, with its line within 15 of it or with the finding text citing that entry's
-  ADR number, is tagged `reopens: <id>`. Reopened findings go into a separate final task,
-  "Challenges to earlier decisions", which must re-examine each one and either reverse the
-  decision with a superseding ADR or keep it.
-- **Trend line.** The summary prints the trend across rounds: open findings per round and
-  cost per round. Example: `round 1: 45 findings $51 · round 2: 22 findings $47`.
+**Tests.** In a temp repository: an unstaged modification to a tracked file that sorts
+first is reported with its full path by `pendingFiles`; `restoreTree` restores it;
+`uncommittedWarning(uncommittedChanges(repo))` names `docs/SPEC.md` when that file is
+modified and unstaged; a file whose name contains a space and a non-ASCII character
+round-trips through `pendingFiles` and is restored by `restoreTree`; a rename reports the
+new path.
 
-## W6. Budgets stop at one run
+## R3. The run lock is not taken atomically
 
-`max_run_cost_usd` caps a single run. A chain of follow-up runs has no cap: tohum spent
-about $100 over three runs.
+`acquireLock` in `src/state/lock.ts` reads the lock, then writes it with a plain
+`writeFileSync`. Two `kalfa run` processes started together can both see no lock and both
+write one; the second silently replaces the first and both run.
 
-**Fix.** Add optional `policy.max_chain_cost_usd`.
+**Fix.** Create the lock with an exclusive create (`flag: 'wx'`). On `EEXIST`: if the
+existing lock's pid is alive and `force` is not set, throw the same `LockError` as today;
+if it is stale, unreadable, or `force` is set, remove it and retry the exclusive create
+once — and if that second create also hits `EEXIST`, another process won the race, so
+throw `LockError` naming the lock now on disk. Release behaviour, the lock's JSON shape
+and every message stay as they are.
 
-- A run's chain is the run itself plus its ancestors, found by following `parentRunId`.
-  `parentRunId` is copied from the plan into the run state when the run starts.
-- Before each attempt and each review, where `max_run_cost_usd` is already checked, the
-  runner also checks this run's spend plus the recorded spend of every ancestor whose
-  state is still readable. A missing ancestor counts as 0 and gives one warning.
-- Hitting the cap stops the run exactly as the run cap does. The message names it as the
-  chain cap.
-- `kalfa status` shows the chain total when the run has a parent.
+**Tests.** A second `acquireLock` while the first holder is "alive" (injected `isAlive`)
+still throws `LockError`; a stale lock is still taken over; a corrupt lock file is still
+taken over; `force` still takes a live lock; the lock file is created with exclusive
+semantics (a lock that appears between the stale check and the create is not overwritten —
+inject or simulate that window rather than racing real processes).
 
-## W7. `--new` prints a misleading note
+## R4. Multi-byte characters are corrupted at chunk boundaries
 
-When the plan has changed, `kalfa run --new` still says the previous run "already
-completed N task(s). This is a fresh run and will redo them."
+`runProcess` in `src/agents/provider.ts`, `runShell` in `src/gates/gates.ts` and the
+stderr reader in `src/cli/notify.ts` decode each `data` chunk with
+`chunk.toString('utf8')`. A UTF-8 character split across two chunks becomes two U+FFFD
+replacement characters, in the artifacts, in gate feedback, and inside the JSON lines the
+claude and codex parsers read.
 
-**Fix.**
-- Compare the previous run's task ids with the current plan.
-- Say "will redo them" only for task ids that appear in both. Otherwise say it is a new
-  plan with no overlapping tasks, and name the previous run.
-- When the current plan's `parentRunId` equals the previous run, say this is a follow-up
-  of that run.
+**Fix.** Decode each stream with one `StringDecoder('utf8')` per stream (or
+`stream.setEncoding('utf8')`), and flush the decoder when the stream ends so trailing
+bytes are not lost. Nothing else about chunking, `onOutput`, `onLine` or the sinks changes.
 
-## Docs
+**Tests.** A child process the test spawns writes the bytes of a multi-byte character
+(for example `ş` or `€`) in two separate writes with a delay between them; `runProcess`
+and `runGate` both return the character intact, with no U+FFFD.
 
-`README.md` and the operator skill text in `src/config/templates.ts` must describe:
+## R5. A claude run with no result object is scored as a success that cost $0
 
-- `kalfa stop`,
-- `status` liveness,
-- `kalfa followup` and the ledger,
-- `max_followup_rounds`,
-- `max_chain_cost_usd`.
+`parseClaudeResult` in `src/agents/provider.ts` falls back, when stdout holds no parseable
+result object, to `{ text: stdout.trim(), costUsd: 0, subtype: 'unparseable', aborted: false }`.
+`invokeClaude` then reports `ok: true` (if the exit code was 0), `costQuality: 'reported'`
+and `costKnown: true`. Kalfa always runs claude with `--output-format stream-json`, whose
+last line is the result object; a transcript without one did not finish normally, and its
+cost is not zero, it is unknown.
 
-Keep them accurate to the code.
+**Fix.** Keep the raw text (the worker's output must not be lost), but a result with
+subtype `unparseable` is `aborted: true`, `describeAbort('unparseable')` says plainly that
+the CLI ended without a result object so the work cannot be taken as complete, and
+`invokeClaude` reports that run's cost as unknown (`costQuality: 'unknown'`,
+`costKnown: false`) so totals show as a floor (`$x+`). A normal result line is handled
+exactly as before.
+
+**Tests.** `parseClaudeStream` on a transcript with no `result` line yields
+`aborted: true` and keeps the text; on a normal transcript nothing changes. A test at the
+`AgentInvoker` level if the existing tests have a seam for it; otherwise say in the report
+that the invoker mapping is covered by the pure-function tests only.
+
+## R6. Documentation and packaging
+
+- **Safety wording.** `README.md` (*Safety*) says Kalfa never deletes a branch and never
+  force-removes a worktree, and the header comment of `src/git/git.ts` says nothing there
+  rewrites history. Parallel lanes do all three — `git branch -D`, `git worktree remove
+  --force --force`, `git rebase`, `git branch -f` — but only on Kalfa's own scratch lane
+  branches and lane worktrees (`<run-branch>--<task>`), after the work is committed
+  elsewhere. Say that precisely in both places: the run branch, the user's branches and
+  the run's worktree are never deleted, forced or rewritten; lane scratch branches and
+  lane worktrees are Kalfa's own and are. Do not change any code behaviour.
+- **Typos.** `README.md` has `'''` where `'` is meant (three places), and the
+  *Development* section refers to *No quality measurement* as "below" when it is above.
+- **Package contents.** `package.json` has no `files` field, so `npm pack` ships `src/`,
+  `tests/`, `bench/`, `.github/`, `kalfa.plan.json` and the rest. Add
+  `"files": ["dist", "README.md", "LICENSE"]`. Remove `"main": "dist/index.js"`: there is
+  no such file and Kalfa is a CLI, not a library. `bin` stays.
+- **README additions.** Where the README describes gates, say that a gate that times out
+  has its whole process tree killed. Remove nothing from *Known limitations* unless this
+  spec fixed it.
+
+**Tests.** A test that reads `package.json` and asserts `files` is exactly the list above,
+`main` is absent and `bin.kalfa` is `dist/cli/main.js`. If `tests/operator-docs.test.ts`
+already asserts README wording, extend it for the corrected safety sentence.
 
 ## Non-goals
 
-- No change to how builders or reviewers are invoked, to provider support, or to pricing.
-- No automatic launching of follow-up runs. `followup` writes files, and a human or
-  operator starts the run.
-- No semantic or LLM-based deduplication of findings. Matching is mechanical (file, line,
-  ADR number).
-- No change to `blocking_severity` semantics, gates, lanes scheduling, or worktree
-  isolation beyond what W2 and W3 state.
-- No UI or TUI work, no new runtime dependencies, and no `schemaVersion` bump without a
-  tested migration.
-- Do not touch `bench/`.
+- No change to how agents are invoked, to prompts, the autonomy contract, pricing, plans,
+  replanning, followup, the board, or the journal format.
+- No change to POSIX kill semantics for agents (`provider.ts`) beyond sharing the helper.
+- No process-identity or pid-reuse detection for the lock (ADR 0005 stands).
+- No retention, pruning or cleanup features for worktrees or artifacts.
+- No new config keys, no new runtime dependencies, no `schemaVersion` bump.
+- Do not touch `bench/` or `scripts/`.
