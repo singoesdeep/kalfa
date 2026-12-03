@@ -22,12 +22,13 @@ this index before starting work; open only the records that bear on it.
 | [0012](./0012-round-trend-counts-recorded-findings-and-run-cost-from-state-or-journal.md) | The round trend counts every finding recorded in a round, and takes run cost from state or the last `run_end` | accepted | K5 |
 | [0013](./0013-reopened-findings-are-tagged-once-in-the-ledger-and-planned-last.md) | Reopened findings are tagged once, in the ledger, and planned in a last "Challenges to earlier decisions" task | accepted | K5 |
 | [0014](./0014-keep-each-run-state-in-its-run-directory-for-the-chain-cap.md) | Keep a replaced run's state in its run directory, and read the chain's ancestors from there | accepted | K6 |
-| [0015](./0015-git-status-is-parsed-into-entries-and-callers-take-entries.md) | Parse `git status` into entries in git.ts, and have `uncommittedChanges` return entries instead of lines | accepted | R2 |
+| [0015](./0015-git-status-is-parsed-into-entries-and-callers-take-entries.md) | Parse `git status` into entries in git.ts, and have `uncommittedChanges` return entries instead of lines | superseded by 0020 | R2 |
 | [0016](./0016-gate-timeout-sigkills-the-shell-tree-with-no-grace.md) | A timed-out or aborted gate has its whole tree SIGKILLed at once, through a shared `killTree` with an opt-in descendant sweep | accepted | R1 |
 | [0017](./0017-a-lost-lock-race-throws-lockerror-with-placeholder-for-unreadable-winner.md) | A lost lock race throws `LockError`, with placeholder fields when the winner's lock is unreadable | accepted | R3 |
 | [0018](./0018-a-claude-run-with-no-result-object-is-an-abort-of-unknown-cost.md) | A claude run with no result object is an abort of unknown cost, keyed on subtype `unparseable` | accepted | R5 |
 | [0019](./0019-a-claude-result-object-is-type-result-or-untyped-with-a-result-field.md) | A claude result object is a `type: "result"` object, or an untyped object carrying a result field | accepted | F1.2 |
 | [0020](./0020-gate-kill-falls-back-to-killing-the-shell-when-taskkill-fails.md) | When `taskkill` fails for a gate on Windows, `killTree` kills the shell itself, behind an opt-in `fallback` option | accepted | F1.6 |
+| [0021](./0021-status-lines-quote-paths-that-could-blur-a-line-or-rename-boundary.md) | Status lines quote, git-style, any path that could blur a line or rename boundary | accepted | F1.5 |
 
 ## Superseding a decision
 

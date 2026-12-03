@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261203-134720` · branch `kalfa/20261203-134720` · started 2026-12-03T10:47:20.515Z
 **Status:** in progress
 
-3/9 done · 1 running · 5 pending · ~$3.5487
+4/9 done · 1 running · 4 pending · ~$6.5931
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -20,11 +20,11 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` F1.1: Review findings in the repository root (2) | done | 1 | `01b80275` | $1.9260 |
 | 2 | `[x]` F1.2: Review findings in src/agents (2) | done | 1 | `274fdb13` | $0.9060 |
-| 3 | `[~]` F1.5: Review findings in src/git (1) | running | 0 | — | $0.0000 |
+| 3 | `[x]` F1.5: Review findings in src/git (1) | done | 1 | `388aff9a` | $3.0444 |
 | 4 | `[ ]` F1.7: Review findings in src/runner (1) | pending | 0 | — | — |
 | 5 | `[ ]` F1.3: Review findings in src/doctor (1) | pending | 0 | — | — |
 | 6 | `[x]` F1.6: Review findings in src/process (1) | done | 1 | `32e87ba1` | $0.7166 |
-| 7 | `[ ]` F1.4: Review findings in src/gates (2) | pending | 0 | — | — |
+| 7 | `[~]` F1.4: Review findings in src/gates (2) | running | 0 | — | $0.0000 |
 | 8 | `[ ]` F1.8: Review findings in src/state (1) | pending | 0 | — | — |
 | 9 | `[ ]` F1.9: Review findings in tests (4) | pending | 0 | — | — |
 
@@ -45,6 +45,13 @@ Read these diffs first.
 - `tests/provider.test.ts`
 
 `git show 274fdb13`
+
+### F1.5: Review findings in src/git (1)
+
+- `tests/git-status.test.ts`
+- `tests/replan.test.ts`
+
+`git show 388aff9a`
 
 ### F1.6: Review findings in src/process (1)
 
