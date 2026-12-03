@@ -423,6 +423,16 @@ npm install && npm run build
 npm link            # optional: puts `kalfa` on your PATH
 ```
 
+`npm link` points the global `kalfa` at this checkout, so a rebuild changes it
+at once. That is what you want while editing Kalfa by hand, and exactly what you
+do not want while Kalfa is building itself (see *Developing Kalfa with Kalfa*).
+For a copy that nothing in the checkout can change, install a packed build:
+
+```bash
+npm run build && npm pack
+npm install -g ./kalfa-<version>.tgz
+```
+
 ## Use
 
 ```bash
@@ -1481,11 +1491,20 @@ moved, would be cheaper and less honest. This happens on resume whatever
   `max_replans`, over the cost ceiling or fails, a skipped task is skipped on
   its declared dependency exactly as before. Kalfa prints the blast radius per
   task before the run.
+- **`kalfa stop` trusts the pid in the lock.** The lock records a pid, not a
+  process identity, so if a run crashed, left its lock behind and the OS reused
+  the pid, `stop` would end that unrelated process tree. `status` and lock
+  acquisition trust the pid the same way. `stop` names the pid only after it acts,
+  so when the run died long ago, read `.kalfa/run.lock` first (ADR 0005).
+- **`followup` groups findings coarsely.** One task per two-segment source area
+  means a large crate or directory becomes one large task: on tohum, 13 of 22
+  findings landed in a single task. Split it by hand in `kalfa.plan.json` before
+  running when a task carries more than a handful of findings.
 
 ## Development
 
 ```bash
-npm test         # 400+ tests, no API calls
+npm test         # 660+ tests, no API calls
 npm run typecheck
 npm run build
 ```
@@ -1508,6 +1527,26 @@ The runner tests drive a real git repository in a temp directory with the
 agents stubbed. Git behaviour — commit per task, stash on failure, a clean tree
 between tasks — is the part most worth testing, and mocking it would test
 nothing.
+
+### Developing Kalfa with Kalfa
+
+Kalfa can run on its own repository; its last round of fixes (`kalfa stop`,
+status liveness, `followup`, the chain cap) was built that way. Three rules made
+that safe:
+
+- **Run a frozen copy.** Install the runner from `npm pack` (see *Install*), not
+  `npm link`. A linked runner executes the very `dist/` a task is rebuilding,
+  so a task could change the Kalfa that is judging it, mid-run.
+- **Deny the commands that would reach the runner.** This repository's
+  `kalfa.yaml` adds `npm link`, `npm install -g`, `kalfa run`, `kalfa stop` and
+  `node dist/cli/main.js run|stop` to `policy.deny_commands`, for both Bash and
+  PowerShell, so a builder cannot reinstall the runner or start or stop a run.
+- **Keep old state loading.** A run started by the previous version must
+  resume under the new one. `tests/fixtures/state/` holds a real interrupted
+  run's state (paths sanitized) that the suite loads and resumes.
+
+After a self-hosted run lands, review and merge it like any other branch, then
+pack and reinstall to pick it up.
 
 ## License
 
