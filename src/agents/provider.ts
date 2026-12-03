@@ -609,8 +609,10 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
       ...(subtype === 'error_max_budget_usd' ? { budgetExceeded: true } : {}),
     };
   } catch {
-    // Fall back to raw text rather than losing the worker's output entirely.
-    return { text: stdout.trim(), costUsd: 0, subtype: 'unparseable', aborted: false };
+    // Keep the raw text rather than losing the worker's output entirely — but
+    // without a result object the run did not finish normally, so it is an
+    // abort, and its cost (the 0 here) is not known.
+    return { text: stdout.trim(), costUsd: 0, subtype: 'unparseable', aborted: true };
   }
 }
 
@@ -684,6 +686,11 @@ export function parseClaudeStream(stdout: string): ClaudeResult {
 /** Turn an abort subtype into something the retry prompt can act on. */
 export function describeAbort(subtype: string): string {
   switch (subtype) {
+    case 'unparseable':
+      return (
+        'the claude CLI ended without a result object, so the work cannot be taken as complete ' +
+        'its cost is unknown.'
+      );
     case 'error_max_turns':
       return (
         'the worker ran out of turns before finishing — its work is incomplete. ' +
@@ -774,10 +781,12 @@ export class AgentInvoker {
       const parsed = parseClaudeStream(res.stdout);
       const durationMs = Date.now() - started;
       const ok = res.code === 0 && !res.timedOut && !parsed.aborted;
+      // No result object: the CLI never reported a cost, so 0 is not a cost.
+      const costKnown = parsed.subtype !== 'unparseable';
 
       const error = res.timedOut
         ? `timed out after ${this.agent.timeout_ms}ms`
-        : parsed.aborted
+        : parsed.aborted && (costKnown || res.code === 0)
           ? describeAbort(parsed.subtype)
           : `claude exited ${res.code}: ${res.stderr.trim().slice(-2000)}`;
 
@@ -785,8 +794,8 @@ export class AgentInvoker {
         text: parsed.text,
         ok,
         costUsd: parsed.costUsd,
-        costQuality: 'reported',
-        costKnown: true,
+        costQuality: costKnown ? 'reported' : 'unknown',
+        costKnown,
         durationMs,
         toolEventsSupported: true,
         commandLine: res.commandLine,
