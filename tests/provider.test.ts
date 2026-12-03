@@ -240,3 +240,47 @@ describe('codexOutcome', () => {
     expect(out.error).toContain('codex exited 1');
   });
 });
+
+/**
+ * SPEC R4. A UTF-8 character whose bytes arrive in two chunks used to be
+ * decoded chunk by chunk, so each half became U+FFFD. The child writes the
+ * halves in two writes with a pause between, so they reach us as two chunks.
+ */
+describe('runProcess: a multi-byte character split across chunks', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'kalfa-utf8-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('arrives intact on stdout, stderr and onLine', async () => {
+    const path = join(dir, 'split.cjs');
+    writeFileSync(
+      path,
+      `const euro = Buffer.from('\u20ac', 'utf8');
+       const s = Buffer.from('\u015f', 'utf8');
+       process.stdout.write(Buffer.concat([Buffer.from('a'), euro.subarray(0, 1)]));
+       process.stderr.write(Buffer.concat([Buffer.from('b'), s.subarray(0, 1)]));
+       setTimeout(() => {
+         process.stdout.write(Buffer.concat([euro.subarray(1), Buffer.from('z\\n')]));
+         process.stderr.write(Buffer.concat([s.subarray(1), Buffer.from('y')]));
+       }, 300);`,
+      'utf8',
+    );
+    const lines: string[] = [];
+    const result = await runProcess(process.execPath, [path], '', {
+      cwd: dir,
+      timeoutMs: 30_000,
+      onLine: (line) => lines.push(line),
+    });
+
+    expect(result.stdout).toBe('a€z\n');
+    expect(result.stderr).toBe('bşy');
+    expect(lines).toEqual(['a€z']);
+    expect(result.stdout + result.stderr).not.toContain('�');
+  }, 45_000);
+});

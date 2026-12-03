@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { blockingFailures, gatesForTask, runGate, runGates, trimOutput } from '../src/gates/gates.js';
 import { GateSchema } from '../src/config/schema.js';
 
@@ -178,4 +181,38 @@ describe('gatesForTask', () => {
     const all = [gate({ name: 'a' }), gate({ name: 'b' }), gate({ name: 'c' })];
     expect(gatesForTask(all, ['c', 'a']).map((g) => g.name)).toEqual(['a', 'c']);
   });
+});
+
+/**
+ * SPEC R4. The gate writes the bytes of a multi-byte character in two writes
+ * with a pause between, so they arrive as two chunks; decoding each chunk on
+ * its own turned both halves into U+FFFD.
+ */
+describe('runGate: a multi-byte character split across chunks', () => {
+  it('arrives intact in the output and onOutput', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-gate-utf8-'));
+    try {
+      const path = join(dir, 'split.cjs');
+      writeFileSync(
+        path,
+        `const euro = Buffer.from('\u20ac', 'utf8');
+         process.stdout.write(Buffer.concat([Buffer.from('a'), euro.subarray(0, 1)]));
+         setTimeout(() => process.stdout.write(Buffer.concat([euro.subarray(1), Buffer.from('z')])), 300);`,
+        'utf8',
+      );
+      let seen = '';
+      const result = await runGate(gate({ name: 'utf8', run: `node "${path}"` }), dir, undefined, {
+        onOutput: (_g, _s, chunk) => {
+          seen += chunk;
+        },
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.output).toBe('a€z');
+      expect(seen).toBe('a€z');
+      expect(result.output).not.toContain('�');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

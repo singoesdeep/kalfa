@@ -81,11 +81,10 @@ function runShell(
       fn();
     };
 
-    const take = (stream: 'stdout' | 'stderr') => (c: Buffer) => {
+    const take = (stream: 'stdout' | 'stderr') => (text: string) => {
       // After a drain-settle a survivor may still write; the caller has
       // already closed its sinks and returned, so late output is dropped.
       if (settled) return;
-      const text = c.toString('utf8');
       // The merged copy is what the agent reads back on failure; interleaving
       // the two streams in arrival order is how a human would have read them
       // in a terminal, and how a compiler's error lines line up with its
@@ -94,6 +93,10 @@ function runShell(
       onChunk?.(stream, text);
     };
 
+    // One decoder per stream, flushed at end: a multi-byte character split
+    // across two chunks must not become two U+FFFD.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', take('stdout'));
     child.stderr.on('data', take('stderr'));
     child.on('error', (err) => finish(() => reject(err)));

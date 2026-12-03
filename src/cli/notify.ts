@@ -101,7 +101,10 @@ export async function notify(
       finish(`notify command timed out after ${config.timeout_ms}ms`);
     }, config.timeout_ms);
 
-    child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    // A decoder, not per-chunk toString: a multi-byte character split across
+    // chunks must not become U+FFFD.
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (text: string) => (stderr += text));
     child.on('error', (err) => finish(`notify command failed: ${err.message}`));
     child.on('close', (code) =>
       finish(code === 0 ? undefined : `notify command exited ${code}: ${stderr.trim().slice(0, 400)}`),

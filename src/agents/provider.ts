@@ -269,9 +269,13 @@ export function runProcess(
       fn();
     };
 
+    // One decoder per stream, flushed at end: a multi-byte character split
+    // across two chunks must not become two U+FFFD.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+
     let pending = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
+    child.stdout.on('data', (text: string) => {
       stdout += text;
       lastOutputAt = new Date().toISOString();
       opts.onOutput?.('stdout', text);
@@ -281,8 +285,7 @@ export function runProcess(
       pending = lines.pop() ?? '';
       for (const line of lines) if (line.trim()) opts.onLine(line);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
+    child.stderr.on('data', (text: string) => {
       stderr += text;
       lastOutputAt = new Date().toISOString();
       opts.onOutput?.('stderr', text);
