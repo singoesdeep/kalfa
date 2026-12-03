@@ -391,8 +391,16 @@ export function writeBoard(cwd: string, plan: Plan, run: RunRecord): void {
   writeFileSync(join(cwd, 'TASKS.md'), renderBoard(plan, run), 'utf8');
 }
 
-/** One line per task, for the terminal. Same data, no markdown. */
-export function renderBoardPlain(plan: Plan, run: RunRecord): string {
+/**
+ * One line per task, for the terminal. Same data, no markdown.
+ *
+ * `interrupted`: no process is running this run any more, so a task still
+ * marked `running` is not running — it is interrupted, and a resume restarts
+ * it. Off by default, which is the board as it has always been.
+ */
+export function renderBoardPlain(plan: Plan, run: RunRecord, opts: { interrupted?: boolean } = {}): string {
+  const label = (status: TaskStatus): string =>
+    status === 'running' && opts.interrupted ? 'interrupted' : LABEL[status];
   const retired = retiredWithHistory(plan, run);
   const ordered = [...topoOrder(plan), ...retired];
   const width = Math.max(...ordered.map((t) => t.id.length));
@@ -407,13 +415,13 @@ export function renderBoardPlain(plan: Plan, run: RunRecord): string {
     const revision = retired.includes(task) ? retiredBy(run, task.id) : undefined;
     const replanned = revision !== undefined ? `  [replanned, rev ${revision}]` : '';
     const parked = status === 'blocked' && record?.blockedBranch ? `  [work on ${record.blockedBranch}]` : '';
-    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${LABEL[status].padEnd(8)}${commit}${attempts}${tests}${replanned}${parked}  ${task.title}`;
+    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${label(status).padEnd(8)}${commit}${attempts}${tests}${replanned}${parked}  ${task.title}`;
   });
   // Every running task, with where it is running: with parallel lanes there
   // can be several, each in a worktree of its own.
   const running = ordered.filter((t) => run.tasks[t.id]?.status === 'running');
   if (running.length > 1 || running.some((t) => run.tasks[t.id]?.worktree)) {
-    lines.push('', `  running now: ${running.length}`);
+    lines.push('', `  ${opts.interrupted ? 'interrupted' : 'running now'}: ${running.length}`);
     for (const task of running) {
       const where = run.tasks[task.id]?.worktree;
       lines.push(`    ${task.id}${where ? `  ${where}` : ''}`);

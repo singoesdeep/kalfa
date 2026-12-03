@@ -165,3 +165,94 @@ a dependency, an interface, an error-handling strategy, a persistence choice.
 Do NOT write a record for naming, formatting, or which of two equivalent
 spellings to use. Those are just work.`;
 }
+
+/**
+ * One renumbered record: `0007-slug.md` -> `0009-slug.md`, as `renumberAdrs`
+ * in src/runner/lanes.ts returns it and as the `adrs_renumbered` journal event
+ * and `decision.json` record it. A bare `0007` -> `0009` is accepted too.
+ */
+export interface AdrRenumbering {
+  from: string;
+  to: string;
+}
+
+const RENUMBER_SIDE = /^(\d{4})(?:-(.+?))?(?:\.md)?$/;
+
+/**
+ * Only what reads as a reference to a record, never a bare four-digit number:
+ *
+ *   ADR 0007, ADR-0007         prose and source comments
+ *   adr/0007-slug              a path to the record
+ *   [text](./0007-slug.md)     a markdown link to it
+ *
+ * One alternation, so one pass: a link to `adr/0007-x.md` is matched once (as
+ * a link — the leftmost alternative) and a mapping 0007 -> 0008, 0008 -> 0009
+ * can never chain.
+ */
+const ADR_REFERENCE =
+  /(\]\(<?(?:[^)\s]*[\\/])?)(\d{4})(-[^)\s\\/#>]+?\.md)|(\badr[\\/])(\d{4})(-(?:[\w-]|\.(?=\w))*)|(\bADR[ -])(\d{4})(?!\d)/gi;
+
+/**
+ * Rewrite ADR references in a piece of text through a renumber map.
+ *
+ * Used on the files a lane changed when its records are renumbered at
+ * landing, and meant for anything else written before the renumbering that
+ * cites the old numbers — a reviewer's stored findings, for one.
+ *
+ * Where the reference names the record's slug (a path or a link) and the map
+ * knows the slug, the slug must match: `adr/0007-other.md` is someone else's
+ * 0007 and stays. Where it does not (`ADR 0007`), the number alone decides.
+ */
+export function applyAdrRenumbering(text: string, mapping: ReadonlyArray<AdrRenumbering>): string {
+  const byNumber = new Map<string, Array<{ slug?: string; to: string }>>();
+  for (const pair of mapping) {
+    const from = RENUMBER_SIDE.exec(pair.from.trim());
+    const to = RENUMBER_SIDE.exec(pair.to.trim());
+    if (!from || !to) continue;
+    const list = byNumber.get(from[1]!) ?? [];
+    list.push({ ...(from[2] ? { slug: from[2] } : {}), to: to[1]! });
+    byNumber.set(from[1]!, list);
+  }
+  if (byNumber.size === 0) return text;
+
+  const target = (num: string, rawSlug: string | undefined): string | undefined => {
+    const entries = byNumber.get(num);
+    if (!entries) return undefined;
+    const slug = rawSlug?.replace(/^-/, '').replace(/\.md$/i, '');
+    if (slug) {
+      const exact = entries.find((e) => e.slug === slug);
+      if (exact) return exact.to;
+      // The map names its slugs and none is this one: a different record.
+      if (entries.some((e) => e.slug !== undefined)) return undefined;
+    }
+    return entries[0]!.to;
+  };
+
+  return text.replace(
+    ADR_REFERENCE,
+    (match, lPre?: string, lNum?: string, lSlug?: string, pPre?: string, pNum?: string, pSlug?: string, aPre?: string, aNum?: string) => {
+      if (lNum !== undefined) {
+        const to = target(lNum, lSlug);
+        return to ? `${lPre}${to}${lSlug}` : match;
+      }
+      if (pNum !== undefined) {
+        const to = target(pNum, pSlug);
+        return to ? `${pPre}${to}${pSlug ?? ''}` : match;
+      }
+      const to = target(aNum!, undefined);
+      return to ? `${aPre}${to}` : match;
+    },
+  );
+}
+
+/**
+ * Whether a piece of text cites the record numbered `num` (`0007`), by the
+ * same rule as `applyAdrRenumbering`: `ADR 0007`, `ADR-0007`, `adr/0007-…`
+ * or a link to `0007-….md`. A bare four-digit number is not a citation.
+ */
+export function citesAdr(text: string, num: string): boolean {
+  for (const m of text.matchAll(ADR_REFERENCE)) {
+    if ((m[2] ?? m[5] ?? m[8]) === num) return true;
+  }
+  return false;
+}

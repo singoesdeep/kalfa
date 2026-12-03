@@ -542,7 +542,7 @@ describe('parallel: blocked work and bookkeeping', () => {
     expect(store.task('T1').attempts).toHaveLength(1);
     expect(store.task('T2').attempts).toHaveLength(1);
     expect(store.task('T1').adrsWritten).toBe(1);
-    expect(journal.read().some((e) => e.type === 'adr_renumbered')).toBe(true);
+    expect(journal.read().some((e) => e.type === 'adrs_renumbered')).toBe(true);
   });
 });
 
@@ -584,6 +584,59 @@ describe('parallel: ADR renumbering with several records in one lane', () => {
     expect(adr('0002-b.md')).toContain('see 0003');
     expect(adr('0003-c.md')).toMatch(/^# 0003\. C/);
     expect(adr('0003-c.md')).toContain('refines 0002');
+  });
+
+  it('rewrites the lane’s references to a renumbered record and records the map', async () => {
+    const t2Started = signal();
+    const record = (cwd: string, file: string, body: string): void => {
+      mkdirSync(join(cwd, 'docs', 'adr'), { recursive: true });
+      writeFileSync(join(cwd, 'docs', 'adr', file), body, 'utf8');
+    };
+    const { ws, runner, journal, doneSignal } = setup({
+      tasks: [
+        { id: 'T1', title: 'one' },
+        { id: 'T2', title: 'two' },
+      ],
+      builder: builder({
+        T1: async (call) => {
+          await t2Started.fired;
+          record(call.cwd, '0001-a.md', '# 0001. A\n\n- **Status:** accepted\n- **Task:** T1\n');
+          // T1's own citation of its 0001: on the run branch, not T2's to touch.
+          return write('t1.md', 'Chose A, see ADR 0001.\n')(call, { cwd: call.cwd });
+        },
+        T2: async (call) => {
+          t2Started.fire();
+          await t1Done;
+          record(call.cwd, '0001-b.md', '# 0001. B\n\n- **Status:** accepted\n- **Task:** T2\n');
+          write('src/b.ts', '// Retries are capped (ADR 0001).\nexport const CODE = "0001";\n')(call, { cwd: call.cwd });
+          return write('docs/b.md', 'Why: [the choice](adr/0001-b.md).\n')(call, { cwd: call.cwd });
+        },
+      }),
+    });
+    const t1Done = doneSignal('T1');
+    expect((await runner.run()).counts.done).toBe(2);
+
+    const read = (rel: string): string => readFileSync(join(ws.workDir, rel), 'utf8');
+    expect(readAdrs(ws.workDir).map((a) => a.file)).toEqual(['0001-a.md', '0002-b.md']);
+    expect(read('src/b.ts')).toBe('// Retries are capped (ADR 0002).\nexport const CODE = "0001";\n');
+    expect(read('docs/b.md')).toBe('Why: [the choice](adr/0002-b.md).\n');
+    expect(read('t1.md')).toBe('Chose A, see ADR 0001.\n');
+
+    const event = journal.read().find((e) => e.type === 'adrs_renumbered') as Record<string, unknown> | undefined;
+    expect(event).toMatchObject({
+      taskId: 'T2',
+      renumbered: [{ from: '0001-b.md', to: '0002-b.md' }],
+      rewritten: ['docs/b.md', 'src/b.ts'],
+    });
+    const decision = JSON.parse(
+      readFileSync(join(repo, '.kalfa', 'runs', 'run1', 'artifacts', 'T2', '1', 'decision.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(decision.outcome).toBe('passed');
+    expect(decision.adrsRenumbered).toEqual([{ from: '0001-b.md', to: '0002-b.md' }]);
+    const t1Decision = JSON.parse(
+      readFileSync(join(repo, '.kalfa', 'runs', 'run1', 'artifacts', 'T1', '1', 'decision.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(t1Decision).not.toHaveProperty('adrsRenumbered');
   });
 });
 
@@ -654,6 +707,30 @@ describe('parallel: cost', () => {
     const budgets = calls.map((c) => c.maxBudgetUsd!);
     expect(budgets).toHaveLength(2);
     // Neither may spend the whole remainder; together they cannot exceed it.
+    for (const b of budgets) expect(b).toBeLessThanOrEqual(5 + 1e-9);
+    expect(budgets.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(10 + 1e-9);
+  });
+
+  it('splits what is left of the chain budget the same way when only the chain cap is set', async () => {
+    const meet = barrier(2);
+    const calls: Call[] = [];
+    const step: Step = async (call) => {
+      await meet.arrive();
+      writeFileSync(join(call.cwd, `${call.taskId}.txt`), 'x\n', 'utf8');
+      return ok(1);
+    };
+    const { runner } = setup({
+      policy: { max_chain_cost_usd: 10 },
+      tasks: [
+        { id: 'T1', title: 'one' },
+        { id: 'T2', title: 'two' },
+      ],
+      builder: builder({ T1: step, T2: step }, calls),
+    });
+    await runner.run();
+
+    const budgets = calls.map((c) => c.maxBudgetUsd!);
+    expect(budgets).toHaveLength(2);
     for (const b of budgets) expect(b).toBeLessThanOrEqual(5 + 1e-9);
     expect(budgets.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(10 + 1e-9);
   });

@@ -4,7 +4,7 @@ import type { Plan } from '../plan/schema.js';
 import type { JournalEvent } from '../journal/journal.js';
 import { readRunRecord } from '../state/store.js';
 import { StateError, remedyFor } from '../state/schema.js';
-import { isProcessAlive, readLock } from '../state/lock.js';
+import { isRunLive } from '../state/lock.js';
 import { costLabel, renderBoardPlain } from '../board/board.js';
 import { PHASE_LABEL, type Phase, type RunRecord } from '../types.js';
 
@@ -48,6 +48,8 @@ export interface WatchOptions {
   /** Injection seam for tests; real sleeping otherwise. */
   sleep?: (ms: number) => Promise<void>;
   stateDir?: string;
+  /** Injection seam for tests: is this pid running? The real check otherwise. */
+  isAlive?: (pid: number) => boolean;
 }
 
 export async function watchRun(opts: WatchOptions): Promise<number> {
@@ -113,7 +115,7 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
     // A run that is neither finished nor holding its lock is gone: killed,
     // crashed, or the machine rebooted under it. Waiting forever for an event
     // that will never arrive is the one failure mode a watcher must not have.
-    if (!isRunAlive(opts.cwd, stateDir, runId)) {
+    if (!isRunLive(opts.cwd, runId, { stateDir, ...(opts.isAlive ? { isAlive: opts.isAlive } : {}) })) {
       write(`\nrun ${runId} is no longer running and never finished.\n`);
       write(`resume it with: kalfa run --run-id ${runId}\n`);
       return WATCH_EXIT.died;
@@ -121,12 +123,6 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
 
     await sleep(pollMs);
   }
-}
-
-function isRunAlive(cwd: string, stateDir: string, runId: string): boolean {
-  const lock = readLock(cwd, stateDir);
-  if (!lock || lock.runId !== runId) return false;
-  return isProcessAlive(lock.pid);
 }
 
 function report(write: (text: string) => void, opts: WatchOptions, record: RunRecord): number {
@@ -335,6 +331,8 @@ export function describe(event: JournalEvent): string | undefined {
     }
     case 'agent_note':
       return `${where} ! ${field('name') ?? ''}: ${field('note') ?? ''}`;
+    case 'chain_ancestor_missing':
+      return `${where} warning: ancestor run ${field('ancestor') ?? ''} has no readable state — counted as $0 toward the chain cap`;
     case 'retry_decision':
       return `${where} retrying${event['causedBy'] ? ` — evidence ${String(event['causedBy'])}/` : ''}`;
     case 'task_done':

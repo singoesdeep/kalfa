@@ -221,6 +221,7 @@ read from your checkout when the run starts.
 | `.kalfa/runs/<id>/artifacts/` | per attempt: transcripts, gate output, diffs, findings | you, when a summary is not enough |
 | `kalfa.plan.json` | the plan — rewritten and committed if the run replans | the run |
 | `.kalfa/runs/<id>/plan.rev-N.*` | every revision of the plan, with its rationale | `--run-id` resume, you |
+| `kalfa.findings.json` | the review findings ledger, written by `kalfa followup` and committed | follow-up runs, you |
 
 So each task prompt hands over what the session cannot: which tasks already
 landed, an instruction to read `docs/adr/README.md` first, and a pointer to
@@ -464,7 +465,7 @@ stays).
 | `kalfa init [--force]` | Write starter `kalfa.yaml`, `kalfa.plan.json`, and the agent skill |
 | `kalfa spec "<goal>"` | Inspect the repo, ask its questions once, write `docs/PRD.md` + `docs/SPEC.md` |
 | `kalfa plan [goal]` | Write a validated plan. The goal is optional once a SPEC exists |
-| `kalfa status [--json]` | Where the current run got to. No API calls |
+| `kalfa status [--json]` | Where the current run got to, and whether a live process still holds it. No API calls |
 | `kalfa status --watch` | Follow a running build until it ends, then exit with what happened |
 | `kalfa plan --no-interview` | Generate straight from the goal, asking nothing |
 | `kalfa plan --print-prompt` | Print the planning prompt and exit. No API call |
@@ -476,6 +477,8 @@ stays).
 | `kalfa run --force` | Take the run lock even if another run appears to hold it |
 | `kalfa run --verbose` | Print every command, tool call and gate line as it happens |
 | `kalfa run --jsonl` | Emit the structured event stream on stdout; prose moves to stderr |
+| `kalfa stop` | End the running kalfa process and all its descendants. The run stays resumable |
+| `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
 
 ## Watching a run you are not sitting in front of
@@ -514,6 +517,58 @@ SMTP and no toast: one command and a JSON payload is enough to build any of
 them in three lines, and keeps Kalfa out of the business of maintaining them.
 The hook cannot change the run's outcome — it fires after the last commit, a
 failure is reported and never propagated, and it is killed if it hangs.
+
+### Is it still running?
+
+A run with no `finishedAt` in its state is only **in progress** while a live
+process holds it: `.kalfa/run.lock` must name that run, and the pid in it must
+be alive. Otherwise `kalfa status` says **interrupted** instead — the process
+was stopped, killed or crashed — shows the tasks it left `running` as
+interrupted, lists them on an `interrupted:` line, and prints the resume
+command:
+
+```
+run 20261201-152808  branch kalfa/20261201-152808  interrupted
+...
+no live process holds this run's lock — it was stopped, killed or crashed.
+interrupted: T4, T5
+
+resume with: kalfa run --run-id 20261201-152808
+```
+
+A finished run is never live, whatever the lock says. `kalfa status --json`
+adds `"live": true|false` to the record; nothing is written back to the state
+or the lock. `status --watch` uses the same check to notice a run that died,
+and keeps its exit codes: `3` when the run is neither finished nor live.
+
+### Stopping a run
+
+```bash
+kalfa stop
+```
+
+reads the lock and, if its pid is alive, ends that process and everything
+under it:
+
+- **Windows:** `taskkill /PID <pid> /T /F`.
+- **Elsewhere:** every descendant found with `ps -A -o pid=,ppid=`, deepest
+  first, then the runner itself, gets SIGTERM; after a 5 second grace period
+  the same set gets SIGKILL. Kalfa signals each process rather than the
+  process group.
+
+It then re-checks the pid for about two seconds (ten checks, 200 ms apart),
+appends a `run_stopped`
+event to the journal, and removes the lock only if the pid is dead and the
+lock still names the same pid and run. It never sets `finishedAt`: a stopped
+run is an interrupted run, and `kalfa run --run-id <id>` resumes it. The
+output names the run and pid, how many tasks were interrupted (and which),
+and the resume command.
+
+If there is no lock, or the lock's pid is already dead, `stop` says nothing is
+running, kills nothing, leaves the lock as it is and exits `0`. It exits `1`
+when the pid is still alive after the kill, or when any part of the tree could
+not be listed or signalled — those failures are printed and journalled as
+`killError`. The lock's pid is trusted as it is: there is no pid-reuse check.
 
 ### When a summary is not enough
 
@@ -818,6 +873,132 @@ was started with — that plan still names the task the revision retired.
 
 Set `policy.replan: false` to get the old behaviour.
 
+## Following up review findings
+
+Only findings at or above `blocking_severity` force a retry. Everything below
+it lands with the task and is recorded nowhere but that attempt's
+`review.findings.json`. `kalfa followup` carries those findings forward:
+
+```bash
+kalfa followup                     # the most recent run
+kalfa followup --run-id <id>       # a named run
+kalfa followup --force             # replace an existing kalfa.plan.json
+```
+
+It calls no agents, runs no git and spends nothing. It reads `.kalfa/` and
+writes three files:
+
+1. **`kalfa.findings.json`, the ledger**, at the repository root. It is meant
+   to be committed, so every worktree a follow-up run creates sees it. For
+   each task, the findings of its last reviewed attempt are added. Findings
+   git refuted are left out (the reviewer claimed a change the diff does not
+   contain). ADR numbers in their text are rewritten with that task's renumber
+   map, so a finding cites the record as it landed. Each entry has a stable id
+   `<runId>:<task>:<n>`, plus `round`, `runId`, `task`, `severity`, `file`,
+   `line`, `message`, an optional `suggestion`, and `status: "open"`. The
+   ledger is append-only by id: an entry already in it is never touched, so
+   re-running `followup` for the same run changes nothing. A handled finding
+   is `fixed` with a `test` naming the regression test, or `rejected` with an
+   `adr` naming the decision record.
+2. **`docs/review/findings-<runId>.md`**, the human-readable list of the run's
+   open findings, grouped by task.
+3. **`kalfa.plan.json`**, a follow-up plan with `"parentRunId": "<runId>"`.
+   Open findings are grouped into one task per source area, the first two
+   path segments (`src/runner`, `crates/tohum-proto`; a root file is `.`,
+   findings with no file come last). Task ids are `F<round>.<n>`. Each task's
+   `files` lists the files its findings name, and a task depends on every
+   earlier task that lists one of the same files. Each task's details tell the
+   builder to verify every claim, then either fix it with a regression test on
+   the real code path or reject it with an ADR that cites code. It must never
+   weaken an assertion, and must set each handled finding's ledger status to
+   `fixed` (naming the test) or `rejected` (naming the ADR). With no open
+   findings, no plan is written.
+
+`followup` refuses, writing nothing at all, when `kalfa.plan.json` already
+exists. `--force` overwrites it. There is no other check: it does not compare
+ids, goals or `parentRunId`. Your checkout normally still holds the plan the
+run executed, so in practice a follow-up needs `--force`. It also refuses,
+writing nothing, when a task's latest `review.findings.json` cannot be read,
+or when the ledger is malformed. Every refusal exits `1`.
+
+It ends with a summary: the findings in the ledger for that run and how many
+are new, the open ones per severity, the trend across rounds, the tasks
+created, and what to run next:
+
+```
+run 20261201-121027, round 2: 22 finding(s) in the ledger, 22 new.
+open: 0 blocker, 15 major, 7 minor
+trend: round 1: 45 findings $51.00 · round 2: 22 findings $47.00
+
+wrote kalfa.findings.json
+wrote docs/review/findings-20261201-121027.md
+wrote kalfa.plan.json (parentRunId 20261201-121027):
+  F2.1: Review findings in crates/tohum-proto (12)
+  ...
+
+next:
+  kalfa validate
+  git add kalfa.findings.json docs/review/findings-20261201-121027.md kalfa.plan.json
+  git commit -m "kalfa: follow up review findings of run 20261201-121027"
+  kalfa run
+```
+
+`followup` never starts a run; you do. A follow-up run starts from your
+checkout's last commit, like any run. If the findings are about code that is
+still only on `kalfa/<id>`, merge that branch first.
+
+### Rounds, and when to stop
+
+A run's **round** comes from the ledger: it is its parent's round plus 1, and
+a run with no parent in the ledger is round 1. A run already in the ledger
+keeps the round it was given. The parent is the run's
+`parentRunId`, from its state or from the plan it ran. Past
+`policy.max_followup_rounds` (default `3`), `followup` refuses, writes nothing
+and exits `1`. Instead of a plan it prints every open finding in the ledger as
+**residual risk**, with the trend. `--force` does not lift this cap. To go
+further, raise the setting.
+
+The **trend** line counts, for each round, every finding recorded in that
+round whatever its status is now, and what that round's runs cost. Cost comes
+from the run's state, or from its last `run_end` journal event. It is printed
+as `$?` when any run's cost is unknown.
+
+A new finding **reopens** an earlier one when that ledger entry is `rejected`,
+names the same file, and either its line is within 15 of the new finding's or
+the new finding's text cites the entry's ADR number. The new entry is tagged
+`reopens: <id>` once, when it is added. Reopened findings stay out of the
+area tasks and go into a final task, **"Challenges to earlier decisions"**.
+That task re-examines each one and either reverses the decision, with a new
+ADR that supersedes the old one, a fix and a regression test, or keeps it.
+Matching is mechanical (file, line, ADR number). There is no semantic
+deduplication.
+
+### A cost cap for the whole chain
+
+`max_run_cost_usd` caps one run. `policy.max_chain_cost_usd` caps a chain of
+follow-up runs: the run itself plus every ancestor reached through
+`parentRunId`. When a run starts, it copies `parentRunId` from the plan into
+its state. A resume keeps the parent the run started with. Each run's state
+is also kept in `.kalfa/runs/<id>/state.json`, which is where ancestors are
+read from.
+
+The chain cap is checked everywhere the run cap is: before every attempt and
+every review, and between tasks. The check adds this run's spend to the
+recorded spend of every readable ancestor. The ancestors' total is read once,
+when the run (or a resume) starts. An ancestor with no readable state counts
+as $0, gives one warning, and ends the walk, since its own parent is
+unknown. Hitting the chain cap stops the run exactly as the run cap does,
+with the reason `chain cost ceiling $X reached`. A claude call's
+`--max-budget-usd` is the least of what is left under the run, chain and
+task caps. When the run has a parent, `kalfa status` prints the chain total
+whether or not a cap is set:
+
+```
+chain total $98.1234 over 3 run(s), following up 20261201-121027
+```
+
+`status --json` adds `chainCostUsd`.
+
 ## The autonomy contract
 
 Every agent gets the same preamble. `kalfa contract` prints it in full; the
@@ -909,7 +1090,9 @@ no network access by default, which is what stops a push or a publish there;
   runaway call can spend through it. Hitting it mid-task stops the run the way
   an interruption does: the task's work is stashed, the task is blocked with
   the reason, and `stoppedEarly` says which ceiling. `max_task_cost_usd` does
-  the same for one task and lets the run carry on.
+  the same for one task and lets the run carry on. `max_chain_cost_usd` is
+  checked at the same points against this run's spend plus its follow-up
+  ancestors', and stops the run the same way.
 - **An interrupted run is not silently repeated.** `kalfa run` refuses to
   start a new run while an earlier one never finished, and tells you the id to
   resume — starting over would redo work you have already paid for. Resuming
@@ -933,6 +1116,8 @@ policy:
   abort_after_consecutive_blocks: 3
   # max_run_cost_usd: 25.0    # whole run; checked before every attempt and review
   # max_task_cost_usd: 5.0    # one task, all attempts; blocks that task, run continues
+  # max_chain_cost_usd: 100.0 # this run plus its follow-up ancestors; stops the run
+  max_followup_rounds: 3      # rounds `kalfa followup` will plan; past it, residual risk
   deny_commands:              # denied to a claude builder even under bypassPermissions
     - "Bash(git push:*)"      # ...the full default list is in `kalfa init`'s kalfa.yaml
                               # [] turns it off
@@ -1072,8 +1257,14 @@ told "your next ADR is 0007". At landing, a lane's new records are checked
 against the run branch; if any number is taken, all of them are renumbered from
 the next free one — filename, heading, and the lane's own references to the old
 number — before the rebase, so `0007-x.md` written by two tasks is neither an
-add/add conflict nor two records with one number. The journal records each
-renumbering (`adr_renumbered`).
+add/add conflict nor two records with one number. References to the old numbers
+in every text file the lane added or modified are rewritten too: `ADR 0007`,
+`ADR-0007`, `adr/0007-…` and markdown links to `0007-<slug>.md` — never a bare
+four-digit number in code. The journal records each renumbering
+(`adrs_renumbered`, with the task id, the `{from, to}` file-name pairs and the
+files rewritten), and the attempt's `decision.json` carries the same pairs as
+`adrsRenumbered`. `applyAdrRenumbering` in `src/adr/adr.ts` applies such a map
+to any other text that cites the old numbers.
 
 ### Blocks, replans and the consecutive-block stop
 

@@ -30,8 +30,12 @@ import { acquireLock, LockError } from '../state/lock.js';
 import { createRenderer } from './render.js';
 import { notify, type NotifyEvent, type NotifyPayload } from './notify.js';
 import { watchRun } from './watch.js';
+import { showStatus } from './status.js';
+import { stopRun, systemTreeKill } from '../runner/stop.js';
+import { freshRunNote } from './run-note.js';
+import { followup, maxFollowupRoundsFor } from '../followup/followup.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
-import { costCaveat, costLabel, renderBoardPlain, retiredWithHistory } from '../board/board.js';
+import { costCaveat, costLabel } from '../board/board.js';
 import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
 import { renderReport } from '../doctor/render.js';
 import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
@@ -42,7 +46,6 @@ import type { RunRecord } from '../types.js';
 import { Journal } from '../journal/journal.js';
 import { topoOrder } from '../plan/schema.js';
 import { analyseDeps, formatDepWarnings } from '../plan/deps.js';
-import { loadRevision } from '../plan/replan.js';
 import { formatWaves, tasksRootFor } from '../runner/lanes.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
 import { codexOnPath, writeStarterFiles } from '../config/init.js';
@@ -351,73 +354,50 @@ program
       return;
     }
 
-    const run = readRunOrFail(cwd);
-    if (!run) fail('no run state found — nothing has been run in this repository yet');
+    process.exitCode = showStatus({
+      cwd,
+      planPath: opts.plan,
+      json: Boolean(opts.json),
+      write: (text) => void (text.startsWith('kalfa: ') ? process.stderr : process.stdout).write(text),
+    });
+  });
 
-    if (opts.json) {
-      process.stdout.write(`${JSON.stringify(run, null, 2)}\n`);
+program
+  .command('followup')
+  .description(
+    "Carry a run's review findings forward: the kalfa.findings.json ledger, a findings list and a follow-up plan",
+  )
+  .option('--run-id <id>', 'the run to follow up (default: the most recent one)')
+  .option('--force', 'overwrite an existing kalfa.plan.json')
+  .action((opts: { runId?: string; force?: boolean }) => {
+    // Reads .kalfa/ and writes three files. Calls no agents and spends nothing.
+    const cwd = process.cwd();
+    let maxFollowupRounds: number;
+    try {
+      maxFollowupRounds = maxFollowupRoundsFor(cwd);
+    } catch (err) {
+      process.stderr.write(`kalfa: ${(err as Error).message}\n`);
+      process.exitCode = 1;
       return;
     }
+    process.exitCode = followup({
+      cwd,
+      ...(opts.runId ? { runId: opts.runId } : {}),
+      force: Boolean(opts.force),
+      maxFollowupRounds,
+      write: (text) => void (text.startsWith('kalfa: ') ? process.stderr : process.stdout).write(text),
+    });
+  });
 
-    let plan;
-    try {
-      // A replanned run is reported against the plan it is following, which
-      // is not necessarily the plan file on whatever branch is checked out.
-      plan = run.activePlan ? loadRevision(cwd, run.activePlan.path) : loadPlan(cwd, opts.plan).plan;
-    } catch {
-      fail(`run ${run.runId} exists but ${opts.plan} could not be read — pass --plan`);
-    }
-
-    const counts = { done: 0, blocked: 0, skipped: 0, running: 0, pending: 0 };
-    // A replan takes the task that blocked out of the plan; it still counts.
-    const shown = [...plan.tasks, ...retiredWithHistory(plan, run)];
-    for (const task of shown) {
-      counts[run.tasks[task.id]?.status ?? 'pending'] += 1;
-    }
-    const cost =
-      Object.values(run.tasks).reduce((sum, t) => sum + t.costUsd, 0) +
-      (run.replans ?? []).reduce((sum, r) => sum + r.costUsd, 0);
-
-    process.stdout.write(`run ${run.runId}`);
-    if (run.branch) process.stdout.write(`  branch ${run.branch}`);
-    process.stdout.write(run.finishedAt ? `  finished\n` : `  in progress\n`);
-    process.stdout.write(`${plan.goal}\n\n`);
-    process.stdout.write(`${renderBoardPlain(plan, run)}\n\n`);
-    process.stdout.write(
-      `${counts.done}/${shown.length} done` +
-        (counts.blocked > 0 ? `, ${counts.blocked} blocked` : '') +
-        (counts.skipped > 0 ? `, ${counts.skipped} skipped` : '') +
-        (counts.running > 0
-          ? `, ${counts.running} ${run.finishedAt ? 'interrupted (a resume restarts them)' : 'running'}`
-          : '') +
-        `  ·  ${costLabel(cost, run, usd)}\n`,
-    );
-    const caveat = costCaveat(run);
-    if (caveat) process.stdout.write(`${caveat}\n`);
-    const withTests = plan.tasks.filter((t) => (run.tasks[t.id]?.protectedPaths ?? []).length > 0);
-    if (withTests.length > 0) {
-      process.stdout.write(
-        `\n${withTests.length} task(s) modified tests or checks — read those diffs first:\n`,
-      );
-      for (const task of withTests) {
-        process.stdout.write(`  ${task.id}  ${(run.tasks[task.id]?.protectedPaths ?? []).join(', ')}\n`);
-      }
-    }
-    const hints = reviewHints(run);
-    if (hints.length > 0) process.stdout.write(`\n${hints.join('\n')}\n`);
-    if (run.runDir) {
-      process.stdout.write(`\nfull evidence per attempt in ${run.runDir}/artifacts/\n`);
-    }
-    if (!run.finishedAt) {
-      process.stdout.write(`follow it with: kalfa status --watch\n`);
-    }
-    const interrupted = run.finishedAt ? counts.running : 0;
-    if (counts.blocked + counts.skipped + counts.pending + interrupted > 0) {
-      process.stdout.write(`\nresume with: kalfa run --run-id ${run.runId}\n`);
-      process.stdout.write(
-        `details in TASKS.md and BLOCKED.md${run.worktree ? ' in the worktree' : ''}\n`,
-      );
-    }
+program
+  .command('stop')
+  .description('End the running kalfa process and its descendants; the run stays resumable')
+  .action(async () => {
+    process.exitCode = await stopRun({
+      cwd: process.cwd(),
+      treeKill: systemTreeKill(),
+      write: (text) => void process.stdout.write(text),
+    });
   });
 
 program
@@ -714,10 +694,7 @@ program
       );
     }
     if (!opts.runId && previous?.finishedAt) {
-      const done = Object.values(previous.tasks).filter((t) => t.status === 'done').length;
-      process.stdout.write(
-        `note: run ${previous.runId} already completed ${done} task(s). This is a fresh run and will redo them.\n\n`,
-      );
+      process.stdout.write(freshRunNote(previous, plan, plan.parentRunId));
     }
 
     const runId = opts.runId ?? makeRunId();

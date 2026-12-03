@@ -9,6 +9,8 @@ import { Runner, type RunnerEvent } from '../src/runner/runner.js';
 import { StateStore } from '../src/state/store.js';
 import { Journal } from '../src/journal/journal.js';
 import { ArtifactStore } from '../src/state/artifacts.js';
+import { followup } from '../src/followup/followup.js';
+import { readLedger } from '../src/followup/ledger.js';
 import type { AgentInvoker } from '../src/agents/provider.js';
 import type { AgentRun } from '../src/types.js';
 import type { JournalEvent } from '../src/journal/journal.js';
@@ -259,6 +261,44 @@ describe('per-attempt artifacts', () => {
 
     expect(store.task('T1').attempts[0]?.artifactsDir).toBe('.kalfa/runs/testrun/artifacts/T1/1');
     expect(store.run.runDir).toBe('.kalfa/runs/testrun');
+  });
+});
+
+describe('kalfa followup reads what a real run left behind', () => {
+  it('carries a non-blocking finding from the stored review into the ledger and a plan', async () => {
+    const findings = {
+      findings: [{ severity: 'major', summary: 'off by one in the loop', file: 'src/core/a.ts', line: 9, suggestion: null }],
+    };
+    const { runner } = harness(
+      {
+        agents: { builder: { provider: 'claude' }, reviewer: { provider: 'codex' } },
+        policy: { review: true, max_attempts: 1, review_second_opinion: false, blocking_severity: 'blocker' },
+      },
+      [{ id: 'T1', title: 'first' }],
+      {
+        builder: stubAgent([writes('a.txt')]),
+        reviewer: stubAgent([() => ok(JSON.stringify(findings))], 'codex'),
+      },
+    );
+    await runner.run();
+
+    expect(followup({ cwd: repo, runId: 'testrun', write: () => undefined })).toBe(0);
+    expect(readLedger(repo).findings).toEqual([
+      expect.objectContaining({
+        id: 'testrun:T1:1',
+        round: 1,
+        task: 'T1',
+        severity: 'major',
+        file: 'src/core/a.ts',
+        line: 9,
+        message: 'off by one in the loop',
+        status: 'open',
+      }),
+    ]);
+    const plan = PlanSchema.parse(JSON.parse(readFileSync(join(repo, 'kalfa.plan.json'), 'utf8')));
+    expect(plan.parentRunId).toBe('testrun');
+    expect(plan.tasks.map((t) => t.files)).toEqual([['src/core/a.ts']]);
+    expect(exists('docs/review/findings-testrun.md')).toBe(true);
   });
 });
 

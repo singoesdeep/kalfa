@@ -390,6 +390,29 @@ Kalfa holds one lock per working tree. Never start a second run beside a live
 one, and do not reach for \`--force\` to take the lock unless the user confirms
 the other run is genuinely dead.
 
+\`kalfa status\` tells you which it is. An unfinished run is **in progress** only
+while the lock in \`.kalfa/run.lock\` names that run and its pid is alive.
+Otherwise it says **interrupted**, lists the tasks it left running as
+interrupted, and prints the resume command. \`kalfa status --json\` carries the
+same answer as \`"live": true|false\`.
+
+### Stopping a run
+
+Only when the user asks for it:
+
+\`\`\`bash
+kalfa stop
+\`\`\`
+
+It reads the lock. If the pid is alive, it ends that process and all its
+descendants (\`taskkill /PID <pid> /T /F\` on Windows; elsewhere SIGTERM to each
+descendant and the runner, then SIGKILL after 5 seconds). It journals
+\`run_stopped\` and removes the lock once the pid is confirmed dead. It never
+marks the run finished, so \`kalfa run --run-id <id>\` resumes it. It prints the
+run it stopped, the tasks it interrupted and that resume command. With no lock,
+or a dead pid, it kills nothing and exits 0. Exit 1 means something survived:
+report what it printed and do not kill processes by hand.
+
 Exit codes for \`kalfa run\`: \`0\` finished clean, \`2\` finished with blocked or
 skipped tasks, \`1\` something failed before the run started.
 
@@ -463,6 +486,47 @@ deleted). That worktree may be dirty — the interrupted task's work is in there
 on purpose, and its retry prompt tells the worker to go and read it. Do not
 clean it up first.
 
+## Following up review findings
+
+Findings below \`blocking_severity\` land without forcing a retry. To carry them
+forward, once a run has ended:
+
+\`\`\`bash
+kalfa followup --force    # --run-id <id> for a run other than the latest
+\`\`\`
+
+It calls no agents and spends nothing. It writes three files:
+
+- **\`kalfa.findings.json\`**, the committed ledger. Each finding from a task's
+  last reviewed attempt is added once, by its stable id \`<runId>:<task>:<n>\`,
+  with \`status: "open"\`. Re-running is idempotent.
+- **\`docs/review/findings-<runId>.md\`**, the open findings to show the user.
+- **\`kalfa.plan.json\`**, with \`parentRunId\` set. It has one task per source
+  area (the first two path segments), and tasks that share a file are chained
+  through \`deps\`. Builders verify each finding, then either fix it with a
+  regression test or reject it with an ADR, and set its ledger status to
+  \`fixed\` (with \`test\`) or \`rejected\` (with \`adr\`).
+
+Without \`--force\` it refuses, writing nothing, whenever \`kalfa.plan.json\`
+exists, which after a run it almost always does. \`--force\` overwrites it, so
+tell the user before you replace a plan they have not seen.
+
+Then show the user the findings list and the new plan, and treat it like any
+other plan: \`kalfa validate\`, commit the three files, and launch only with
+approval. Kalfa never starts a follow-up run on its own. The run starts from
+the last commit, so if the findings are about code still only on
+\`kalfa/<id>\`, that branch has to be merged first. Ask the user.
+
+**Rounds.** The summary prints a trend, e.g. \`round 1: 45 findings $51.00 ·
+round 2: 22 findings $47.00\`. Report it: it is how the user decides whether
+another round is worth it. Past \`policy.max_followup_rounds\` (default 3),
+\`followup\` refuses, writes nothing, exits 1, and prints the open findings as
+residual risk. \`--force\` does not lift that. Report the residual risk, and do
+not raise the cap without the user. A new finding that lands on a \`rejected\`
+ledger entry (same file, and within 15 lines or citing its ADR) is tagged
+\`reopens\`. It goes into a final "Challenges to earlier decisions" task. Point
+those out: they question a decision the user may have accepted.
+
 ## Configuration worth checking
 
 In \`kalfa.yaml\`, before the first run in a repository:
@@ -478,6 +542,11 @@ In \`kalfa.yaml\`, before the first run in a repository:
   \`allowed_tools\`.
 - **\`policy.protected_paths\`** — leave it on. It is the mechanical half of the
   test-tampering check, and the reviewer alone is not enough.
+- **\`policy.max_run_cost_usd\`, \`policy.max_chain_cost_usd\`** — the first
+  caps one run. The second caps a chain of follow-up runs: the run plus every
+  ancestor reached through \`parentRunId\`, with an ancestor whose state cannot
+  be read counted as $0 and one warning. Either one stops the run when it is
+  reached. \`kalfa status\` shows the chain total for a follow-up run.
 - **\`isolation.setup\`** — the worktree is a bare checkout with no installed
   dependencies. If the project has a lockfile, setup must install from it
   (\`npm ci\`, \`pnpm install --frozen-lockfile\`, ...), or every gate fails.

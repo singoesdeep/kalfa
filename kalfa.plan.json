@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "goal": "Finish the Kalfa weaknesses left after run 20261201-223849: kalfa followup with a committed findings ledger (W4, with the simplified overwrite rule), follow-up convergence (W5), chain cost budget (W6), and docs. W1, W2, W3 and W7 already landed; do not rework them.",
+  "tasks": [
+    {
+      "id": "K4",
+      "title": "kalfa followup and the committed findings ledger",
+      "deps": [],
+      "files": [
+        "src/followup/followup.ts",
+        "src/followup/ledger.ts",
+        "src/cli/main.ts",
+        "src/plan/schema.ts",
+        "tests/followup.test.ts",
+        "tests/artifacts.test.ts"
+      ],
+      "details": "Implement docs/SPEC.md section W4. A previous attempt that passed its gates is on branch kalfa/20261201-223849--K4-blocked; reuse it, but that branch was cut before `kalfa stop` landed, so do NOT check it out, merge or cherry-pick it whole (it would delete src/runner/stop.ts and tests/stop.test.ts). Instead read its files with `git show kalfa/20261201-223849--K4-blocked:<path>` (src/followup/followup.ts, src/followup/ledger.ts, tests/followup.test.ts, and its followup-related hunks of src/cli/main.ts, src/plan/schema.ts, tests/artifacts.test.ts) and port them onto the current tree. Replace its plan-overwrite guard with the revised rule in SPEC W4 step 5: an existing kalfa.plan.json is never overwritten without --force, with no other check, and on refusal nothing at all is written. Test: existing plan without --force -> refusal, ledger/findings doc/plan untouched; with --force -> written. Use the ADR mapping helper that landed with W3 to rewrite finding text. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it: no extra safety machinery, heuristics or protocols the spec does not ask for; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions, never real processes they did not spawn, never a real .kalfa/. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "followup writes kalfa.findings.json, docs/review/findings-<runId>.md and a plan with parentRunId whose tasks chain on shared files",
+        "re-running followup for the same run (with --force) is idempotent for the ledger",
+        "an existing kalfa.plan.json is never overwritten without --force, and a refusal writes nothing",
+        "src/runner/stop.ts and tests/stop.test.ts are unchanged",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K5",
+      "title": "Follow-up convergence: round cap, reopened findings, trend",
+      "deps": [
+        "K4"
+      ],
+      "files": [
+        "src/followup/followup.ts",
+        "src/followup/ledger.ts",
+        "src/config/schema.ts",
+        "tests/followup.test.ts"
+      ],
+      "details": "Implement docs/SPEC.md section W5 exactly. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it: no extra safety machinery, heuristics or protocols the spec does not ask for; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions, never real processes they did not spawn, never a real .kalfa/. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "followup refuses past policy.max_followup_rounds (default 3) and prints residual open findings",
+        "a finding near a rejected ledger entry, or citing its ADR number, is tagged reopens and lands in a separate final task",
+        "the summary prints a per-round findings and cost trend",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K6",
+      "title": "Chain cost budget across follow-up runs",
+      "deps": [
+        "K5"
+      ],
+      "files": [
+        "src/runner/runner.ts",
+        "src/state/schema.ts",
+        "src/config/schema.ts",
+        "src/cli/main.ts",
+        "src/board/board.ts",
+        "tests/ceiling.test.ts"
+      ],
+      "details": "Implement docs/SPEC.md section W6 exactly. Follow how max_run_cost_usd is enforced today; test with injected ancestor state files. The fixture tests/fixtures/state/interrupted-run.state.json must still load. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it: no extra safety machinery, heuristics or protocols the spec does not ask for; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions, never real processes they did not spawn, never a real .kalfa/. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "parentRunId is copied from the plan into run state as an optional field; the fixture still loads",
+        "hitting max_chain_cost_usd stops the run like the run cap, naming the chain cap",
+        "a missing ancestor counts as 0 with one warning; status shows the chain total",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "K7",
+      "title": "Docs: README and operator skill text",
+      "deps": [
+        "K6"
+      ],
+      "files": [
+        "README.md",
+        "src/config/templates.ts"
+      ],
+      "details": "Implement the Docs section of docs/SPEC.md. Describe exactly what the code now does (kalfa stop, status liveness, kalfa followup and the ledger, max_followup_rounds, max_chain_cost_usd); read the code rather than the spec where they differ, and note any difference in your report. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it: no extra safety machinery, heuristics or protocols the spec does not ask for; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Add vitest tests under tests/ for every behaviour you add; tests use temp dirs and injected process/clock functions, never real processes they did not spawn, never a real .kalfa/. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
+      "acceptance": [
+        "npm run typecheck, npm test and npm run build pass",
+        "README and the skill template document every feature listed, accurately to the code",
+        "no existing assertion weakened or deleted"
+      ]
+    }
+  ]
+}

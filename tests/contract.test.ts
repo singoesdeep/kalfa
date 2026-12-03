@@ -32,6 +32,18 @@ describe('autonomy contract', () => {
   it('forbids the obvious way to make gates pass', () => {
     expect(AUTONOMY_CONTRACT).toMatch(/Do not disable, skip, weaken, or delete a test/);
   });
+
+  it('requires a bug fix to carry a regression test on the real code path', () => {
+    expect(AUTONOMY_CONTRACT).toMatch(/fails before the fix and passes after it/);
+    expect(AUTONOMY_CONTRACT).toMatch(/real code path the bug lives on/);
+    expect(AUTONOMY_CONTRACT).toMatch(/not a helper in isolation or a copy\s+of the logic/);
+  });
+
+  it('keeps its numbered rules sequential, with the report rule last', () => {
+    const numbers = [...AUTONOMY_CONTRACT.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
+    expect(numbers).toEqual(numbers.map((_, i) => i + 1));
+    expect(AUTONOMY_CONTRACT).toMatch(new RegExp(`^${numbers.length}\\. YOUR FINAL MESSAGE IS A REPORT`, 'm'));
+  });
 });
 
 describe('taskPrompt', () => {
@@ -119,6 +131,12 @@ describe('reviewPrompt', () => {
     const prompt = reviewPrompt(task, ['npm test']);
     expect(prompt).toMatch(/Cheating/);
     expect(prompt).toMatch(/tests deleted, assertions weakened/);
+  });
+
+  it('treats a regression test that survives reverting the fix as a finding', () => {
+    const prompt = reviewPrompt(task, ['npm test']);
+    expect(prompt).toMatch(/regression test that would still pass if the fix were\s+reverted is a\s+finding/);
+    expect(prompt).toMatch(/real code path the bug lives on/);
   });
 
   it('tells the reviewer not to re-report what the gates already cover', () => {

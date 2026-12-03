@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 2,
+  "runId": "20261201-152808",
+  "startedAt": "2026-12-01T12:28:08.631Z",
+  "planPath": "C:\\work\\tohum\\kalfa.plan.json",
+  "tasks": {
+    "R1": {
+      "id": "R1",
+      "status": "running",
+      "attempts": [],
+      "costUsd": 0,
+      "durationMs": 0,
+      "worktree": "C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R1-1"
+    },
+    "R2": {
+      "id": "R2",
+      "status": "done",
+      "attempts": [
+        {
+          "attempt": 1,
+          "agentCostUsd": 3.9386634000000007,
+          "reviewCostUsd": 0.120877,
+          "durationMs": 952687,
+          "gates": [
+            {
+              "name": "build",
+              "ok": true,
+              "exitCode": 0,
+              "output": "Compiling tohum-proto v0.1.0 (C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R2-1\\crates\\tohum-proto)\n   Compiling tohum-udp v0.1.0 (C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R2-1\\crates\\tohum-udp)\n   Compiling tohum-sim v0.1.0 (C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R2-1\\crates\\tohum-sim)\n    Finished `dev` profile [optimized + debuginfo] target(s) in 12.98s",
+              "durationMs": 13064,
+              "command": "cargo build --workspace --all-targets",
+              "stdoutPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/build.stdout.log",
+              "stderrPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/build.stderr.log"
+            },
+            {
+              "name": "test",
+              "ok": true,
+              "exitCode": 0,
+              "output": "[... 8962 characters trimmed ...]\n710599f601802b.exe)\n\nrunning 3 tests\ntest huge_idle_timeout_does_not_overflow_the_deadline ... ok\ntest sub_millisecond_idle_timeout_is_negotiated_as_advertised ... ok\ntest close_with_oversized_reason_still_reaches_the_peer ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running tests\\stats_in_flight.rs (target\\debug\\deps\\stats_in_flight-d105ac25c301c474.exe)\n\nrunning 1 test\ntest padding_only_packet_counts_in_flight ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running tests\\streams.rs (target\\debug\\deps\\streams-cef34cc259a2b965.exe)\n\nrunning 9 tests\ntest open_before_connected_is_not_connected ... ok\ntest direction_and_unknown_stream_errors ... ok\ntest stop_sending_reaches_peer ... ok\ntest write_larger_than_send_buffer_is_partial ... ok\ntest streams_exhausted_after_peer_limit ... ok\ntest reset_stream_reaches_peer ... ok\ntest one_mib_bidirectional_transfer_is_byte_exact ... ok\ntest small_windows_force_flow_control_updates ... ok\ntest one_mib_bidirectional_transfer_survives_ten_percent_loss ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\n     Running unittests src\\lib.rs (target\\debug\\deps\\tohum_sim-4f75c3144f7198e6.exe)\n\nrunning 36 tests\ntest invariants::tests::amplification_limit_until_handshake ... ok\ntest invariants::tests::ignores_short_header_and_truncation ... ok\ntest invariants::tests::truncated_handshake_is_not_a_handshake ... ok\ntest link::tests::bandwidth_serialisation_rounds_up ... ok\ntest invariants::tests::read_pattern_and_fin_checks ... ok\ntest invariants::tests::finds_handshake_after_coalesced_initial ... ok\ntest link::tests::queue_full_when_backlog_exceeds_limit ... ok\ntest invariants::tests::mtu_and_cwnd_checks ... ok\ntest invariants::tests::truncated_handshake_keeps_amplification_limit ... ok\ntest link::tests::partition_covers_direction_and_window ... ok\ntest link::tests::oversize_is_mtu_drop ... ok\ntest link::tests::maximal_jitter_uses_the_raw_draw ... ok\ntest link::tests::draw_counts_follow_outcomes_not_magnitudes ... ok\ntest link::tests::up_to_covers_the_whole_inclusive_range ... ok\ntest link::tests::partition_drops_without_draws ... ok\ntest rng::tests::chance_extremes ... ok\ntest link::tests::clean_unlimited_delivers_at_latency ... ok\ntest rng::tests::same_seed_same_sequence ... ok\ntest rng::tests::below_zero_is_zero ... ok\ntest rng::tests::fill_bytes_matches_next_u64 ... ok\ntest rng::tests::xoshiro256starstar_known_answer ... ok\ntest tls::tests::fixed_time_is_2026 ... ok\ntest tls::tests::seeded_random_is_deterministic ... ok\ntest trace::tests::empty_trace_hash_is_offset_basis ... ok\ntest tls::tests::certificate_is_byte_identical ... ok\ntest trace::tests::hash_distinguishes_events ... ok\ntest tls::tests::configs_build ... ok\ntest trace::tests::hash_matches_manual_encoding ... ok\ntest util::tests::parse_seed_accepts_decimal ... ok\ntest util::tests::parse_seed_rejects_garbage - should panic ... ok\ntest util::tests::repro_line_format ... ok\ntest sim::tests::both_drained_ends_without_failure ... ok\ntest sim::tests::recorded_invariant_wins_over_later_failure ... ok\ntest sim::tests::fail_keeps_failure_without_violation ... ok\ntest sim::tests::empty_queue_before_both_drained_is_a_progress_failure ... ok\ntest tls::tests::handshake_succeeds_and_server_certificate_is_identical ... ok\n\ntest result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running tests\\scenarios.rs (target\\debug\\deps\\scenarios-b20d224ffa194e03.exe)\n\nrunning 4 tests\ntest repro_line_format ... ok\ntest partition_longer_than_idle_closes ... ok\ntest partition_shorter_than_idle_heals ... ok\ntest same_seed_same_trace_hash ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s\n\n     Running tests\\sweep.rs (target\\debug\\deps\\sweep-6befb198c7cf9202.exe)\n\nrunning 3 tests\ntest transfer_sweep_lossy_wide ... ignored, wide sweep over 2000 seeds; run with --release -- --ignored\ntest transfer_sweep_lossy_queued_crypto_regressions ... ok\ntest transfer_sweep_lossy ... ok\n\ntest result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.18s\n\n     Running tests\\termination.rs (target\\debug\\deps\\termination-eb2654893058ad87.exe)\n\nrunning 2 tests\ntest server_without_connection_is_not_a_stall ... ok\ntest client_closes_when_server_reads_last_fin ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n     Running unittests src\\lib.rs (target\\debug\\deps\\tohum_udp-b1e85f2bfd5d1af6.exe)\n\nrunning 3 tests\ntest tests::time_seeded_rng_output_is_not_constant ... ok\ntest echo::tests::echo_fin_queued_after_deadline_is_not_accepted ... ok\ntest echo::tests::close_is_sent_when_loop_ends_right_after_close ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n     Running tests\\echo.rs (target\\debug\\deps\\echo-a2b3a9aadce28093.exe)\n\nrunning 2 tests\ntest time_seeded_rng_new_is_not_constant ... ok\ntest tohum_client_tohum_server_echo ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s\n\n     Running tests\\interop_quinn.rs (target\\debug\\deps\\interop_quinn-6dc6aa2bb6bccde5.exe)\n\nrunning 3 tests\ntest tohum_client_quinn_server ... ok\ntest quinn_client_tohum_server ... ok\ntest bounded_wait_fails_at_deadline_instead_of_hanging ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s\n\n   Doc-tests tohum_proto\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests tohum_sim\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests tohum_udp\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+              "durationMs": 5305,
+              "command": "cargo test --workspace",
+              "stdoutPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/test.stdout.log",
+              "stderrPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/test.stderr.log",
+              "truncated": true
+            },
+            {
+              "name": "clippy",
+              "ok": true,
+              "exitCode": 0,
+              "output": "Checking tohum-proto v0.1.0 (C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R2-1\\crates\\tohum-proto)\n    Checking tohum-udp v0.1.0 (C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R2-1\\crates\\tohum-udp)\n    Checking tohum-sim v0.1.0 (C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R2-1\\crates\\tohum-sim)\n    Finished `dev` profile [optimized + debuginfo] target(s) in 1.25s",
+              "durationMs": 1456,
+              "command": "cargo clippy --workspace --all-targets -- -D warnings",
+              "stdoutPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/clippy.stdout.log",
+              "stderrPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/clippy.stderr.log"
+            },
+            {
+              "name": "fmt",
+              "ok": true,
+              "exitCode": 0,
+              "output": "",
+              "durationMs": 644,
+              "command": "cargo fmt --all --check",
+              "stdoutPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/fmt.stdout.log",
+              "stderrPath": ".kalfa/runs/20261201-152808/artifacts/R2/1/gates/fmt.stderr.log"
+            }
+          ],
+          "reviewFindings": 1,
+          "blockingFindings": 0,
+          "outcome": "passed",
+          "artifactsDir": ".kalfa/runs/20261201-152808/artifacts/R2/1"
+        }
+      ],
+      "costUsd": 4.0595404,
+      "durationMs": 952687,
+      "adrsWritten": 2,
+      "commit": "73d326aa3af88032a81b8327ec4a57a1d904c6e8"
+    },
+    "R5": {
+      "id": "R5",
+      "status": "running",
+      "attempts": [],
+      "costUsd": 0,
+      "durationMs": 0,
+      "worktree": "C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808.tasks\\R5-1"
+    }
+  },
+  "isolation": "worktree",
+  "worktree": "C:\\work\\.kalfa-worktrees\\tohum\\20261201-152808",
+  "baseCommit": "68aed75028d389f07b62bc79e3e23777aa0cfecb",
+  "baseBranch": "main",
+  "branch": "kalfa/20261201-152808",
+  "runDir": ".kalfa/runs/20261201-152808",
+  "parallel": 2,
+  "setupCompletedAt": "2026-12-01T12:28:14.186Z",
+  "costEstimated": true
+}
