@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261203-134720` · branch `kalfa/20261203-134720` · started 2026-12-03T10:47:20.515Z
 **Status:** in progress
 
-7/9 done · 1 running · 1 pending · ~$11.9539
+8/9 done · 1 running · ~$12.6470
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -25,8 +25,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 5 | `[x]` F1.3: Review findings in src/doctor (1) | done | 1 | `7431f25d` | $0.7684 |
 | 6 | `[x]` F1.6: Review findings in src/process (1) | done | 1 | `32e87ba1` | $0.7166 |
 | 7 | `[x]` F1.4: Review findings in src/gates (2) | done | 1 | `107de486` | $2.7270 |
-| 8 | `[~]` F1.8: Review findings in src/state (1) | running | 1 | — | $0.8973 |
-| 9 | `[ ]` F1.9: Review findings in tests (4) | pending | 0 | — | — |
+| 8 | `[x]` F1.8: Review findings in src/state (1) | done | 2 | `f1f86e58` | $1.5904 |
+| 9 | `[~]` F1.9: Review findings in tests (4) | running | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -82,10 +82,9 @@ Read these diffs first.
 
 - `tests/lock-partial-write.test.ts`
 
-(not committed — the work is in the stash)
+`git show f1f86e58`
 
 
 ## Next
 
-- `kalfa run --run-id 20261203-134720` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.

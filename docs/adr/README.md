@@ -30,6 +30,8 @@ this index before starting work; open only the records that bear on it.
 | [0020](./0020-gate-kill-falls-back-to-killing-the-shell-when-taskkill-fails.md) | When `taskkill` fails for a gate on Windows, `killTree` kills the shell itself, behind an opt-in `fallback` option | accepted | F1.6 |
 | [0021](./0021-status-lines-quote-paths-that-could-blur-a-line-or-rename-boundary.md) | Status lines quote, git-style, any path that could blur a line or rename boundary | accepted | F1.5 |
 | [0022](./0022-an-aborted-gate-is-a-failure-whatever-its-exit-code.md) | An aborted gate is a failure whatever its exit code, and its pipes are destroyed when it settles | accepted | F1.4 |
+| [0023](./0023-publish-the-run-lock-whole-with-a-hard-link.md) | Publish the run lock whole, by writing a temp file and hard-linking it into place | accepted | F1.8 |
+| [0024](./0024-fail-lock-acquisition-when-hard-links-are-unavailable.md) | Fail lock acquisition when the filesystem cannot hard-link, instead of falling back to a direct write | accepted | F1.8 |
 
 ## Superseding a decision
 
