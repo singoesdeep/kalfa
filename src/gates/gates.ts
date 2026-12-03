@@ -65,10 +65,10 @@ function runShell(
     // waiting on it. Take the whole tree.
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree(child, { descendants: true });
+      killTree(child, { descendants: true, fallback: true });
     }, timeoutMs);
     const onAbort = (): void => {
-      killTree(child, { descendants: true });
+      killTree(child, { descendants: true, fallback: true });
     };
     signal?.addEventListener('abort', onAbort, { once: true });
 

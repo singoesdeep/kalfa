@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { blockingFailures, gatesForTask, runGate, runGates, trimOutput } from '../src/gates/gates.js';
@@ -215,4 +215,69 @@ describe('runGate: a multi-byte character split across chunks', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+/**
+ * Review finding 20261203-124337:R1:1. On Windows the gate's timeout kills
+ * through `taskkill`; when that cannot start (ENOENT) or exits nonzero, the
+ * shell used to stay alive, `exit` never fired, and the gate never settled.
+ * PATH is pointed at a directory with no real `taskkill`, and the gate
+ * command names node by absolute path so it still starts.
+ */
+describe.skipIf(process.platform !== 'win32')('runGate on Windows when taskkill fails', () => {
+  const node = `"${process.execPath}"`;
+  const hang = `${node} -e "console.log(process.pid);setTimeout(()=>{},30000)" && echo after`;
+
+  const withPath = async <T>(dir: string, fn: () => Promise<T>): Promise<T> => {
+    const saved = process.env.PATH;
+    process.env.PATH = dir;
+    try {
+      return await fn();
+    } finally {
+      process.env.PATH = saved;
+    }
+  };
+  const reap = (output: string): void => {
+    const m = /^(\d+)\s*$/m.exec(output);
+    if (!m) return;
+    try {
+      process.kill(Number(m[1]), 'SIGKILL');
+    } catch {
+      // already gone
+    }
+  };
+  const timesOut = async (dir: string): Promise<void> => {
+    const started = Date.now();
+    const result = await withPath(dir, () =>
+      runGate(gate({ name: 'hang', run: hang, timeout_ms: 500 }), process.cwd()),
+    );
+    try {
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('Gate "hang" timed out after 500ms.');
+      expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      reap(result.output);
+    }
+  };
+
+  it('still returns after timeout_ms when taskkill cannot be spawned', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-notaskkill-'));
+    try {
+      await timesOut(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 40_000);
+
+  it('still returns after timeout_ms when taskkill exits nonzero', async () => {
+    // A copy of node named taskkill.exe: it treats `/PID` as a script path,
+    // fails to load it, and exits 1 without touching the tree.
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-badtaskkill-'));
+    try {
+      copyFileSync(process.execPath, join(dir, 'taskkill.exe'));
+      await timesOut(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 40_000);
 });

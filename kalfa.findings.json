@@ -11,7 +11,8 @@
       "line": 51,
       "message": "The Windows timeout can still hang if taskkill fails. The `error` listener discards asynchronous spawn failures such as ENOENT, and no handler checks for a nonzero exit from taskkill. If the shell stays alive, the gate never starts its bounded drain.",
       "suggestion": "For gate calls, fall back to killing the shell when taskkill fails and the shell is still running. Preserve the existing provider behavior.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/gates.test.ts > runGate on Windows when taskkill fails > still returns after timeout_ms when taskkill cannot be spawned; still returns after timeout_ms when taskkill exits nonzero"
     },
     {
       "id": "20261203-124337:R1:2",
