@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockingFailures, gatesForTask, runGates, trimOutput } from '../src/gates/gates.js';
+import { blockingFailures, gatesForTask, runGate, runGates, trimOutput } from '../src/gates/gates.js';
 import { GateSchema } from '../src/config/schema.js';
 
 const gate = (over: Record<string, unknown>) =>
@@ -62,6 +62,87 @@ describe('runGates', () => {
     const results = await runGates([gate({ name: 'g', run: 'echo boom 1>&2; exit 1' })], process.cwd());
     expect(results[0]?.output).toContain('boom');
   });
+});
+
+/**
+ * SPEC R1. The gate runs under a shell, and `&& echo after` keeps the shell
+ * from exec'ing node in its place on POSIX, so node is a grandchild holding
+ * the pipes — the shape that made a 1s timeout take 15s on Windows. It prints
+ * its own pid so the test can check it died, and clean it up if it did not.
+ */
+describe('runGate kills the whole tree', () => {
+  const hang = 'node -e "console.log(process.pid);setTimeout(()=>{},30000)" && echo after';
+
+  const pidIn = (output: string): number | undefined => {
+    const m = /^(\d+)\s*$/m.exec(output);
+    return m ? Number(m[1]) : undefined;
+  };
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const settleDeath = async (pid: number): Promise<boolean> => {
+    for (let i = 0; i < 50 && alive(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
+    return !alive(pid);
+  };
+  const cleanup = (pid: number | undefined): void => {
+    if (pid === undefined || !alive(pid)) return;
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // already gone
+    }
+  };
+
+  it('returns soon after timeout_ms even though a grandchild holds the pipes', async () => {
+    const started = Date.now();
+    const result = await runGate(gate({ name: 'hang', run: hang, timeout_ms: 500 }), process.cwd());
+    const elapsed = Date.now() - started;
+    const pid = pidIn(result.output);
+    try {
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('Gate "hang" timed out after 500ms.');
+      expect(elapsed).toBeLessThan(10_000);
+      // Under a loaded runner node may not have printed its pid in 500ms;
+      // the bound above is the regression, the death check is a bonus.
+      if (pid !== undefined) expect(await settleDeath(pid)).toBe(true);
+    } finally {
+      cleanup(pid);
+    }
+  }, 40_000);
+
+  it('returns soon after an abort, the same way', async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    // Abort once node has started and printed its pid, so the kill always
+    // has a grandchild to reach.
+    let seen = '';
+    const result = await runGate(
+      gate({ name: 'hang', run: hang, timeout_ms: 60_000 }),
+      process.cwd(),
+      controller.signal,
+      {
+        onOutput: (_g, _s, chunk) => {
+          seen += chunk;
+          if (pidIn(seen) !== undefined) controller.abort();
+        },
+      },
+    );
+    const elapsed = Date.now() - started;
+    const pid = pidIn(result.output);
+    try {
+      expect(result.ok).toBe(false);
+      expect(elapsed).toBeLessThan(10_000);
+      expect(pid).toBeDefined();
+      expect(await settleDeath(pid as number)).toBe(true);
+    } finally {
+      cleanup(pid);
+    }
+  }, 40_000);
 });
 
 describe('blockingFailures', () => {

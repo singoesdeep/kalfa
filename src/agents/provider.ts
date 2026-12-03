@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_PRICING, type AgentConfig, type PriceConfig } from '../config/schema.js';
 import type { AgentRun, CostQuality, ToolEvent } from '../types.js';
+import { killTree, STDIO_DRAIN_MS } from '../process/kill-tree.js';
 
 /**
  * Both agents are driven as subprocesses rather than through an SDK.
@@ -105,51 +106,6 @@ export function quoteForCmd(arg: string): string {
     out += ch;
   }
   return out;
-}
-
-/**
- * How long to wait for stdio to drain after the child has exited.
- *
- * `close` is the correct event to resolve on — it means the process is gone
- * AND its pipes are done — but it can never arrive (see `killTree`), and an
- * unattended runner that waits forever for it is worse than one that resolves
- * a few bytes short. Long enough for an ordinary flush, short enough that a
- * stuck pipe costs seconds instead of the night.
- */
-const STDIO_DRAIN_MS = 2000;
-
-/**
- * Kill a child and everything it started.
- *
- * On Windows `spawn` runs through `cmd.exe` — the vendor CLIs are `.cmd` shims
- * that cannot be executed directly — so the agent is a *grandchild*, and
- * `child.kill()` kills only the shell. That is not a tidiness problem, it is
- * the bug that hung a live run: the orphaned agent kept the inherited stdout
- * and stderr pipes open, `close` never fired, and the promise below never
- * settled. The 30-minute timeout fired on schedule and could not save it,
- * because its own escape route ran through the same pipe.
- *
- * `taskkill /T` walks the tree. On POSIX there is no shell wrapper — `spawn`
- * runs the binary directly — so the child is the agent and a plain kill
- * reaches it. (Anything the agent itself spawned survives on POSIX; that is a
- * smaller problem than changing process-group semantics for Ctrl-C.)
- */
-function killTree(child: ReturnType<typeof spawn>): void {
-  if (child.pid === undefined) return;
-  if (process.platform === 'win32') {
-    try {
-      // Fire and forget: this runs on a timeout path where there is nobody to
-      // report to, and a failure here must not replace the real outcome.
-      spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on(
-        'error',
-        () => {},
-      );
-    } catch {
-      child.kill('SIGKILL');
-    }
-    return;
-  }
-  child.kill('SIGKILL');
 }
 
 /**
