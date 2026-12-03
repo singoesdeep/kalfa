@@ -72,7 +72,8 @@
       "line": 103,
       "message": "Verbatim paths make before/after status comparisons ambiguous. On Linux, one untracked file named `one\\n?? two` produces the same `statusLines().join('\\n')` value as two untracked files named `one` and `two`. The replan check can miss that change and allow planner output into the next commit.",
       "suggestion": "Escape embedded line breaks and disambiguate rename path boundaries in formatted status lines, or compare an unambiguous serialization of the structured entries. Keep the paths in `StatusEntry` verbatim.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/replan.test.ts > replanning after a block > fails the replan when the planner swaps two status lines for one path that spells both"
     },
     {
       "id": "20261203-124337:R2:2",

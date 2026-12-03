@@ -137,3 +137,36 @@ describe('uncommittedWarning', () => {
     expect(uncommittedChanges(dir)).toEqual([{ code: ' M', path: 'zz.txt' }]);
   });
 });
+
+describe('formatStatusLine', () => {
+  it('prints ordinary paths, spaces and non-ASCII included, as they are', () => {
+    expect(git.formatStatusLine({ code: '??', path: ODD })).toBe(`?? ${ODD}`);
+    expect(git.formatStatusLine({ code: 'R ', path: 'b.txt', origPath: 'a.txt' })).toBe('R  a.txt -> b.txt');
+  });
+
+  it('quotes a path with a line break, so one entry never reads as two lines', () => {
+    const one = [git.formatStatusLine({ code: '??', path: 'one\n?? two' })];
+    const two = [git.formatStatusLine({ code: '??', path: 'one' }), git.formatStatusLine({ code: '??', path: 'two' })];
+    expect(one).toEqual(['?? "one\\n?? two"']);
+    expect(one.join('\n')).not.toBe(two.join('\n'));
+  });
+
+  it('quotes a path holding the rename separator, so the boundary stays unambiguous', () => {
+    const a = git.formatStatusLine({ code: 'R ', path: 'c', origPath: 'a -> b' });
+    const b = git.formatStatusLine({ code: 'R ', path: 'b -> c', origPath: 'a' });
+    expect(a).toBe('R  "a -> b" -> c');
+    expect(b).toBe('R  a -> "b -> c"');
+  });
+
+  it('quotes a path that could make the rename separator straddle the boundary', () => {
+    const a = git.formatStatusLine({ code: 'R ', path: ' b', origPath: 'a ->' });
+    const b = git.formatStatusLine({ code: 'R ', path: '->  b', origPath: 'a' });
+    expect(a).not.toBe(b);
+    expect(a).toBe('R  "a ->" ->  b');
+    expect(b).toBe('R  a -> "->  b"');
+  });
+
+  it('escapes quotes, backslashes and other control bytes the way git does', () => {
+    expect(git.formatStatusLine({ code: '??', path: 'q"b\\t\x01' })).toBe('?? "q\\"b\\\\t\\001"');
+  });
+});

@@ -356,6 +356,63 @@ describe('replanning after a block', () => {
     expect(git(['ls-files'])).not.toContain('sneaky.txt');
   });
 
+  it('fails the replan when the planner swaps two status lines for one path that spells both', async () => {
+    // A path with a line break in it, committed and marked skip-worktree so it
+    // never needs to exist on disk (Windows refuses such a file name).
+    // protectNTFS off is what lets a Windows git hold it in the index at all.
+    git(['config', 'core.protectNTFS', 'false']);
+    writeFileSync(join(repo, 'one'), 'one\n', 'utf8');
+    writeFileSync(join(repo, 'two'), 'two\n', 'utf8');
+    git(['add', 'one', 'two']);
+    // Content no other file has, so git never pairs its deletion as a rename.
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+      cwd: repo,
+      input: 'a path with a line break\n',
+      encoding: 'utf8',
+    }).trim();
+    const tricky = 'one\nD  two';
+    git(['update-index', '--add', '--cacheinfo', `100644,${blob},${tricky}`]);
+    git(['commit', '-q', '-m', 'tricky path']);
+    git(['update-index', '--skip-worktree', tricky]);
+
+    // T2 deletes `one` and `two`, then blocks. With commit_per_task and the
+    // stash off its work stays staged: `D  one` and `D  two`.
+    const builder = scripted([
+      writes('a.txt'),
+      () => {
+        rmSync(join(repo, 'one'));
+        rmSync(join(repo, 'two'));
+        return writes('bad.txt')();
+      },
+    ]);
+    // The planner puts `one` and `two` back and stages the deletion of the
+    // one path whose status line, `D  one\nD  two`, reads character for
+    // character as the two lines it removed.
+    const planner = scripted([
+      () => {
+        const status = execFileSync('git', ['status', '--porcelain', '-z'], { cwd: repo, encoding: 'utf8' });
+        expect(status.split('\0')).toEqual(expect.arrayContaining(['D  one', 'D  two']));
+        git(['reset', '-q', 'HEAD', '--', 'one', 'two']);
+        git(['checkout', 'HEAD', '--', 'one', 'two']);
+        git(['update-index', '--force-remove', tricky]);
+        return answer(GOOD_REVISION)();
+      },
+    ]);
+    const { runner, store } = setup({
+      policy: { commit_per_task: false, stash_failed_work: false },
+      tasks: THREE,
+      builder: builder.agent,
+      planner: planner.agent,
+    });
+
+    await runner.run();
+
+    expect(planner.prompts).toHaveLength(1);
+    expect(store.run.replans![0]!.outcome).toBe('failed');
+    expect(store.run.replans![0]!.error).toContain('changed the repository');
+    expect(store.task('T3').status).toBe('skipped');
+  });
+
   it('counts planner spend in the run total', async () => {
     const builder = scripted([writes('a.txt'), writes('bad.txt'), writes('b.txt'), writes('c.txt')]);
     const planner = scripted([answer(GOOD_REVISION)], 'planner');

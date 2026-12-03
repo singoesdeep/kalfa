@@ -118,14 +118,59 @@ export function statusEntries(cwd: string): StatusEntry[] {
   return entries;
 }
 
-/** An entry as one human-readable line: `XY path`, or `XY orig -> path`. */
+/** Characters that would let one formatted path run into the next line or field. */
+const UNSAFE_IN_LINE = /[\x00-\x1f\x7f"\\]/g;
+
+/**
+ * A path as it appears in a status line: verbatim when that is unambiguous,
+ * otherwise as a double-quoted C string the way git itself quotes paths
+ * (`\n`, `\t`, `\"`, `\\`, other control bytes as `\ooo`).
+ *
+ * Quoted when the path holds a control character, a `"` or a `\` — so a raw
+ * path can never contain a line break, nor start like a quoted one — or a
+ * ` ->` or `-> `, so the ` -> ` of a rename line can neither sit inside a raw
+ * path nor straddle the boundary between a raw path and the separator.
+ */
+function quoteStatusPath(path: string): string {
+  UNSAFE_IN_LINE.lastIndex = 0;
+  if (!UNSAFE_IN_LINE.test(path) && !path.includes(' ->') && !path.includes('-> ')) return path;
+  const escaped = path.replace(UNSAFE_IN_LINE, (c) => {
+    switch (c) {
+      case '\n':
+        return '\\n';
+      case '\t':
+        return '\\t';
+      case '\r':
+        return '\\r';
+      case '"':
+        return '\\"';
+      case '\\':
+        return '\\\\';
+      default:
+        return `\\${c.charCodeAt(0).toString(8).padStart(3, '0')}`;
+    }
+  });
+  return `"${escaped}"`;
+}
+
+/**
+ * An entry as one human-readable line: `XY path`, or `XY orig -> path`.
+ *
+ * Distinct statuses always give distinct sequences of lines, even joined
+ * with `\n`: a path that could blur a line or rename boundary is quoted (see
+ * `quoteStatusPath`). Ordinary paths, spaces and non-ASCII included, are
+ * printed as they are. `StatusEntry` itself keeps every path verbatim.
+ */
 export function formatStatusLine(entry: StatusEntry): string {
-  return `${entry.code} ${entry.origPath !== undefined ? `${entry.origPath} -> ` : ''}${entry.path}`;
+  const orig = entry.origPath !== undefined ? `${quoteStatusPath(entry.origPath)} -> ` : '';
+  return `${entry.code} ${orig}${quoteStatusPath(entry.path)}`;
 }
 
 /**
  * Porcelain status lines, for comparing before and after and for printing.
- * The two-character status column is always intact. Empty means a clean tree.
+ * The two-character status column is always intact, and no line contains a
+ * line break, so `statusLines(cwd).join('\n')` is an exact fingerprint of the
+ * status. Empty means a clean tree.
  */
 export function statusLines(cwd: string): string[] {
   return statusEntries(cwd).map(formatStatusLine);
