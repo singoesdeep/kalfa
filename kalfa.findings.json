@@ -217,7 +217,8 @@
       "line": 1047,
       "message": "The README says the soft reset moves the branch back by “that one commit.” The runner compares HEAD with the SHA saved at the start of the attempt and resets directly to that SHA, so a worker that makes several commits has all of them removed from the branch tip in one reset.",
       "suggestion": "Say in the README and git.ts header that the reset returns the branch to its pre-attempt tip and preserves the worker's changes for gating and review, regardless of how many commits the worker made.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > F2.1: the soft reset and the landing retry are described as the runner does them > README Safety and the git.ts header say the soft reset returns the branch to its pre-attempt tip; tests/runner.test.ts > runner: a worker that commits its own work > returns the branch to its pre-attempt tip when the worker made several commits"
     },
     {
       "id": "20261203-134720:F1.1:3",
@@ -229,7 +230,8 @@
       "line": 1066,
       "message": "The new claim that “only the conflict is saved as evidence” overlooks the attempt's pre-gate diff. The runner captures `diff.patch` before landing at src/runner/runner.ts:2230 and adds `landing.conflict.txt` to the evidence on a conflict when artifacts are enabled.",
       "suggestion": "Describe retry as discarding the scratch branch without landing or parking its commit. State that conflict evidence is recorded when artifacts are enabled, and remove the claim that it is the only evidence from the README and git.ts comments.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > F2.1: the soft reset and the landing retry are described as the runner does them > README Safety and git.ts no longer call the conflict the only evidence of a discarded lane"
     },
     {
       "id": "20261203-134720:F1.2:1",

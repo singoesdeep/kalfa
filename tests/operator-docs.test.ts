@@ -224,6 +224,43 @@ describe('F1.1: the run branch and run worktree guarantees name their two except
   });
 });
 
+describe('F2.1: the soft reset and the landing retry are described as the runner does them', () => {
+  // 20261203-134720:F1.1:2 — the runner resets straight to the SHA saved at the
+  // start of the attempt, so every commit the worker made comes off at once.
+  it('README Safety and the git.ts header say the soft reset returns the branch to its pre-attempt tip', () => {
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    const header = GIT_HEADER.replace(/\s*\*\s*/g, ' ');
+    for (const text of [safety, header]) {
+      expect(text).not.toContain('back by that one commit');
+      expect(text).not.toContain('back by that commit');
+      expect(text).toContain('pre-attempt tip');
+      expect(text).toContain('however many commits the worker made');
+    }
+    expect(RUNNER_TS).toContain('if (git.headSha(cwd) !== headBefore) {');
+    expect(RUNNER_TS).toContain('git.softResetTo(cwd, headBefore)');
+  });
+
+  // 20261203-134720:F1.1:3 — the attempt's pre-gate diff.patch is captured
+  // before landing, and landing.conflict.txt is added beside it, both only
+  // when artifacts are enabled; the conflict is not the only evidence.
+  it('README Safety and git.ts no longer call the conflict the only evidence of a discarded lane', () => {
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    const gitText = GIT_TS.replace(/\s*\*\s*/g, ' ');
+    for (const text of [safety, gitText]) {
+      expect(text).not.toContain('only the conflict is saved as evidence');
+      expect(text).not.toContain('only the conflict is kept as evidence');
+      expect(text).not.toContain('only the conflict or failed gates kept as evidence');
+    }
+    expect(safety).toContain("scratch branch is discarded without its commit being landed or parked");
+    expect(safety).toContain('with artifacts enabled');
+    expect(safety).toContain('`diff.patch`');
+    expect(safety).toContain('`landing.conflict.txt`');
+
+    expect(RUNNER_TS).toContain("this.opts.artifacts.write(taskId, attempt, 'diff.patch'");
+    expect(RUNNER_TS).toContain("this.opts.artifacts?.write(task.id, attempt, 'landing.conflict.txt', f.conflict)");
+  });
+});
+
 describe('SPEC R6: README typos', () => {
   it("has no ''' where ' is meant", () => {
     expect(README).not.toContain("'''");
