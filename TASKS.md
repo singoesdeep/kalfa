@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261203-152826` · branch `kalfa/20261203-152826` · started 2026-12-03T12:28:26.504Z
 **Status:** in progress
 
-2/3 done · 1 pending · ~$2.1770
+3/3 done · ~$8.6085
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -20,7 +20,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` F2.1: Review findings in the repository root (2) | done | 1 | `4c55d071` | $1.1873 |
 | 2 | `[x]` F2.2: Review findings in src/state (2) | done | 1 | `f78dda27` | $0.9897 |
-| 3 | `[ ]` F2.3: Review findings in tests (7) | pending | 0 | — | — |
+| 3 | `[x]` F2.3: Review findings in tests (7) | done | 1 | `ea745d51` | $6.4315 |
 
 ## Tests and checks were modified
 
@@ -43,10 +43,19 @@ Read these diffs first.
 
 `git show f78dda27`
 
+### F2.3: Review findings in tests (7)
+
+- `tests/doctor.test.ts`
+- `tests/gates.test.ts`
+- `tests/operator-docs.test.ts`
+- `tests/provider.test.ts`
+
+`git show ea745d51`
+
 
 ## No decisions were recorded
 
-2 task(s) completed and none produced a decision record.
+3 task(s) completed and none produced a decision record.
 That is the right outcome if the spec left nothing open. If it did leave
 something open, the assumption was made anyway and is now only visible in
 the diff.
@@ -54,5 +63,4 @@ the diff.
 
 ## Next
 
-- `kalfa run --run-id 20261203-152826` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
