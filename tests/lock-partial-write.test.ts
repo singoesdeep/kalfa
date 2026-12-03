@@ -22,6 +22,8 @@ const hooks = vi.hoisted(() => ({
   pauseOnly: undefined as undefined | ((path: string) => boolean),
   /** When set, `linkSync` fails with this code, as on a filesystem without hard links. */
   linkErrorCode: undefined as undefined | string,
+  /** When set, `rmSync` of the lock's temp file fails with this code. */
+  rmTempErrorCode: undefined as undefined | string,
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -44,11 +46,20 @@ vi.mock('node:fs', async (importOriginal) => {
     if (code) throw Object.assign(new Error(`${code}: link not supported`), { code });
     actual.linkSync(...args);
   }) as typeof actual.linkSync;
+  const rmSync = ((...args: Parameters<typeof actual.rmSync>): void => {
+    const code = hooks.rmTempErrorCode;
+    const [path] = args;
+    if (code && typeof path === 'string' && path.endsWith('.tmp')) {
+      throw Object.assign(new Error(`${code}: cannot remove ${path}`), { code });
+    }
+    actual.rmSync(...args);
+  }) as typeof actual.rmSync;
   return {
     ...actual,
-    default: { ...actual, writeFileSync, linkSync },
+    default: { ...actual, writeFileSync, linkSync, rmSync },
     writeFileSync,
     linkSync,
+    rmSync,
   };
 });
 
@@ -63,6 +74,7 @@ afterEach(() => {
   hooks.betweenCreateAndWrite = undefined;
   hooks.pauseOnly = undefined;
   hooks.linkErrorCode = undefined;
+  hooks.rmTempErrorCode = undefined;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -133,6 +145,29 @@ describe('acquireLock never exposes a half-written lock', () => {
       expect(readdirSync(join(dir, '.kalfa')).filter((f) => f.startsWith('run.lock'))).toEqual([]);
     },
   );
+
+  // Review finding 20261203-134720:F1.8:1: once `link` has published the lock,
+  // a failure to delete the temp file threw out of `acquireLock`, leaving a
+  // live-pid lock on disk with no release callback to drop it.
+  it('still returns a working release when the temp file cannot be removed after publishing', () => {
+    hooks.rmTempErrorCode = 'EBUSY';
+    const release = acquireLock(dir, { runId: 'r1', command: 'kalfa run', isAlive: () => false });
+
+    expect(typeof release).toBe('function');
+    expect(readLock(dir)?.runId).toBe('r1');
+    release();
+    expect(readLock(dir)).toBeUndefined();
+  });
+
+  it('reports the hard-link failure, not the temp-file cleanup failure', () => {
+    hooks.linkErrorCode = 'ENOTSUP';
+    hooks.rmTempErrorCode = 'EBUSY';
+
+    expect(() => acquireLock(dir, { runId: 'r1', command: 'kalfa run', isAlive: () => false })).toThrow(
+      /hard links \(ENOTSUP\)/,
+    );
+    expect(readLock(dir)).toBeUndefined();
+  });
 
   it('leaves no temp files beside the lock', async () => {
     acquireLock(dir, { runId: 'r1', command: 'kalfa run', isAlive: () => false });

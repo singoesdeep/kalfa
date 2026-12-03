@@ -181,7 +181,21 @@ function tryCreateLock(path: string, info: LockInfo): boolean {
       throw err;
     }
   } finally {
+    removeTempFile(temp);
+  }
+}
+
+/**
+ * Best-effort removal of the private temp file. Once `link` has published the
+ * lock, the lock is held and the caller must get its release callback; when
+ * publication failed, its error is the one worth reporting. A stray temp file
+ * beside the lock is harmless either way, so a failed cleanup must not throw.
+ */
+function removeTempFile(temp: string): void {
+  try {
     rmSync(temp, { force: true });
+  } catch {
+    // Left behind; nothing reads `run.lock.*.tmp`.
   }
 }
 

@@ -289,7 +289,8 @@
       "line": 89,
       "message": "The new filter can still hide a staged rename into `.kalfa/` on POSIX. If the source is a root-level file named `.kalfa\\SPEC.md` with a literal backslash, Git preserves that backslash in `origPath`. `isStatePath` converts it to `/`, so preflight and doctor misclassify both endpoints as state paths and can report a clean tree.",
       "suggestion": "Use a slash-only state directory check for raw Git status paths. Add a POSIX regression test that stages a rename from a filename containing a literal backslash into `.kalfa/`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/statedir.test.ts > isStateEntry > does not treat a root file named with a backslash as inside the state directory; tests/git-status.test.ts > uncommittedWarning > keeps a staged rename into .kalfa/ from a root file whose name holds a backslash (POSIX)"
     },
     {
       "id": "20261203-134720:F1.8:1",
@@ -301,7 +302,8 @@
       "line": 184,
       "message": "The unconditional `rmSync(temp, { force: true });` can throw after `linkSync` has published `run.lock`. A transient deletion error then makes `acquireLock` throw without returning a release callback, leaving a lock that other callers treat as held while the recorded PID is alive. The same cleanup error can also mask the original hard-link failure.",
       "suggestion": "Make temporary-file cleanup best effort so successful publication still returns a release callback and failed publication preserves its original error. Add a regression test that injects a temporary-file deletion failure after publication.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/lock-partial-write.test.ts > acquireLock never exposes a half-written lock > still returns a working release when the temp file cannot be removed after publishing; reports the hard-link failure, not the temp-file cleanup failure"
     },
     {
       "id": "20261203-134720:F1.9:1",

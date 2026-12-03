@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ensureStateDir, isStatePath, repoRelative, runDir } from '../src/state/dir.js';
+import { ensureStateDir, isStateEntry, isStatePath, repoRelative, runDir } from '../src/state/dir.js';
 import * as git from '../src/git/git.js';
 
 /**
@@ -93,6 +93,21 @@ describe('isStatePath', () => {
   it('does not catch a path that merely starts with the same letters', () => {
     expect(isStatePath('.kalfa-notes/file.txt')).toBe(false);
     expect(isStatePath('src/.kalfa.ts')).toBe(false);
+  });
+});
+
+describe('isStateEntry', () => {
+  // Review finding 20261203-134720:F1.7:1: status entries are raw git paths,
+  // where `/` is the only separator and `\` is part of a file name.
+  it('does not treat a root file named with a backslash as inside the state directory', () => {
+    expect(isStateEntry({ path: '.kalfa\\SPEC.md' })).toBe(false);
+    expect(isStateEntry({ path: '.kalfa/SPEC.md', origPath: '.kalfa\\SPEC.md' })).toBe(false);
+  });
+
+  it('still recognises entries wholly inside the state directory', () => {
+    expect(isStateEntry({ path: '.kalfa/run.err' })).toBe(true);
+    expect(isStateEntry({ path: '.kalfa/new.json', origPath: '.kalfa/old.json' })).toBe(true);
+    expect(isStateEntry({ path: '.kalfa/SPEC.md', origPath: 'docs/SPEC.md' })).toBe(false);
   });
 });
 

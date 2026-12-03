@@ -161,6 +161,24 @@ describe('uncommittedWarning', () => {
     expect(uncommittedWarning(uncommittedChanges(dir))).toContain('docs/SPEC.md -> .kalfa/SPEC.md');
   });
 
+  // Review finding 20261203-134720:F1.7:1: git separates path components with
+  // `/` on every platform, so on POSIX `.kalfa\SPEC.md` is a root-level
+  // project file. Read as `.kalfa/SPEC.md`, the rename looked wholly internal.
+  it.skipIf(process.platform === 'win32')(
+    'keeps a staged rename into .kalfa/ from a root file whose name holds a backslash',
+    () => {
+      mkdirSync(join(dir, '.kalfa'), { recursive: true });
+      writeFileSync(join(dir, '.kalfa\\SPEC.md'), '# spec\n', 'utf8');
+      run('--literal-pathspecs', 'add', '.kalfa\\SPEC.md');
+      run('commit', '-q', '-m', 'a root file named with a backslash');
+      run('--literal-pathspecs', 'mv', '.kalfa\\SPEC.md', '.kalfa/SPEC.md');
+
+      expect(uncommittedChanges(dir)).toEqual([
+        { code: 'R ', path: '.kalfa/SPEC.md', origPath: '.kalfa\\SPEC.md' },
+      ]);
+    },
+  );
+
   it('still leaves out a staged rename that stays inside .kalfa/', () => {
     mkdirSync(join(dir, '.kalfa'), { recursive: true });
     writeFileSync(join(dir, '.kalfa', 'old.json'), '{}\n', 'utf8');
