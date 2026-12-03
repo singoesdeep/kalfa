@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261203-134720` · branch `kalfa/20261203-134720` · started 2026-12-03T10:47:20.515Z
 **Status:** in progress
 
-1/9 done · 1 running · 7 pending · ~$0.9060
+2/9 done · 1 running · 6 pending · ~$2.8321
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -18,9 +18,9 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` F1.1: Review findings in the repository root (2) | running | 0 | — | $0.0000 |
+| 1 | `[x]` F1.1: Review findings in the repository root (2) | done | 1 | `01b80275` | $1.9260 |
 | 2 | `[x]` F1.2: Review findings in src/agents (2) | done | 1 | `274fdb13` | $0.9060 |
-| 3 | `[ ]` F1.5: Review findings in src/git (1) | pending | 0 | — | — |
+| 3 | `[~]` F1.5: Review findings in src/git (1) | running | 0 | — | $0.0000 |
 | 4 | `[ ]` F1.7: Review findings in src/runner (1) | pending | 0 | — | — |
 | 5 | `[ ]` F1.3: Review findings in src/doctor (1) | pending | 0 | — | — |
 | 6 | `[ ]` F1.6: Review findings in src/process (1) | pending | 0 | — | — |
@@ -38,7 +38,7 @@ Read these diffs first.
 
 - `tests/operator-docs.test.ts`
 
-(not committed — the work is in the stash)
+`git show 01b80275`
 
 ### F1.2: Review findings in src/agents (2)
 
