@@ -124,7 +124,8 @@
       "file": "src/state/lock.ts",
       "line": 127,
       "message": "The specified takeover sequence still allows two runs to acquire the lock. A second process can see EEXIST while the first is writing its JSON, treat the empty or partial file as stale, and unlink it. Both processes can then return successfully from acquireLock. ADR 0017 records this residual risk, and resolving it would require changing the takeover protocol beyond R3.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/lock-partial-write.test.ts > acquireLock never exposes a half-written lock > lets only one of two runs take the lock when the second arrives mid-write; never lets two runs both take the lock when hard links fail with %s"
     },
     {
       "id": "20261203-124337:R5:1",
