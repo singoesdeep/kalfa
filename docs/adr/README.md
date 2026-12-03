@@ -25,6 +25,7 @@ this index before starting work; open only the records that bear on it.
 | [0015](./0015-git-status-is-parsed-into-entries-and-callers-take-entries.md) | Parse `git status` into entries in git.ts, and have `uncommittedChanges` return entries instead of lines | accepted | R2 |
 | [0016](./0016-gate-timeout-sigkills-the-shell-tree-with-no-grace.md) | A timed-out or aborted gate has its whole tree SIGKILLed at once, through a shared `killTree` with an opt-in descendant sweep | accepted | R1 |
 | [0017](./0017-a-lost-lock-race-throws-lockerror-with-placeholder-for-unreadable-winner.md) | A lost lock race throws `LockError`, with placeholder fields when the winner's lock is unreadable | accepted | R3 |
+| [0018](./0018-a-claude-run-with-no-result-object-is-an-abort-of-unknown-cost.md) | A claude run with no result object is an abort of unknown cost, keyed on subtype `unparseable` | accepted | R5 |
 
 ## Superseding a decision
 
