@@ -7,7 +7,10 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261203-124337` · branch `kalfa/20261203-124337` · started 2026-12-03T09:43:38.192Z
 **Status:** in progress
 
-0/6 done · 6 pending · $0.0000
+1/6 done · 1 running · 4 pending · ~$2.2239
+
+> Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
+> and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
 
 Up to 2 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -15,12 +18,25 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` R1: Enforce gate timeouts: kill the process tree and settle on exit | pending | 0 | — | — |
-| 2 | `[ ]` R2: Parse git status correctly (leading status column, quoted paths) | pending | 0 | — | — |
+| 1 | `[~]` R1: Enforce gate timeouts: kill the process tree and settle on exit | running | 0 | — | $0.0000 |
+| 2 | `[x]` R2: Parse git status correctly (leading status column, quoted paths) | done | 1 | `73c9b4a3` | $2.2239 |
 | 3 | `[ ]` R3: Take the run lock with an exclusive create | pending | 0 | — | — |
 | 4 | `[ ]` R4: Decode child output as UTF-8 across chunk boundaries | pending | 0 | — | — |
 | 5 | `[ ]` R5: A claude run with no result object is aborted, with unknown cost | pending | 0 | — | — |
 | 6 | `[ ]` R6: Correct the safety wording, typos and package contents | pending | 0 | — | — |
+
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### R2: Parse git status correctly (leading status column, quoted paths)
+
+- `tests/git-status.test.ts`
+
+`git show 73c9b4a3`
+
 
 ## Next
 
