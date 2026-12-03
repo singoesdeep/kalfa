@@ -27,6 +27,7 @@ this index before starting work; open only the records that bear on it.
 | [0017](./0017-a-lost-lock-race-throws-lockerror-with-placeholder-for-unreadable-winner.md) | A lost lock race throws `LockError`, with placeholder fields when the winner's lock is unreadable | accepted | R3 |
 | [0018](./0018-a-claude-run-with-no-result-object-is-an-abort-of-unknown-cost.md) | A claude run with no result object is an abort of unknown cost, keyed on subtype `unparseable` | accepted | R5 |
 | [0019](./0019-a-claude-result-object-is-type-result-or-untyped-with-a-result-field.md) | A claude result object is a `type: "result"` object, or an untyped object carrying a result field | accepted | F1.2 |
+| [0020](./0020-gate-kill-falls-back-to-killing-the-shell-when-taskkill-fails.md) | When `taskkill` fails for a gate on Windows, `killTree` kills the shell itself, behind an opt-in `fallback` option | accepted | F1.6 |
 
 ## Superseding a decision
 
