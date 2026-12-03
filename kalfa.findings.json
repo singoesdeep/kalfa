@@ -112,7 +112,8 @@
       "line": 713,
       "message": "The new `.kalfa` regression test exercises `uncommittedChanges` only. Doctor has its own filter, and no test catches reverting that filter to the old first-line slicing logic.",
       "suggestion": "Run `runDoctor` against a temporary repository whose only change is an unstaged edit to a tracked `.kalfa/` file, then assert that the `git-clean` check reports `ok`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/doctor.test.ts > runDoctor git-clean check and .kalfa/ state > reports ok when the only change is an unstaged edit to a tracked .kalfa/ file"
     },
     {
       "id": "20261203-124337:R3:1",
