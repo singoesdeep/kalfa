@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261203-124337` · branch `kalfa/20261203-124337` · started 2026-12-03T09:43:38.192Z
 **Status:** in progress
 
-2/6 done · 1 running · 3 pending · ~$4.7599
+3/6 done · 1 running · 2 pending · ~$6.7980
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -20,8 +20,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` R1: Enforce gate timeouts: kill the process tree and settle on exit | done | 1 | `10d765f0` | $2.5360 |
 | 2 | `[x]` R2: Parse git status correctly (leading status column, quoted paths) | done | 1 | `73c9b4a3` | $2.2239 |
-| 3 | `[~]` R3: Take the run lock with an exclusive create | running | 0 | — | $0.0000 |
-| 4 | `[ ]` R4: Decode child output as UTF-8 across chunk boundaries | pending | 0 | — | — |
+| 3 | `[x]` R3: Take the run lock with an exclusive create | done | 1 | `65e76eb8` | $2.0381 |
+| 4 | `[~]` R4: Decode child output as UTF-8 across chunk boundaries | running | 0 | — | $0.0000 |
 | 5 | `[ ]` R5: A claude run with no result object is aborted, with unknown cost | pending | 0 | — | — |
 | 6 | `[ ]` R6: Correct the safety wording, typos and package contents | pending | 0 | — | — |
 
@@ -47,7 +47,7 @@ Read these diffs first.
 
 - `tests/lock-exclusive.test.ts`
 
-(not committed — the work is in the stash)
+`git show 65e76eb8`
 
 
 ## Next
