@@ -156,7 +156,8 @@
       "line": 1040,
       "message": "The README says “it never deletes, force-moves or rewrites” the run worktree and that “the run branch is only ever added to.” The git.ts header repeats both guarantees. With `isolation.keep: false`, `src/cli/main.ts:972` removes the finished run worktree without force. In a sequential run, `src/runner/runner.ts:2190` can also soft-reset the run branch to undo a worker-created commit.",
       "suggestion": "Qualify both passages to account for clean worktree removal and the soft reset that preserves the worker's changes. Update the wording assertions to cover those distinctions.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > F1.1: the run branch and run worktree guarantees name their two exceptions > README Safety and the git.ts header qualify the run worktree removal and the soft reset"
     },
     {
       "id": "20261203-124337:R6:2",
@@ -168,7 +169,8 @@
       "line": 1051,
       "message": "Both passages say “That happens only once the lane's work is committed elsewhere” or when resume discards it. The runner rebases before landing, and a rebase conflict can cause an ordinary retry to discard and re-cut the lane without landing or parking its commit. Re-cutting also uses `git worktree add -B`, which the new command list omits.",
       "suggestion": "In the README and git.ts header, describe rebase as part of landing and distinguish cleanup after landing or parking from cleanup on retry or resume. Include `git worktree add -B` as a lane-only force operation.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > F1.1: the run branch and run worktree guarantees name their two exceptions > README Safety and the git.ts header describe rebase as landing and cleanup on retry, with worktree add -B"
     },
     {
       "id": "20261203-124337:R6:3",
