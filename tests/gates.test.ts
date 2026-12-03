@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { blockingFailures, gatesForTask, runGate, runGates, trimOutput } from '../src/gates/gates.js';
 import { GateSchema } from '../src/config/schema.js';
 
@@ -280,4 +281,98 @@ describe.skipIf(process.platform !== 'win32')('runGate on Windows when taskkill 
       rmSync(dir, { recursive: true, force: true });
     }
   }, 40_000);
+});
+
+/**
+ * Review finding 20261203-124337:R1:3. The abort handler started a tree kill
+ * without recording the cancellation, so a gate that exited 0 before the kill
+ * reached it (always, with an already-aborted signal, whose listener never
+ * fires; usually, when the abort lands as the gate's last output arrives)
+ * was reported as passing.
+ */
+describe('runGate after an abort', () => {
+  it('does not pass a gate whose signal was already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const result = await runGate(gate({ name: 'late', run: 'echo ok' }), process.cwd(), controller.signal);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('Gate "late" was aborted.');
+  });
+
+  it('does not pass a gate that exits 0 after the abort but before the kill reaches it', async () => {
+    const controller = new AbortController();
+    const result = await runGate(gate({ name: 'quick', run: 'echo ready' }), process.cwd(), controller.signal, {
+      onOutput: () => controller.abort(),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('Gate "quick" was aborted.');
+  });
+});
+
+/**
+ * Review finding 20261203-124337:R1:2. When a descendant survives the shell
+ * and keeps stdout/stderr open, the drain timer settles the gate, but the
+ * pipes stayed open and kept the Kalfa process alive until the survivor
+ * ended. A separate node process runs the real `runGate` and must exit well
+ * before its survivor does.
+ */
+describe('runGate with a descendant that outlives the shell', () => {
+  it('releases the pipes so the calling process can exit', async () => {
+    const { spawn } = await import('node:child_process');
+    const node = `"${process.execPath}"`;
+    const survivor = `${node} -e "console.log(process.pid);setTimeout(()=>{},60000)"`;
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-survivor-'));
+    // POSIX: the shell backgrounds the survivor and exits 0. Windows: there
+    // is no taskkill on PATH, so only the shell is killed at the timeout and
+    // its grandchild keeps the pipes (see ADR 0020).
+    const run = process.platform === 'win32' ? survivor : `${survivor} &`;
+    const script = [
+      `import { runGate } from ${JSON.stringify(pathToFileURL(join(process.cwd(), 'src', 'gates', 'gates.ts')).href)};`,
+      `const g = { name: 's', run: ${JSON.stringify(run)}, timeout_ms: 1500, required: true, max_output_chars: 4000 };`,
+      `runGate(g, process.cwd()).then((r) => console.log(JSON.stringify(r)));`,
+    ].join('\n');
+    const scriptPath = join(dir, 'run.mts');
+    writeFileSync(scriptPath, script);
+    const env = { ...process.env, ...(process.platform === 'win32' ? { PATH: dir } : {}) };
+    const started = Date.now();
+    const child = spawn(process.execPath, ['--import', 'tsx', scriptPath], {
+      cwd: process.cwd(),
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (c: string) => (out += c));
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (c: string) => (out += c));
+    // Only `exit`: this process's own pipes are shared with the survivor.
+    const exited = await new Promise<number | null>((resolve) => {
+      const t = setTimeout(() => resolve(null), 40_000);
+      child.on('exit', (code) => {
+        clearTimeout(t);
+        resolve(code);
+      });
+    });
+    const elapsed = Date.now() - started;
+    const line = out.split('\n').find((l) => l.startsWith('{'));
+    const result = line ? (JSON.parse(line) as { output: string }) : undefined;
+    const pid = result ? /^(\d+)\s*$/m.exec(result.output) : null;
+    try {
+      expect(out).toContain('"name":"s"');
+      // The survivor's pid, so it is reaped below rather than left running.
+      expect(pid).not.toBeNull();
+      expect(exited).toBe(0);
+      expect(elapsed).toBeLessThan(20_000);
+    } finally {
+      if (exited === null) child.kill('SIGKILL');
+      if (pid) {
+        try {
+          process.kill(Number(pid[1]), 'SIGKILL');
+        } catch {
+          // already gone
+        }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

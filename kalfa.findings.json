@@ -24,7 +24,8 @@
       "line": 105,
       "message": "The drain timer resolves the gate promise but leaves stdout and stderr open. A surviving descendant that holds either pipe open can still keep the Kalfa CLI alive indefinitely after the gate reports a timeout or abort.",
       "suggestion": "Destroy the gate's remaining stdout and stderr streams when the drain deadline expires, after collecting the output delivered during the drain.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/gates.test.ts > runGate with a descendant that outlives the shell > releases the pipes so the calling process can exit"
     },
     {
       "id": "20261203-124337:R1:3",
@@ -36,7 +37,8 @@
       "line": 70,
       "message": "An aborted gate can still report success. The abort handler starts a tree kill without recording cancellation. On Windows, a gate that exits with code 0 before the asynchronous taskkill reaches it is accepted as passing.",
       "suggestion": "Record cancellation before starting the tree kill and require the gate to be uncancelled before reporting success.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/gates.test.ts > runGate after an abort > does not pass a gate whose signal was already aborted; does not pass a gate that exits 0 after the abort but before the kill reaches it"
     },
     {
       "id": "20261203-124337:R1:4",
