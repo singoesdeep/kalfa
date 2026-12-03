@@ -23,6 +23,7 @@ this index before starting work; open only the records that bear on it.
 | [0013](./0013-reopened-findings-are-tagged-once-in-the-ledger-and-planned-last.md) | Reopened findings are tagged once, in the ledger, and planned in a last "Challenges to earlier decisions" task | accepted | K5 |
 | [0014](./0014-keep-each-run-state-in-its-run-directory-for-the-chain-cap.md) | Keep a replaced run's state in its run directory, and read the chain's ancestors from there | accepted | K6 |
 | [0015](./0015-git-status-is-parsed-into-entries-and-callers-take-entries.md) | Parse `git status` into entries in git.ts, and have `uncommittedChanges` return entries instead of lines | accepted | R2 |
+| [0016](./0016-gate-timeout-sigkills-the-shell-tree-with-no-grace.md) | A timed-out or aborted gate has its whole tree SIGKILLed at once, through a shared `killTree` with an opt-in descendant sweep | accepted | R1 |
 
 ## Superseding a decision
 
