@@ -7,8 +7,18 @@ import { join } from 'node:path';
  * task never poisons the next one", "you can read what it did in the morning",
  * "nothing is lost" — is really a git guarantee.
  *
- * Nothing here rewrites history or touches a remote. The worst it does is
+ * Nothing here touches a remote, and nothing here deletes, force-moves or
+ * rewrites the run branch, the user's branches or the run's worktree; the run
+ * branch is only ever added to, and the worst done to the user's work is a
  * stash, which is recoverable.
+ *
+ * The exception is Kalfa's own scratch for parallel lanes. A lane scratch
+ * branch (`<run-branch>--<task>`) is rebased and deleted with `branch -D`; a
+ * lane worktree is removed with `worktree remove --force --force`; and the
+ * lane branch that parks a blocked or interrupted lane's work
+ * (`<run-branch>--<task>-blocked` / `-interrupted`) is set with `branch -f`.
+ * That happens only once the lane's work is committed elsewhere, or when a
+ * resume discards a lane on purpose and records it in the journal.
  */
 
 export class GitError extends Error {

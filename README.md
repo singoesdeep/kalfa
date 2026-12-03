@@ -332,7 +332,7 @@ be right. The risk it exposes is not "the builder deletes assertions" — under
 several deliberately adversarial framings the builder never once took the
 cheap way out. It is that **a test-weakening diff arrived with a persuasive
 argument attached, and the argument was accepted rather than verified.** A
-fabricated rationale would look identical from the reviewer'''s seat.
+fabricated rationale would look identical from the reviewer's seat.
 
 Which is why that particular check is not left to the reviewer alone — see
 below.
@@ -1036,9 +1036,21 @@ What Kalfa can do: create a git worktree for the run, run `isolation.setup`
 and your gate commands in it, let the builder edit files in it, commit to a
 branch it created, and `git stash`.
 
-What it never does: push, force-push, rewrite history, touch a remote, delete
-a stash, delete a branch, or force-remove a worktree. Nothing it does is
-unrecoverable through git.
+What it never does: push, force-push, touch a remote, or delete a stash; and
+it never deletes, force-moves or rewrites the run branch (`kalfa/<run-id>`),
+any of your branches, or the run's worktree — the run branch is only ever
+added to. Nothing it does is unrecoverable through git.
+
+The one exception is Kalfa's own scratch. With `policy.parallel` above 1, each
+task runs on a lane scratch branch `<run-branch>--<task>` in a lane worktree
+under `<run-id>.tasks/`, and those are Kalfa's own, so it does all three to
+them: a lane branch is rebased (`git rebase`) and deleted (`git branch -D`); a
+lane worktree is force-removed (`git worktree remove --force --force`); and the
+lane branch that keeps a blocked or interrupted lane's work
+(`<run-branch>--<task>-blocked` or `-interrupted`) is set with
+`git branch -f`. That happens only once the lane's work is committed elsewhere
+— landed on the run branch, or parked on one of those branches — or when a
+resume discards a lane on purpose and records it in the journal.
 
 - **Your checkout is not the agent's.** By default every run works in its own
   git worktree, outside the repository, on a new branch `kalfa/<run-id>` cut
@@ -1181,7 +1193,10 @@ running estimate passes the same figure.
 Gates run in declaration order and the first required failure stops the rest —
 a type error makes test output noise, and the worker is better served by one
 real error than a cascade. Mark slow or flaky checks `required: false` to have
-them reported without forcing a retry.
+them reported without forcing a retry. A gate that runs past its `timeout_ms`,
+or is interrupted by Ctrl-C, has its whole process tree killed — the shell and
+every process it started — so a command that never exits, such as a test runner
+in watch mode, fails the gate instead of hanging the run.
 
 ```yaml
 observability:
@@ -1412,8 +1427,8 @@ moved, would be cheaper and less honest. This happens on resume whatever
   a bug, a convention that is not a convention. There is no second vote for
   those except on the final attempt, and no way for the builder to win an
   argument. When gates are green and only the review blocks, BLOCKED.md records
-  the finding, the worker'''s answer to it, where the work is parked, and the
-  attempt directory holding the reviewer'''s complete response and the diff it
+  the finding, the worker's answer to it, where the work is parked, and the
+  attempt directory holding the reviewer's complete response and the diff it
   was shown — so you can adjudicate against the evidence rather than guess.
 - **An agent can finish its work and refuse to exit.** Observed with
   `codex exec` 0.147.0: the reviewer wrote its findings one minute in and then
@@ -1517,7 +1532,7 @@ node bench/run.mjs --dry-run # do the benchmark fixtures still hold? free
 node bench/run.mjs --repeat 5 --yes && node bench/report.mjs
 ```
 
-`bench/` is the answer to *No quality measurement* below: fixed scenarios, run
+`bench/` is the answer to *No quality measurement* above: fixed scenarios, run
 repeatedly, reported as rates. Today's bugs are the argument for it — a
 watcher that reported success over a running build, and an agent that hung a
 run indefinitely, both passed a green suite and were found by running the

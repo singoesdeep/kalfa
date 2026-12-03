@@ -7,6 +7,7 @@ import { ConfigSchema } from '../src/config/schema.js';
 import { LEDGER_FILE, REOPEN_LINE_WINDOW } from '../src/followup/ledger.js';
 import { CHALLENGES_TITLE, DEFAULT_MAX_FOLLOWUP_ROUNDS, PLAN_FILE } from '../src/followup/followup.js';
 import { DEFAULT_GRACE_MS } from '../src/runner/stop.js';
+import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runner/lanes.js';
 
 /**
  * SPEC "Docs": the README and the operator skill must describe `kalfa stop`,
@@ -18,6 +19,21 @@ import { DEFAULT_GRACE_MS } from '../src/runner/stop.js';
 
 const README = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
 const MAIN = readFileSync(fileURLToPath(new URL('../src/cli/main.ts', import.meta.url)), 'utf8');
+const GIT_TS = readFileSync(fileURLToPath(new URL('../src/git/git.ts', import.meta.url)), 'utf8');
+const PACKAGE = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
+) as Record<string, unknown>;
+
+/** The README section that starts at `## <title>`, up to the next `## ` heading. */
+function readmeSection(title: string): string {
+  const start = README.search(new RegExp(`^## ${title}\\r?$`, 'm'));
+  expect(start).toBeGreaterThanOrEqual(0);
+  const end = README.indexOf('\n## ', start + 1);
+  return README.slice(start, end === -1 ? undefined : end);
+}
+
+/** The block comment at the top of git.ts, before the first export. */
+const GIT_HEADER = GIT_TS.slice(0, GIT_TS.indexOf('export '));
 
 describe('the documented commands and settings exist in the code', () => {
   it('registers kalfa stop and kalfa followup with the documented options', () => {
@@ -86,5 +102,92 @@ describe('README', () => {
   it('prints the status chain total line the way status renders it', () => {
     expect(README).toMatch(/chain total \$\d+\.\d{4} over \d+ run\(s\), following up /);
     expect(README).toContain('chainCostUsd');
+  });
+});
+
+describe('SPEC R6: what Kalfa deletes, forces and rewrites is stated precisely', () => {
+  // The placeholders the docs use name the real branch shapes the lanes create.
+  it('names the lane branch shapes the code creates', () => {
+    expect(laneBranch('kalfa/r', 'T1')).toBe('kalfa/r--T1');
+    expect(blockedBranchFor('kalfa/r', 'T1')).toBe('kalfa/r--T1-blocked');
+    expect(interruptedBranchFor('kalfa/r', 'T1')).toBe('kalfa/r--T1-interrupted');
+  });
+
+  it('README Safety no longer claims Kalfa never deletes a branch or force-removes a worktree', () => {
+    const safety = readmeSection('Safety');
+    expect(safety).not.toMatch(/never does:[^.]*delete\s+a\s+branch/);
+    expect(safety).not.toMatch(/never does:[^.]*force-remove\s+a\s+worktree/);
+    expect(safety).not.toMatch(/never does:[^.]*rewrite\s+history/);
+  });
+
+  it('README Safety says the run branch, your branches and the run worktree are never deleted, forced or rewritten', () => {
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    expect(safety).toContain(
+      "it never deletes, force-moves or rewrites the run branch (`kalfa/<run-id>`), any of your branches, or the run's worktree",
+    );
+  });
+
+  it('README Safety names the lane scratch exception and every forcing command used on it', () => {
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    expect(safety).toContain('lane scratch branch `<run-branch>--<task>`');
+    expect(safety).toContain('`<run-branch>--<task>-blocked` or `-interrupted`');
+    for (const cmd of ['`git rebase`', '`git branch -D`', '`git worktree remove --force --force`', '`git branch -f`']) {
+      expect(safety).toContain(cmd);
+    }
+  });
+
+  it('the git.ts header no longer says nothing there rewrites history', () => {
+    expect(GIT_HEADER).not.toContain('Nothing here rewrites history');
+  });
+
+  it('the git.ts header states the same rule and the same exception', () => {
+    const header = GIT_HEADER.replace(/\s*\*\s*/g, ' ');
+    expect(header).toContain(
+      "nothing here deletes, force-moves or rewrites the run branch, the user's branches or the run's worktree",
+    );
+    expect(header).toContain('lane scratch branch (`<run-branch>--<task>`)');
+    for (const cmd of ['rebased', '`branch -D`', '`worktree remove --force --force`', '`branch -f`']) {
+      expect(header).toContain(cmd);
+    }
+    // Every forcing call the header owns up to is really in git.ts.
+    expect(GIT_TS).toContain("['branch', '-D', name]");
+    expect(GIT_TS).toContain("['branch', '-f', name, sha]");
+    expect(GIT_TS).toContain("'worktree', 'remove', '--force', '--force'");
+  });
+});
+
+describe('SPEC R6: README typos', () => {
+  it("has no ''' where ' is meant", () => {
+    expect(README).not.toContain("'''");
+  });
+
+  it('refers to No quality measurement as above the Development section, where it is', () => {
+    const limitation = README.indexOf('- **No quality measurement.**');
+    const reference = README.indexOf('*No quality measurement*');
+    expect(limitation).toBeGreaterThanOrEqual(0);
+    expect(reference).toBeGreaterThan(limitation);
+    expect(README).toContain('*No quality measurement* above');
+    expect(README).not.toContain('*No quality measurement* below');
+  });
+});
+
+describe('SPEC R6: README describes the gate tree kill', () => {
+  it('says a gate that times out has its whole process tree killed', () => {
+    const text = README.replace(/\s+/g, ' ');
+    expect(text).toContain('A gate that runs past its `timeout_ms`, or is interrupted by Ctrl-C, has its whole process tree killed');
+  });
+});
+
+describe('SPEC R6: package contents', () => {
+  it('ships only dist, README.md and LICENSE', () => {
+    expect(PACKAGE.files).toEqual(['dist', 'README.md', 'LICENSE']);
+  });
+
+  it('has no main, because Kalfa is a CLI and dist/index.js does not exist', () => {
+    expect(PACKAGE).not.toHaveProperty('main');
+  });
+
+  it('keeps the kalfa bin', () => {
+    expect((PACKAGE.bin as Record<string, string>).kalfa).toBe('dist/cli/main.js');
   });
 });

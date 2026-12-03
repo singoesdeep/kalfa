@@ -6,7 +6,11 @@
   "bin": {
     "kalfa": "dist/cli/main.js"
   },
-  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=20"
   },
