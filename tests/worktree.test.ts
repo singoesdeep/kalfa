@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -405,6 +405,25 @@ describe('worktree: config and doctor', () => {
     expect(isolation.detail).toContain('worktree');
     // kalfa.yaml itself is uncommitted: not part of the run, not a blocker.
     expect(report.checks.find((c) => c.id === 'git-clean')!.status).toBe('warn');
+  });
+
+  it('doctor reports a staged rename of a project file into .kalfa/ as a change', async () => {
+    writeFileSync(
+      join(repo, 'kalfa.yaml'),
+      'agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n',
+      'utf8',
+    );
+    writeFileSync(join(repo, 'SPEC.md'), '# spec\n', 'utf8');
+    git(['add', 'kalfa.yaml', 'SPEC.md']);
+    git(['commit', '-q', '-m', 'config and spec']);
+    mkdirSync(join(repo, '.kalfa'), { recursive: true });
+    git(['mv', 'SPEC.md', '.kalfa/SPEC.md']);
+
+    const report = await runDoctor({ cwd: repo, probe: async () => ({ found: false }) });
+
+    const clean = report.checks.find((c) => c.id === 'git-clean')!;
+    expect(clean.status).toBe('warn');
+    expect(clean.lines).toEqual(['R  SPEC.md -> .kalfa/SPEC.md']);
   });
 
   it('doctor warns when a lockfile has no setup to install it', async () => {

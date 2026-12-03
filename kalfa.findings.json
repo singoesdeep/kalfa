@@ -87,7 +87,8 @@
       "line": 199,
       "message": "Filtering on the destination alone hides a staged rename from a project path into `.kalfa/`. Moving `docs/SPEC.md` into `.kalfa/` removes a project file, but both preflight and doctor can report a clean tree because the destination is a state path.",
       "suggestion": "In both preflight and doctor, keep a rename visible whenever either endpoint is outside the state directory. Add a regression test for a staged rename into `.kalfa/`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/git-status.test.ts > uncommittedWarning > keeps a staged rename of docs/SPEC.md into .kalfa/, since it removes a project file; tests/worktree.test.ts > worktree: config and doctor > doctor reports a staged rename of a project file into .kalfa/ as a change"
     },
     {
       "id": "20261203-124337:R2:3",

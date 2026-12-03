@@ -136,6 +136,26 @@ describe('uncommittedWarning', () => {
 
     expect(uncommittedChanges(dir)).toEqual([{ code: ' M', path: 'zz.txt' }]);
   });
+
+  it('keeps a staged rename of docs/SPEC.md into .kalfa/, since it removes a project file', () => {
+    mkdirSync(join(dir, '.kalfa'), { recursive: true });
+    run('mv', 'docs/SPEC.md', '.kalfa/SPEC.md');
+
+    expect(uncommittedChanges(dir)).toEqual([
+      { code: 'R ', path: '.kalfa/SPEC.md', origPath: 'docs/SPEC.md' },
+    ]);
+    expect(uncommittedWarning(uncommittedChanges(dir))).toContain('docs/SPEC.md -> .kalfa/SPEC.md');
+  });
+
+  it('still leaves out a staged rename that stays inside .kalfa/', () => {
+    mkdirSync(join(dir, '.kalfa'), { recursive: true });
+    writeFileSync(join(dir, '.kalfa', 'old.json'), '{}\n', 'utf8');
+    run('add', '-f', '.kalfa/old.json');
+    run('commit', '-q', '-m', 'state committed before the ignore file existed');
+    run('mv', '.kalfa/old.json', '.kalfa/new.json');
+
+    expect(uncommittedChanges(dir)).toEqual([]);
+  });
 });
 
 describe('formatStatusLine', () => {

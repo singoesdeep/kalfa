@@ -6,7 +6,7 @@ import { quoteForCmd } from '../agents/provider.js';
 import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
 import type { GateConfig, KalfaConfig, Provider } from '../config/schema.js';
 import type { Plan } from '../plan/schema.js';
-import { isStatePath } from '../state/dir.js';
+import { isStateEntry } from '../state/dir.js';
 import { detectSetup, isInside, worktreeRoot } from '../runner/workspace.js';
 import {
   STATE_SCHEMA_VERSION,
@@ -710,7 +710,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       // have — see the note on preflight in src/cli/main.ts.
       const lines = git
         .statusEntries(cwd)
-        .filter((entry) => !isStatePath(entry.path))
+        .filter((entry) => !isStateEntry(entry))
         .map(git.formatStatusLine);
       if (lines.length === 0) {
         return { id: 'git-clean', label: 'clean tree', status: 'ok', detail: 'clean' };

@@ -72,6 +72,24 @@ export function isStatePath(path: string, stateDir = STATE_DIR): boolean {
   return normalized === stateDir || normalized.startsWith(prefix);
 }
 
+/**
+ * Is this status entry wholly inside Kalfa's own state directory?
+ *
+ * A rename has two endpoints, and it only belongs to Kalfa when both do:
+ * moving `docs/SPEC.md` into `.kalfa/` removes a project file, and moving one
+ * out of `.kalfa/` adds one. Filtering on the destination alone would report
+ * the first as a clean tree.
+ */
+export function isStateEntry(
+  entry: { path: string; origPath?: string },
+  stateDir = STATE_DIR,
+): boolean {
+  return (
+    isStatePath(entry.path, stateDir) &&
+    (entry.origPath === undefined || isStatePath(entry.origPath, stateDir))
+  );
+}
+
 /** A path under `cwd` written the way git and humans both read it. */
 export function repoRelative(cwd: string, path: string): string {
   const rel = relative(cwd, path);
