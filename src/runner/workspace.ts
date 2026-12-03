@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { IsolationConfig, PolicyConfig } from '../config/schema.js';
 import type { RunRecord } from '../types.js';
-import { isStatePath } from '../state/dir.js';
+import { isStateEntry } from '../state/dir.js';
 import * as git from '../git/git.js';
 
 /**
@@ -196,7 +196,7 @@ export function removeRunWorktree(repo: string, path: string): string | undefine
  * just-written docs/SPEC.md or plan the agents will then never see.
  */
 export function uncommittedChanges(repo: string): git.StatusEntry[] {
-  return git.statusEntries(repo).filter((entry) => !isStatePath(entry.path));
+  return git.statusEntries(repo).filter((entry) => !isStateEntry(entry));
 }
 
 /** The lines worth saying about uncommitted changes a worktree run leaves out. */

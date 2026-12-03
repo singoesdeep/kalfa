@@ -8,17 +8,27 @@ import { join } from 'node:path';
  * "nothing is lost" — is really a git guarantee.
  *
  * Nothing here touches a remote, and nothing here deletes, force-moves or
- * rewrites the run branch, the user's branches or the run's worktree; the run
- * branch is only ever added to, and the worst done to the user's work is a
- * stash, which is recoverable.
+ * rewrites the run branch, the user's branches or the run's worktree — with
+ * two narrow exceptions that lose no work. With `isolation.keep: false`, a run
+ * that ended on its own has its worktree removed with `worktree remove`, never
+ * forced (git refuses a dirty tree, and the directory stays). And in a
+ * sequential run, the worker's own commit is undone with `reset --soft`, which
+ * moves the run branch back by that commit and keeps every change in the
+ * tree. Otherwise the run branch only moves forward, and the worst done to the
+ * user's work is a stash, which is recoverable.
  *
- * The exception is Kalfa's own scratch for parallel lanes. A lane scratch
- * branch (`<run-branch>--<task>`) is rebased and deleted with `branch -D`; a
- * lane worktree is removed with `worktree remove --force --force`; and the
- * lane branch that parks a blocked or interrupted lane's work
- * (`<run-branch>--<task>-blocked` / `-interrupted`) is set with `branch -f`.
- * That happens only once the lane's work is committed elsewhere, or when a
- * resume discards a lane on purpose and records it in the journal.
+ * The other exception is Kalfa's own scratch for parallel lanes. A lane
+ * scratch branch (`<run-branch>--<task>`) is rebased onto the run branch as
+ * part of landing, and deleted with `branch -D`; a lane is cut and re-cut with
+ * `worktree add -B`, which resets its branch to the run tip; a lane worktree
+ * is removed with `worktree remove --force --force`; and the lane branch that
+ * parks a blocked or interrupted lane's work (`<run-branch>--<task>-blocked` /
+ * `-interrupted`) is set with `branch -f`. Most cleanup happens after the lane
+ * has landed or been parked, so its work is committed elsewhere. Two cases
+ * discard a lane whose commit was neither landed nor parked: a retry after a
+ * failed landing (a conflicting rebase; only the conflict is kept as
+ * evidence), and a resume that discards a lane on purpose and records it in
+ * the journal.
  */
 
 export class GitError extends Error {
@@ -108,14 +118,59 @@ export function statusEntries(cwd: string): StatusEntry[] {
   return entries;
 }
 
-/** An entry as one human-readable line: `XY path`, or `XY orig -> path`. */
+/** Characters that would let one formatted path run into the next line or field. */
+const UNSAFE_IN_LINE = /[\x00-\x1f\x7f"\\]/g;
+
+/**
+ * A path as it appears in a status line: verbatim when that is unambiguous,
+ * otherwise as a double-quoted C string the way git itself quotes paths
+ * (`\n`, `\t`, `\"`, `\\`, other control bytes as `\ooo`).
+ *
+ * Quoted when the path holds a control character, a `"` or a `\` — so a raw
+ * path can never contain a line break, nor start like a quoted one — or a
+ * ` ->` or `-> `, so the ` -> ` of a rename line can neither sit inside a raw
+ * path nor straddle the boundary between a raw path and the separator.
+ */
+function quoteStatusPath(path: string): string {
+  UNSAFE_IN_LINE.lastIndex = 0;
+  if (!UNSAFE_IN_LINE.test(path) && !path.includes(' ->') && !path.includes('-> ')) return path;
+  const escaped = path.replace(UNSAFE_IN_LINE, (c) => {
+    switch (c) {
+      case '\n':
+        return '\\n';
+      case '\t':
+        return '\\t';
+      case '\r':
+        return '\\r';
+      case '"':
+        return '\\"';
+      case '\\':
+        return '\\\\';
+      default:
+        return `\\${c.charCodeAt(0).toString(8).padStart(3, '0')}`;
+    }
+  });
+  return `"${escaped}"`;
+}
+
+/**
+ * An entry as one human-readable line: `XY path`, or `XY orig -> path`.
+ *
+ * Distinct statuses always give distinct sequences of lines, even joined
+ * with `\n`: a path that could blur a line or rename boundary is quoted (see
+ * `quoteStatusPath`). Ordinary paths, spaces and non-ASCII included, are
+ * printed as they are. `StatusEntry` itself keeps every path verbatim.
+ */
 export function formatStatusLine(entry: StatusEntry): string {
-  return `${entry.code} ${entry.origPath !== undefined ? `${entry.origPath} -> ` : ''}${entry.path}`;
+  const orig = entry.origPath !== undefined ? `${quoteStatusPath(entry.origPath)} -> ` : '';
+  return `${entry.code} ${orig}${quoteStatusPath(entry.path)}`;
 }
 
 /**
  * Porcelain status lines, for comparing before and after and for printing.
- * The two-character status column is always intact. Empty means a clean tree.
+ * The two-character status column is always intact, and no line contains a
+ * line break, so `statusLines(cwd).join('\n')` is an exact fingerprint of the
+ * status. Empty means a clean tree.
  */
 export function statusLines(cwd: string): string[] {
   return statusEntries(cwd).map(formatStatusLine);
@@ -332,23 +387,25 @@ export function worktreeList(cwd: string): WorktreeEntry[] {
  *
  * Each lane works on a scratch branch of Kalfa's own, in a worktree of its
  * own. These helpers may reset, rebase and delete THOSE branches; nothing
- * here rewrites the run branch, which only ever moves forward — by a
+ * here rewrites the run branch, which they only ever move forward — by a
  * fast-forward to a commit that already sits on top of it, or by a revert.
  */
 
 /**
  * A worktree at `path` on branch `branch`, (re)set to `startPoint`. `-B`
  * because a retry reuses the lane's branch name: whatever an abandoned
- * attempt left on it was parked or captured as evidence first.
+ * attempt left on it was parked first or, after a failed landing, is
+ * discarded with only the conflict or failed gates kept as evidence.
  */
 export function addWorktreeReset(cwd: string, path: string, branch: string, startPoint: string): void {
   git([...LONGPATHS, 'worktree', 'add', '-B', branch, path, startPoint], cwd);
 }
 
 /**
- * Remove a lane's worktree even when it is dirty. Only ever called on a
- * worktree whose work has already been committed somewhere, or that a resume
- * is discarding on purpose and has recorded in the journal.
+ * Remove a lane's worktree even when it is dirty. Called on a worktree whose
+ * work has already been landed or parked, on one a retry after a failed
+ * landing is re-cutting, or on one a resume is discarding on purpose and has
+ * recorded in the journal.
  */
 export function removeWorktreeForce(cwd: string, path: string): void {
   git(['worktree', 'remove', '--force', '--force', path], cwd);

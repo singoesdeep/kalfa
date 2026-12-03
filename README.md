@@ -1038,19 +1038,34 @@ branch it created, and `git stash`.
 
 What it never does: push, force-push, touch a remote, or delete a stash; and
 it never deletes, force-moves or rewrites the run branch (`kalfa/<run-id>`),
-any of your branches, or the run's worktree — the run branch is only ever
-added to. Nothing it does is unrecoverable through git.
+any of your branches, or the run's worktree — with two narrow exceptions,
+neither of which loses work. With `isolation.keep: false`, a run that ended on
+its own has its worktree removed with `git worktree remove`, never forced: git
+refuses a tree with uncommitted changes, and then the directory stays. The
+branch is kept either way. And when a builder commits its own work in a
+sequential run, Kalfa undoes the worker's own commit with `git reset --soft`
+back to where the attempt started, which moves the run branch back by that one
+commit but puts every byte of it back in the tree to be gated, reviewed and
+committed as usual. Apart from those, the run branch only moves forward: by
+Kalfa's own commits, by a fast-forward onto a landed lane, or by a revert.
+Nothing it does is unrecoverable through git.
 
-The one exception is Kalfa's own scratch. With `policy.parallel` above 1, each
-task runs on a lane scratch branch `<run-branch>--<task>` in a lane worktree
-under `<run-id>.tasks/`, and those are Kalfa's own, so it does all three to
-them: a lane branch is rebased (`git rebase`) and deleted (`git branch -D`); a
-lane worktree is force-removed (`git worktree remove --force --force`); and the
-lane branch that keeps a blocked or interrupted lane's work
-(`<run-branch>--<task>-blocked` or `-interrupted`) is set with
-`git branch -f`. That happens only once the lane's work is committed elsewhere
-— landed on the run branch, or parked on one of those branches — or when a
-resume discards a lane on purpose and records it in the journal.
+The other exception is Kalfa's own scratch. With `policy.parallel` above 1,
+each task runs on a lane scratch branch `<run-branch>--<task>` in a lane
+worktree under `<run-id>.tasks/`, and those are Kalfa's own, so it forces
+things on them. A lane branch is rebased onto the run branch as part of
+landing (`git rebase`), and is deleted with `git branch -D`; a lane is cut,
+and re-cut, with `git worktree add -B`, which resets the lane branch to the
+run branch's tip; a lane worktree is force-removed
+(`git worktree remove --force --force`); and the lane branch that keeps a
+blocked or interrupted lane's work (`<run-branch>--<task>-blocked` or
+`-interrupted`) is set with `git branch -f`. Most cleanup happens after the
+lane has landed or been parked on one of those branches, so its work is
+committed elsewhere. Two cases discard a lane whose commit was neither landed
+nor parked: a retry after a failed landing — a rebase that conflicts with work
+that landed meanwhile, where only the conflict is saved as evidence and the
+task is redone on the new tip — and a resume that discards a lane on purpose
+and records it in the journal.
 
 - **Your checkout is not the agent's.** By default every run works in its own
   git worktree, outside the repository, on a new branch `kalfa/<run-id>` cut

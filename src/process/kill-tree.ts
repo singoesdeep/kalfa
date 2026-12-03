@@ -24,6 +24,14 @@ export interface KillTreeOptions {
    * `kalfa stop` uses), not just the child. Windows always takes the tree.
    */
   descendants?: boolean;
+  /**
+   * Windows only: if `taskkill` cannot be started or exits nonzero while the
+   * child is still running, kill the child itself. Only the shell dies, not
+   * the tree, but its `exit` is what starts the caller's bounded drain; left
+   * alive, nothing would ever settle. Gates ask for it; the agent runner keeps
+   * the plain fire-and-forget `taskkill`.
+   */
+  fallback?: boolean;
 }
 
 /**
@@ -46,12 +54,22 @@ export function killTree(child: ChildProcess, opts: KillTreeOptions = {}): void 
   if (child.pid === undefined) return;
   if (process.platform === 'win32') {
     try {
-      // Fire and forget: this runs on a timeout path where there is nobody to
-      // report to, and a failure here must not replace the real outcome.
-      spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on(
-        'error',
-        () => {},
-      );
+      // Nothing is reported: this runs on a timeout path where there is nobody
+      // to report to, and a failure here must not replace the real outcome.
+      // With `fallback`, a failed taskkill still kills the shell (see above).
+      const taskkill = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+      });
+      let fellBack = false;
+      const fallBack = (): void => {
+        if (!opts.fallback || fellBack) return;
+        fellBack = true;
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      };
+      taskkill.on('error', fallBack);
+      taskkill.on('exit', (code) => {
+        if (code !== 0) fallBack();
+      });
     } catch {
       child.kill('SIGKILL');
     }

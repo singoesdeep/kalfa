@@ -133,3 +133,58 @@ describe('probeCli', () => {
     expect(result).toEqual({ found: false });
   });
 });
+
+describe('runDoctor git-clean check and .kalfa/ state', () => {
+  let repo: string;
+
+  const git = (...args: string[]): string =>
+    execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const gitClean = async (): Promise<Check> => {
+    const report = await runDoctor({ cwd: repo, probe: async () => ({ found: false }) });
+    const check = report.checks.find((c) => c.id === 'git-clean');
+    if (!check) throw new Error('no git-clean check in the doctor report');
+    return check;
+  };
+
+  afterEach(() => {
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  const makeRepo = (): void => {
+    repo = mkdtempSync(join(tmpdir(), 'kalfa-doctor-clean-'));
+    git('init', '-q');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    git('config', 'core.autocrlf', 'false');
+    mkdirSync(join(repo, 'docs'), { recursive: true });
+    mkdirSync(join(repo, '.kalfa'), { recursive: true });
+    writeFileSync(join(repo, 'docs', 'SPEC.md'), '# spec\n', 'utf8');
+    writeFileSync(join(repo, '.kalfa', 'old.json'), '{}\n', 'utf8');
+    git('add', '-f', '.');
+    git('commit', '-q', '-m', 'state committed before the ignore file existed');
+  };
+
+  it('reports ok when the only change is an unstaged edit to a tracked .kalfa/ file', async () => {
+    makeRepo();
+    // An unstaged edit's status line starts with a space; slicing the path
+    // off a trimmed first line read it as "kalfa/old.json" and failed.
+    writeFileSync(join(repo, '.kalfa', 'old.json'), '{"changed":true}\n', 'utf8');
+
+    const check = await gitClean();
+
+    expect(check.status).toBe('ok');
+    expect(check.detail).toBe('clean');
+  });
+
+  it('fails on a staged rename of a project file into .kalfa/', async () => {
+    makeRepo();
+    git('mv', 'docs/SPEC.md', '.kalfa/SPEC.md');
+
+    const check = await gitClean();
+
+    expect(check.status).toBe('fail');
+    expect(check.detail).toBe('1 uncommitted change');
+    expect(check.lines?.join('\n')).toContain('docs/SPEC.md -> .kalfa/SPEC.md');
+  });
+});

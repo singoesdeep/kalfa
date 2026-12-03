@@ -1,6 +1,6 @@
 # 0015. Parse `git status` into entries in git.ts, and have `uncommittedChanges` return entries instead of lines
 
-- **Status:** accepted
+- **Status:** superseded by 0020
 - **Task:** R2
 - **Reversal cost:** trivial
 

@@ -20,6 +20,8 @@ import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runne
 const README = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
 const MAIN = readFileSync(fileURLToPath(new URL('../src/cli/main.ts', import.meta.url)), 'utf8');
 const GIT_TS = readFileSync(fileURLToPath(new URL('../src/git/git.ts', import.meta.url)), 'utf8');
+const WORKSPACE_TS = readFileSync(fileURLToPath(new URL('../src/runner/workspace.ts', import.meta.url)), 'utf8');
+const RUNNER_TS = readFileSync(fileURLToPath(new URL('../src/runner/runner.ts', import.meta.url)), 'utf8');
 const PACKAGE = JSON.parse(
   readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
 ) as Record<string, unknown>;
@@ -107,10 +109,28 @@ describe('README', () => {
 
 describe('SPEC R6: what Kalfa deletes, forces and rewrites is stated precisely', () => {
   // The placeholders the docs use name the real branch shapes the lanes create.
+  // Review finding 20261203-124337:R6:3: the helpers alone say nothing about
+  // the docs, so the patterns are built from them and looked for in README
+  // Safety and the git.ts header.
   it('names the lane branch shapes the code creates', () => {
     expect(laneBranch('kalfa/r', 'T1')).toBe('kalfa/r--T1');
     expect(blockedBranchFor('kalfa/r', 'T1')).toBe('kalfa/r--T1-blocked');
     expect(interruptedBranchFor('kalfa/r', 'T1')).toBe('kalfa/r--T1-interrupted');
+
+    const lane = laneBranch('<run-branch>', '<task>');
+    const blocked = blockedBranchFor('<run-branch>', '<task>');
+    const interrupted = interruptedBranchFor('<run-branch>', '<task>');
+    expect(blocked.startsWith(lane)).toBe(true);
+    expect(interrupted.startsWith(lane)).toBe(true);
+    const interruptedSuffix = interrupted.slice(lane.length);
+
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    const header = GIT_HEADER.replace(/\s*\*\s*/g, ' ');
+    for (const text of [safety, header]) {
+      expect(text).toContain(`\`${lane}\``);
+      expect(text).toContain(`\`${blocked}\``);
+      expect(text).toContain(`\`${interruptedSuffix}\``);
+    }
   });
 
   it('README Safety no longer claims Kalfa never deletes a branch or force-removes a worktree', () => {
@@ -153,6 +173,54 @@ describe('SPEC R6: what Kalfa deletes, forces and rewrites is stated precisely',
     expect(GIT_TS).toContain("['branch', '-D', name]");
     expect(GIT_TS).toContain("['branch', '-f', name, sha]");
     expect(GIT_TS).toContain("'worktree', 'remove', '--force', '--force'");
+  });
+});
+
+describe('F1.1: the run branch and run worktree guarantees name their two exceptions', () => {
+  // R6:1 — `isolation.keep: false` removes the finished run worktree (unforced),
+  // and a sequential run soft-resets the run branch over a worker's own commit.
+  it('README Safety and the git.ts header qualify the run worktree removal and the soft reset', () => {
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    const header = GIT_HEADER.replace(/\s*\*\s*/g, ' ');
+    expect(safety).not.toContain('the run branch is only ever added to');
+    expect(header).not.toContain('the run branch is only ever added to');
+
+    expect(safety).toContain('`isolation.keep: false`');
+    expect(safety).toContain('`git worktree remove`, never forced');
+    expect(safety).toContain('`git reset --soft`');
+    expect(safety).toContain("the worker's own commit");
+    expect(header).toContain('`isolation.keep: false`');
+    expect(header).toContain('`worktree remove`, never forced');
+    expect(header).toContain('`reset --soft`');
+    expect(header).toContain("the worker's own commit");
+
+    // The two operations really are the ones the docs describe.
+    expect(GIT_TS).toContain("git(['worktree', 'remove', path], cwd)");
+    expect(GIT_TS).toContain("git(['reset', '--soft', sha], cwd)");
+    expect(WORKSPACE_TS).toContain('git.removeWorktree(repo, path)');
+    expect(MAIN).toContain('!config.isolation.keep');
+    expect(RUNNER_TS).toContain('git.softResetTo(cwd, headBefore)');
+  });
+
+  // R6:2 — landing rebases the lane; a conflicting rebase retries by
+  // discarding the lane and re-cutting it with `git worktree add -B`, without
+  // landing or parking the lane's commit.
+  it('README Safety and the git.ts header describe rebase as landing and cleanup on retry, with worktree add -B', () => {
+    const safety = readmeSection('Safety').replace(/\s+/g, ' ');
+    const header = GIT_HEADER.replace(/\s*\*\s*/g, ' ');
+    for (const text of [safety, header]) {
+      expect(text).not.toContain("That happens only once the lane's work is committed elsewhere");
+      expect(text).toContain('rebased onto the run branch as part of landing');
+      expect(text).toContain('after the lane has landed or been parked');
+      expect(text).toContain('a retry after a failed landing');
+      expect(text).toContain('neither landed nor parked');
+    }
+    expect(safety).toContain('`git worktree add -B`');
+    expect(header).toContain('`worktree add -B`');
+
+    expect(GIT_TS).toContain("'worktree', 'add', '-B', branch, path, startPoint");
+    expect(RUNNER_TS).toContain('const rebased = git.rebaseOnto(lane.worktree, tip)');
+    expect(RUNNER_TS).toContain('if (ctx.lane) discardLane(lanes, ctx.lane);');
   });
 });
 

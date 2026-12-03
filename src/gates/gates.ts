@@ -39,7 +39,7 @@ function runShell(
   timeoutMs: number,
   signal?: AbortSignal,
   onChunk?: (stream: 'stdout' | 'stderr', chunk: string) => void,
-): Promise<{ code: number | null; output: string; timedOut: boolean }> {
+): Promise<{ code: number | null; output: string; timedOut: boolean; cancelled: boolean }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, {
       cwd,
@@ -56,6 +56,9 @@ function runShell(
 
     let output = '';
     let timedOut = false;
+    // Set before the kill starts: on Windows `taskkill` is asynchronous, and a
+    // gate that exits 0 before it lands must still not count as a pass.
+    let cancelled = false;
     let settled = false;
 
     let drain: NodeJS.Timeout | undefined;
@@ -65,12 +68,15 @@ function runShell(
     // waiting on it. Take the whole tree.
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree(child, { descendants: true });
+      killTree(child, { descendants: true, fallback: true });
     }, timeoutMs);
     const onAbort = (): void => {
-      killTree(child, { descendants: true });
+      cancelled = true;
+      killTree(child, { descendants: true, fallback: true });
     };
     signal?.addEventListener('abort', onAbort, { once: true });
+    // A listener added to an already-aborted signal never fires.
+    if (signal?.aborted) onAbort();
 
     const finish = (fn: () => void): void => {
       if (settled) return;
@@ -78,6 +84,11 @@ function runShell(
       clearTimeout(timer);
       if (drain) clearTimeout(drain);
       signal?.removeEventListener('abort', onAbort);
+      // Whatever arrived is already in `output`. On the drain path a survivor
+      // still holds these pipes, and open pipes keep Kalfa's event loop alive
+      // until it ends; on `close` they are already finished.
+      child.stdout.destroy();
+      child.stderr.destroy();
       fn();
     };
 
@@ -100,7 +111,8 @@ function runShell(
     child.stdout.on('data', take('stdout'));
     child.stderr.on('data', take('stderr'));
     child.on('error', (err) => finish(() => reject(err)));
-    const settleWith = (code: number | null): void => finish(() => resolve({ code, output, timedOut }));
+    const settleWith = (code: number | null): void =>
+      finish(() => resolve({ code, output, timedOut, cancelled }));
     // As in `runProcess`: `close` is preferred, but a descendant that survived
     // the kill and still holds a pipe must not keep the gate from returning,
     // so `exit` starts a bounded drain.
@@ -147,11 +159,13 @@ export async function runGate(
     });
     const output = res.timedOut
       ? `Gate "${gate.name}" timed out after ${gate.timeout_ms}ms.\n${res.output}`
-      : res.output;
+      : res.cancelled
+        ? `Gate "${gate.name}" was aborted.\n${res.output}`
+        : res.output;
     const trimmed = trimOutput(output, gate.max_output_chars);
     return finish({
       name: gate.name,
-      ok: res.code === 0 && !res.timedOut,
+      ok: res.code === 0 && !res.timedOut && !res.cancelled,
       exitCode: res.code ?? -1,
       output: trimmed,
       durationMs: Date.now() - started,

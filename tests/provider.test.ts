@@ -89,6 +89,19 @@ describe('parseClaudeStream', () => {
     expect(result.text).toBe(stdout.trim());
   });
 
+  it('treats a transcript of only a system/init event as an abort of unknown cost', () => {
+    const result = parseClaudeStream(`${init}\n`);
+    expect(result.aborted).toBe(true);
+    expect(result.subtype).toBe('unparseable');
+    expect(result.text).toBe(init);
+    expect(result.costUsd).toBe(0);
+  });
+
+  it('still accepts the legacy non-stream { result } object', () => {
+    const result = parseClaudeStream(JSON.stringify({ result: 'legacy', total_cost_usd: 0.1 }));
+    expect(result).toEqual({ text: 'legacy', costUsd: 0.1, subtype: 'success', aborted: false });
+  });
+
   it('handles a normal result line exactly as before', () => {
     const resultLine = JSON.stringify({
       type: 'result',
@@ -158,6 +171,23 @@ describe('AgentInvoker: a claude run with no result object', () => {
     expect(run.error).toMatch(/without a result object/);
   }, 40_000);
 
+  it('is aborted with unknown cost when the transcript is only a system/init event', async () => {
+    const init = JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' });
+    install(
+      `process.stdin.resume(); process.stdin.on('end', () => {
+         process.stdout.write(${JSON.stringify(init + '\n')});
+       });`,
+    );
+    const agent = AgentSchema.parse({ provider: 'claude', timeout_ms: 30_000 });
+    const run = await new AgentInvoker(agent).invoke('do the task', { cwd: dir });
+
+    expect(run.ok).toBe(false);
+    expect(run.costKnown).toBe(false);
+    expect(run.costQuality).toBe('unknown');
+    expect(run.text).toBe(init);
+    expect(run.error).toBe(describeAbort('unparseable'));
+  }, 40_000);
+
   it('reports a normal result line as before', async () => {
     const line = JSON.stringify({
       type: 'result',
@@ -187,6 +217,13 @@ describe('describeAbort', () => {
     const text = describeAbort('error_max_turns');
     expect(text).toMatch(/incomplete/);
     expect(text).toMatch(/too large|max_turns/);
+  });
+
+  it('says a run with no result object is incomplete and of unknown cost, in two sentences', () => {
+    expect(describeAbort('unparseable')).toBe(
+      'the claude CLI ended without a result object, so the work cannot be taken as complete. ' +
+        'Its cost is unknown.',
+    );
   });
 
   it('falls back to naming an unrecognised subtype', () => {

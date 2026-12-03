@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, linkSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureStateDir } from './dir.js';
 
@@ -145,14 +146,42 @@ export function acquireLock(cwd: string, opts: AcquireOptions): () => void {
   };
 }
 
-/** Create the lock file only if none exists. False on EEXIST; other errors throw. */
+/**
+ * Create the lock file only if none exists. False on EEXIST; other errors throw.
+ *
+ * The lock must never be visible half-written. A plain `wx` write creates the
+ * file empty and fills it afterwards, and a rival that hits EEXIST in between
+ * reads an empty lock, judges it stale, removes it and takes the lock itself —
+ * while this process goes on to finish its write and also believes it holds
+ * it. So the JSON is written in full to a private temp file first and then
+ * published with `link`, which, like `wx`, fails with EEXIST if the lock
+ * exists, but makes the complete file appear in one step.
+ */
 function tryCreateLock(path: string, info: LockInfo): boolean {
+  const content = JSON.stringify(info, null, 2);
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(path, JSON.stringify(info, null, 2), { encoding: 'utf8', flag: 'wx' });
-    return true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
-    throw err;
+    writeFileSync(temp, content, { encoding: 'utf8', flag: 'wx' });
+    try {
+      linkSync(temp, path);
+      return true;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') return false;
+      // No fallback to a direct `wx` write: that would expose the empty,
+      // half-written lock this function exists to hide (ADR 0024). A
+      // filesystem that cannot `link` cannot hold the lock safely, so refuse.
+      if (code === 'EPERM' || code === 'ENOTSUP' || code === 'ENOSYS' || code === 'EXDEV') {
+        throw new Error(
+          `cannot take the run lock at ${path}: this filesystem does not support hard links ` +
+            `(${code}), which the lock needs to appear on disk only when complete`,
+          { cause: err },
+        );
+      }
+      throw err;
+    }
+  } finally {
+    rmSync(temp, { force: true });
   }
 }
 

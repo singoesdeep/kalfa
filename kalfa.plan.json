@@ -1,125 +1,147 @@
 {
   "version": 1,
-  "goal": "Fix the defects found in the December 2026 code review of Kalfa: unenforced gate timeouts (R1), mis-parsed git status (R2), non-atomic run lock (R3), UTF-8 corruption at chunk boundaries (R4), a result-less claude run scored as a free success (R5), and documentation and packaging errors (R6).",
+  "goal": "Follow up the 15 open review finding(s) of run 20261203-124337 (round 1).",
+  "parentRunId": "20261203-124337",
   "tasks": [
     {
-      "id": "R1",
-      "title": "Enforce gate timeouts: kill the process tree and settle on exit",
+      "id": "F1.1",
+      "title": "Review findings in the repository root (2)",
+      "details": "Follow up 2 open review finding(s) from run 20261203-124337 (round 1) in the repository root. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R6:1] major README.md:1040: The README says “it never deletes, force-moves or rewrites” the run worktree and that “the run branch is only ever added to.” The git.ts header repeats both guarantees. With `isolation.keep: false`, `src/cli/main.ts:972` removes the finished run worktree without force. In a sequential run, `src/runner/runner.ts:2190` can also soft-reset the run branch to undo a worker-created commit.\n  suggestion: Qualify both passages to account for clean worktree removal and the soft reset that preserves the worker's changes. Update the wording assertions to cover those distinctions.\n- [20261203-124337:R6:2] major README.md:1051: Both passages say “That happens only once the lane's work is committed elsewhere” or when resume discards it. The runner rebases before landing, and a rebase conflict can cause an ordinary retry to discard and re-cut the lane without landing or parking its commit. Re-cutting also uses `git worktree add -B`, which the new command list omits.\n  suggestion: In the README and git.ts header, describe rebase as part of landing and distinguish cleanup after landing or parking from cleanup on retry or resume. Include `git worktree add -B` as a lane-only force operation.",
       "deps": [],
-      "files": [
-        "src/gates/gates.ts",
-        "src/agents/provider.ts",
-        "src/runner/stop.ts",
-        "tests/gates.test.ts"
-      ],
-      "details": "Implement docs/SPEC.md section R1. Today a gate with timeout_ms 1000 running `node -e \"setTimeout(()=>{},15000)\"` returns after 15 seconds on Windows, because only the shell is killed and `close` waits on pipes the grandchild holds. Share one tree-kill helper between provider.ts and gates.ts in a small new module, and give runShell the same exit-plus-bounded-drain settle that runProcess has. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Every fix needs a regression test that fails before the fix and passes after it, on the real code path, passing on both Windows and Linux. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
-      "acceptance": [
-        "npm run typecheck, npm test and npm run build pass",
-        "no existing assertion weakened or deleted",
-        "a gate whose command outlives timeout_ms returns ok:false within a few seconds of the timeout on both platforms",
-        "an abort signal ends a running gate the same way",
-        "provider.ts agent behaviour is unchanged apart from importing the shared helper"
-      ]
-    },
-    {
-      "id": "R2",
-      "title": "Parse git status correctly (leading status column, quoted paths)",
-      "deps": [],
-      "files": [
-        "src/git/git.ts",
-        "src/runner/lanes.ts",
-        "src/runner/workspace.ts",
-        "src/doctor/doctor.ts",
-        "src/review/review.ts",
-        "tests/worktree.test.ts",
-        "tests/parallel.test.ts"
-      ],
-      "details": "Implement docs/SPEC.md section R2. git() trims its output, which strips the significant leading space of the first `git status --porcelain` line, so callers that slice(3) lose the first character of that path (pendingFiles returns \"rc.txt\" for an unstaged change to src.txt; restoreTree then does not restore it; uncommittedWarning misses docs/SPEC.md). Parse `git status --porcelain -z` once in src/git/git.ts into structured entries and rebuild statusLines, pendingFiles, isClean and their callers (lanes.ts restoreTree, workspace.ts uncommittedChanges/uncommittedWarning, doctor.ts clean-tree check, runner.ts where it uses these) on top of it. Put new tests in a new file tests/git-status.test.ts unless an existing file is the obvious home. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Every fix needs a regression test that fails before the fix and passes after it, on the real code path, passing on both Windows and Linux. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
-      "acceptance": [
-        "npm run typecheck, npm test and npm run build pass",
-        "no existing assertion weakened or deleted",
-        "pendingFiles returns the full path of an unstaged tracked modification that sorts first",
-        "restoreTree restores such a file",
-        "uncommittedWarning names docs/SPEC.md when it is modified and unstaged",
-        "a path with a space and a non-ASCII character round-trips and is restored",
-        "no other git() call changes what it returns"
-      ]
-    },
-    {
-      "id": "R3",
-      "title": "Take the run lock with an exclusive create",
-      "deps": [],
-      "files": [
-        "src/state/lock.ts",
-        "tests/lock.test.ts"
-      ],
-      "details": "Implement docs/SPEC.md section R3. acquireLock reads the lock and then writes it with a plain writeFileSync, so two runs started together can both take it. Create it with flag wx; on EEXIST apply the alive/stale/force rules from the spec, retrying the exclusive create once after removing a stale or forced lock. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Every fix needs a regression test that fails before the fix and passes after it, on the real code path, passing on both Windows and Linux. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
-      "acceptance": [
-        "npm run typecheck, npm test and npm run build pass",
-        "no existing assertion weakened or deleted",
-        "a live lock still throws the same LockError",
-        "stale and corrupt locks are still taken over, and force still takes a live lock",
-        "a lock that appears between the stale check and the create is not overwritten"
-      ]
-    },
-    {
-      "id": "R4",
-      "title": "Decode child output as UTF-8 across chunk boundaries",
-      "deps": [
-        "R1"
-      ],
-      "files": [
-        "src/agents/provider.ts",
-        "src/gates/gates.ts",
-        "src/cli/notify.ts",
-        "tests/provider.test.ts",
-        "tests/gates.test.ts"
-      ],
-      "details": "Implement docs/SPEC.md section R4. runProcess (provider.ts), runShell (gates.ts) and notify.ts decode each data chunk with chunk.toString(\"utf8\"), so a multi-byte character split across chunks becomes U+FFFD. Use one StringDecoder per stream (or setEncoding) and flush it at end. This task depends on R1 only because both edit gates.ts and provider.ts; build on what R1 left there. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Every fix needs a regression test that fails before the fix and passes after it, on the real code path, passing on both Windows and Linux. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
-      "acceptance": [
-        "npm run typecheck, npm test and npm run build pass",
-        "no existing assertion weakened or deleted",
-        "a multi-byte character written by a child in two separate writes arrives intact through runProcess and through runGate"
-      ]
-    },
-    {
-      "id": "R5",
-      "title": "A claude run with no result object is aborted, with unknown cost",
-      "deps": [
-        "R4"
-      ],
-      "files": [
-        "src/agents/provider.ts",
-        "tests/provider.test.ts"
-      ],
-      "details": "Implement docs/SPEC.md section R5. parseClaudeResult falls back to aborted:false and costUsd 0 when stdout holds no parseable result object, and invokeClaude then reports ok with a reported cost of $0. Keep the raw text, mark subtype unparseable as aborted with a plain describeAbort message, and report that run cost as unknown (costQuality unknown, costKnown false). This task depends on R4 only because both edit provider.ts. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Every fix needs a regression test that fails before the fix and passes after it, on the real code path, passing on both Windows and Linux. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
-      "acceptance": [
-        "npm run typecheck, npm test and npm run build pass",
-        "no existing assertion weakened or deleted",
-        "parseClaudeStream on a transcript with no result line yields aborted:true and keeps the text",
-        "a normal result line is handled exactly as before",
-        "an unparseable claude run is reported with costKnown false"
-      ]
-    },
-    {
-      "id": "R6",
-      "title": "Correct the safety wording, typos and package contents",
-      "deps": [
-        "R2"
-      ],
       "files": [
         "README.md",
-        "package.json",
-        "src/git/git.ts",
+        "src/cli/main.ts",
+        "src/runner/runner.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.2",
+      "title": "Review findings in src/agents (2)",
+      "details": "Follow up 2 open review finding(s) from run 20261203-124337 (round 1) in src/agents. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R5:1] major src/agents/provider.ts:683: A transcript containing only a `system/init` event still succeeds with a reported cost of $0 if Claude exits 0. With no `type: 'result'` line, `parseClaudeStream` passes the whole event to `parseClaudeResult`, which accepts the JSON, defaults its subtype to `success`, and drops the raw text. The new two-event test reaches the abort fallback because its two JSON lines cannot be parsed as one JSON value.\n  suggestion: Require the fallback input to have the shape of a non-stream result before accepting it. Preserve support for the legacy `{ result: '...' }` format and add a regression test for a single `system/init` event that verifies the raw text, abort status, and unknown cost.\n- [20261203-124337:R5:2] minor src/agents/provider.ts:691: The new abort message joins two clauses without punctuation or a conjunction, producing `the work cannot be taken as complete its cost is unknown`.\n  suggestion: End the first sentence after `complete` and start the next sentence with `Its cost is unknown.`",
+      "deps": [],
+      "files": [
+        "src/agents/provider.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.3",
+      "title": "Review findings in src/doctor (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261203-124337 (round 1) in src/doctor. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R2:4] minor src/doctor/doctor.ts:713: The new `.kalfa` regression test exercises `uncommittedChanges` only. Doctor has its own filter, and no test catches reverting that filter to the old first-line slicing logic.\n  suggestion: Run `runDoctor` against a temporary repository whose only change is an unstaged edit to a tracked `.kalfa/` file, then assert that the `git-clean` check reports `ok`.",
+      "deps": [
+        "F1.7"
+      ],
+      "files": [
+        "src/doctor/doctor.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.4",
+      "title": "Review findings in src/gates (2)",
+      "details": "Follow up 2 open review finding(s) from run 20261203-124337 (round 1) in src/gates. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R1:2] major src/gates/gates.ts:105: The drain timer resolves the gate promise but leaves stdout and stderr open. A surviving descendant that holds either pipe open can still keep the Kalfa CLI alive indefinitely after the gate reports a timeout or abort.\n  suggestion: Destroy the gate's remaining stdout and stderr streams when the drain deadline expires, after collecting the output delivered during the drain.\n- [20261203-124337:R1:3] major src/gates/gates.ts:70: An aborted gate can still report success. The abort handler starts a tree kill without recording cancellation. On Windows, a gate that exits with code 0 before the asynchronous taskkill reaches it is accepted as passing.\n  suggestion: Record cancellation before starting the tree kill and require the gate to be uncancelled before reporting success.",
+      "deps": [
+        "F1.6"
+      ],
+      "files": [
+        "src/gates/gates.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.5",
+      "title": "Review findings in src/git (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261203-124337 (round 1) in src/git. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R2:1] major src/git/git.ts:103: Verbatim paths make before/after status comparisons ambiguous. On Linux, one untracked file named `one\\n?? two` produces the same `statusLines().join('\\n')` value as two untracked files named `one` and `two`. The replan check can miss that change and allow planner output into the next commit.\n  suggestion: Escape embedded line breaks and disambiguate rename path boundaries in formatted status lines, or compare an unambiguous serialization of the structured entries. Keep the paths in `StatusEntry` verbatim.",
+      "deps": [],
+      "files": [
+        "src/git/git.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.6",
+      "title": "Review findings in src/process (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261203-124337 (round 1) in src/process. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R1:1] major src/process/kill-tree.ts:51: The Windows timeout can still hang if taskkill fails. The `error` listener discards asynchronous spawn failures such as ENOENT, and no handler checks for a nonzero exit from taskkill. If the shell stays alive, the gate never starts its bounded drain.\n  suggestion: For gate calls, fall back to killing the shell when taskkill fails and the shell is still running. Preserve the existing provider behavior.",
+      "deps": [],
+      "files": [
+        "src/process/kill-tree.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.7",
+      "title": "Review findings in src/runner (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261203-124337 (round 1) in src/runner. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R2:2] major src/runner/workspace.ts:199: Filtering on the destination alone hides a staged rename from a project path into `.kalfa/`. Moving `docs/SPEC.md` into `.kalfa/` removes a project file, but both preflight and doctor can report a clean tree because the destination is a state path.\n  suggestion: In both preflight and doctor, keep a rename visible whenever either endpoint is outside the state directory. Add a regression test for a staged rename into `.kalfa/`.",
+      "deps": [
+        "F1.5"
+      ],
+      "files": [
+        "docs/SPEC.md",
+        "src/runner/workspace.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.8",
+      "title": "Review findings in src/state (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261203-124337 (round 1) in src/state. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R3:1] minor src/state/lock.ts:127: The specified takeover sequence still allows two runs to acquire the lock. A second process can see EEXIST while the first is writing its JSON, treat the empty or partial file as stale, and unlink it. Both processes can then return successfully from acquireLock. ADR 0017 records this residual risk, and resolving it would require changing the takeover protocol beyond R3.",
+      "deps": [],
+      "files": [
+        "src/state/lock.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.9",
+      "title": "Review findings in tests (4)",
+      "details": "Follow up 4 open review finding(s) from run 20261203-124337 (round 1) in tests. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261203-124337:R1:4] major tests/gates.test.ts:101: Both new regression tests would still pass if the exit-plus-drain fallback were removed. The fixtures expect the whole tree to die, so successful termination closes the pipes and lets the old close-only settlement pass both tests.\n  suggestion: Add a real runGate case where the shell exits while a test-owned descendant keeps a pipe open. Verify the gate returns before the descendant exits and clean up the descendant.\n- [20261203-124337:R1:5] major tests/gates.test.ts:82: The Linux death assertion can fail after a successful kill. `process.kill(pid, 0)` succeeds for a zombie, so a descendant reparented to a slow or non-reaping PID 1 can fail `settleDeath` even though it has stopped and released its pipes.\n  suggestion: Treat the Linux zombie state as terminated in the test while still failing if the descendant is running.\n- [20261203-124337:R2:3] minor tests/git-status.test.ts:79: The rename test's `pendingFiles` assertion also passes with the old implementation, which already returned `renamed.txt` for `zz.txt -> renamed.txt`. The `statusEntries` assertion covers the new API, but the public caller assertion does not exercise the quoted-path bug.\n  suggestion: Rename to a destination containing a space and a non-ASCII character, and set `core.quotePath=true` in the fixture so the old `pendingFiles` implementation fails the destination assertion on both platforms.\n- [20261203-124337:R6:3] minor tests/operator-docs.test.ts:110: The new test “names the lane branch shapes the code creates” invokes three unchanged naming helpers in isolation. It passes with every R6 change reverted and does not check whether either document uses those names.\n  suggestion: Remove the standalone helper test or compare the documented naming patterns with the helper results in the safety wording tests.",
+      "deps": [
+        "F1.1",
+        "F1.3",
+        "F1.4"
+      ],
+      "files": [
+        "tests/gates.test.ts",
+        "tests/git-status.test.ts",
         "tests/operator-docs.test.ts"
       ],
-      "details": "Implement docs/SPEC.md section R6. Documentation and packaging only: no behaviour change in src/. Correct the Safety section of README.md and the header comment of src/git/git.ts to say precisely what is and is not deleted, forced or rewritten (lane scratch branches and lane worktrees are; the run branch, the run worktree and the user's branches never are). Fix the three `'''` typos and the \"below\" reference in README.md. Add \"files\": [\"dist\", \"README.md\", \"LICENSE\"] to package.json and remove its \"main\". Add the gate tree-kill sentence to the README. This task depends on R2 only because both edit src/git/git.ts. Read docs/SPEC.md first: its 'Ground rules for every task' and 'Non-goals' sections bind this task. Do exactly what the spec section says and nothing beyond it; if you see a risk outside the spec, note it in your report instead of building for it. Relative imports end in .js; no new runtime dependencies. Every fix needs a regression test that fails before the fix and passes after it, on the real code path, passing on both Windows and Linux. Never weaken or delete an existing assertion. Run npm run typecheck, npm test and npm run build before finishing.",
       "acceptance": [
-        "npm run typecheck, npm test and npm run build pass",
-        "no existing assertion weakened or deleted",
-        "README Safety and the git.ts header comment state the lane-scratch exception precisely",
-        "no `'''` remains in README.md",
-        "package.json has files exactly [\"dist\",\"README.md\",\"LICENSE\"], no main, and bin.kalfa unchanged; a test asserts it"
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
       ]
     }
   ]

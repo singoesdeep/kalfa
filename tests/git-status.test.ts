@@ -29,6 +29,9 @@ beforeEach(() => {
   run('config', 'user.email', 'test@example.com');
   run('config', 'user.name', 'Test');
   run('config', 'core.autocrlf', 'false');
+  // Git's default, set so a user's global `core.quotePath false` cannot hide
+  // the octal-escaped C strings that porcelain output without `-z` carries.
+  run('config', 'core.quotePath', 'true');
   mkdirSync(join(dir, 'docs'), { recursive: true });
   writeFileSync(join(dir, 'docs', 'SPEC.md'), '# spec\n', 'utf8');
   writeFileSync(join(dir, 'src.txt'), 'original\n', 'utf8');
@@ -78,6 +81,17 @@ describe('pendingFiles', () => {
 
     expect(git.pendingFiles(dir)).toEqual(['renamed.txt']);
     expect(git.statusEntries(dir)).toEqual([{ code: 'R ', path: 'renamed.txt', origPath: 'zz.txt' }]);
+  });
+
+  // Review finding 20261203-124337:R2:3: the plain rename above passed with
+  // the old line-slicing parser too; a quoted destination does not.
+  it('reports the new path of a rename whose destination has a space and non-ASCII characters', () => {
+    run('mv', 'zz.txt', `renamed ${ODD}`);
+
+    const files = git.pendingFiles(dir);
+    expect(files).toEqual([`renamed ${ODD}`]);
+    expect(existsSync(join(dir, files[0]!))).toBe(true);
+    expect(git.statusEntries(dir)).toEqual([{ code: 'R ', path: `renamed ${ODD}`, origPath: 'zz.txt' }]);
   });
 });
 
@@ -135,5 +149,58 @@ describe('uncommittedWarning', () => {
     writeFileSync(join(dir, 'zz.txt'), 'changed\n', 'utf8');
 
     expect(uncommittedChanges(dir)).toEqual([{ code: ' M', path: 'zz.txt' }]);
+  });
+
+  it('keeps a staged rename of docs/SPEC.md into .kalfa/, since it removes a project file', () => {
+    mkdirSync(join(dir, '.kalfa'), { recursive: true });
+    run('mv', 'docs/SPEC.md', '.kalfa/SPEC.md');
+
+    expect(uncommittedChanges(dir)).toEqual([
+      { code: 'R ', path: '.kalfa/SPEC.md', origPath: 'docs/SPEC.md' },
+    ]);
+    expect(uncommittedWarning(uncommittedChanges(dir))).toContain('docs/SPEC.md -> .kalfa/SPEC.md');
+  });
+
+  it('still leaves out a staged rename that stays inside .kalfa/', () => {
+    mkdirSync(join(dir, '.kalfa'), { recursive: true });
+    writeFileSync(join(dir, '.kalfa', 'old.json'), '{}\n', 'utf8');
+    run('add', '-f', '.kalfa/old.json');
+    run('commit', '-q', '-m', 'state committed before the ignore file existed');
+    run('mv', '.kalfa/old.json', '.kalfa/new.json');
+
+    expect(uncommittedChanges(dir)).toEqual([]);
+  });
+});
+
+describe('formatStatusLine', () => {
+  it('prints ordinary paths, spaces and non-ASCII included, as they are', () => {
+    expect(git.formatStatusLine({ code: '??', path: ODD })).toBe(`?? ${ODD}`);
+    expect(git.formatStatusLine({ code: 'R ', path: 'b.txt', origPath: 'a.txt' })).toBe('R  a.txt -> b.txt');
+  });
+
+  it('quotes a path with a line break, so one entry never reads as two lines', () => {
+    const one = [git.formatStatusLine({ code: '??', path: 'one\n?? two' })];
+    const two = [git.formatStatusLine({ code: '??', path: 'one' }), git.formatStatusLine({ code: '??', path: 'two' })];
+    expect(one).toEqual(['?? "one\\n?? two"']);
+    expect(one.join('\n')).not.toBe(two.join('\n'));
+  });
+
+  it('quotes a path holding the rename separator, so the boundary stays unambiguous', () => {
+    const a = git.formatStatusLine({ code: 'R ', path: 'c', origPath: 'a -> b' });
+    const b = git.formatStatusLine({ code: 'R ', path: 'b -> c', origPath: 'a' });
+    expect(a).toBe('R  "a -> b" -> c');
+    expect(b).toBe('R  a -> "b -> c"');
+  });
+
+  it('quotes a path that could make the rename separator straddle the boundary', () => {
+    const a = git.formatStatusLine({ code: 'R ', path: ' b', origPath: 'a ->' });
+    const b = git.formatStatusLine({ code: 'R ', path: '->  b', origPath: 'a' });
+    expect(a).not.toBe(b);
+    expect(a).toBe('R  "a ->" ->  b');
+    expect(b).toBe('R  a -> "->  b"');
+  });
+
+  it('escapes quotes, backslashes and other control bytes the way git does', () => {
+    expect(git.formatStatusLine({ code: '??', path: 'q"b\\t\x01' })).toBe('?? "q\\"b\\\\t\\001"');
   });
 });
