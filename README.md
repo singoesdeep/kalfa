@@ -1044,9 +1044,9 @@ its own has its worktree removed with `git worktree remove`, never forced: git
 refuses a tree with uncommitted changes, and then the directory stays. The
 branch is kept either way. And when a builder commits its own work in a
 sequential run, Kalfa undoes the worker's own commit with `git reset --soft`
-back to where the attempt started, which moves the run branch back by that one
-commit but puts every byte of it back in the tree to be gated, reviewed and
-committed as usual. Apart from those, the run branch only moves forward: by
+straight to the SHA the attempt started from, which returns the run branch to
+its pre-attempt tip however many commits the worker made, and puts every byte
+of them back in the tree to be gated, reviewed and committed as usual. Apart from those, the run branch only moves forward: by
 Kalfa's own commits, by a fast-forward onto a landed lane, or by a revert.
 Nothing it does is unrecoverable through git.
 
@@ -1063,9 +1063,11 @@ blocked or interrupted lane's work (`<run-branch>--<task>-blocked` or
 lane has landed or been parked on one of those branches, so its work is
 committed elsewhere. Two cases discard a lane whose commit was neither landed
 nor parked: a retry after a failed landing — a rebase that conflicts with work
-that landed meanwhile, where only the conflict is saved as evidence and the
-task is redone on the new tip — and a resume that discards a lane on purpose
-and records it in the journal.
+that landed meanwhile, where the lane's scratch branch is discarded without its
+commit being landed or parked, and the task is redone on the new tip (with
+artifacts enabled, the attempt's evidence, including its pre-gate
+`diff.patch` and the `landing.conflict.txt`, is kept in the run's artifacts) —
+and a resume that discards a lane on purpose and records it in the journal.
 
 - **Your checkout is not the agent's.** By default every run works in its own
   git worktree, outside the repository, on a new branch `kalfa/<run-id>` cut

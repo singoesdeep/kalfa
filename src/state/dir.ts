@@ -79,15 +79,30 @@ export function isStatePath(path: string, stateDir = STATE_DIR): boolean {
  * moving `docs/SPEC.md` into `.kalfa/` removes a project file, and moving one
  * out of `.kalfa/` adds one. Filtering on the destination alone would report
  * the first as a clean tree.
+ *
+ * Both paths are raw git status paths, and are matched on `/` only.
  */
 export function isStateEntry(
   entry: { path: string; origPath?: string },
   stateDir = STATE_DIR,
 ): boolean {
   return (
-    isStatePath(entry.path, stateDir) &&
-    (entry.origPath === undefined || isStatePath(entry.origPath, stateDir))
+    isGitStatePath(entry.path, stateDir) &&
+    (entry.origPath === undefined || isGitStatePath(entry.origPath, stateDir))
   );
+}
+
+/**
+ * `isStatePath` for a path exactly as git reports it.
+ *
+ * Git separates path components with `/` on every platform, so a `\` in a
+ * status path is part of a file name — on POSIX a root-level file can be
+ * called `.kalfa\SPEC.md`. Translating it to `/` the way `isStatePath` does
+ * would place that project file inside the state directory.
+ */
+function isGitStatePath(path: string, stateDir: string): boolean {
+  const dirName = stateDir.replace(/\\/g, '/').replace(/\/$/, '');
+  return path === dirName || path.startsWith(`${dirName}/`);
 }
 
 /** A path under `cwd` written the way git and humans both read it. */

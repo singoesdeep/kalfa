@@ -12,9 +12,10 @@ import { join } from 'node:path';
  * two narrow exceptions that lose no work. With `isolation.keep: false`, a run
  * that ended on its own has its worktree removed with `worktree remove`, never
  * forced (git refuses a dirty tree, and the directory stays). And in a
- * sequential run, the worker's own commit is undone with `reset --soft`, which
- * moves the run branch back by that commit and keeps every change in the
- * tree. Otherwise the run branch only moves forward, and the worst done to the
+ * sequential run, the worker's own commit is undone with `reset --soft`
+ * straight to the SHA the attempt started from, which returns the run branch
+ * to its pre-attempt tip however many commits the worker made, and keeps
+ * every change in the tree for the gates and the reviewer. Otherwise the run branch only moves forward, and the worst done to the
  * user's work is a stash, which is recoverable.
  *
  * The other exception is Kalfa's own scratch for parallel lanes. A lane
@@ -26,8 +27,10 @@ import { join } from 'node:path';
  * `-interrupted`) is set with `branch -f`. Most cleanup happens after the lane
  * has landed or been parked, so its work is committed elsewhere. Two cases
  * discard a lane whose commit was neither landed nor parked: a retry after a
- * failed landing (a conflicting rebase; only the conflict is kept as
- * evidence), and a resume that discards a lane on purpose and records it in
+ * failed landing (a conflicting rebase; the scratch branch is discarded
+ * without its commit being landed or parked, and with artifacts enabled the
+ * attempt's evidence, its pre-gate `diff.patch` and `landing.conflict.txt`
+ * among it, stays in the run's artifacts), and a resume that discards a lane on purpose and records it in
  * the journal.
  */
 
@@ -395,7 +398,9 @@ export function worktreeList(cwd: string): WorktreeEntry[] {
  * A worktree at `path` on branch `branch`, (re)set to `startPoint`. `-B`
  * because a retry reuses the lane's branch name: whatever an abandoned
  * attempt left on it was parked first or, after a failed landing, is
- * discarded with only the conflict or failed gates kept as evidence.
+ * discarded without being landed or parked; with artifacts enabled, the
+ * attempt's evidence (its pre-gate diff, and the conflict or failed gates)
+ * stays in the run's artifacts.
  */
 export function addWorktreeReset(cwd: string, path: string, branch: string, startPoint: string): void {
   git([...LONGPATHS, 'worktree', 'add', '-B', branch, path, startPoint], cwd);

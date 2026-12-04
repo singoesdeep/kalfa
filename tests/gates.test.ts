@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -111,13 +111,13 @@ const settleDeath = async (pid: number): Promise<boolean> => {
  * Review finding 20261203-124337:R1:5, on the real tree-kill path. A
  * separate node process runs `runGate` and aborts it once the hanging node
  * has printed its pid; `killTree` SIGKILLs that node, then the shell. The
- * shell has exec'd into `sleep`, which never reaps, and the harness is made a
- * child subreaper (prctl PR_SET_CHILD_SUBREAPER via python, kept across
- * exec), so the killed node is reparented to the harness and stays a zombie:
- * node only reaps the children it spawned. That is the slow, non-reaping PID 1
- * case, made deterministic: the zombie lasts until the test closes the
- * harness's stdin. `settleDeath`, the assertion the tree-kill tests make,
- * must count it as dead; with `process.kill(pid, 0)` alone it timed out.
+ * shell has exec'd into `sleep`, which never reaps, and the node harness runs
+ * under a python child subreaper (prctl PR_SET_CHILD_SUBREAPER), so the killed
+ * node is reparented to python, which waits only for the harness, and stays a
+ * zombie. That is the slow, non-reaping PID 1 case, made deterministic: the
+ * zombie lasts until the test closes the harness's stdin, and python then
+ * reaps it before exiting. `settleDeath`, the assertion the tree-kill tests
+ * make, must count it as dead; with `process.kill(pid, 0)` alone it timed out.
  */
 const hasPython3 = ((): boolean => {
   if (process.platform !== 'linux') return false;
@@ -146,19 +146,36 @@ describe.skipIf(!hasPython3)('runGate tree kill leaving a zombie descendant', ()
     ].join('\n');
     const scriptPath = join(dir, 'run.mts');
     writeFileSync(scriptPath, script);
-    const subreaper =
-      'import ctypes, os, sys\n' +
-      'if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0: sys.exit(97)\n' +
-      'os.execv(sys.argv[1], sys.argv[1:])';
+    // Python stays the subreaper and the Node harness's parent, so the killed
+    // node is parked on Python, which waits only for the harness and leaves
+    // it a zombie meanwhile. Once the harness exits, Python reaps every
+    // adopted descendant itself: a container's non-reaping PID 1 would never
+    // reap it (review finding 20261203-134720:F1.9:1).
+    const subreaper = [
+      'import ctypes, os, sys',
+      'if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0: sys.exit(97)',
+      'harness = os.fork()',
+      'if harness == 0:',
+      '    os.execv(sys.argv[1], sys.argv[1:])',
+      '_, status = os.waitpid(harness, 0)',
+      'while True:',
+      '    try:',
+      '        os.waitpid(-1, 0)',
+      '    except ChildProcessError:',
+      '        break',
+      'sys.exit(os.waitstatus_to_exitcode(status))',
+    ].join('\n');
     const harness = spawn('python3', ['-c', subreaper, process.execPath, '--import', 'tsx', scriptPath], {
       cwd: process.cwd(),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    const harnessExit = new Promise<number | null>((resolve) => harness.on('exit', (code) => resolve(code)));
     let out = '';
     harness.stdout.setEncoding('utf8');
     harness.stderr.setEncoding('utf8');
     harness.stderr.on('data', (c: string) => (out += c));
     let pid: number | undefined;
+    let harnessCode: number | null = null;
     try {
       const result = await new Promise<{ ok: boolean; output: string } | undefined>((resolve) => {
         const t = setTimeout(() => resolve(undefined), 30_000);
@@ -192,18 +209,18 @@ describe.skipIf(!hasPython3)('runGate tree kill leaving a zombie descendant', ()
       // The tree-kill tests' descendant-death assertion.
       expect(await settleDeath(pid)).toBe(true);
     } finally {
-      // Ending the harness hands the zombie to init, which reaps it.
+      // Ending the Node harness lets Python reap the zombie, then exit.
       harness.stdin.end();
-      setTimeout(() => harness.kill('SIGKILL'), 5_000).unref();
-      if (pid !== undefined) {
-        try {
-          process.kill(pid, 'SIGKILL');
-        } catch {
-          // already gone
-        }
-      }
+      const backstop = setTimeout(() => harness.kill('SIGKILL'), 10_000);
+      harnessCode = await harnessExit;
+      clearTimeout(backstop);
       rmSync(dir, { recursive: true, force: true });
     }
+    // After the cleanup, so a failure above is not masked by one here.
+    expect(harnessCode, out).toBe(0);
+    // Reaped by the test's own subreaper, not left to PID 1: the pid is gone
+    // from the process table before the test completes.
+    expect(existsSync(`/proc/${pid as number}`)).toBe(false);
   }, 60_000);
 });
 
@@ -434,6 +451,67 @@ describe('runGate after an abort', () => {
     expect(result.ok).toBe(false);
     expect(result.output).toContain('Gate "quick" was aborted.');
   });
+
+  /**
+   * Review finding 20261203-134720:F1.4:1. Above, the kill can land before
+   * the shell exits, and then the exit code alone fails the gate. Here the
+   * abort is held until the shell has certainly exited 0: the gate's process
+   * hands its pipes to a detached grandchild and exits; the grandchild waits
+   * for it to be gone, then prints `late`, and only that aborts. The kill
+   * finds nothing left to kill, so the shell's real exit code 0 reaches
+   * `runGate`, and only the cancellation can fail the gate.
+   */
+  it('fails a gate aborted after its shell already exited 0, keeping exit code 0', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-late-abort-'));
+    const grandchild =
+      `const parent = Number(process.argv[1]);` +
+      `console.log(process.pid);` +
+      `const gone = () => { try { process.kill(parent, 0); return false; } catch { return true; } };` +
+      `const poll = setInterval(() => { if (gone()) { clearInterval(poll);` +
+      ` setTimeout(() => console.log('late'), 300); } }, 25);` +
+      `setTimeout(() => {}, 60000);`;
+    const path = join(dir, 'handoff.cjs');
+    writeFileSync(
+      path,
+      `const { spawn } = require('child_process');
+       spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}, String(process.pid)],
+         { stdio: 'inherit', detached: true }).unref();
+       process.exit(0);`,
+      'utf8',
+    );
+    const controller = new AbortController();
+    let stdout = '';
+    let pid: number | undefined;
+    try {
+      const result = await runGate(
+        gate({ name: 'late', run: `node "${path}"`, timeout_ms: 30_000 }),
+        process.cwd(),
+        controller.signal,
+        {
+          onOutput: (_g, stream, chunk) => {
+            if (stream !== 'stdout') return;
+            stdout += chunk;
+            const m = /^(\d+)\r?\n/m.exec(stdout);
+            if (m) pid = Number(m[1]);
+            if (/^late\r?\n/m.test(stdout)) controller.abort();
+          },
+        },
+      );
+      expect(controller.signal.aborted).toBe(true);
+      expect(result.exitCode).toBe(0);
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('Gate "late" was aborted.');
+    } finally {
+      if (pid !== undefined) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // already gone
+        }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 40_000);
 });
 
 /**
@@ -472,7 +550,24 @@ describe('runGate with a descendant that outlives the shell', () => {
     child.stdout.on('data', (c: string) => (out += c));
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (c: string) => (out += c));
+    // A complete JSON line on stdout: `exit` can be emitted before the last
+    // stdout chunk is delivered (review finding 20261203-134720:F1.4:2), so
+    // the result is waited for on its own, not read at `exit`.
+    const resultLine = (): string | undefined =>
+      out
+        .split('\n')
+        .slice(0, -1)
+        .map((l) => l.trim())
+        .find((l) => l.startsWith('{') && l.endsWith('}'));
+    let onData: (() => void) | undefined;
+    const lineArrived = new Promise<void>((resolve) => {
+      onData = () => {
+        if (resultLine() !== undefined) resolve();
+      };
+      child.stdout.on('data', onData);
+    });
     // Only `exit`: this process's own pipes are shared with the survivor.
+    // `elapsed` is taken here, when the process ended.
     const exited = await new Promise<number | null>((resolve) => {
       const t = setTimeout(() => resolve(null), 40_000);
       child.on('exit', (code) => {
@@ -481,7 +576,18 @@ describe('runGate with a descendant that outlives the shell', () => {
       });
     });
     const elapsed = Date.now() - started;
-    const line = out.split('\n').find((l) => l.startsWith('{'));
+    let lineDeadline: NodeJS.Timeout | undefined;
+    if (exited !== null) {
+      await Promise.race([
+        lineArrived,
+        new Promise<void>((resolve) => {
+          lineDeadline = setTimeout(resolve, 10_000);
+          onData?.();
+        }),
+      ]);
+    }
+    if (lineDeadline) clearTimeout(lineDeadline);
+    const line = resultLine();
     const result = line ? (JSON.parse(line) as { output: string }) : undefined;
     const pid = result ? /^(\d+)\s*$/m.exec(result.output) : null;
     try {
@@ -533,9 +639,14 @@ describe('runGate when the shell exits but a descendant keeps the pipes', () => 
       // settle until the survivor ends, and the cleanup below must still run.
       const result = await Promise.race([
         runGate(gate({ name: 'drain', run, timeout_ms: timeoutMs }), process.cwd(), undefined, {
-          onOutput: (_g, _s, chunk) => {
+          onOutput: (_g, stream, chunk) => {
+            // stdout only, and only a whole newline-terminated record: a
+            // digit prefix still waiting for the rest of its chunk is not a
+            // pid, and SIGKILLing it below could hit an unrelated process
+            // (review finding 20261203-134720:F1.9:2).
+            if (stream !== 'stdout' || pid !== undefined) return;
             seen += chunk;
-            const m = /^(\d+)\s*$/m.exec(seen);
+            const m = /^(\d+)\r?\n/m.exec(seen);
             if (m) pid = Number(m[1]);
           },
         }),

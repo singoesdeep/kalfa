@@ -187,4 +187,18 @@ describe('runDoctor git-clean check and .kalfa/ state', () => {
     expect(check.detail).toBe('1 uncommitted change');
     expect(check.lines?.join('\n')).toContain('docs/SPEC.md -> .kalfa/SPEC.md');
   });
+
+  it('fails on a staged rename of a tracked .kalfa/ file out into docs/', async () => {
+    makeRepo();
+    // The formatted line is "R  .kalfa/old.json -> docs/old.json": a filter
+    // on the sliced line text sees a path starting with ".kalfa/" and drops
+    // a change that puts a new file into the project.
+    git('mv', '.kalfa/old.json', 'docs/old.json');
+
+    const check = await gitClean();
+
+    expect(check.status).toBe('fail');
+    expect(check.detail).toBe('1 uncommitted change');
+    expect(check.lines?.join('\n')).toContain('.kalfa/old.json -> docs/old.json');
+  });
 });

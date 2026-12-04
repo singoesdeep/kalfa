@@ -1005,6 +1005,33 @@ describe('runner: a worker that commits its own work', () => {
     expect(subjects).not.toContain('the worker committing on its own');
     expect(subjects.some((s) => s.startsWith('T1:'))).toBe(true);
   });
+
+  it('returns the branch to its pre-attempt tip when the worker made several commits', async () => {
+    let before = '';
+    const commitsTwice = (): AgentRun => {
+      before = git(['rev-parse', 'HEAD']);
+      commitsItself('d1.txt')();
+      writeFileSync(join(repo, 'd2.txt'), 'more\n', 'utf8');
+      git(['add', '--all']);
+      git(['commit', '-q', '-m', 'the worker committing again']);
+      return ok();
+    };
+    const { runner, store } = harness({ policy: { review: false, max_attempts: 1 } }, [{ id: 'T1', title: 'first' }], {
+      builder: stubAgent([commitsTwice]),
+    });
+    await runner.run();
+
+    expect(store.task('T1').attempts[0]?.outcome).toBe('passed');
+    const subjects = git(['log', '--format=%s']).split('\n');
+    expect(subjects).not.toContain('the worker committing on its own');
+    expect(subjects).not.toContain('the worker committing again');
+    // Kalfa's commit sits directly on the pre-attempt tip and carries both commits' work.
+    const task = git(['log', '--format=%H', '--grep=^T1:', '-1']);
+    expect(git(['rev-parse', task + '~1'])).toBe(before);
+    expect(git(['show', '--name-only', '--format=', task]).split('\n')).toEqual(
+      expect.arrayContaining(['d1.txt', 'd2.txt']),
+    );
+  });
 });
 
 describe('runner: the blocked report matches reality', () => {
