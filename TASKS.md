@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261205-001619` · branch `kalfa/20261205-001619` · started 2026-12-04T21:16:20.224Z
 **Status:** in progress
 
-2/8 done · 1 running · 5 pending · ~$2.7980
+3/8 done · 1 running · 4 pending · ~$6.9355
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -20,7 +20,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` F1.1: Review findings in the repository root (4) | done | 1 | `dd3e6019` | $2.1985 |
 | 2 | `[x]` F1.2: Review findings in scripts (1) | done | 1 | `679c95b9` | $0.5994 |
-| 3 | `[ ]` F1.3: Review findings in the panel server and its security checks (4) | pending | 0 | — | — |
+| 3 | `[x]` F1.3: Review findings in the panel server and its security checks (4) | done | 1 | `fa7f790f` | $4.1376 |
 | 4 | `[~]` F1.5: Review findings in the panel read API (8) | running | 0 | — | $0.0000 |
 | 5 | `[ ]` F1.6: Review findings in the panel job runner (3) | pending | 0 | — | — |
 | 6 | `[ ]` F1.7: Review findings in the panel Run and Commands views (8) | pending | 0 | — | — |
@@ -44,6 +44,22 @@ Read these diffs first.
 - `tests/panel-server.test.ts`
 
 `git show 679c95b9`
+
+### F1.3: Review findings in the panel server and its security checks (4)
+
+- `tests/operator-docs.test.ts`
+- `tests/panel-http.ts`
+- `tests/panel-security.test.ts`
+- `tests/panel-server.test.ts`
+
+`git show fa7f790f`
+
+### F1.5: Review findings in the panel read API (8)
+
+- `tests/panel-docs-adr-read.test.ts`
+- `tests/panel-read-findings.test.ts`
+
+(not committed — the work is in the stash)
 
 
 ## Next

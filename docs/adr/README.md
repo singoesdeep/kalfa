@@ -45,6 +45,8 @@ this index before starting work; open only the records that bear on it.
 | [0035](./0035-history-artifact-deep-link-and-client-side-viewer-choice.md) | An attempt's deep link takes an optional artifact segment, and the browser picks each artifact's viewer from its path | accepted | P5 |
 | [0036](./0036-markdown-links-resolve-inside-the-panel-or-render-as-text.md) | Rendered markdown links leave the panel only for http(s); relative links resolve to panel routes or render as text | accepted | P5 |
 | [0037](./0037-reject-p6-1-the-panel-views-and-read-api-are-shipped.md) | Reject finding 20261204-171053:P6:1: the README's panel views and read API are shipped, so they stay described as present | accepted | F1.1 |
+| [0038](./0038-query-token-is-accepted-only-on-the-method-selected-stream-route.md) | Accept `?token=` only when the route the request's method selects is a stream | accepted | F1.3 |
+| [0039](./0039-node-pre-handler-answers-go-through-the-panel-admission-checks.md) | Missing-Host and unsupported-Expect requests go through the panel's own checks, Host and Origin first | accepted | F1.3 |
 
 ## Superseding a decision
 
