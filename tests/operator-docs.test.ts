@@ -509,6 +509,31 @@ describe('P6: the panel is documented', () => {
     for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
   });
 
+  it('only attributes standalone options to kalfa panel that the real panel command has', () => {
+    const panel = buildProgram().commands.find((c) => c.name() === 'panel');
+    expect(panel).toBeDefined();
+    const real = new Set(panel!.options.map((o) => o.long));
+    // A standalone option is a backtick span that starts with the option, as
+    // in "suggests `--port`". It belongs to `kalfa panel` in the lead of
+    // "The panel", whose subject is the command itself, and in any paragraph,
+    // list item or table row that names `kalfa panel`. Options of commands the panel launches are
+    // written in the subsections after the lead (`--force`, `--new`), and are
+    // not checked here.
+    const section = readmeSection('The panel');
+    const subsection = section.indexOf('\n### ');
+    expect(subsection).toBeGreaterThan(0);
+    const lead = section.slice(0, subsection);
+    // Paragraphs, with each list item and each table row its own unit.
+    const paragraphs = README.split(/\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-*]|\d+\.)\s)|\r?\n(?=[ \t]*\|)/).filter((p) =>
+      p.includes('`kalfa panel'),
+    );
+    const flags = [lead, ...paragraphs].flatMap((text) =>
+      [...text.matchAll(/`(--[a-z][a-z-]*)[^`\n]*`/g)].map((m) => m[1]!),
+    );
+    expect(flags).toContain('--port');
+    for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
+  });
+
   it('says the panel has no file editor, only writes run logs itself, and that commands keep their file effects', () => {
     const section = flat(readmeSection('The panel'));
     // The old wording claimed nothing the panel does touches any file, which

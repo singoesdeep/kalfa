@@ -32,15 +32,44 @@ function declarationValues(css: string): Array<{ property: string; value: string
   return out;
 }
 
+// Every <named-color> keyword in CSS Color 4 (148). `transparent` and `currentColor`
+// carry no hue of their own, so they are not colour literals here.
 const NAMED_COLOURS = [
-  'black', 'white', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', 'pink', 'gray', 'grey', 'silver', 'maroon',
-  'navy', 'teal', 'olive', 'lime', 'aqua', 'fuchsia', 'cyan', 'magenta', 'brown', 'gold', 'indigo', 'violet', 'crimson',
-  'coral', 'salmon', 'tomato', 'turquoise', 'beige', 'ivory', 'khaki', 'lavender', 'tan', 'orchid', 'plum', 'snow',
+  'aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black', 'blanchedalmond', 'blue',
+  'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse', 'chocolate', 'coral', 'cornflowerblue', 'cornsilk',
+  'crimson', 'cyan', 'darkblue', 'darkcyan', 'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki',
+  'darkmagenta', 'darkolivegreen', 'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen',
+  'darkslateblue', 'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue',
+  'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia', 'gainsboro',
+  'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow', 'grey', 'honeydew', 'hotpink', 'indianred',
+  'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen', 'lemonchiffon', 'lightblue', 'lightcoral',
+  'lightcyan', 'lightgoldenrodyellow', 'lightgray', 'lightgreen', 'lightgrey', 'lightpink', 'lightsalmon',
+  'lightseagreen', 'lightskyblue', 'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime',
+  'limegreen', 'linen', 'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple',
+  'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred', 'midnightblue',
+  'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive', 'olivedrab', 'orange',
+  'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise', 'palevioletred', 'papayawhip', 'peachpuff',
+  'peru', 'pink', 'plum', 'powderblue', 'purple', 'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown',
+  'salmon', 'sandybrown', 'seagreen', 'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray',
+  'slategrey', 'snow', 'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet',
+  'wheat', 'white', 'whitesmoke', 'yellow', 'yellowgreen',
 ];
 const COLOUR_LITERAL = new RegExp(
   `#[0-9a-fA-F]{3,8}\\b|\\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\\(|\\b(?:${NAMED_COLOURS.join('|')})\\b`,
   'i',
 );
+
+/**
+ * The colour literals in a declaration value. Only custom-property names
+ * (`--color-ansi-red`) are taken out before matching: a `var()` fallback such
+ * as `var(--color-text, #fff)` is a value and is checked like any other.
+ */
+const colourLiterals = (value: string): string[] =>
+  [...value.replace(/--[-_a-zA-Z0-9]+/g, '').matchAll(new RegExp(COLOUR_LITERAL.source, 'gi'))].map((m) => m[0]);
+
+/** Every colour literal in a stylesheet, as `property: value (literal)`; the check every non-token sheet must pass. */
+const colourViolations = (css: string): string[] =>
+  declarationValues(css).flatMap(({ property, value }) => colourLiterals(value).map((lit) => `${property}: ${value} (${lit})`));
 
 describe('panel UI: structure', () => {
   it('has the P4 layout', () => {
@@ -145,17 +174,40 @@ describe('panel UI: CSS', () => {
   it('no colour literal appears in any css file other than tokens.css', () => {
     expect(sheets.length).toBe(4);
     for (const file of sheets.filter((f) => !f.endsWith(`${sep}tokens.css`))) {
-      for (const { property, value } of declarationValues(readFileSync(file, 'utf8'))) {
-        // Token names (var(--color-ansi-red)) are not colours; everything else in the value is checked.
-        expect(value.replace(/var\([^)]*\)/g, ''), `${rel(file)} ${property}: ${value}`).not.toMatch(COLOUR_LITERAL);
-      }
+      // Token names (var(--color-ansi-red)) are not colours; everything else in the value, var() fallbacks included, is checked.
+      expect(colourViolations(readFileSync(file, 'utf8')), rel(file)).toEqual([]);
     }
   });
 
   it('the colour check catches what it should', () => {
     const bad = ['a{color:#fff}', 'a{color: rgb(1 2 3)}', 'a{background:oklch(0.5 0.1 200)}', 'a{border-color: red}', 'a{fill:hsl(1,2%,3%)}'];
     for (const css of bad) expect(declarationValues(css).some((d) => COLOUR_LITERAL.test(d.value)), css).toBe(true);
-    expect(declarationValues('.ansi-fg-red{color:var(--color-ansi-red)}').some((d) => COLOUR_LITERAL.test(d.value.replace(/var\([^)]*\)/g, '')))).toBe(false);
+    expect(declarationValues('.ansi-fg-red{color:var(--color-ansi-red)}').some((d) => COLOUR_LITERAL.test(d.value.replace(/--[-_a-zA-Z0-9]+/g, '')))).toBe(false);
+  });
+
+  it('the stylesheet check sees a raw colour in a var() fallback and every CSS named colour', () => {
+    for (const css of [
+      'a{color: var(--color-text, #fff)}',
+      'a{color: var(--color-text, rgb(1 2 3))}',
+      'a{background: var(--color-surface, var(--color-bg, red))}',
+      'a{color: rebeccapurple}',
+      'a{border: 1px solid lightgoldenrodyellow}',
+      'a{background: linear-gradient(papayawhip, var(--color-bg))}',
+      'a{--local: whitesmoke}',
+    ]) {
+      expect(colourViolations(css), css).not.toEqual([]);
+    }
+    // CSS Color 4 names 148 colours; a name dropped from the list would go unchecked.
+    expect(new Set(NAMED_COLOURS.map((n) => n.toLowerCase())).size).toBe(148);
+    for (const name of NAMED_COLOURS) expect(colourViolations(`a{color:${name}}`), name).not.toEqual([]);
+    // Custom-property names, even ones spelling a colour, stay out of the check.
+    for (const css of [
+      '.ansi-fg-red{color:var(--color-ansi-red)}',
+      'a{color: var(--color-text, var(--color-muted))}',
+      'a{background: transparent; stroke: currentColor}',
+    ]) {
+      expect(colourViolations(css), css).toEqual([]);
+    }
   });
 
   it('no pixel literal outside tokens.css except hairlines', () => {

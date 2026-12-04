@@ -413,7 +413,8 @@
       "line": 264,
       "message": "The body-limit tests derive their payload sizes from the implementation's `MAX_BODY_BYTES`. Both `Buffer.alloc(MAX_BODY_BYTES + 1, 0x20)` and the exact-limit case still pass if the server changes its limit away from the specified 1 MiB.",
       "suggestion": "Use a test-owned 1,048,576-byte boundary for both HTTP requests so the suite detects changes to the required limit.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: request bodies > refuses a body over 1 MB with 413 as a JSON error; accepts a body of exactly 1 MB"
     },
     {
       "id": "20261204-171053:P1:7",
@@ -425,7 +426,8 @@
       "line": 171,
       "message": "The UI handshake test only checks source strings such as `expect(js).toContain('history.replaceState')`. It still passes if the module never calls `ping()` or sends the wrong token value. The separate HTTP tests supply the token themselves, so they cannot catch either failure.",
       "suggestion": "Execute the shipped UI module with a controlled location and history, and have its fetch reach the real loopback server. Assert that the URL loses the token and the authenticated response updates the UI.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-handshake.test.ts > the UI token handshake, run in the shipped module > strips the token from the address bar, pings with it, and shows the authenticated overview; sends exactly the token it was given: a stale one is refused and the UI says so"
     },
     {
       "id": "20261204-171053:P2:1",
@@ -671,7 +673,8 @@
       "line": 142,
       "message": "The required CSS check allows raw colours outside `tokens.css`. It removes entire `var()` calls before checking, so `color: var(--color-text, #fff)` passes. The named-colour list also omits valid keywords such as `rebeccapurple`.",
       "suggestion": "Exclude only custom-property names from the check, inspect fallback values, and cover the full set of CSS named colours. Add fixtures for both bypasses that run through the same check as the stylesheets.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-static.test.ts > panel UI: CSS > the stylesheet check sees a raw colour in a var() fallback and every CSS named colour"
     },
     {
       "id": "20261204-171053:P5:1",
@@ -832,7 +835,8 @@
       "line": 503,
       "message": "The flag test misses options documented separately from a command invocation. The README already uses that form when it says the busy-port error suggests `--port`. An unsupported option added in the same form would pass because the test only scans text that starts with `kalfa panel`.",
       "suggestion": "Check standalone options attributed to `kalfa panel` against the real Commander options as well. Keep options discussed for commands launched through the panel outside that check.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > only attributes standalone options to kalfa panel that the real panel command has"
     }
   ]
 }

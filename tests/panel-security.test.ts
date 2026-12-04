@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { buildRoutes } from '../src/panel/app.js';
 import { json, sse, type Route } from '../src/panel/route.js';
 import { SECURITY_HEADERS, tokenMatches } from '../src/panel/security.js';
-import { MAX_BODY_BYTES, createPanelServer, type PanelServer } from '../src/panel/server.js';
+import { createPanelServer, type PanelServer } from '../src/panel/server.js';
 import { raw, rawSocket } from './panel-http.js';
 
 /**
@@ -354,6 +354,9 @@ describe('panel security: static path traversal', () => {
 });
 
 describe('panel security: request bodies', () => {
+  // docs/PANEL.md's limit, owned by the test: deriving it from the server's
+  // constant would let a changed limit pass.
+  const SPEC_BODY_LIMIT = 1_048_576;
   const post = (body: string | Buffer, contentType = 'application/json') =>
     raw(port, '/api/echo', { method: 'POST', headers: { ...auth, 'content-type': contentType }, body });
 
@@ -364,15 +367,15 @@ describe('panel security: request bodies', () => {
   });
 
   it('refuses a body over 1 MB with 413 as a JSON error', async () => {
-    const big = Buffer.alloc(MAX_BODY_BYTES + 1, 0x20);
+    const big = Buffer.alloc(SPEC_BODY_LIMIT + 1, 0x20);
     const res = await post(big);
     expect(res.status).toBe(413);
     expect(JSON.parse(res.body)).toEqual({ error: { code: 'payload_too_large', message: expect.any(String) } });
   });
 
   it('accepts a body of exactly 1 MB', async () => {
-    const payload = `"${'a'.repeat(MAX_BODY_BYTES - 2)}"`;
-    expect(Buffer.byteLength(payload)).toBe(MAX_BODY_BYTES);
+    const payload = `"${'a'.repeat(SPEC_BODY_LIMIT - 2)}"`;
+    expect(Buffer.byteLength(payload)).toBe(SPEC_BODY_LIMIT);
     expect((await post(payload)).status).toBe(200);
   });
 
