@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { request } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildProgram } from '../src/cli/program.js';
 import { routes as dataRoutes } from '../src/panel/data.js';
@@ -98,6 +99,52 @@ describe('panel server', () => {
     expect(cleaned).toBe(1);
     expect(streamClosed).toBe(true);
     await reader.cancel().catch(() => undefined);
+  });
+
+  it('never starts the stream of a handler that resolves after its client disconnected', async () => {
+    let entered!: () => void;
+    const handlerEntered = new Promise<void>((r) => (entered = r));
+    let resolved!: () => void;
+    const handlerResolved = new Promise<void>((r) => (resolved = r));
+    let started = false;
+    const server = createPanelServer({
+      cwd: ROOT,
+      port: 0,
+      routes: () => [
+        {
+          method: 'GET',
+          path: '/api/late',
+          stream: true,
+          handle: async (req) => {
+            entered();
+            await new Promise<void>((r) => req.signal.addEventListener('abort', () => r(), { once: true }));
+            resolved();
+            return sse((stream) => {
+              started = true;
+              stream.keepAlive(10);
+            });
+          },
+        },
+      ],
+    });
+    servers.push(server);
+    const port = await server.listen();
+
+    const client = request({
+      host: '127.0.0.1',
+      port,
+      path: '/api/late',
+      headers: { host: `127.0.0.1:${port}`, 'x-kalfa-token': server.token },
+      agent: false,
+    });
+    client.on('error', () => undefined);
+    client.end();
+    await handlerEntered;
+    client.destroy();
+    await handlerResolved;
+    // Let the server act on the handler's answer.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(started).toBe(false);
   });
 
   it('passes path parameters and the query string to a route', async () => {

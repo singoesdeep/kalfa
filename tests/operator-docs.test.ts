@@ -549,6 +549,12 @@ describe('P6: the panel is documented', () => {
     expect(originAllowed('http://localhost:4517', 4517)).toBe(true);
     expect(originAllowed('http://localhost:4518', 4517)).toBe(false);
     expect(originAllowed('http://evil.example', 4517)).toBe(false);
+    expect(section).toContain("The `Origin` must also name the same host as the request's `Host`");
+    // Bound to the request's Host, as the server calls it.
+    expect(originAllowed(`http://${LOOPBACK}:4517`, 4517, `${LOOPBACK}:4517`)).toBe(true);
+    expect(originAllowed('http://localhost:4517', 4517, 'localhost:4517')).toBe(true);
+    expect(originAllowed('http://localhost:4517', 4517, `${LOOPBACK}:4517`)).toBe(false);
+    expect(originAllowed(`http://${LOOPBACK}:4517`, 4517, 'localhost:4517')).toBe(false);
   });
 
   it('names the panel limits under Known limitations, with the real job history caps', () => {

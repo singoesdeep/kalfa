@@ -50,11 +50,19 @@ export function hostAllowed(host: string | undefined, port: number): boolean {
 /**
  * A request without an Origin header (a same-origin GET, curl) is allowed; a
  * request whose Origin is anything but the panel's own is refused.
+ *
+ * `127.0.0.1` and `localhost` are different origins to a browser, so when the
+ * request's (already validated) `host` is given, the Origin must be the one
+ * that Host names: a page on `http://localhost:<port>` may not drive a request
+ * sent to `127.0.0.1:<port>`, and the other way round. The server always
+ * passes it.
  */
-export function originAllowed(origin: string | undefined, port: number): boolean {
+export function originAllowed(origin: string | undefined, port: number, host?: string): boolean {
   if (origin === undefined) return true;
   const o = origin.toLowerCase();
-  return o === `http://${LOOPBACK}:${port}` || o === `http://localhost:${port}`;
+  const own = o === `http://${LOOPBACK}:${port}` || o === `http://localhost:${port}`;
+  if (!own) return false;
+  return host === undefined || o === `http://${host.toLowerCase()}`;
 }
 
 /**

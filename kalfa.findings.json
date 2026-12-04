@@ -348,7 +348,8 @@
       "line": 57,
       "message": "The Origin check accepts either loopback hostname independently of the request's Host. A request to 127.0.0.1 with a localhost Origin therefore passes even though the browser treats those as distinct origins. The Origin test explicitly expects 200 for that combination.",
       "suggestion": "Compare a supplied Origin with the origin derived from the validated Host. Test that both hostnames work with their matching origins and that mismatched pairs return 403.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: Origin check > refuses an Origin that is not the origin of the request’s own Host (%s) with 403"
     },
     {
       "id": "20261204-171053:P1:2",
@@ -360,7 +361,8 @@
       "line": 136,
       "message": "Query-token authorization checks whether any route matching the path is a stream before selecting the route for the request method. If a GET stream and a POST handler share a path, the POST inherits the stream's query-token exception.",
       "suggestion": "Use the method-selected route to decide whether to accept a query token. Add an HTTP test with stream and non-stream routes sharing a path.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: the per-launch token > accepts ?token= only for the stream route the method selects, not for a POST sharing its path"
     },
     {
       "id": "20261204-171053:P1:3",
@@ -372,7 +374,8 @@
       "line": 232,
       "message": "Node can send final responses before the panel's request handler runs. An unsupported Expect header gets Node's default 417 without the required security headers or API JSON error. Node also handles a missing HTTP/1.1 Host itself by default, returning 400 before the panel can return its required 403.",
       "suggestion": "Route expectation handling and Host validation through the panel's shared response policy. Cover both cases with real HTTP tests that assert status, headers, and the API error envelope.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: requests Node would answer itself > answers %s with the panel’s own status, headers and JSON error"
     },
     {
       "id": "20261204-171053:P1:4",
@@ -384,7 +387,8 @@
       "line": 202,
       "message": "A client can disconnect while an async route handler is pending. The server aborts the request signal but still calls `openSse(res)` and starts the stream when the handler resolves. By then the response's close event may already have fired, so a watcher or timer registered by the late stream can leak.",
       "suggestion": "Check the abort signal and response state after awaiting the handler, before opening or starting an SSE stream. Test that a handler resolving after client disconnect never starts its stream.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > panel server > never starts the stream of a handler that resolves after its client disconnected"
     },
     {
       "id": "20261204-171053:P1:5",

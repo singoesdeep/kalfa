@@ -702,7 +702,9 @@ unless every one of these holds. Each is tested.
   rebinding — a hostile site pointing its own name at 127.0.0.1. `Origin` is
   checked when the request has one: anything but `http://127.0.0.1:<port>` or
   `http://localhost:<port>`, at the port the panel is bound to, is refused, so
-  a page open in another tab cannot drive it. A request without an `Origin`
+  a page open in another tab cannot drive it. The `Origin` must also name the
+  same host as the request's `Host`: a browser treats `127.0.0.1` and
+  `localhost` as different origins, and so does the panel. A request without an `Origin`
   header — a same-origin `GET`, or `curl` — is accepted by this check; an API
   request still needs the token. Anything that changes state is a `POST` with
   `content-type: application/json`, which a plain form on another site

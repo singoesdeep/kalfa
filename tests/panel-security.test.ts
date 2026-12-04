@@ -6,7 +6,7 @@ import { buildRoutes } from '../src/panel/app.js';
 import { json, sse, type Route } from '../src/panel/route.js';
 import { SECURITY_HEADERS, tokenMatches } from '../src/panel/security.js';
 import { MAX_BODY_BYTES, createPanelServer, type PanelServer } from '../src/panel/server.js';
-import { raw } from './panel-http.js';
+import { raw, rawSocket } from './panel-http.js';
 
 /**
  * docs/PANEL.md P1 "Security": every rule, each through a real HTTP request
@@ -48,6 +48,18 @@ beforeAll(async () => {
             stream.close();
           }),
       },
+      // A stream and an ordinary handler on one path: only the stream takes ?token=.
+      {
+        method: 'GET',
+        path: '/api/shared',
+        stream: true,
+        handle: () =>
+          sse((stream) => {
+            stream.send('shared', { n: 1 });
+            stream.close();
+          }),
+      },
+      { method: 'POST', path: '/api/shared', handle: (req) => json({ posted: req.body ?? null }) },
     ],
   });
   port = await server.listen();
@@ -99,6 +111,28 @@ describe('panel security: the per-launch token', () => {
     expect(res.body).toContain('event: hello\ndata: {"n":1}\n\n');
   });
 
+  it('accepts ?token= only for the stream route the method selects, not for a POST sharing its path', async () => {
+    const stream = await raw(port, `/api/shared?token=${TOKEN}`);
+    expect(stream.status).toBe(200);
+    expect(stream.body).toContain('event: shared\n');
+
+    const post = await raw(port, `/api/shared?token=${TOKEN}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"a":1}',
+    });
+    expect(post.status).toBe(401);
+    expect(JSON.parse(post.body)).toEqual({ error: { code: 'unauthorized', message: expect.any(String) } });
+
+    const withHeader = await raw(port, '/api/shared', {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: '{"a":1}',
+    });
+    expect(withHeader.status).toBe(200);
+    expect(JSON.parse(withHeader.body)).toEqual({ posted: { a: 1 } });
+  });
+
   it('refuses an unknown /api path without the token with 401, not 404', async () => {
     expect((await raw(port, '/api/nope')).status).toBe(401);
     expect((await raw(port, '/api/nope', { headers: auth })).status).toBe(404);
@@ -142,7 +176,19 @@ describe('panel security: Host check', () => {
 describe('panel security: Origin check', () => {
   it('accepts the panel’s own origin and a request with no Origin', async () => {
     expect((await raw(port, '/api/ping', { headers: { ...auth, origin: `http://127.0.0.1:${port}` } })).status).toBe(200);
-    expect((await raw(port, '/api/ping', { headers: { ...auth, origin: `http://localhost:${port}` } })).status).toBe(200);
+    expect(
+      (await raw(port, '/api/ping', { headers: { ...auth, host: `localhost:${port}`, origin: `http://localhost:${port}` } }))
+        .status,
+    ).toBe(200);
+  });
+
+  it.each([
+    ['Host 127.0.0.1, Origin localhost', (p: number) => `127.0.0.1:${p}`, (p: number) => `http://localhost:${p}`],
+    ['Host localhost, Origin 127.0.0.1', (p: number) => `localhost:${p}`, (p: number) => `http://127.0.0.1:${p}`],
+  ])('refuses an Origin that is not the origin of the request’s own Host (%s) with 403', async (_label, host, origin) => {
+    const res = await raw(port, '/api/ping', { headers: { ...auth, host: host(port), origin: origin(port) } });
+    expect(res.status).toBe(403);
+    expect(JSON.parse(res.body).error.code).toBe('forbidden_origin');
   });
 
   it.each([
@@ -202,6 +248,63 @@ describe('panel security: headers on every response', () => {
     const res = await send();
     expect(res.status).toBe(status);
     expectHeaders(res.headers);
+  });
+});
+
+describe('panel security: requests Node would answer itself', () => {
+  const expectPolicy = (res: { headers: Record<string, string | string[] | undefined> }): void => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(res.headers[name.toLowerCase()]).toBe(value);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
+  };
+
+  it.each([
+    [
+      'an HTTP/1.1 request to the API with no Host header',
+      () => rawSocket(port, `GET /api/ping HTTP/1.1\r\nx-kalfa-token: ${TOKEN}\r\nConnection: close\r\n\r\n`),
+      403,
+      'forbidden_host',
+    ],
+    [
+      'an HTTP/1.1 request for a static file with no Host header',
+      () => rawSocket(port, 'GET / HTTP/1.1\r\nConnection: close\r\n\r\n'),
+      403,
+      'forbidden_host',
+    ],
+    [
+      'an unsupported Expect header',
+      () => raw(port, '/api/ping', { headers: { ...auth, expect: 'x-unsupported' } }),
+      417,
+      'expectation_failed',
+    ],
+  ])('answers %s with the panel’s own status, headers and JSON error', async (_label, send, status, code) => {
+    const res = await send();
+    expect(res.status).toBe(status);
+    expectPolicy(res);
+    expect(JSON.parse(res.body)).toEqual({ error: { code, message: expect.any(String) } });
+  });
+
+  it('applies the Host and Origin checks before answering an unsupported Expect header', async () => {
+    const host = await raw(port, '/api/ping', { headers: { ...auth, host: 'evil.example', expect: 'x-unsupported' } });
+    expect(host.status).toBe(403);
+    expectPolicy(host);
+    expect(JSON.parse(host.body).error.code).toBe('forbidden_host');
+
+    const origin = await raw(port, '/api/ping', {
+      headers: { ...auth, origin: 'https://evil.example', expect: 'x-unsupported' },
+    });
+    expect(origin.status).toBe(403);
+    expect(JSON.parse(origin.body).error.code).toBe('forbidden_origin');
+  });
+
+  it('still serves a request that sends Expect: 100-continue', async () => {
+    const res = await raw(port, '/api/echo', {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json', expect: '100-continue' },
+      body: '{"a":1}',
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ got: { a: 1 } });
   });
 });
 
