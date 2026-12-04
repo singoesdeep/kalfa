@@ -152,6 +152,15 @@ function report(write: (text: string) => void, opts: WatchOptions, record: RunRe
   return counts.blocked + counts.skipped + counts.running > 0 ? WATCH_EXIT.needsYou : WATCH_EXIT.clean;
 }
 
+export interface JournalTailRead {
+  /** Each complete line that parsed as JSON, in order. Not validated beyond that. */
+  entries: unknown[];
+  /** Complete, non-blank lines that were not JSON. An unfinished last line is not counted: it is held back. */
+  malformed: number;
+  /** True when the file had shrunk since the previous read, so this read started again from byte zero. */
+  reset: boolean;
+}
+
 /**
  * Read whatever has been appended since last time.
  *
@@ -168,19 +177,29 @@ export class JournalTail {
   constructor(private readonly path: string) {}
 
   read(): JournalEvent[] {
-    if (!existsSync(this.path)) return [];
+    return this.readDetailed().entries as JournalEvent[];
+  }
+
+  /**
+   * `read`, also saying what it skipped and whether it started over. A reset
+   * is reported even when the shrunken file holds nothing new yet.
+   */
+  readDetailed(): JournalTailRead {
+    const out: JournalTailRead = { entries: [], malformed: 0, reset: false };
+    if (!existsSync(this.path)) return out;
 
     let size: number;
     try {
       size = statSync(this.path).size;
     } catch {
-      return [];
+      return out;
     }
     if (size < this.offset) {
       this.offset = 0;
       this.partial = '';
+      out.reset = true;
     }
-    if (size === this.offset) return [];
+    if (size === this.offset) return out;
 
     const length = size - this.offset;
     const buffer = Buffer.allocUnsafe(length);
@@ -198,14 +217,15 @@ export class JournalTail {
     // back rather than dropping the event it will become.
     this.partial = lines.pop() ?? '';
 
-    return lines.flatMap((line) => {
-      if (!line.trim()) return [];
+    for (const line of lines) {
+      if (!line.trim()) continue;
       try {
-        return [JSON.parse(line) as JournalEvent];
+        out.entries.push(JSON.parse(line));
       } catch {
-        return [];
+        out.malformed += 1;
       }
-    });
+    }
+    return out;
   }
 }
 

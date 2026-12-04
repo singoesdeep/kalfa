@@ -14,9 +14,9 @@ import { DEFAULT_GRACE_MS } from '../src/runner/stop.js';
 import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runner/lanes.js';
 import { buildProgram } from '../src/cli/program.js';
 import { DEFAULT_PANEL_PORT } from '../src/panel/command.js';
-import { EXCLUDED } from '../src/panel/commands.js';
+import { ArgvError, buildArgv, EXCLUDED, findCommand } from '../src/panel/commands.js';
 import { MAX_FINISHED_JOBS, MAX_OUTPUT_BYTES } from '../src/panel/jobs.js';
-import { LOOPBACK } from '../src/panel/security.js';
+import { LOOPBACK, originAllowed } from '../src/panel/security.js';
 
 /**
  * SPEC "Docs": the README and the operator skill must describe `kalfa stop`,
@@ -507,6 +507,79 @@ describe('P6: the panel is documented', () => {
     expect(flags.length).toBeGreaterThan(0);
     expect(flags).toContain('--port');
     for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
+  });
+
+  it('only attributes standalone options to kalfa panel that the real panel command has', () => {
+    const panel = buildProgram().commands.find((c) => c.name() === 'panel');
+    expect(panel).toBeDefined();
+    const real = new Set(panel!.options.map((o) => o.long));
+    // A standalone option is a backtick span that starts with the option, as
+    // in "suggests `--port`". It belongs to `kalfa panel` in the lead of
+    // "The panel", whose subject is the command itself, and in any paragraph,
+    // list item or table row that names `kalfa panel`. Options of commands the panel launches are
+    // written in the subsections after the lead (`--force`, `--new`), and are
+    // not checked here.
+    const section = readmeSection('The panel');
+    const subsection = section.indexOf('\n### ');
+    expect(subsection).toBeGreaterThan(0);
+    const lead = section.slice(0, subsection);
+    // Paragraphs, with each list item and each table row its own unit.
+    const paragraphs = README.split(/\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-*]|\d+\.)\s)|\r?\n(?=[ \t]*\|)/).filter((p) =>
+      p.includes('`kalfa panel'),
+    );
+    const flags = [lead, ...paragraphs].flatMap((text) =>
+      [...text.matchAll(/`(--[a-z][a-z-]*)[^`\n]*`/g)].map((m) => m[1]!),
+    );
+    expect(flags).toContain('--port');
+    for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
+  });
+
+  it('says the panel has no file editor, only writes run logs itself, and that commands keep their file effects', () => {
+    const section = flat(readmeSection('The panel'));
+    // The old wording claimed nothing the panel does touches any file, which
+    // is false for commands it starts: `init --force` is in the catalog.
+    expect(section).not.toContain('Nothing in the panel edits the plan, the configuration or any other file.');
+    expect(section).not.toMatch(/will not do:[^.]*\bedit anything\b/);
+    expect(findCommand('init')?.options.some((o) => o.id === 'force')).toBe(true);
+    expect(findCommand('plan')?.options.some((o) => o.id === 'out')).toBe(true);
+    expect(section).toContain('The panel has no file editor');
+    expect(section).toContain('The panel server itself writes only run logs, under `.kalfa/panel/`.');
+    expect(JOBS_TS).toContain("join(this.ctx.cwd, this.ctx.stateDir, 'panel')");
+    expect(JOBS_TS).toContain('`run-${stamp}.log`');
+    expect(section).toContain('A command started from the panel keeps its normal file effects');
+    expect(section).toContain('`init --force` overwrites the configuration and plan files');
+  });
+
+  it('limits the leading-dash rule to string option values, as buildArgv does, and passes a goal after --', () => {
+    const section = flat(readmeSection('The panel'));
+    expect(section).not.toContain('and any value that starts with `-`');
+    expect(section).toContain('any string option value that starts with `-`');
+    expect(section).toContain('A `spec` or `plan` goal is not held to that rule');
+    expect(section).toContain('passed as a single argument after `--`');
+    // What the code really does.
+    expect(() => buildArgv('plan', { out: '-x.json' })).toThrow(ArgvError);
+    expect(buildArgv('spec', { goal: '-leading dash goal' })).toEqual(['spec', '--', '-leading dash goal']);
+    expect(buildArgv('plan', { goal: '--force' }).slice(-2)).toEqual(['--', '--force']);
+  });
+
+  it('describes the Origin check as the server applies it: when present, either loopback name at the bound port', () => {
+    const section = flat(readmeSection('The panel'));
+    expect(section).toContain('`Origin` is checked when the request has one');
+    expect(section).toContain('`http://127.0.0.1:<port>` or `http://localhost:<port>`');
+    expect(section).toContain('A request without an `Origin` header');
+    expect(section).toContain('an API request still needs the token');
+    // What the code really does.
+    expect(originAllowed(undefined, 4517)).toBe(true);
+    expect(originAllowed(`http://${LOOPBACK}:4517`, 4517)).toBe(true);
+    expect(originAllowed('http://localhost:4517', 4517)).toBe(true);
+    expect(originAllowed('http://localhost:4518', 4517)).toBe(false);
+    expect(originAllowed('http://evil.example', 4517)).toBe(false);
+    expect(section).toContain("The `Origin` must also name the same host as the request's `Host`");
+    // Bound to the request's Host, as the server calls it.
+    expect(originAllowed(`http://${LOOPBACK}:4517`, 4517, `${LOOPBACK}:4517`)).toBe(true);
+    expect(originAllowed('http://localhost:4517', 4517, 'localhost:4517')).toBe(true);
+    expect(originAllowed('http://localhost:4517', 4517, `${LOOPBACK}:4517`)).toBe(false);
+    expect(originAllowed(`http://${LOOPBACK}:4517`, 4517, 'localhost:4517')).toBe(false);
   });
 
   it('names the panel limits under Known limitations, with the real job history caps', () => {

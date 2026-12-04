@@ -1,6 +1,6 @@
 # 0031. Journal events are numbered by their position in the file, and the stream polls by byte offset
 
-- **Status:** accepted
+- **Status:** superseded by 0039
 - **Task:** P2
 - **Reversal cost:** trivial
 

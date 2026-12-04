@@ -348,7 +348,8 @@
       "line": 57,
       "message": "The Origin check accepts either loopback hostname independently of the request's Host. A request to 127.0.0.1 with a localhost Origin therefore passes even though the browser treats those as distinct origins. The Origin test explicitly expects 200 for that combination.",
       "suggestion": "Compare a supplied Origin with the origin derived from the validated Host. Test that both hostnames work with their matching origins and that mismatched pairs return 403.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: Origin check > refuses an Origin that is not the origin of the request’s own Host (%s) with 403"
     },
     {
       "id": "20261204-171053:P1:2",
@@ -360,7 +361,8 @@
       "line": 136,
       "message": "Query-token authorization checks whether any route matching the path is a stream before selecting the route for the request method. If a GET stream and a POST handler share a path, the POST inherits the stream's query-token exception.",
       "suggestion": "Use the method-selected route to decide whether to accept a query token. Add an HTTP test with stream and non-stream routes sharing a path.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: the per-launch token > accepts ?token= only for the stream route the method selects, not for a POST sharing its path"
     },
     {
       "id": "20261204-171053:P1:3",
@@ -372,7 +374,8 @@
       "line": 232,
       "message": "Node can send final responses before the panel's request handler runs. An unsupported Expect header gets Node's default 417 without the required security headers or API JSON error. Node also handles a missing HTTP/1.1 Host itself by default, returning 400 before the panel can return its required 403.",
       "suggestion": "Route expectation handling and Host validation through the panel's shared response policy. Cover both cases with real HTTP tests that assert status, headers, and the API error envelope.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: requests Node would answer itself > answers %s with the panel’s own status, headers and JSON error"
     },
     {
       "id": "20261204-171053:P1:4",
@@ -384,7 +387,8 @@
       "line": 202,
       "message": "A client can disconnect while an async route handler is pending. The server aborts the request signal but still calls `openSse(res)` and starts the stream when the handler resolves. By then the response's close event may already have fired, so a watcher or timer registered by the late stream can leak.",
       "suggestion": "Check the abort signal and response state after awaiting the handler, before opening or starting an SSE stream. Test that a handler resolving after client disconnect never starts its stream.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > panel server > never starts the stream of a handler that resolves after its client disconnected"
     },
     {
       "id": "20261204-171053:P1:5",
@@ -396,7 +400,8 @@
       "line": 21,
       "message": "The asset-copy script recursively removes the destination before checking whether it overlaps the source. If the optional destination equals the source or is one of its ancestors, the script deletes the source assets before the copy can run.",
       "suggestion": "Reject overlapping source and destination directories before deleting anything. Add a temp-directory test that verifies an overlapping invocation fails and the source files survive.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses a destination that is %s and leaves the source intact"
     },
     {
       "id": "20261204-171053:P1:6",
@@ -408,7 +413,8 @@
       "line": 264,
       "message": "The body-limit tests derive their payload sizes from the implementation's `MAX_BODY_BYTES`. Both `Buffer.alloc(MAX_BODY_BYTES + 1, 0x20)` and the exact-limit case still pass if the server changes its limit away from the specified 1 MiB.",
       "suggestion": "Use a test-owned 1,048,576-byte boundary for both HTTP requests so the suite detects changes to the required limit.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: request bodies > refuses a body over 1 MB with 413 as a JSON error; accepts a body of exactly 1 MB"
     },
     {
       "id": "20261204-171053:P1:7",
@@ -420,7 +426,8 @@
       "line": 171,
       "message": "The UI handshake test only checks source strings such as `expect(js).toContain('history.replaceState')`. It still passes if the module never calls `ping()` or sends the wrong token value. The separate HTTP tests supply the token themselves, so they cannot catch either failure.",
       "suggestion": "Execute the shipped UI module with a controlled location and history, and have its fetch reach the real loopback server. Assert that the URL loses the token and the authenticated response updates the UI.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-handshake.test.ts > the UI token handshake, run in the shipped module > strips the token from the address bar, pings with it, and shows the authenticated overview; sends exactly the token it was given: a stale one is refused and the UI says so"
     },
     {
       "id": "20261204-171053:P2:1",
@@ -432,7 +439,8 @@
       "line": 163,
       "message": "The artifact allow-list accepts every non-hidden file under an attempt directory. A stray file placed there is listed and served even if Kalfa never wrote or redacted it. The canonical-path check applies the same broad rule.",
       "suggestion": "Use the filenames and layouts produced by the artifact writers in both listing and download. Add an HTTP test that verifies a stray file inside an attempt is rejected.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > artifact allow-list follows the artifact writers (20261204-171053:P2:1, P2:8) > neither lists nor serves a stray file inside an attempt that no writer produces; applies the writer layout to the canonical path too: a writer-named path that resolves to a stray file is 404"
     },
     {
       "id": "20261204-171053:P2:2",
@@ -444,7 +452,8 @@
       "line": 161,
       "message": "Overview passes the active revision path from state directly to `loadRevision`. That helper accepts absolute paths and follows symlinks, so overview can read and return a plan outside the run directory. It also reports a missing revision as a problem, although P2 requires `plan: null` for a missing file.",
       "suggestion": "Resolve and confine the revision to its run directory before loading it. Return null if it is missing, preserve a problem for a malformed revision, and cover both cases through HTTP.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > overview's active revision is confined to its run directory (20261204-171053:P2:2) > does not load a revision the state points at outside the run directory; answers plan: null for a missing revision, a problem for a malformed one, and the plan for a good one"
     },
     {
       "id": "20261204-171053:P2:3",
@@ -456,7 +465,8 @@
       "line": 173,
       "message": "The lock field returns null for a malformed lock because `readLock` suppresses parse errors. Operators therefore get the same response for corrupt lock data and an absent lock.",
       "suggestion": "Expose a strict lock-read mode that distinguishes missing, malformed, and valid data while preserving the existing liveness behavior. Assert those outcomes through `/api/overview`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > overview tells a malformed lock from an absent one (20261204-171053:P2:3) > reports a lock that is not JSON, or lacks a pid, as a problem without quoting it; no lock is null"
     },
     {
       "id": "20261204-171053:P2:4",
@@ -468,7 +478,8 @@
       "line": 89,
       "message": "Malformed JSON lines are discarded by `JournalTail` before validation, so `/api/journal` can return `problem: null` for a journal containing invalid JSON. The new tests exercise valid JSON with invalid event shapes and miss this case.",
       "suggestion": "Let the shared tail report malformed complete lines while retaining incomplete trailing lines for the next read. Add a request test that checks the problem and verifies the next valid event is still returned.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > the journal reports lines that are not JSON (20261204-171053:P2:4) > counts a malformed complete line as a problem, still returns the next event, and holds back an unfinished line"
     },
     {
       "id": "20261204-171053:P2:5",
@@ -480,7 +491,8 @@
       "line": 141,
       "message": "After `JournalTail` detects a journal shrink and restarts at byte zero, the SSE stream keeps incrementing the old sequence counter. The same events then have different IDs in SSE and `/api/journal`, so a client using its last SSE ID as `after` can miss events.",
       "suggestion": "Reset the stream counter when the shared tail resets and test that stream IDs match the history endpoint after truncation.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > the journal stream renumbers when the journal shrinks (20261204-171053:P2:5) > sends ids that match GET /api/journal after the file is truncated and rewritten"
     },
     {
       "id": "20261204-171053:P2:6",
@@ -492,7 +504,8 @@
       "line": 61,
       "message": "`readAdrs(base)` reads each matching ADR before `locate` checks the path, so listing or fetching documents can read through a symlink outside the allowed root. A regular file at `docs/adr` also makes its directory enumeration throw, returning HTTP 500 from both document routes and `/api/findings`.",
       "suggestion": "Safely enumerate ADR candidates, validate each path before opening it, and reuse `parseAdr` on the approved files. Cover a symlinked ADR and a file occupying the ADR directory path.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-docs-adr-read.test.ts > ADR enumeration never reads through a link (20261204-171053:P2:6) > does not open an ADR-named link that points outside the repository; tests/panel-read-findings.test.ts > ADR enumeration survives a docs/adr that is not a directory (20261204-171053:P2:6) > answers 200 on the document routes and /api/findings when a regular file occupies docs/adr"
     },
     {
       "id": "20261204-171053:P2:7",
@@ -504,7 +517,8 @@
       "line": 60,
       "message": "The journal run filter accepts the ID from current state before checking directory membership. If current state survives removal of its run directory, both journal endpoints accept an explicit ID that P2 requires them to reject with 404.",
       "suggestion": "Apply the run-directory check to every explicit run ID and keep the current-run default for requests that omit it.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > journal run filter checks every named run against the run directories (20261204-171053:P2:7) > 404s an explicit runId whose run directory is gone, even when it is the current run, and still defaults to it"
     },
     {
       "id": "20261204-171053:P2:8",
@@ -516,7 +530,8 @@
       "line": 159,
       "message": "The blanket ban on dot-prefixed segments hides genuine artifacts for valid task IDs that begin with a dot. `TaskSchema` accepts those IDs and `ArtifactStore` preserves a single leading dot, so the task appears in run detail with its evidence omitted and direct artifact requests return 404.",
       "suggestion": "Validate the task directory using the writer's naming rules and separately restrict artifact filenames. Exercise a dot-prefixed task through the listing and download endpoints.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > artifact allow-list follows the artifact writers (20261204-171053:P2:1, P2:8) > lists and serves the artifacts of a task whose id starts with a dot"
     },
     {
       "id": "20261204-171053:P3:1",
@@ -528,7 +543,8 @@
       "line": 252,
       "message": "New jobs can start while the panel is shutting down. The server still accepts requests while it awaits cleanup, and a POST whose body finishes during that window can spawn a child after the shutdown sweep. That child escapes cleanup and can keep the panel process alive or continue running after Ctrl-C.",
       "suggestion": "Set a shutdown flag before sweeping jobs and reject new starts once it is set. Test a POST that finishes while shutdown is waiting for a piped child.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > panel shutdown > refuses a job whose request finishes while shutdown waits for a piped child, and spawns nothing"
     },
     {
       "id": "20261204-171053:P3:2",
@@ -540,7 +556,8 @@
       "line": 238,
       "message": "A slow or paused SSE client can bypass the 4 MB memory cap. The live listener forwards every chunk, and the SSE helper keeps writing after the HTTP response signals backpressure. Evicting chunks from the job history leaves their queued SSE frames in memory.",
       "suggestion": "Bound pending SSE output per connection and disconnect clients that exceed the limit so they can reconnect and replay the retained output.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > job limits > disconnects a stream client that stops reading, instead of queueing live output for it without bound"
     },
     {
       "id": "20261204-171053:P3:3",
@@ -552,7 +569,8 @@
       "line": 467,
       "message": "Finished jobs are evicted in start order. If an early job finishes after 50 later jobs, pruning immediately deletes the job that just finished, so its detail and replay endpoints return 404.",
       "suggestion": "Evict in completion order while preserving oldest-first listing. Add an overlapping-jobs test where the first job started is the last to finish.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > job limits > evicts finished jobs in the order they finished, so the first job started and last to finish is kept"
     },
     {
       "id": "20261204-171053:P4:1",
@@ -564,7 +582,8 @@
       "line": 48,
       "message": "The live feed can mix runs and permanently skip events after a reconnect. The browser opens `/api/journal/stream` without a run ID, so the server sends events for every run. When catch-up fills a gap after a newer stream event has arrived, the feed's `e.seq > feedSeq` filter discards the recovered entries even though the store merged them.",
       "suggestion": "Scope the stream and catch-up requests to the displayed run. Resume from the last confirmed cursor and reconcile the visible feed in sequence order when backfill arrives. Test a run switch and a reconnect where a newer event arrives before the catch-up response.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view live feed (P4:1) > scopes the stream and catch-up to the run, and shows events a late catch-up recovers in order"
     },
     {
       "id": "20261204-171053:P4:2",
@@ -576,7 +595,8 @@
       "line": 83,
       "message": "The shell can keep reporting a run as Live after it loses contact with the server. `state.overviewError && !overview` ignores poll failures once an overview has loaded, and the elapsed timer keeps advancing from stale data. That same timer can overwrite the disconnected indicator set by the 401 handler.",
       "suggestion": "Mark cached run data stale on a failed poll and restore the live state after a successful poll. Stop indicator updates when the shell enters the 401 state.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-shell.test.ts > Shell run indicator (P4:2) > goes stale on a failed poll, comes back live after a good one, and stays \"Not connected\" after a 401 whatever the timer does"
     },
     {
       "id": "20261204-171053:P4:3",
@@ -588,7 +608,8 @@
       "line": 40,
       "message": "The Start confirmation misstates how much a run may spend. It labels `max_task_cost_usd` as a limit for `each invocation`, but the runner deducts all recorded spend for the task, including earlier attempts. It also says the whole run stops when any ceiling is reached, although the task ceiling applies to that task. When config is missing, the dialog says the run will spend without a ceiling even though the CLI refuses to start.",
       "suggestion": "Describe the task ceiling as cumulative per task, distinguish it from the run and chain ceilings, and explain that Start requires a valid config file.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view Start confirmation (P4:3) > describes the task ceiling as cumulative per task, apart from the run and chain ceilings; says Start needs a valid config file when kalfa.yaml is missing or broken"
     },
     {
       "id": "20261204-171053:P4:4",
@@ -600,7 +621,8 @@
       "line": 297,
       "message": "Run details can stay stale after a successful poll. The redraw key includes only selected task fields and `model.needsYou.length`, so a new blocked reason, a changed protected path, an edited acceptance criterion, or a journal warning can arrive without updating the page.",
       "suggestion": "Update the affected sections when their displayed data changes. Test an update that changes a reason or warning while leaving task status and item counts unchanged.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view details (P4:4) > redraws a changed reason, acceptance criterion, protected path and journal warning with status and counts unchanged"
     },
     {
       "id": "20261204-171053:P4:5",
@@ -612,7 +634,8 @@
       "line": 152,
       "message": "The evidence links use the attempt count as the attempt ID. On resume, the runner starts numbering attempts at 1 again and appends them to the existing records. A task with recorded attempts numbered 1 and 1 therefore links to attempt 2. Tasks blocked before any attempt also get no evidence link.",
       "suggestion": "Use the latest record's actual `attempt` value and link to the available block report or task-level evidence when there is no recorded attempt.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view evidence links (P4:5, P5:1) > links a blocked task to the attempt the runner recorded, not the attempt count; links a task blocked before any attempt to its block report"
     },
     {
       "id": "20261204-171053:P4:6",
@@ -624,7 +647,8 @@
       "line": 344,
       "message": "Every job poll replaces the jobs table through `drawJobs()`, even when the jobs are unchanged. This removes the focused job link every two seconds, interrupting keyboard navigation. A change to the selected job's metadata also remounts the console and clears any unsent interview answer.",
       "suggestion": "Keep job rows and the selected job's input mounted while updating their status and duration. Verify that focus and a partially typed answer survive polling.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view (P4:6, P4:7) > keeps the job links and a partly typed answer mounted across job polls"
     },
     {
       "id": "20261204-171053:P4:7",
@@ -636,7 +660,8 @@
       "line": 60,
       "message": "Changing the command hash before the catalog finishes loading can open the wrong form or job. `update(segs)` applies the new route immediately, but `load()` later selects the first form and calls `applySegments(segments)` with the original route captured at mount.",
       "suggestion": "Keep the latest route segments in view state and apply them once the catalog is ready. Test a hash change while the catalog request is pending.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view (P4:6, P4:7) > applies a route that changed while the catalog was loading"
     },
     {
       "id": "20261204-171053:P4:8",
@@ -648,7 +673,8 @@
       "line": 142,
       "message": "The required CSS check allows raw colours outside `tokens.css`. It removes entire `var()` calls before checking, so `color: var(--color-text, #fff)` passes. The named-colour list also omits valid keywords such as `rebeccapurple`.",
       "suggestion": "Exclude only custom-property names from the check, inspect fallback values, and cover the full set of CSS named colours. Add fixtures for both bypasses that run through the same check as the stylesheets.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-static.test.ts > panel UI: CSS > the stylesheet check sees a raw colour in a var() fallback and every CSS named colour"
     },
     {
       "id": "20261204-171053:P5:1",
@@ -660,7 +686,8 @@
       "line": 153,
       "message": "Run uses the number of completed attempts as the attempt ID for protected-path evidence. The runner records the actual attempt in `protected_paths_touched` before the attempt finishes. A first attempt can flag protected changes with no link, and a later attempt can leave the link pointing to an older or unrelated diff.",
       "suggestion": "Use the latest matching `protected_paths_touched` event to link to the attempt that flagged the changes. For blocked tasks, use the actual last recorded attempt ID. Test both links through the Run view.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view evidence links (P4:5, P5:1) > links changed tests to the attempt whose protected_paths_touched event flagged them"
     },
     {
       "id": "20261204-171053:P5:2",
@@ -672,7 +699,8 @@
       "line": 275,
       "message": "History can display a failed landing gate as a failure of the original attempt gate. When landing is reverted, the runner puts the landing results in `attempt.record.gates`, but History attaches those results to `gates/` and displays `landing-gates/` as unrecorded. Setup results are also available in the journal, yet run-level setup is rendered as separate plain logs.",
       "suggestion": "Join the journal's `gates_done`, `landing_gates`, and `setup_finished` results to their respective groups. Use persisted attempt results as a fallback where their phase is known. Add a view test where a gate passes in the lane and fails at landing.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > shows a gate that passed in the lane and failed at landing under the phase that ran it; joins a task's setup results from the journal, and the run's setup on the run page; falls back to the record for a reverted landing the journal does not cover"
     },
     {
       "id": "20261204-171053:P5:3",
@@ -684,7 +712,8 @@
       "line": 293,
       "message": "Gate evidence links lose the specific stream they cite. `evidenceHref` turns both stdout and stderr paths into the same folder URL, and a pasted file-level URL also leaves every stream closed. The integration test checks the folder URL, so it passes without verifying that the cited log opens.",
       "suggestion": "Keep the exact attempt-relative file path in evidence links, then open and load that stream when History handles the route. Test that following a stderr evidence link displays the cited output.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History evidence links (P5:3) > links a cited stderr log to that stream, and following the link shows its output"
     },
     {
       "id": "20261204-171053:P5:4",
@@ -696,7 +725,8 @@
       "line": 224,
       "message": "An attempt whose gates all produce no output has no Gates entry, even when its record contains pass, fail, or skipped results. The gate viewer can render results without files, but History only creates the entry when it finds a log.",
       "suggestion": "Create a gate group when results exist even if no logs were written. Test an attempt with a recorded silent gate through the History view.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History silent gates (P5:4) > lists a Gates entry for an attempt whose gates wrote no output, with their results"
     },
     {
       "id": "20261204-171053:P5:5",
@@ -708,7 +738,8 @@
       "line": 229,
       "message": "Real review artifacts list discarded findings in both `findings` and `discarded`. The viewer renders them in both places, so a refuted blocker still contributes to the main Blockers count. The fixture uses disjoint lists and misses the duplication.",
       "suggestion": "Exclude findings whose check is `unsupported` from the main severity groups and display them once under Discarded. Update the fixture to match the writer's format and assert the resulting counts.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Review findings as the writer writes them (P5:5, P5:6) > shows a refuted finding once, under Discarded, and keeps it out of the severity counts"
     },
     {
       "id": "20261204-171053:P5:6",
@@ -720,7 +751,8 @@
       "line": 208,
       "message": "The review viewer omits the reviewer's `claim` field. It displays `check.status`, which is Kalfa's separate verdict, so the operator cannot see whether the reviewer classified the finding as `file_changed` or `other`.",
       "suggestion": "Render the claim classification and the check verdict separately. Cover a finding with both fields in the History view test.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Review findings as the writer writes them (P5:5, P5:6) > shows the reviewer's claim and Kalfa's check as separate fields"
     },
     {
       "id": "20261204-171053:P5:7",
@@ -732,7 +764,8 @@
       "line": 178,
       "message": "The tool transcript viewer makes every entry after row 2,000 inaccessible, even when the API returns the complete file. The notice reports the cutoff, but the operator has no way to read those entries or expand their JSON.",
       "suggestion": "Paginate or incrementally render the returned entries so every row remains reachable. Test that a row past the initial page can be opened.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Long tool transcripts (P5:7) > keeps every entry reachable: the next page is added on request and its rows open"
     },
     {
       "id": "20261204-171053:P5:8",
@@ -744,7 +777,8 @@
       "line": 148,
       "message": "The Markdown parser parses inline syntax one physical line at a time. A hard-wrapped paragraph such as `A **bold phrase` followed by `continues here**.` displays literal asterisks instead of bold text. Inline code and links spanning soft line breaks also lose their formatting.",
       "suggestion": "Parse inline syntax across the whole paragraph while preserving explicit hard breaks. Add a parser test for emphasis across a soft line break.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Markdown inline syntax across a soft line break (P5:8) > parses emphasis, code and links that span lines of one paragraph, keeping hard breaks"
     },
     {
       "id": "20261204-171053:P6:1",
@@ -756,7 +790,8 @@
       "line": 635,
       "message": "The README describes browser features that are absent from this checkout. The shipped page only checks the token through `/api/ping` and displays the version and repository path. The command and job APIs exist, but the page does not use them, and `src/panel/data.ts` registers no routes. Operators who open the printed URL cannot run commands, watch a run, or open any of the listed views.",
       "suggestion": "Describe what the browser and API support today. Keep the one-sentence view descriptions and label them as planned. Identify the missing read API and browser views in the P6 report.",
-      "status": "open"
+      "status": "rejected",
+      "adr": "0037"
     },
     {
       "id": "20261204-171053:P6:2",
@@ -768,7 +803,8 @@
       "line": 665,
       "message": "The statement that nothing in the panel edits any file conflates direct editing with the effects of commands started through the job API. For example, `init --force` can overwrite configuration and plan files, and `plan` can write a plan. The log-only claim applies to writes by the panel server itself.",
       "suggestion": "Say the panel has no file editor, that its server writes run logs, and that commands started through it retain their normal file effects.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > says the panel has no file editor, only writes run logs itself, and that commands keep their file effects"
     },
     {
       "id": "20261204-171053:P6:3",
@@ -780,7 +816,8 @@
       "line": 708,
       "message": "The security section says any value starting with `-` is rejected. `buildArgv` applies that rule to string option values, while a `spec` or `plan` goal may start with `-` because it is passed after `--`.",
       "suggestion": "Limit the leading-dash rule to string option values and retain the separate explanation of how goals are passed.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > limits the leading-dash rule to string option values, as buildArgv does, and passes a goal after --"
     },
     {
       "id": "20261204-171053:P6:4",
@@ -792,7 +829,8 @@
       "line": 700,
       "message": "The Origin description omits that requests without an `Origin` header are accepted and that the server accepts both loopback hostnames at the bound port. The token requirement still applies to API requests.",
       "suggestion": "State that the server checks `Origin` when present and accepts `http://127.0.0.1:<port>` and `http://localhost:<port>`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > describes the Origin check as the server applies it: when present, either loopback name at the bound port"
     },
     {
       "id": "20261204-171053:P6:5",
@@ -804,7 +842,8 @@
       "line": 503,
       "message": "The flag test misses options documented separately from a command invocation. The README already uses that form when it says the busy-port error suggests `--port`. An unsupported option added in the same form would pass because the test only scans text that starts with `kalfa panel`.",
       "suggestion": "Check standalone options attributed to `kalfa panel` against the real Commander options as well. Keep options discussed for commands launched through the panel outside that check.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > only attributes standalone options to kalfa panel that the real panel command has"
     }
   ]
 }

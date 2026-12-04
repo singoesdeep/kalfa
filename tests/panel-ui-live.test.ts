@@ -1,0 +1,344 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installDom, type StubElement } from './panel-dom-stub.js';
+
+/**
+ * The live parts of the panel UI (findings 20261204-171053:P4:1–P4:7, P5:1):
+ * the shell's store, the run indicator, and the Run and Commands views,
+ * rendered for real against a minimal DOM and a scripted API.
+ */
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+const body = installDom();
+
+const { createStore } = await import('../src/panel/ui/js/store.js');
+const { createIndicator } = await import('../src/panel/ui/js/indicator.js');
+const runView = await import('../src/panel/ui/js/views/run.js');
+const commandsView = await import('../src/panel/ui/js/views/commands.js');
+
+const tick = async (n = 5): Promise<void> => {
+  for (let i = 0; i < n; i += 1) await new Promise((r) => setTimeout(r, 0));
+};
+
+function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+interface FakeSource {
+  path: string;
+  handlers: Record<string, (data: Any) => void>;
+  closed: boolean;
+  readyState: number;
+  close(): void;
+}
+
+/** An API whose GETs a test answers per path, and whose streams it drives by hand. */
+function scriptedApi(answer: (path: string) => Any) {
+  const gets: string[] = [];
+  const streams: FakeSource[] = [];
+  return {
+    gets,
+    streams,
+    async get(path: string) {
+      gets.push(path);
+      return answer(path);
+    },
+    post: async () => {
+      throw new Error('not posting here');
+    },
+    stream(path: string, handlers: Record<string, (data: Any) => void>) {
+      const s: FakeSource = {
+        path,
+        handlers,
+        closed: false,
+        readyState: 1,
+        close() {
+          this.closed = true;
+          this.readyState = 2;
+        },
+      };
+      streams.push(s);
+      return s;
+    },
+  };
+}
+
+const ev = (seq: number, runId: string, description: string, extra: Any = {}) => ({
+  seq,
+  description,
+  event: { at: '2026-12-01T12:00:00.000Z', runId, type: 'note', ...extra },
+});
+
+const runOverview = (runId: string, extra: Any = {}) => ({
+  run: { runId, startedAt: '2026-12-01T12:00:00.000Z', tasks: {} },
+  live: true,
+  plan: { goal: `Goal ${runId}`, tasks: [] },
+  ...extra,
+});
+
+const feedTexts = (el: StubElement): string[] => el.querySelectorAll('ol.feed li.feed-line .feed-text').map((li) => li.textContent);
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()!();
+  vi.useRealTimers();
+  body.textContent = '';
+});
+
+describe('Run view live feed (P4:1)', () => {
+  it('scopes the stream and catch-up to the run, and shows events a late catch-up recovers in order', async () => {
+    let overview: Any = runOverview('A');
+    const journal: Array<{ after: string; d: ReturnType<typeof deferred<Any>> }> = [];
+    const api = scriptedApi((path) => {
+      if (path === '/api/overview') return overview;
+      if (path === '/api/docs') return { docs: [] };
+      if (path.startsWith('/api/journal?')) {
+        const d = deferred<Any>();
+        journal.push({ after: new URLSearchParams(path.split('?')[1]).get('after')!, d });
+        return d.promise;
+      }
+      throw new Error(path);
+    });
+    const store = createStore(api);
+    cleanups.push(() => store.stop());
+    const view = runView.render({ api, store, navigate: () => {} });
+    cleanups.push(() => view.destroy());
+    store.start();
+    await tick();
+    // First catch-up for run A.
+    expect(api.gets.filter((p) => p.startsWith('/api/journal?'))[0]).toContain('runId=A');
+    journal[0]!.d.resolve({ events: [ev(1, 'A', 'one'), ev(2, 'A', 'two')] });
+    await tick();
+    expect(api.streams).toHaveLength(1);
+    expect(api.streams[0]!.path).toBe('/api/journal/stream?runId=A');
+    expect(feedTexts(view.el)).toEqual(['one', 'two']);
+
+    // A reconnect: its catch-up is pending when a newer event arrives on the stream.
+    api.streams[0]!.handlers['open']!(null);
+    await tick();
+    const reconnect = journal[journal.length - 1]!;
+    expect(reconnect.after).toBe('2');
+    api.streams[0]!.handlers['journal']!(ev(6, 'A', 'six'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['one', 'two', 'six']);
+    reconnect.d.resolve({ events: [ev(3, 'A', 'three'), ev(4, 'A', 'four'), ev(5, 'A', 'five'), ev(6, 'A', 'six')] });
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['one', 'two', 'three', 'four', 'five', 'six']);
+
+    // A run switch: the stream is reopened for the new run, and the old run's events stay out.
+    overview = runOverview('B');
+    store.refresh();
+    await tick();
+    const switchCatchUp = journal[journal.length - 1]!;
+    expect(api.gets.filter((p) => p.startsWith('/api/journal?')).at(-1)).toContain('runId=B');
+    switchCatchUp.d.resolve({ events: [ev(7, 'B', 'b-seven')] });
+    await tick();
+    expect(api.streams[0]!.closed).toBe(true);
+    expect(api.streams[api.streams.length - 1]!.path).toBe('/api/journal/stream?runId=B');
+    api.streams[0]!.handlers['journal']!(ev(8, 'A', 'stale-a'));
+    api.streams[api.streams.length - 1]!.handlers['journal']!(ev(9, 'B', 'b-nine'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['b-seven', 'b-nine']);
+  });
+});
+
+describe('Run indicator (P4:2)', () => {
+  const live = { overview: runOverview('A'), overviewError: null };
+
+  it('stops calling a run live once a poll fails, and comes back after a successful one', () => {
+    const el = document.createElement('a') as unknown as StubElement;
+    const ind = createIndicator(el);
+    ind.draw(live);
+    expect(el.dataset['state']).toBe('live');
+    ind.draw({ ...live, overviewError: new Error('down') });
+    expect(el.dataset['state']).toBe('problem');
+    expect(el.dataset['stale']).toBe('true');
+    expect(el.textContent).not.toContain('Live');
+    expect(el.querySelector('.run-indicator-time')).toBeNull();
+    ind.draw(live);
+    expect(el.dataset['state']).toBe('live');
+    expect(el.dataset['stale']).toBeUndefined();
+  });
+
+  it('keeps showing "Not connected" after a refused token, whatever the timer and the store do', () => {
+    vi.useFakeTimers();
+    const el = document.createElement('a') as unknown as StubElement;
+    const listeners = new Set<(s: Any) => void>();
+    const store = { state: live, subscribe: (fn: (s: Any) => void) => (listeners.add(fn), () => listeners.delete(fn)) };
+    const ind = createIndicator(el);
+    ind.start(store);
+    vi.advanceTimersByTime(1100);
+    expect(el.dataset['state']).toBe('live');
+    ind.disconnect();
+    vi.advanceTimersByTime(5000);
+    for (const fn of listeners) fn(live);
+    expect(el.dataset['state']).toBe('problem');
+    expect(el.textContent).toContain('Not connected');
+  });
+});
+
+/** A store stand-in the Run view draws from; `set` changes its state and tells the view. */
+function fakeStore(state: Any) {
+  const listeners = new Set<(s: Any) => void>();
+  return {
+    state,
+    subscribe: (fn: (s: Any) => void) => (listeners.add(fn), () => listeners.delete(fn)),
+    refresh() {},
+    set(next: Any) {
+      Object.assign(this.state, next);
+      for (const fn of listeners) fn(this.state);
+    },
+  };
+}
+
+const RUN = 'R-1';
+function taskOverview(record: Any, task: Any = {}) {
+  return {
+    run: { runId: RUN, startedAt: '2026-12-01T12:00:00.000Z', finishedAt: '2026-12-01T13:00:00.000Z', tasks: { T1: record } },
+    live: false,
+    plan: { goal: 'G', tasks: [{ id: 'T1', title: 'The task', acceptance: ['first'], deps: [], files: [], ...task, record }] },
+    counts: { blocked: record.status === 'blocked' ? 1 : 0 },
+  };
+}
+const attempt = (n: number) => ({ attempt: n, agentCostUsd: 0, reviewCostUsd: 0, durationMs: 1, gates: [], reviewFindings: 0, blockingFindings: 0, outcome: 'gate_failed' });
+
+function renderRun(state: Any, api: Any = scriptedApi(() => ({}))) {
+  const store = fakeStore({ loaded: true, overviewError: null, events: [], docs: [], journalProblem: null, ...state });
+  const view = runView.render({ api, store, navigate: () => {} });
+  cleanups.push(() => view.destroy());
+  return { store, el: view.el as StubElement };
+}
+
+const needsHrefs = (el: StubElement): string[] => el.querySelectorAll('ul.needs a').map((a) => a.getAttribute('href')!);
+
+describe('Run view details (P4:4)', () => {
+  it('redraws a changed reason, acceptance criterion, protected path and journal warning with status and counts unchanged', () => {
+    const { store, el } = renderRun({ overview: taskOverview({ id: 'T1', status: 'blocked', attempts: [attempt(1)], reason: 'old reason', protectedPaths: ['tests/a.test.ts'] }) });
+    expect(el.textContent).toContain('old reason');
+    store.set({
+      overview: taskOverview({ id: 'T1', status: 'blocked', attempts: [attempt(1)], reason: 'new reason', protectedPaths: ['tests/b.test.ts'] }, { acceptance: ['edited'] }),
+      journalProblem: '2 journal lines could not be read',
+    });
+    expect(el.textContent).toContain('new reason');
+    expect(el.textContent).not.toContain('old reason');
+    expect(el.textContent).toContain('tests/b.test.ts');
+    expect(el.textContent).toContain('edited');
+    expect(el.textContent).toContain('2 journal lines could not be read');
+  });
+});
+
+describe('Run view evidence links (P4:5, P5:1)', () => {
+  it('links a blocked task to the attempt the runner recorded, not the attempt count', () => {
+    // A resume restarts numbering: two records both numbered 1.
+    const { el } = renderRun({ overview: taskOverview({ id: 'T1', status: 'blocked', attempts: [attempt(1), attempt(1)], reason: 'r' }) });
+    expect(needsHrefs(el)).toEqual([`#/history/${RUN}/T1/1/decision.json`]);
+  });
+
+  it('links a task blocked before any attempt to its block report', () => {
+    const { el } = renderRun({
+      overview: taskOverview({ id: 'T1', status: 'blocked', attempts: [], reason: 'r' }),
+      docs: [{ kind: 'blocked', root: 'worktree', path: 'BLOCKED.md' }],
+    });
+    expect(needsHrefs(el)).toContain('#/documents/worktree/BLOCKED.md');
+    expect(el.querySelectorAll('ul.needs li')[0]!.querySelector('a')).not.toBeNull();
+  });
+
+  it('links changed tests to the attempt whose protected_paths_touched event flagged them', () => {
+    const flagged = (n: number) => ({ seq: n, description: 'tests changed', event: { at: 'x', runId: RUN, type: 'protected_paths_touched', taskId: 'T1', attempt: n, files: ['tests/a.test.ts'] } });
+    // The first attempt flagged the change before it was recorded.
+    const first = renderRun({ overview: taskOverview({ id: 'T1', status: 'running', attempts: [], protectedPaths: ['tests/a.test.ts'] }), events: [flagged(1)] });
+    expect(needsHrefs(first.el)).toEqual([`#/history/${RUN}/T1/1/diff.patch`]);
+    // A later attempt flagged it: one completed attempt is recorded, the link names attempt 2.
+    const later = renderRun({ overview: taskOverview({ id: 'T1', status: 'done', attempts: [attempt(1)], protectedPaths: ['tests/a.test.ts'] }), events: [flagged(2)] });
+    expect(needsHrefs(later.el)).toEqual([`#/history/${RUN}/T1/2/diff.patch`]);
+  });
+});
+
+describe('Run view Start confirmation (P4:3)', () => {
+  async function startLines(config: Any): Promise<string[]> {
+    const api = scriptedApi((path) => {
+      if (path === '/api/config') return { config };
+      throw new Error(path);
+    });
+    const { el } = renderRun({ overview: { run: null } }, api);
+    const start = el.querySelectorAll('button').find((b) => b.textContent.includes('Start run'))!;
+    void start.dispatch('click');
+    await tick();
+    const dialog = body.querySelector('dialog')!;
+    const lines = dialog.querySelectorAll('ul.dialog-list li').map((li) => li.textContent);
+    await dialog.dispatch('close');
+    return lines;
+  }
+
+  it('describes the task ceiling as cumulative per task, apart from the run and chain ceilings', async () => {
+    const text = (await startLines({ policy: { max_run_cost_usd: 10, max_task_cost_usd: 2, max_chain_cost_usd: 30 } })).join('\n');
+    expect(text).not.toContain('each invocation');
+    expect(text).toMatch(/per task, counting everything spent on that task across all its attempts/);
+    expect(text).toMatch(/stops that task, not the run/);
+    expect(text).toMatch(/The whole run stops when one is reached/);
+  });
+
+  it('says Start needs a valid config file when kalfa.yaml is missing or broken', async () => {
+    const missing = (await startLines(null)).join('\n');
+    expect(missing).toMatch(/refuse to start/);
+    expect(missing).not.toMatch(/spends until it finishes/);
+    expect((await startLines({ problem: 'bad yaml' })).join('\n')).toMatch(/refuse to start/);
+  });
+});
+
+const CATALOG = { commands: [{ id: 'alpha', description: 'A', options: [] }, { id: 'beta', description: 'B', options: [] }] };
+
+describe('Commands view (P4:6, P4:7)', () => {
+  it('applies a route that changed while the catalog was loading', async () => {
+    const catalog = deferred<Any>();
+    const api = scriptedApi((path) => {
+      if (path === '/api/commands') return catalog.promise;
+      if (path === '/api/jobs') return { jobs: [] };
+      throw new Error(path);
+    });
+    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['alpha'], navigate: () => {} });
+    cleanups.push(() => v.destroy());
+    v.update(['beta']);
+    catalog.resolve(CATALOG);
+    await tick();
+    expect(v.el.querySelector('h2.mono')!.textContent).toBe('kalfa beta');
+  });
+
+  it('keeps the job links and a partly typed answer mounted across job polls', async () => {
+    const job = { id: '1', argv: ['spec'], status: 'running', acceptsInput: true, detached: false, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null };
+    let jobs: Any[] = [job, { ...job, id: '2', argv: ['doctor'], acceptsInput: false }];
+    const api = scriptedApi((path) => {
+      if (path === '/api/commands') return CATALOG;
+      if (path === '/api/jobs') return { jobs };
+      throw new Error(path);
+    });
+    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['job', '1'], navigate: () => {} });
+    cleanups.push(() => v.destroy());
+    await tick();
+    const el = v.el as StubElement;
+    const jobLink = (root: StubElement) => root.querySelectorAll('a').find((a) => a.getAttribute('href') === '#/commands/job/2') ?? null;
+    const link = jobLink(el)!;
+    const field = el.querySelector('form.console-input input')!;
+    expect(link).not.toBeNull();
+    expect(field).not.toBeNull();
+    field.value = 'half an ans';
+    // The selected job's metadata changes; the other job finishes.
+    jobs = [{ ...job, pid: 42 }, { ...jobs[1], status: 'succeeded', exitCode: 0, endedAt: new Date().toISOString() }];
+    await new Promise((r) => setTimeout(r, 2300));
+    await tick();
+    const isAttached = (n: StubElement): boolean => {
+      let at: Any = n;
+      while (at && at !== el) at = at.parentNode;
+      return at === el;
+    };
+    expect(isAttached(link)).toBe(true);
+    expect(jobLink(el)).toBe(link);
+    expect(isAttached(field)).toBe(true);
+    expect(el.querySelector('form.console-input input')).toBe(field);
+    expect(field.value).toBe('half an ans');
+    expect(api.gets.filter((p) => p === '/api/jobs').length).toBeGreaterThanOrEqual(2);
+  }, 10_000);
+});

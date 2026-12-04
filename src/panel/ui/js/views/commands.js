@@ -24,6 +24,10 @@ export function render({ api, store, segments, navigate }) {
   let wrap = false;
   let pollTimer = null;
   let destroyed = false;
+  // The latest route: `update()` may arrive before the catalog does, and the
+  // catalog applies whichever route is current when it lands.
+  let route = segments;
+  let ready = false;
 
   const listEl = h('ul', { class: 'command-list', 'aria-label': 'Commands' });
   const formEl = h('section', { class: 'command-form', 'aria-labelledby': 'form-head' });
@@ -57,7 +61,8 @@ export function render({ api, store, segments, navigate }) {
     );
     selectForm(forms[0].id, true);
     drawConsole();
-    applySegments(segments);
+    ready = true;
+    applySegments(route);
     await pollJobs();
   }
 
@@ -229,8 +234,18 @@ export function render({ api, store, segments, navigate }) {
     );
   }
 
+  // The console's parts stay mounted while a job is shown, so a poll that
+  // changes the job's metadata redraws the bar only: the output and a
+  // partly typed answer are left alone.
+  const bar = h('div', { class: 'console-bar' });
+  const inputSlot = h('div');
+  let shellShown = false;
+  let inputFor = null;
+
   function drawConsole() {
     if (!jobId) {
+      shellShown = false;
+      inputFor = null;
       mount(consoleEl, h('div', { class: 'console-bar' }, h('h2', { class: 'console-title' }, 'Console')), h('div', { class: 'console-body' }, h('span', { class: 'console-line console-line--note' }, 'Run a command and its output streams here, as it happens.')));
       return;
     }
@@ -281,8 +296,9 @@ export function render({ api, store, segments, navigate }) {
           },
         })
       : null;
+    const wantsInput = Boolean(running && job?.acceptsInput);
     const inputRow =
-      running && job?.acceptsInput
+      wantsInput && inputFor !== jobId
         ? (() => {
             const field = h('input', { class: 'input', type: 'text', 'aria-label': 'Answer for the job', placeholder: 'Type an answer and press Enter', autocomplete: 'off' });
             const send = async (ev) => {
@@ -298,36 +314,66 @@ export function render({ api, store, segments, navigate }) {
           })()
         : null;
     mount(
-      consoleEl,
-      h(
-        'div',
-        { class: 'console-bar' },
-        h('h2', { class: 'console-title mono' }, job ? `kalfa ${job.argv.join(' ')}` : `Job ${jobId}`),
-        job ? badge(status) : null,
-        h('span', { class: 'console-meta' }, meta),
-        cancel,
-        copy,
-        wrapBtn,
-      ),
-      body.el,
-      inputRow,
+      bar,
+      h('h2', { class: 'console-title mono' }, job ? `kalfa ${job.argv.join(' ')}` : `Job ${jobId}`),
+      job ? badge(status) : null,
+      h('span', { class: 'console-meta' }, meta),
+      cancel,
+      copy,
+      wrapBtn,
     );
+    if (!shellShown) {
+      mount(consoleEl, bar, body.el, inputSlot);
+      shellShown = true;
+    }
+    if (inputRow) {
+      mount(inputSlot, inputRow);
+      inputFor = jobId;
+    } else if (!wantsInput) {
+      mount(inputSlot);
+      inputFor = null;
+    }
     body.setWrap(wrap);
   }
 
+  // Job rows stay mounted across polls: a poll that brings the same jobs in
+  // the same order updates each row's status and duration in place, so a
+  // focused job link keeps its focus.
+  let jobsKey = null;
+  const jobCells = new Map();
+
+  const tookText = (j) => (j.endedAt ? formatDuration(Date.parse(j.endedAt) - Date.parse(j.startedAt)) : formatElapsed(j.startedAt, Date.now()));
+
   function drawJobs() {
-    const rows = jobs.map((j) => ({
-      key: j.id,
-      selected: j.id === jobId,
-      onSelect: () => navigate(jobHash(j.id)),
-      cells: [
-        h('a', { href: jobHash(j.id), class: 'mono' }, `#${j.id}`),
-        h('span', { class: 'mono' }, j.argv.join(' ')),
-        badge(jobStatus(j)),
-        formatTime(j.startedAt, Date.now()),
-        j.endedAt ? formatDuration(Date.parse(j.endedAt) - Date.parse(j.startedAt)) : formatElapsed(j.startedAt, Date.now()),
-      ],
-    }));
+    const key = JSON.stringify([jobs.map((j) => [j.id, j.argv]), jobId]);
+    if (key === jobsKey) {
+      for (const j of jobs) {
+        const cells = jobCells.get(j.id);
+        if (!cells) continue;
+        const status = jobStatus(j);
+        if (cells.status !== status) {
+          cells.status = status;
+          mount(cells.statusEl, badge(status));
+        }
+        const took = tookText(j);
+        if (cells.tookEl.textContent !== took) cells.tookEl.textContent = took;
+      }
+      return;
+    }
+    jobsKey = key;
+    jobCells.clear();
+    const rows = jobs.map((j) => {
+      const status = jobStatus(j);
+      const statusEl = h('span', null, badge(status));
+      const tookEl = h('span', null, tookText(j));
+      jobCells.set(j.id, { status, statusEl, tookEl });
+      return {
+        key: j.id,
+        selected: j.id === jobId,
+        onSelect: () => navigate(jobHash(j.id)),
+        cells: [h('a', { href: jobHash(j.id), class: 'mono' }, `#${j.id}`), h('span', { class: 'mono' }, j.argv.join(' ')), statusEl, formatTime(j.startedAt, Date.now()), tookEl],
+      };
+    });
     mount(
       jobsEl,
       h('div', { class: 'section-head' }, h('h2', { id: 'jobs-head' }, 'Jobs'), h('span', { class: 'muted' }, 'This panel session only')),
@@ -357,7 +403,8 @@ export function render({ api, store, segments, navigate }) {
   return {
     el,
     update(segs) {
-      applySegments(segs);
+      route = segs;
+      if (ready) applySegments(segs);
     },
     destroy() {
       destroyed = true;

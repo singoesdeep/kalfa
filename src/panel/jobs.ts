@@ -24,6 +24,11 @@ export const TAIL_POLL_MS = 200;
 /** Largest single read from a run's log file. */
 const TAIL_READ_BYTES = 64 * 1024;
 const KEEP_ALIVE_MS = 15_000;
+/**
+ * Live output a stream client may leave unread before it is disconnected
+ * (docs/adr/0040). It can reconnect and replay what the job still keeps.
+ */
+export const MAX_SSE_PENDING_BYTES = 2 * MAX_OUTPUT_BYTES;
 
 /** `stdin` chunks are the lines the panel sent to the job, kept so a replay reads as a conversation. */
 export type ChunkStream = 'stdout' | 'stderr' | 'stdin';
@@ -73,6 +78,8 @@ interface Job {
   readonly acceptsInput: boolean;
   readonly startedAt: number;
   endedAt: number | null;
+  /** Order the job finished in, for evicting the longest-finished first. */
+  finishedSeq: number;
   exitCode: number | null;
   signal: string | null;
   cancelled: boolean;
@@ -131,6 +138,9 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 export class JobManager {
   private readonly jobs = new Map<string, Job>();
   private counter = 0;
+  private finishedCounter = 0;
+  /** Set once shutdown starts; no job starts after it (docs/adr/0041). */
+  private closing = false;
 
   constructor(private readonly ctx: PanelContext) {}
 
@@ -145,6 +155,7 @@ export class JobManager {
 
   /** Validate and start a job. Throws `HttpError` for every refusal. */
   start(body: unknown): JobView {
+    if (this.closing) throw new HttpError(503, 'shutting_down', 'the panel is shutting down — no new jobs start');
     if (!isPlainObject(body)) throw new HttpError(400, 'bad_request', 'body must be a JSON object');
     const { command, values, confirm } = body;
     if (typeof command !== 'string') throw new HttpError(400, 'bad_request', 'command must be a string');
@@ -233,8 +244,15 @@ export class JobManager {
       stream.close();
       return;
     }
+    // The replay is bounded by the job's own history; only live output counts.
+    const limit = stream.pendingBytes + MAX_SSE_PENDING_BYTES;
     const listener = (e: JobEvent): void => {
       if (e.type === 'output') {
+        // A client this far behind would hold output the job has long dropped.
+        if (stream.pendingBytes > limit) {
+          stream.abort();
+          return;
+        }
         stream.send('output', e.chunk, e.chunk.seq);
       } else {
         stream.send('exit', view(job, false));
@@ -250,6 +268,8 @@ export class JobManager {
    * detached `run` keeps running — it must outlive the panel.
    */
   async shutdown(): Promise<void> {
+    // First, so a request that arrives while the sweep waits starts nothing.
+    this.closing = true;
     const waits: Array<Promise<void>> = [];
     for (const job of this.jobs.values()) {
       if (!isRunning(job)) continue;
@@ -289,6 +309,7 @@ export class JobManager {
       acceptsInput,
       startedAt: this.ctx.clock.now(),
       endedAt: null,
+      finishedSeq: 0,
       exitCode: null,
       signal: null,
       cancelled: false,
@@ -308,6 +329,7 @@ export class JobManager {
         if (!isRunning(job)) return;
         job.stopTail?.();
         job.endedAt = this.ctx.clock.now();
+        job.finishedSeq = ++this.finishedCounter;
         job.child?.stdout?.destroy();
         job.child?.stderr?.destroy();
         job.child?.stdin?.destroy();
@@ -463,8 +485,9 @@ export class JobManager {
     for (const listener of [...job.listeners]) listener({ type: 'output', chunk });
   }
 
+  /** Forget the jobs that finished longest ago; the listing stays in start order. */
   private prune(): void {
-    const finished = [...this.jobs.values()].filter((j) => !isRunning(j));
+    const finished = [...this.jobs.values()].filter((j) => !isRunning(j)).sort((a, b) => a.finishedSeq - b.finishedSeq);
     for (const job of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) {
       this.jobs.delete(job.id);
     }

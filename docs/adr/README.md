@@ -38,12 +38,24 @@ this index before starting work; open only the records that bear on it.
 | [0028](./0028-the-spec-and-plan-interview-is-answered-over-stdin-one-line-per-question.md) | The spec/plan interview stays on in the panel and is answered over a stdin pipe, one line per question | accepted | P3 |
 | [0029](./0029-the-job-api-wire-protocol.md) | The job API's wire protocol: `{ job }` envelopes, `output`/`truncated`/`exit` SSE events, and `GET /api/commands` | accepted | P3 |
 | [0030](./0030-panel-read-api-fields-are-value-null-or-problem.md) | Panel read-API fields are the value, `null`, or `{ problem }`; a run's state and goal come from where Kalfa already keeps them | accepted | P2 |
-| [0031](./0031-journal-events-are-numbered-by-position-and-streamed-by-polling.md) | Journal events are numbered by their position in the file, and the stream polls by byte offset | accepted | P2 |
-| [0032](./0032-panel-serves-only-kalfa-written-run-files-and-validated-journal-events.md) | The panel serves only Kalfa-written run files and only validated journal events | accepted | P2 |
+| [0031](./0031-journal-events-are-numbered-by-position-and-streamed-by-polling.md) | Journal events are numbered by their position in the file, and the stream polls by byte offset | superseded by 0039 | P2 |
+| [0032](./0032-panel-serves-only-kalfa-written-run-files-and-validated-journal-events.md) | The panel serves only Kalfa-written run files and only validated journal events | superseded by 0037 | P2 |
 | [0033](./0033-panel-ui-hash-routes-and-deep-links.md) | The panel UI routes by hash, with fixed deep links for jobs, attempts and documents | accepted | P4 |
 | [0034](./0034-panel-run-state-and-actions-are-derived-in-the-browser.md) | The run indicator, task phase and Run actions are derived in the browser from the overview and the journal | accepted | P4 |
-| [0035](./0035-history-artifact-deep-link-and-client-side-viewer-choice.md) | An attempt's deep link takes an optional artifact segment, and the browser picks each artifact's viewer from its path | accepted | P5 |
+| [0035](./0035-history-artifact-deep-link-and-client-side-viewer-choice.md) | An attempt's deep link takes an optional artifact segment, and the browser picks each artifact's viewer from its path | superseded by 0048 | P5 |
 | [0036](./0036-markdown-links-resolve-inside-the-panel-or-render-as-text.md) | Rendered markdown links leave the panel only for http(s); relative links resolve to panel routes or render as text | accepted | P5 |
+| [0037](./0037-reject-p6-1-the-panel-views-and-read-api-are-shipped.md) | Reject finding 20261204-171053:P6:1: the README's panel views and read API are shipped, so they stay described as present | accepted | F1.1 |
+| [0038](./0038-query-token-is-accepted-only-on-the-method-selected-stream-route.md) | Accept `?token=` only when the route the request's method selects is a stream | accepted | F1.3 |
+| [0039](./0039-node-pre-handler-answers-go-through-the-panel-admission-checks.md) | Missing-Host and unsupported-Expect requests go through the panel's own checks, Host and Origin first | accepted | F1.3 |
+| [0040](./0040-panel-serves-writer-named-run-files-and-counts-every-bad-journal-line.md) | The panel serves only run files named as Kalfa's writers name them, and counts every bad journal line | accepted | F1.5 |
+| [0041](./0041-overview-confines-the-active-revision-and-reports-a-malformed-lock.md) | The overview reads the active revision only from its run directory, and reports a malformed lock as a problem | accepted | F1.5 |
+| [0042](./0042-journal-run-filter-takes-only-run-directories-and-the-stream-renumbers-on-a-shrink.md) | A named journal run id must be a run directory, and the stream renumbers when the journal shrinks | accepted | F1.5 |
+| [0043](./0043-disconnect-a-job-stream-client-that-falls-too-far-behind.md) | Disconnect a job stream client once more than 8 MB of its live output is unsent | accepted | F1.6 |
+| [0044](./0044-job-starts-are-refused-with-503-once-panel-shutdown-begins.md) | Refuse job starts with 503 `shutting_down` once panel shutdown begins | accepted | F1.6 |
+| [0045](./0045-scope-the-journal-stream-to-the-run-and-resume-from-a-confirmed-cursor.md) | Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor | accepted | F1.7 |
+| [0046](./0046-run-view-evidence-links-use-recorded-attempt-numbers.md) | Run-view evidence links use the attempt numbers the runner recorded, with the block report as the fallback | accepted | F1.7 |
+| [0047](./0047-standalone-options-belong-to-kalfa-panel-in-its-lead-and-paragraphs-naming-it.md) | A standalone option in the README belongs to `kalfa panel` in the panel section's lead and in any paragraph or list item that names `kalfa panel` | accepted | F1.4 |
+| [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | accepted | F1.8 |
 
 ## Superseding a decision
 

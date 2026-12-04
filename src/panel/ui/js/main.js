@@ -5,9 +5,7 @@ import { h, icon, mount } from './dom.js';
 import { createStore } from './store.js';
 import { errorState, stateBox } from './components.js';
 import { VIEWS, parseRoute, routeHash } from './lib/routes.js';
-import { runState } from './lib/board.js';
-import { statusInfo } from './lib/status.js';
-import { formatElapsed } from './lib/format.js';
+import { createIndicator } from './indicator.js';
 import * as run from './views/run.js';
 import * as commands from './views/commands.js';
 import * as history from './views/history.js';
@@ -78,21 +76,12 @@ function drawThemeButton() {
   themeButton.setAttribute('aria-label', `${label}. Switch theme`);
 }
 
-function drawIndicator(state) {
-  const overview = state.overview;
-  const s = state.overviewError && !overview ? 'problem' : runState(overview);
-  const info = s === 'problem' ? { label: 'Unreadable', icon: 'failed' } : statusInfo(s);
-  const runRec = overview?.run && typeof overview.run.problem !== 'string' ? overview.run : null;
-  const time = s === 'live' && runRec ? formatElapsed(runRec.startedAt, Date.now()) : '';
-  indicator.dataset.state = s;
-  mount(indicator, icon(info.icon), h('span', null, s === 'none' ? 'No run' : info.label), time ? h('span', { class: 'run-indicator-time' }, time) : null);
-  indicator.setAttribute('aria-label', `Run: ${info.label}${time ? `, ${time} elapsed` : ''}`);
-  const repo = overview?.repo;
-  if (repo) {
+const runIndicator = createIndicator(indicator, {
+  onRepo: (repo) => {
     repoName.textContent = repo.name ?? '';
     repoBranch.textContent = repo.branch ?? '';
-  }
-}
+  },
+});
 
 function buildShell() {
   const rail = h(
@@ -142,8 +131,7 @@ function showUnauthorized() {
   store.stop();
   current?.instance.destroy?.();
   current = null;
-  indicator.dataset.state = 'problem';
-  mount(indicator, icon('key'), h('span', null, 'Not connected'));
+  runIndicator.disconnect();
   mount(
     main,
     h(
@@ -171,9 +159,8 @@ async function start() {
     mount(main, h('div', { class: 'gate' }, errorState('Cannot reach the panel', `${err.message} Restart \`kalfa panel\` and open the URL it prints.`)));
     return;
   }
-  store.subscribe(drawIndicator);
-  // The elapsed time on the indicator moves between polls.
-  setInterval(() => drawIndicator(store.state), 1000);
+  // Follows the store; the elapsed time moves between polls until the token is refused.
+  runIndicator.start(store);
   store.start();
   window.addEventListener('hashchange', route);
   route();

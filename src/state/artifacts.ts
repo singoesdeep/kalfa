@@ -151,6 +151,6 @@ export interface ArtifactSink {
  * become filesystem paths here, and `..` in a task id must not be able to
  * write outside `.kalfa/`.
  */
-function safe(part: string): string {
+export function safe(part: string): string {
   return part.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '_') || '_';
 }

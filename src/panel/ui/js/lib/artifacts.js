@@ -42,13 +42,17 @@ export const safeName = (part) => String(part).replace(/[^A-Za-z0-9._-]/g, '_').
 
 const ORDER = ['decision', 'diff', 'findings', 'markdown', 'tools', 'gate', 'text'];
 
+const GATE_FOLDERS = ['gates', 'landing-gates', 'setup'];
+
 /**
  * An attempt's files as entries to list: gate output is folded into one
  * entry per folder (`gates`, `landing-gates`, `setup`); every other file is
  * its own entry. Each entry: `{ id, label, kind, files, size }`, where `id`
  * is the attempt-relative path (or the folder name for a gate group).
+ * `results` (from `attemptGateResults`) adds a group for a folder whose
+ * gates have results but wrote no files.
  */
-export function attemptEntries(files) {
+export function attemptEntries(files, results = {}) {
   const entries = [];
   const groups = new Map();
   for (const f of files ?? []) {
@@ -68,13 +72,17 @@ export function attemptEntries(files) {
       entries.push({ id: rel, label: rel, kind, files: [f], size: f.size ?? 0 });
     }
   }
+  // Gates that printed nothing leave no files; their recorded results still make a group.
+  for (const folder of GATE_FOLDERS) {
+    if (!groups.has(folder) && (results?.[folder] ?? []).length > 0) entries.push({ id: folder, label: `${folder}/`, kind: 'gate', files: [], size: 0 });
+  }
   return entries.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.label.localeCompare(b.label));
 }
 
 /**
  * Each gate in a folder, joined with what the attempt record says about it:
  * `{ name, ok, exitCode, durationMs, skipped, stdout, stderr }` — `ok` is
- * null when the record says nothing (landing gates, setup), and `stdout` /
+ * null when no result is known for that gate, and `stdout` /
  * `stderr` are file entries or null.
  */
 export function gateRows(files, recordGates) {
@@ -109,4 +117,50 @@ export function gateRows(files, recordGates) {
 /** Gate results from `decision.json`'s `gates` list, which carries the same shape as the record. */
 export function gatesFromDecision(decision) {
   return Array.isArray(decision?.gates) ? decision.gates.filter((g) => g && typeof g.name === 'string') : [];
+}
+
+const setupName = (index) => `setup-${Number(index) + 1}`;
+
+/** A `setup_finished` event as a gate result, named as its files are (`setup-<n>`). */
+const setupResult = (e) => ({ name: setupName(e.index), ok: e.ok, exitCode: e.exitCode, durationMs: e.durationMs });
+
+/**
+ * Each gate group's per-gate results for one attempt, keyed by folder
+ * (`gates`, `landing-gates`, `setup`), joined from the run's journal events
+ * (ADR 0048): `gates_done` -> `gates`, `landing_gates` -> `landing-gates`,
+ * and a task's `setup_finished` -> `setup` (matched by the files it names,
+ * since that event carries no attempt). Attempt numbers restart on resume,
+ * so the last matching event wins. The attempt record's `gates` then take
+ * the folder of the phase they belong to, over the journal, because they
+ * are complete (`landing_gates` carries no durations and no `skipped`):
+ * the landing re-run when the record says the landing was reverted, the
+ * lane's gates when it names no landing, neither after a landing conflict.
+ */
+export function attemptGateResults(events, taskId, attempt, record) {
+  const n = Number(attempt);
+  const out = {};
+  const setup = new Map();
+  const dir = `/artifacts/${safeName(taskId)}/${n}/setup/`;
+  for (const e of events ?? []) {
+    if (!e || e.taskId !== taskId) continue;
+    if (e.type === 'gates_done' && Number(e.attempt) === n && Array.isArray(e.results)) out.gates = e.results;
+    else if (e.type === 'landing_gates' && Number(e.attempt) === n && Array.isArray(e.results)) out['landing-gates'] = e.results;
+    else if (e.type === 'setup_finished' && [e.stdoutPath, e.stderrPath].some((p) => typeof p === 'string' && p.replace(/\\/g, '/').includes(dir))) setup.set(setupName(e.index), setupResult(e));
+  }
+  if (setup.size > 0) out.setup = [...setup.values()];
+  const recorded = Array.isArray(record?.gates) ? record.gates : [];
+  if (recorded.length > 0) {
+    const folder = record.landing === 'reverted' ? 'landing-gates' : record.landing ? null : 'gates';
+    if (folder) out[folder] = recorded;
+  }
+  return out;
+}
+
+/** The run-level setup's results (`setup_finished` events with no task), one per command, the last of each. */
+export function runSetupResults(events) {
+  const setup = new Map();
+  for (const e of events ?? []) {
+    if (e && e.type === 'setup_finished' && e.taskId === undefined) setup.set(setupName(e.index), setupResult(e));
+  }
+  return [...setup.values()];
 }

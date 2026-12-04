@@ -1,10 +1,10 @@
 import { join } from 'node:path';
-import { JournalTail, describe } from '../../cli/watch.js';
+import { JournalTail, describe, type JournalTailRead } from '../../cli/watch.js';
 import type { JournalEvent } from '../../journal/journal.js';
 import type { SseStream } from '../sse.js';
 
 /**
- * The journal as the panel serves it (ADR 0031, ADR 0032).
+ * The journal as the panel serves it (ADR 0040, ADR 0042).
  *
  * Every event gets a `seq`: its 1-based position among the valid events of
  * `.kalfa/journal.jsonl`, read by the same `JournalTail` that
@@ -12,10 +12,11 @@ import type { SseStream } from '../sse.js';
  * with `seq > n`, and the stream sends each event with its `seq` as the SSE
  * id, so a client that reconnects can ask for exactly what it missed.
  *
- * `JournalTail` drops lines that are not JSON but hands back any JSON value.
- * An entry that is JSON but not an event — an array, a number, an object with
- * no string `runId` — is not numbered, filtered or described: it is counted
- * and reported as a `problem`, and the entries after it are still served.
+ * A complete line that is not JSON, and an entry that is JSON but not an
+ * event — an array, a number, an object with no string `runId` — is not
+ * numbered, filtered or described: it is counted and reported as a `problem`,
+ * and the entries after it are still served (ADR 0040). An unfinished last
+ * line is neither: `JournalTail` holds it back for the next read.
  */
 export interface DescribedEvent {
   seq: number;
@@ -66,10 +67,10 @@ const described = (seq: number, event: JournalEvent): DescribedEvent => ({
 export const invalidEntriesProblem = (n: number): string =>
   `${n} journal ${n === 1 ? 'entry is' : 'entries are'} not a valid event and ${n === 1 ? 'was' : 'were'} skipped`;
 
-/** Split what the tail read into valid events and a count of the rest. */
-function sort(entries: readonly unknown[]): { events: JournalEvent[]; invalid: number } {
+/** Split what the tail read into valid events and a count of the rest, lines that were not JSON included. */
+function sort({ entries, malformed }: JournalTailRead): { events: JournalEvent[]; invalid: number } {
   const events: JournalEvent[] = [];
-  let invalid = 0;
+  let invalid = malformed;
   for (const entry of entries) {
     if (isJournalEvent(entry)) events.push(entry);
     else invalid += 1;
@@ -79,15 +80,15 @@ function sort(entries: readonly unknown[]): { events: JournalEvent[]; invalid: n
 
 export interface JournalRead {
   events: DescribedEvent[];
-  /** Set when some entries were JSON but not events; null when every entry was. */
+  /** Set when some complete lines were not events; null when every line was. */
   problem: string | null;
 }
 
 /** Every valid event in the journal, in order. A missing journal is empty; an unreadable one is a problem. */
 export function readJournal(cwd: string, stateDir: string): JournalRead {
-  let entries: unknown[];
+  let entries: JournalTailRead;
   try {
-    entries = new JournalTail(journalPath(cwd, stateDir)).read();
+    entries = new JournalTail(journalPath(cwd, stateDir)).readDetailed();
   } catch (err) {
     return { events: [], problem: `${stateDir}/journal.jsonl could not be read: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -123,14 +124,16 @@ export interface StreamOptions {
  * gives. The poll timer is cleared when the stream closes — client gone or
  * server closing — so nothing is left running. An appended entry that is not
  * an event is sent as a `problem` event and skipped; nothing a poll does can
- * throw out of the timer.
+ * throw out of the timer. When the tail finds the file shrank and starts over,
+ * the numbering starts over with it, so a stream id is always the `seq`
+ * `GET /api/journal` gives the same event.
  */
 export function followJournal(stream: SseStream, opts: StreamOptions): void {
   const tail = new JournalTail(journalPath(opts.cwd, opts.stateDir));
   // What is already there is history, served by GET /api/journal.
   let seq = 0;
   try {
-    seq = sort(tail.read()).events.length;
+    seq = sort(tail.readDetailed()).events.length;
   } catch {
     // Unreadable right now; the poll reads it from the start.
   }
@@ -138,7 +141,9 @@ export function followJournal(stream: SseStream, opts: StreamOptions): void {
   const poll = (): void => {
     if (stream.closed) return;
     try {
-      const { events, invalid } = sort(tail.read());
+      const read = tail.readDetailed();
+      if (read.reset) seq = 0;
+      const { events, invalid } = sort(read);
       for (const event of events) {
         seq += 1;
         if (opts.runId !== undefined && event.runId !== opts.runId) continue;

@@ -19,6 +19,14 @@ export interface SseStream {
   onClose(fn: () => void): void;
   /** End the stream from the server side. */
   close(): void;
+  /**
+   * Drop the connection at once, discarding frames still queued for the
+   * client. For a client too slow to keep up: `close()` would keep its
+   * backlog in memory until it read it.
+   */
+  abort(): void;
+  /** Bytes written but not yet handed to the client's socket. */
+  readonly pendingBytes: number;
   readonly closed: boolean;
 }
 
@@ -74,6 +82,14 @@ export function openSse(res: ServerResponse, headers: Readonly<Record<string, st
       else cleanups.push(fn);
     },
     close: finish,
+    abort() {
+      if (closed) return;
+      res.destroy();
+      finish();
+    },
+    get pendingBytes() {
+      return res.writableLength;
+    },
     get closed() {
       return closed;
     },
