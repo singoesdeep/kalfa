@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261204-171053` · branch `kalfa/20261204-171053` · started 2026-12-04T14:10:53.697Z
 **Status:** in progress
 
-5/6 done · 1 pending · ~$33.8676
+6/6 done · ~$45.1993
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -22,7 +22,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 2 | `[x]` P2: Panel read API: overview, plan, config, doctor, runs, artifacts, journal stream, findings, documents | done | 2 | `b16b27f8` | $8.3597 |
 | 3 | `[x]` P3: Panel command catalog and job runner with live output streams | done | 1 | `a3f7a722` | $5.9862 |
 | 4 | `[x]` P4: Panel interface: design system, shell, the Run view and the Commands view | done | 1 | `a29ed9b0` | $10.9809 |
-| 5 | `[ ]` P5: Panel interface: History and artifact viewers, Plan, Findings, Documents, Doctor, Config | pending | 0 | — | — |
+| 5 | `[x]` P5: Panel interface: History and artifact viewers, Plan, Findings, Documents, Doctor, Config | done | 2 | `af212f97` | $11.3316 |
 | 6 | `[x]` P6: Document the panel: README, command table, known limitations, agent skill template | done | 1 | `25d12eef` | $2.8556 |
 
 ## Tests and checks were modified
@@ -63,6 +63,27 @@ Read these diffs first.
 
 `git show a29ed9b0`
 
+### P5: Panel interface: History and artifact viewers, Plan, Findings, Documents, Doctor, Config
+
+- `tests/fixtures/panel/attempt/builder.report.md`
+- `tests/fixtures/panel/attempt/builder.stdout.log`
+- `tests/fixtures/panel/attempt/builder.tools.jsonl`
+- `tests/fixtures/panel/attempt/decision.json`
+- `tests/fixtures/panel/attempt/diff.patch`
+- `tests/fixtures/panel/attempt/gates/typecheck.stderr.log`
+- `tests/fixtures/panel/attempt/gates/typecheck.stdout.log`
+- `tests/fixtures/panel/attempt/gates/unit_tests.stderr.log`
+- `tests/fixtures/panel/attempt/gates/unit_tests.stdout.log`
+- `tests/fixtures/panel/attempt/landing-gates/build.stdout.log`
+- `tests/fixtures/panel/attempt/review.findings.json`
+- `tests/fixtures/panel/kalfa.findings.json`
+- `tests/panel-dom-stub.ts`
+- `tests/panel-ui-readers.test.ts`
+- `tests/panel-ui-static.test.ts`
+- `tests/panel-ui-views.test.ts`
+
+`git show af212f97`
+
 ### P6: Document the panel: README, command table, known limitations, agent skill template
 
 - `tests/operator-docs.test.ts`
@@ -72,5 +93,4 @@ Read these diffs first.
 
 ## Next
 
-- `kalfa run --run-id 20261204-171053` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.

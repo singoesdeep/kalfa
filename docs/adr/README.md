@@ -42,6 +42,8 @@ this index before starting work; open only the records that bear on it.
 | [0032](./0032-panel-serves-only-kalfa-written-run-files-and-validated-journal-events.md) | The panel serves only Kalfa-written run files and only validated journal events | accepted | P2 |
 | [0033](./0033-panel-ui-hash-routes-and-deep-links.md) | The panel UI routes by hash, with fixed deep links for jobs, attempts and documents | accepted | P4 |
 | [0034](./0034-panel-run-state-and-actions-are-derived-in-the-browser.md) | The run indicator, task phase and Run actions are derived in the browser from the overview and the journal | accepted | P4 |
+| [0035](./0035-history-artifact-deep-link-and-client-side-viewer-choice.md) | An attempt's deep link takes an optional artifact segment, and the browser picks each artifact's viewer from its path | accepted | P5 |
+| [0036](./0036-markdown-links-resolve-inside-the-panel-or-render-as-text.md) | Rendered markdown links leave the panel only for http(s); relative links resolve to panel routes or render as text | accepted | P5 |
 
 ## Superseding a decision
 
