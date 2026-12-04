@@ -88,8 +88,10 @@ describe('GET /api/journal/stream', () => {
     appendFileSync(journal, ['[1]', '42', JSON.stringify({ type: 'run_end', runId: null, at: 'x' })].join('\n') + '\n');
     appendFileSync(journal, line({ at: 'x', runId: RUN_ID, type: 'gates_done', taskId: 'R1', results: 'oops' }));
     appendFileSync(journal, line({ at: 'y', runId: RUN_ID, type: 'task_blocked', taskId: 'R1', reason: 'still here' }));
-    const got = await client.waitFor(/BLOCKED — still here/);
-    expect(got).toMatch(/event: problem\ndata: .*not a valid event/);
+    await client.waitFor(/BLOCKED — still here/);
+    // The problem frame is written after the poll's events and can arrive in
+    // a later chunk than the last of them.
+    const got = await client.waitFor(/event: problem\ndata: .*not a valid event/);
     expect(got).toContain('id: 5\n');
     expect(got).toContain('id: 6\n');
 
