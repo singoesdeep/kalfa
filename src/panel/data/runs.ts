@@ -1,5 +1,6 @@
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { safe } from '../../state/artifacts.js';
 import { readStateFile } from '../../state/schema.js';
 import { readRunRecord } from '../../state/store.js';
 import { recordCostUsd } from '../../state/chain.js';
@@ -139,31 +140,61 @@ function kindOf(pathInAttempt: string): ArtifactKind {
 }
 
 /**
- * Which files of a run directory the panel lists and serves (ADR 0032).
+ * Which files of a run directory the panel lists and serves (ADR 0040, which
+ * supersedes ADR 0032).
  *
- * Only what Kalfa itself writes there as evidence:
+ * Only the names and layouts Kalfa's own writers produce there:
  *
- *   artifacts/<task>/<attempt>/...      `ArtifactStore`, redacted on the way to disk
+ *   artifacts/<task>/<attempt>/<file>   `ArtifactStore`, redacted on the way to disk:
+ *     builder.{stdout.log,stderr.log,tools.jsonl,prompt.md,report.md}
+ *     review[.second].{stdout.log,stderr.log,raw.txt,findings.json,request.json}
+ *     diff.patch  diff.stat.txt  decision.json  landing.conflict.txt
+ *     {gates,landing-gates,setup}/<name>.{stdout,stderr}.log
  *   setup/<name>.log                    `ArtifactStore.runSink`, redacted the same way
  *   plan.rev-<n>.json / plan.rev-<n>.md plan revisions and their rationale
  *
- * Nothing else: not the run's `state.json` (the runs routes already serve what
- * it says), not a file an agent or a person dropped into the directory, and
- * never a dot-file — `.env` or anything like it — at any depth. The test is
- * applied to the path the client asked for and again to the canonical path
- * after `realpath`, so a symlink inside the allowed area cannot point at a
- * disallowed file of the same run.
+ * `<task>` is any name `ArtifactStore` can give a task directory — `safe` of a
+ * task id, which may start with a dot. Every other segment is refused when it
+ * starts with a dot, so no `.env` or anything like it is served at any depth.
+ * Not the run's `state.json` (the runs routes already serve what it says),
+ * and not a file an agent or a person dropped beside the real ones.
+ *
+ * The test is applied to the path the client asked for and again to the
+ * canonical path after `realpath`, so a symlink inside the allowed area cannot
+ * point at a disallowed file of the same run.
  */
 export function isServableArtifact(rel: string): boolean {
   const segments = rel.split('/');
-  if (segments.some((s) => s === '' || s === '.' || s === '..' || s.startsWith('.'))) return false;
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;
   const [first] = segments;
   if (first === 'artifacts') {
     // artifacts/<task>/<attempt>/<file...>
-    return segments.length >= 4 && /^\d+$/.test(segments[2] ?? '');
+    const [, task = '', attempt = '', ...file] = segments;
+    return isTaskDirName(task) && /^\d+$/.test(attempt) && isAttemptFile(file);
   }
+  if (segments.some((s) => s.startsWith('.'))) return false;
   if (first === 'setup') return segments.length === 2 && /\.log$/i.test(segments[1] ?? '');
   return segments.length === 1 && /^plan\.rev-\d+\.(json|md)$/.test(first ?? '');
+}
+
+/** A name `ArtifactStore` could have given a task's directory: `safe` leaves it as it is. */
+function isTaskDirName(name: string): boolean {
+  return name !== '' && name !== '.' && safe(name) === name;
+}
+
+const ATTEMPT_FILE =
+  /^(?:builder\.(?:stdout\.log|stderr\.log|tools\.jsonl|prompt\.md|report\.md)|review(?:\.second)?\.(?:stdout\.log|stderr\.log|raw\.txt|findings\.json|request\.json)|diff\.patch|diff\.stat\.txt|decision\.json|landing\.conflict\.txt)$/;
+
+/** The part of an artifact path below `artifacts/<task>/<attempt>/`. */
+function isAttemptFile(file: readonly string[]): boolean {
+  if (file.length === 0 || file.some((s) => s.startsWith('.') || safe(s) !== s)) return false;
+  if (file.length === 1) return ATTEMPT_FILE.test(file[0]!);
+  // gates/<name>.stdout.log; a gate name with a `/` in it nests, as the store writes it.
+  const [folder, ...rest] = file;
+  return (
+    (folder === 'gates' || folder === 'landing-gates' || folder === 'setup') &&
+    /^.+\.(?:stdout|stderr)\.log$/.test(rest.at(-1) ?? '')
+  );
 }
 
 /** Regular files under `dir`, recursively. Symlinks are not followed or listed. */
@@ -193,9 +224,6 @@ function fileEntry(runDir: string, abs: string, kindFrom: string): ArtifactFile 
   }
   return { path: posixRel(runDir, abs), size, kind: kindOf(kindFrom) };
 }
-
-/** How `ArtifactStore` names a task's directory (a copy of the private `safe` in src/state/artifacts.ts). */
-const safe = (part: string): string => part.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '_') || '_';
 
 export interface AttemptDetail {
   attempt: number;

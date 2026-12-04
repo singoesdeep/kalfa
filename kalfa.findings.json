@@ -437,7 +437,8 @@
       "line": 163,
       "message": "The artifact allow-list accepts every non-hidden file under an attempt directory. A stray file placed there is listed and served even if Kalfa never wrote or redacted it. The canonical-path check applies the same broad rule.",
       "suggestion": "Use the filenames and layouts produced by the artifact writers in both listing and download. Add an HTTP test that verifies a stray file inside an attempt is rejected.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > artifact allow-list follows the artifact writers (20261204-171053:P2:1, P2:8) > neither lists nor serves a stray file inside an attempt that no writer produces; applies the writer layout to the canonical path too: a writer-named path that resolves to a stray file is 404"
     },
     {
       "id": "20261204-171053:P2:2",
@@ -449,7 +450,8 @@
       "line": 161,
       "message": "Overview passes the active revision path from state directly to `loadRevision`. That helper accepts absolute paths and follows symlinks, so overview can read and return a plan outside the run directory. It also reports a missing revision as a problem, although P2 requires `plan: null` for a missing file.",
       "suggestion": "Resolve and confine the revision to its run directory before loading it. Return null if it is missing, preserve a problem for a malformed revision, and cover both cases through HTTP.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > overview's active revision is confined to its run directory (20261204-171053:P2:2) > does not load a revision the state points at outside the run directory; answers plan: null for a missing revision, a problem for a malformed one, and the plan for a good one"
     },
     {
       "id": "20261204-171053:P2:3",
@@ -461,7 +463,8 @@
       "line": 173,
       "message": "The lock field returns null for a malformed lock because `readLock` suppresses parse errors. Operators therefore get the same response for corrupt lock data and an absent lock.",
       "suggestion": "Expose a strict lock-read mode that distinguishes missing, malformed, and valid data while preserving the existing liveness behavior. Assert those outcomes through `/api/overview`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > overview tells a malformed lock from an absent one (20261204-171053:P2:3) > reports a lock that is not JSON, or lacks a pid, as a problem without quoting it; no lock is null"
     },
     {
       "id": "20261204-171053:P2:4",
@@ -473,7 +476,8 @@
       "line": 89,
       "message": "Malformed JSON lines are discarded by `JournalTail` before validation, so `/api/journal` can return `problem: null` for a journal containing invalid JSON. The new tests exercise valid JSON with invalid event shapes and miss this case.",
       "suggestion": "Let the shared tail report malformed complete lines while retaining incomplete trailing lines for the next read. Add a request test that checks the problem and verifies the next valid event is still returned.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > the journal reports lines that are not JSON (20261204-171053:P2:4) > counts a malformed complete line as a problem, still returns the next event, and holds back an unfinished line"
     },
     {
       "id": "20261204-171053:P2:5",
@@ -485,7 +489,8 @@
       "line": 141,
       "message": "After `JournalTail` detects a journal shrink and restarts at byte zero, the SSE stream keeps incrementing the old sequence counter. The same events then have different IDs in SSE and `/api/journal`, so a client using its last SSE ID as `after` can miss events.",
       "suggestion": "Reset the stream counter when the shared tail resets and test that stream IDs match the history endpoint after truncation.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > the journal stream renumbers when the journal shrinks (20261204-171053:P2:5) > sends ids that match GET /api/journal after the file is truncated and rewritten"
     },
     {
       "id": "20261204-171053:P2:6",
@@ -497,7 +502,8 @@
       "line": 61,
       "message": "`readAdrs(base)` reads each matching ADR before `locate` checks the path, so listing or fetching documents can read through a symlink outside the allowed root. A regular file at `docs/adr` also makes its directory enumeration throw, returning HTTP 500 from both document routes and `/api/findings`.",
       "suggestion": "Safely enumerate ADR candidates, validate each path before opening it, and reuse `parseAdr` on the approved files. Cover a symlinked ADR and a file occupying the ADR directory path.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-docs-adr-read.test.ts > ADR enumeration never reads through a link (20261204-171053:P2:6) > does not open an ADR-named link that points outside the repository; tests/panel-read-findings.test.ts > ADR enumeration survives a docs/adr that is not a directory (20261204-171053:P2:6) > answers 200 on the document routes and /api/findings when a regular file occupies docs/adr"
     },
     {
       "id": "20261204-171053:P2:7",
@@ -509,7 +515,8 @@
       "line": 60,
       "message": "The journal run filter accepts the ID from current state before checking directory membership. If current state survives removal of its run directory, both journal endpoints accept an explicit ID that P2 requires them to reject with 404.",
       "suggestion": "Apply the run-directory check to every explicit run ID and keep the current-run default for requests that omit it.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > journal run filter checks every named run against the run directories (20261204-171053:P2:7) > 404s an explicit runId whose run directory is gone, even when it is the current run, and still defaults to it"
     },
     {
       "id": "20261204-171053:P2:8",
@@ -521,7 +528,8 @@
       "line": 159,
       "message": "The blanket ban on dot-prefixed segments hides genuine artifacts for valid task IDs that begin with a dot. `TaskSchema` accepts those IDs and `ArtifactStore` preserves a single leading dot, so the task appears in run detail with its evidence omitted and direct artifact requests return 404.",
       "suggestion": "Validate the task directory using the writer's naming rules and separately restrict artifact filenames. Exercise a dot-prefixed task through the listing and download endpoints.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > artifact allow-list follows the artifact writers (20261204-171053:P2:1, P2:8) > lists and serves the artifacts of a task whose id starts with a dot"
     },
     {
       "id": "20261204-171053:P3:1",

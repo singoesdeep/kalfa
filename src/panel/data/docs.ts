@@ -1,6 +1,6 @@
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADR_DIR, readAdrs } from '../../adr/adr.js';
+import { ADR_DIR, parseAdr, type AdrEntry } from '../../adr/adr.js';
 import { REVIEW_DIR } from '../../followup/followup.js';
 import type { RunRecord } from '../../types.js';
 import { isProblem, type Field } from './field.js';
@@ -57,8 +57,37 @@ function add(out: DocEntry[], base: string, entry: Omit<DocEntry, 'size'>): void
   out.push({ ...entry, size: statSync(file).size });
 }
 
+/**
+ * The numbered records in `<base>/docs/adr/`, each read only after `locate`
+ * approved its path — never through a symlink. A `docs/adr` that is missing,
+ * a file, or unreadable has no records.
+ */
+function approvedAdrs(base: string): AdrEntry[] {
+  let names: string[];
+  try {
+    names = readdirSync(join(base, ADR_DIR), { withFileTypes: true })
+      .filter((d) => d.isFile())
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+  const found: AdrEntry[] = [];
+  for (const name of names) {
+    if (!parseAdr(name, '')) continue;
+    const file = locate(base, posix(ADR_POSIX, name));
+    if (!file) continue;
+    try {
+      const entry = parseAdr(name, readFileSync(file, 'utf8'));
+      if (entry) found.push(entry);
+    } catch {
+      // Gone or unreadable since it was located: not listed.
+    }
+  }
+  return found.sort((a, b) => a.number - b.number);
+}
+
 function adrs(out: DocEntry[], base: string, root: DocRoot): void {
-  for (const adr of readAdrs(base)) {
+  for (const adr of approvedAdrs(base)) {
     add(out, base, {
       root,
       path: posix(ADR_POSIX, adr.file),
