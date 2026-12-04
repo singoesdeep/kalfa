@@ -146,6 +146,25 @@ Plan (execution order and waves). It is never decoration on a list that has no o
 - **Commands view:** the command list (left), the selected command's form with the
   command line built live (centre), and the console with the job list (right, or below
   on narrow screens).
+- **History:** three depths on one route. The run list is one table (state, goal, run id,
+  started, task counts, cost, branch, the run it follows). A run is its header strip, the
+  tasks as a `.board` with the route line (the order the run recorded), and the run-level
+  files (setup logs, plan revisions) as disclosures. An attempt is a breadcrumb, a header
+  strip (outcome badge, costs, time, findings), tabs for sibling attempts, then two
+  columns: the artifact table (left, sticky) and the open artifact's viewer (right).
+- **Plan:** the goal as the title with a key-value strip, dependency warnings as notices,
+  the parallel waves as a table, then the tasks in execution order as numbered stops
+  separated by hairlines (`.plan-task`), each with After, Wave, Blast radius, Files,
+  details and acceptance. Numbers are used because the order is the content.
+- **Findings:** status counts beside the title, a filter bar (status, severity, search),
+  the ledger table, the round trend table, and the review documents as links.
+- **Documents:** a sticky list grouped as current run, specification, review documents and
+  decision records (left), and the selected document rendered as prose (right).
+- **Doctor:** the verdict badge and counts first with a "Run again" button, then the
+  failing checks as "what needs you" items, then every check in one table.
+- **Config:** one section per group — agents side by side, gates as a table, policy with
+  cost ceilings first and denied commands collapsed, observability, notify, isolation,
+  pricing — then the raw `kalfa.yaml` and the autonomy contract under disclosures.
 
 ## Component vocabulary
 
@@ -170,6 +189,22 @@ All in `css/components.css`; views compose them and add only layout in `css/view
 - `.state` with `.state--empty`, `.state--loading`, `.state--error` — designed states:
   an icon, one sentence of what is true, one of what to do next, and the action.
 - `.skeleton` — loading placeholder rows.
+- `.prose` — rendered markdown (from `js/lib/markdown.js` via `js/viewers.js`), capped at
+  `--measure`; markdown headings start at `h2` so the view title stays the only `h1`.
+  Quotes are a tinted, fully bordered box, never a bar down one side. A relative link
+  with no in-panel target is `.prose-dead-link` text (ADR 0036).
+- `.diff` — the unified diff: old and new line numbers, a gutter sign (`+`, `−`) that
+  carries the change without colour, and `--color-done-soft` / `--color-blocked-soft`
+  row tints; hunk headers on `--color-accent-soft`. One file per disclosure, built when
+  first opened; `.diff-add` / `.diff-del` for the +/− counts.
+- `.artifact-text` — plain text, logs and JSON: sunken, scrolls inside itself.
+- `.tool-list` / `.tool-row` — one tool call per row (time, tool, summary), its JSON
+  under a disclosure.
+- `.finding-list` / `.finding` and `.gate-list` / `.gate-item` — one item per row,
+  hairline-separated, a `.finding-head` line of badge + location/metrics, then the text.
+- Status model additions (labels and icons, no new colours): gate `passed`; doctor
+  `ok`, `warn`, `fail`, `skip`; ledger `open`, `fixed`, `rejected`; severities
+  `blocker`, `major`, `minor`.
 
 ## Motion
 

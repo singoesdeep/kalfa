@@ -1,18 +1,324 @@
-// The History view. Registered in the shell; its content is built in the next task (docs/PANEL.md, P5).
+// The History view: every run, newest first -> a run's tasks and attempts ->
+// one attempt's artifacts, each in the viewer its kind calls for.
+//
+//   #/history                                   the run list
+//   #/history/<runId>                           one run
+//   #/history/<runId>/<taskId>/<attempt>[/<f>]  one attempt, artifact <f> open (ADR 0033, 0035)
 
-import { h, emptyState } from '../components.js';
-import { routeHash } from '../lib/routes.js';
+import { h, mount } from '../dom.js';
+import { badge, kv, table, disclosure, emptyState, errorState, loadingState, notice } from '../components.js';
+import { isProblem, routeSegments } from '../lib/board.js';
+import { attemptEntries, attemptRelative, artifactKind } from '../lib/artifacts.js';
+import { formatBytes, formatCost, formatDuration, formatElapsed, formatTime, plural, shortSha } from '../lib/format.js';
+import { attemptHash, routeHash } from '../lib/routes.js';
+import { decisionView, diffView, findingsView, gatesView, markdownView, plainText, toolsView, truncatedNotice } from '../viewers.js';
 
-export function render() {
-  const el = h(
-    'div',
-    { class: 'view view--history' },
-    h('header', { class: 'view-head' }, h('div', { class: 'view-title' }, h('h1', null, 'History'))),
-    emptyState(
-      'This view is not built yet',
-      'Every run, newest first, with its tasks, attempts and artifacts: diffs, reports, tool calls, reviews and gate output.' + ' ' + 'Until then, the Run view shows the current run and `kalfa status` prints it in a terminal.',
-      [h('a', { class: 'btn', href: routeHash('commands') }, 'Open Commands'), h('a', { class: 'btn btn--quiet', href: routeHash('run') }, 'Back to the run')],
-    ),
-  );
-  return { el };
+const OUTCOME = { passed: 'Passed', gate_failed: 'Gates failed', review_failed: 'Review failed', agent_failed: 'Builder failed' };
+const OUTCOME_STATUS = { passed: 'done', gate_failed: 'failed', review_failed: 'failed', agent_failed: 'failed' };
+const KIND_LABEL = { diff: 'Diff', markdown: 'Report', tools: 'Tool calls', findings: 'Review findings', decision: 'Decision', gate: 'Gate output', text: 'Text' };
+const COUNT_ORDER = ['done', 'running', 'blocked', 'skipped', 'pending'];
+
+export function render({ api, store, segments, navigate }) {
+  const el = h('div', { class: 'view view--history' });
+  let seg = segments;
+  let ticket = 0;
+  const details = new Map();
+
+  const fail = (err, title, actions = []) => {
+    if (err.status === 401) return null;
+    const next = err.status === 404 ? 'The run directory may have been removed, or the link is from another repository.' : 'Reload the page; if it persists, check that `kalfa panel` is still running.';
+    return errorState(title, `${err.message} ${next}`, actions);
+  };
+
+  const counts = (c) => h('span', { class: 'counts' }, COUNT_ORDER.filter((s) => c?.[s] > 0).map((s) => badge(s, { label: `${c[s]} ${s}` })));
+
+  function runStatus(entry) {
+    const s = entry.state;
+    if (!s || isProblem(s)) return 'problem';
+    if (s.finishedAt) return s.counts.blocked > 0 ? 'needs-you' : 'finished';
+    if (entry.current && store.state.overview?.live) return 'live';
+    return 'interrupted';
+  }
+
+  async function drawList(my) {
+    mount(el, head('History', 'Every run in this repository, newest first.'), loadingState('Loading runs'));
+    let res;
+    try {
+      res = await api.get('/api/runs');
+    } catch (err) {
+      if (my === ticket) mount(el, head('History'), fail(err, 'Cannot list the runs'));
+      return;
+    }
+    if (my !== ticket) return;
+    if (res.runs.length === 0) {
+      mount(el, head('History'), emptyState('No runs yet', 'Each run Kalfa makes is kept under .kalfa/runs/ and listed here with its tasks, attempts and evidence. Start one from the Run view.', [h('a', { class: 'btn btn--primary', href: routeHash('run') }, 'Go to the run')]));
+      return;
+    }
+    const rows = res.runs.map((r) => {
+      const s = r.state && !isProblem(r.state) ? r.state : null;
+      const status = runStatus(r);
+      return {
+        key: r.runId,
+        cells: [
+          badge(status, status === 'interrupted' ? { label: 'Unfinished' } : status === 'needs-you' ? { label: 'Has blocks' } : {}),
+          h('span', null, h('a', { href: routeHash('history', r.runId) }, r.goal ?? `Run ${r.runId}`), r.current ? h('span', { class: 'muted' }, ' (current)') : null, isProblem(r.state) ? h('span', { class: 'muted' }, ` — state unreadable: ${r.state.problem}`) : null),
+          h('span', { class: 'mono' }, r.runId),
+          s ? formatTime(s.startedAt, Date.now()) : '—',
+          s ? counts(s.counts) : '—',
+          s ? formatCost(s.costUsd, { estimated: s.costEstimated, incomplete: s.costIncomplete }) : '—',
+          s?.branch ? h('span', { class: 'mono' }, s.branch) : '—',
+          s?.parentRunId ? h('a', { class: 'mono', href: routeHash('history', s.parentRunId) }, s.parentRunId) : '—',
+        ],
+      };
+    });
+    mount(
+      el,
+      head('History', `${plural(res.runs.length, 'run')}, newest first. Open one to read its tasks, attempts and evidence.`),
+      table([{ label: 'State' }, { label: 'Goal', class: 'task-title' }, { label: 'Run' }, { label: 'Started' }, { label: 'Tasks' }, { label: 'Cost', num: true }, { label: 'Branch' }, { label: 'Follows' }], rows, { caption: 'Runs, newest first' }),
+    );
+  }
+
+  async function loadRun(runId) {
+    if (!details.has(runId)) details.set(runId, api.get(`/api/runs/${encodeURIComponent(runId)}`));
+    try {
+      return await details.get(runId);
+    } catch (err) {
+      details.delete(runId);
+      throw err;
+    }
+  }
+
+  /** Plan titles for the current run's tasks (the run detail carries ids only). */
+  function titles(runId) {
+    const o = store.state.overview;
+    const run = o?.run && !isProblem(o.run) ? o.run : null;
+    const tasks = run?.runId === runId && o.plan && !isProblem(o.plan) ? o.plan.tasks : [];
+    return new Map(tasks.map((t) => [t.id, t.title]));
+  }
+
+  const crumbs = (...parts) => h('nav', { class: 'crumbs', 'aria-label': 'Breadcrumb' }, h('ol', null, parts.map((p) => h('li', null, p))));
+
+  async function drawRun(my, runId) {
+    mount(el, crumbs(h('a', { href: routeHash('history') }, 'History'), h('span', { class: 'mono', 'aria-current': 'page' }, runId)), loadingState('Loading the run'));
+    let run;
+    try {
+      run = await loadRun(runId);
+    } catch (err) {
+      if (my !== ticket) return;
+      mount(el, crumbs(h('a', { href: routeHash('history') }, 'History'), h('span', { class: 'mono' }, runId)), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
+      return;
+    }
+    if (my !== ticket) return;
+    const state = run.state && !isProblem(run.state) ? run.state : null;
+    const names = titles(runId);
+    const tasks = run.tasks.map((t) => ({ ...t, status: t.record?.status ?? 'pending' }));
+    const segs = routeSegments(tasks);
+    const board = tasks.length
+      ? table(
+          [{ label: 'State', class: 'route' }, { label: 'Task', class: 'task-title' }, { label: 'Attempts' }, { label: 'Cost', num: true }, { label: 'Commit' }],
+          tasks.map((t) => {
+            const cost = (t.record?.attempts ?? []).reduce((n, a) => n + (a.agentCostUsd ?? 0) + (a.reviewCostUsd ?? 0), 0);
+            return {
+              key: t.id,
+              cells: [
+                h('span', { class: 'route-stop' }, badge(t.status)),
+                h('span', null, h('strong', { class: 'mono' }, t.id), names.get(t.id) ? ` ${names.get(t.id)}` : null, t.record?.reason ? h('span', { class: 'muted block' }, t.record.reason) : null),
+                t.attempts.length
+                  ? h('span', { class: 'attempt-links' }, t.attempts.map((a) => h('a', { href: attemptHash(runId, t.id, a.attempt), 'aria-label': `${t.id} attempt ${a.attempt}` }, `#${a.attempt}`, a.record ? h('span', { class: 'muted' }, ` ${OUTCOME[a.record.outcome]?.toLowerCase() ?? a.record.outcome}`) : null)))
+                  : h('span', { class: 'muted' }, 'none'),
+                t.record?.attempts?.length ? formatCost(cost) : '—',
+                t.record?.commit ? h('span', { class: 'mono' }, shortSha(t.record.commit)) : '—',
+              ],
+            };
+          }),
+          { class: 'board', caption: 'Tasks in the order the run recorded them' },
+        )
+      : emptyState('No tasks recorded', 'This run wrote no task state and no attempt evidence. A run stopped before its first task looks like this.');
+    if (tasks.length) board.querySelectorAll('tbody td.route').forEach((td, i) => (td.dataset.segment = segs[i]));
+
+    const runFiles = run.files.length
+      ? h(
+          'section',
+          { class: 'section' },
+          h('h2', null, 'Run files'),
+          h('p', { class: 'muted' }, 'Worktree setup output and plan revisions, which belong to the run rather than to one task.'),
+          h('div', { class: 'viewer-stack' }, run.files.map((f) => lazyFile(runId, f))),
+        )
+      : null;
+
+    mount(
+      el,
+      crumbs(h('a', { href: routeHash('history') }, 'History'), h('span', { class: 'mono', 'aria-current': 'page' }, runId)),
+      h(
+        'header',
+        { class: 'view-head' },
+        h(
+          'div',
+          { class: 'view-title' },
+          h('h1', null, run.goal ?? `Run ${runId}`),
+          state ? counts(Object.fromEntries(COUNT_ORDER.map((s) => [s, tasks.filter((t) => t.status === s).length]))) : null,
+          kv(
+            [
+              ['Run', h('span', { class: 'mono' }, runId)],
+              ['Started', state ? formatTime(state.startedAt, Date.now()) : null],
+              [state?.finishedAt ? 'Took' : 'Running for', state ? formatElapsed(state.startedAt, Date.now(), state.finishedAt) : null],
+              ['Branch', state?.branch ? h('span', { class: 'mono' }, state.branch) : null],
+              ['Follows', state?.parentRunId ? h('a', { class: 'mono', href: routeHash('history', state.parentRunId) }, state.parentRunId) : null],
+            ],
+            { strip: true },
+          ),
+        ),
+      ),
+      isProblem(run.state) ? notice(`The run's state file could not be read: ${run.state.problem}. Its evidence is still listed.`, 'error') : null,
+      h('section', { class: 'section' }, h('h2', null, 'Tasks'), board),
+      runFiles,
+    );
+  }
+
+  const loadArtifact = (runId, file) => api.get(`/api/runs/${encodeURIComponent(runId)}/artifact?path=${encodeURIComponent(file.path)}`);
+
+  /** A run-level file, opened in place. */
+  function lazyFile(runId, file) {
+    const host = h('div', { class: 'viewer' });
+    const d = disclosure(h('span', null, h('span', { class: 'mono' }, file.path), ' ', h('span', { class: 'muted' }, formatBytes(file.size))), host, false);
+    d.addEventListener('toggle', async () => {
+      if (!d.open || host.firstChild) return;
+      host.append(loadingState('Loading the file'));
+      try {
+        const body = await loadArtifact(runId, file);
+        mount(host, truncatedNotice(body), viewerFor(artifactKind(file.path), body.text));
+      } catch (err) {
+        mount(host, fail(err, 'Cannot read this file'));
+      }
+    });
+    return d;
+  }
+
+  function viewerFor(kind, text, ctx) {
+    if (kind === 'diff') return diffView(text);
+    if (kind === 'markdown') return markdownView(text);
+    if (kind === 'tools') return toolsView(text);
+    if (kind === 'findings') return findingsView(text);
+    if (kind === 'decision') return decisionView(text, ctx);
+    return plainText(text);
+  }
+
+  async function drawAttempt(my, runId, taskId, attemptNo, fileId) {
+    const top = () => crumbs(h('a', { href: routeHash('history') }, 'History'), h('a', { class: 'mono', href: routeHash('history', runId) }, runId), h('span', { 'aria-current': 'page' }, h('span', { class: 'mono' }, taskId), ` attempt ${attemptNo}`));
+    mount(el, top(), loadingState('Loading the attempt'));
+    let run;
+    try {
+      run = await loadRun(runId);
+    } catch (err) {
+      if (my === ticket) mount(el, top(), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
+      return;
+    }
+    if (my !== ticket) return;
+    const task = run.tasks.find((t) => t.id === taskId);
+    const attempt = task?.attempts.find((a) => String(a.attempt) === String(attemptNo));
+    if (!task || !attempt) {
+      mount(el, top(), emptyState('No such attempt', `Run ${runId} has no attempt ${attemptNo} of task ${taskId}. It may not have started yet, or the link is from another run.`, [h('a', { class: 'btn', href: routeHash('history', runId) }, 'Back to the run')]));
+      return;
+    }
+    const rec = attempt.record;
+    const entries = attemptEntries(attempt.files);
+    const selected = entries.find((e) => e.id === fileId) ?? entries.find((e) => fileId && e.files.some((f) => attemptRelative(f.path) === fileId)) ?? entries[0] ?? null;
+    const tabs = h(
+      'div',
+      { class: 'tabs', role: 'tablist', 'aria-label': `Attempts of ${taskId}` },
+      task.attempts.map((a) => h('a', { class: 'tab', role: 'tab', href: attemptHash(runId, taskId, a.attempt), 'aria-selected': String(a.attempt === attempt.attempt) }, `Attempt ${a.attempt}`)),
+    );
+    const list = entries.length
+      ? table(
+          [{ label: 'Artifact' }, { label: 'Viewer' }, { label: 'Size', num: true }],
+          entries.map((e) => ({
+            key: e.id,
+            selected: e === selected,
+            onSelect: () => navigate(attemptHash(runId, taskId, attempt.attempt, e.id)),
+            cells: [h('a', { class: 'mono', href: attemptHash(runId, taskId, attempt.attempt, e.id), 'aria-current': e === selected ? 'true' : null }, e.label), KIND_LABEL[e.kind], formatBytes(e.size)],
+          })),
+          { class: 'artifact-table', caption: 'Artifacts of this attempt' },
+        )
+      : emptyState('No artifacts', 'This attempt wrote no evidence files. Runs started with --no-artifacts, and attempts that never reached the builder, look like this.');
+    const viewer = h('section', { class: 'section viewer', 'aria-live': 'polite' });
+    const gates = rec?.gates ?? [];
+    mount(
+      el,
+      top(),
+      h(
+        'header',
+        { class: 'view-head' },
+        h(
+          'div',
+          { class: 'view-title' },
+          h('h1', null, h('span', { class: 'mono' }, taskId), ` ${titles(runId).get(taskId) ?? ''}`),
+          h('div', { class: 'btn-row' }, rec ? badge(OUTCOME_STATUS[rec.outcome] ?? 'pending', { label: OUTCOME[rec.outcome] ?? rec.outcome }) : badge('pending', { label: 'No result recorded' }), rec?.landing ? badge('needs-you', { label: rec.landing === 'conflict' ? 'Did not land: conflict' : 'Reverted at landing' }) : null, rec?.stoppedBy ? badge('stale', { label: 'Stopped by a cost ceiling' }) : null),
+          rec
+            ? kv(
+                [
+                  ['Builder', formatCost(rec.agentCostUsd)],
+                  ['Review', formatCost(rec.reviewCostUsd)],
+                  ['Time', formatDuration(rec.durationMs)],
+                  ['Findings', `${rec.reviewFindings} (${rec.blockingFindings} blocking)`],
+                ],
+                { strip: true },
+              )
+            : null,
+        ),
+      ),
+      task.attempts.length > 1 ? tabs : null,
+      h('div', { class: 'attempt-work' }, h('div', { class: 'section' }, h('h2', null, 'Artifacts'), list), viewer),
+    );
+    if (!selected) return;
+    const title = h('div', { class: 'section-head' }, h('h2', null, selected.label), h('span', { class: 'muted' }, KIND_LABEL[selected.kind]));
+    if (selected.kind === 'gate') {
+      mount(viewer, title, gatesView(selected.files, selected.id === 'gates' ? gates : [], (f) => loadArtifact(runId, f)));
+      return;
+    }
+    mount(viewer, title, loadingState('Loading the artifact'));
+    let body;
+    try {
+      body = await loadArtifact(runId, selected.files[0]);
+    } catch (err) {
+      if (my === ticket) mount(viewer, title, fail(err, 'Cannot read this artifact'));
+      return;
+    }
+    if (my !== ticket) return;
+    const prefix = selected.files[0].path.slice(0, selected.files[0].path.length - selected.id.length);
+    const evidenceHref = (p) => {
+      const i = p.indexOf(`/runs/${runId}/${prefix}`);
+      if (i === -1) return null;
+      const rel = p.slice(i + `/runs/${runId}/${prefix}`.length);
+      const target = entries.find((e) => e.id === rel || e.files.some((f) => attemptRelative(f.path) === rel));
+      return target ? attemptHash(runId, taskId, attempt.attempt, target.id) : null;
+    };
+    mount(viewer, title, truncatedNotice(body), viewerFor(selected.kind, body.text, { evidenceHref }));
+  }
+
+  function draw() {
+    ticket += 1;
+    const my = ticket;
+    const [runId, taskId, attemptNo, fileId] = seg;
+    // A run page always reads afresh; attempt pages of the same run reuse it.
+    if (runId && (!taskId || !attemptNo)) details.delete(runId);
+    if (!runId) drawList(my);
+    else if (!taskId || !attemptNo) drawRun(my, runId);
+    else drawAttempt(my, runId, taskId, attemptNo, fileId);
+  }
+
+  draw();
+  return {
+    el,
+    update(next) {
+      seg = next;
+      draw();
+    },
+    destroy() {
+      ticket += 1;
+    },
+  };
+}
+
+function head(title, text) {
+  return h('header', { class: 'view-head' }, h('div', { class: 'view-title' }, h('h1', null, title), text ? h('p', { class: 'muted' }, text) : null));
 }

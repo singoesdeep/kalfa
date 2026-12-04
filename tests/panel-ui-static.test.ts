@@ -50,6 +50,14 @@ describe('panel UI: structure', () => {
     expect(byExt('.js').filter((f) => rel(f).startsWith('js/lib/')).length).toBeGreaterThan(0);
   });
 
+  it('has the P5 readers: pure parsers in js/lib and their DOM builders outside it', () => {
+    for (const f of ['js/lib/diff.js', 'js/lib/markdown.js', 'js/lib/tools.js', 'js/lib/artifacts.js', 'js/lib/findings.js', 'js/viewers.js']) {
+      expect(existsSync(join(UI, ...f.split('/'))), f).toBe(true);
+    }
+    // External links rendered from markdown never get the opener.
+    expect(read('js', 'viewers.js')).toContain("rel: 'noopener noreferrer'");
+  });
+
   it('has one module per view named in the shell, and the shell imports each', async () => {
     const { VIEWS } = await import('../src/panel/ui/js/lib/routes.js');
     expect(VIEWS.map((v: { id: string }) => v.id)).toEqual(['run', 'commands', 'history', 'plan', 'findings', 'documents', 'doctor', 'config']);

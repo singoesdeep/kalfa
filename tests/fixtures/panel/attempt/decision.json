@@ -1,0 +1,14 @@
+{
+  "taskId": "T1",
+  "attempt": 1,
+  "at": "2026-12-04T10:03:00.000Z",
+  "outcome": "review_failed",
+  "next": "retry",
+  "reason": "1 blocking finding: mul has no return for b = 0.",
+  "blocking": [{ "severity": "blocker", "summary": "mul has no return for b = 0.", "file": "src/util.ts", "line": 12 }],
+  "gates": [
+    { "name": "typecheck", "ok": true, "exitCode": 0, "output": "", "durationMs": 4200 },
+    { "name": "unit tests", "ok": false, "exitCode": 1, "output": "1 failed", "durationMs": 9100 }
+  ],
+  "evidence": [".kalfa/runs/R1/artifacts/T1/1/review.findings.json", ".kalfa/runs/R1/artifacts/T1/1/gates/unit_tests.stdout.log"]
+}

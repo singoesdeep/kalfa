@@ -773,3 +773,304 @@
 .notice--error .icon {
   color: var(--color-blocked);
 }
+
+/* Reading components (P5): prose, the diff, tool calls, findings, gate output. */
+
+/* A link styled as a tab (History's attempt switcher). */
+a.tab {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+/* Rendered markdown. Headings map onto the type scale one step down from the page. */
+.prose {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose h2,
+.prose h3,
+.prose h4 {
+  margin-top: var(--space-4);
+}
+
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 0;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: var(--space-6);
+}
+
+.prose li + li {
+  margin-top: var(--space-1);
+}
+
+.prose code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.prose-code {
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  overflow-x: auto;
+  font-size: var(--text-sm);
+}
+
+.prose-code code {
+  padding: 0;
+  background: transparent;
+}
+
+/* A quote is set in from both sides on a tint, never ruled down one side. */
+.prose blockquote {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: var(--hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+}
+
+.prose hr {
+  width: 100%;
+  border: 0;
+  border-top: var(--hairline) solid var(--color-line);
+}
+
+.prose th[data-align="right"],
+.prose td[data-align="right"] {
+  text-align: right;
+}
+
+.prose th[data-align="center"],
+.prose td[data-align="center"] {
+  text-align: center;
+}
+
+.prose-dead-link {
+  text-decoration: underline dotted;
+  text-underline-offset: var(--underline-offset);
+  cursor: help;
+}
+
+/* Plain artifact text: output, logs, JSON. */
+.artifact-text {
+  margin: 0;
+  max-height: var(--console-height);
+  padding: var(--space-3);
+  overflow: auto;
+  border: var(--hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The unified diff: a gutter sign carries the change as well as the tint. */
+.diff-add {
+  color: var(--color-done);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-del {
+  color: var(--color-blocked);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-files {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.diff-file-name {
+  overflow-wrap: anywhere;
+}
+
+.diff-scroll {
+  overflow-x: auto;
+  border: var(--hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.diff {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.diff td {
+  padding: 0 var(--space-2);
+  vertical-align: top;
+}
+
+.diff-hunk td {
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-accent-soft);
+  color: var(--color-text-muted);
+  white-space: pre-wrap;
+}
+
+.diff-no {
+  width: 1%;
+  color: var(--color-text-muted);
+  text-align: right;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.diff-sign {
+  width: 1%;
+  font-weight: var(--weight-strong);
+  user-select: none;
+}
+
+.diff-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-line--add td {
+  background: var(--color-done-soft);
+}
+
+.diff-line--add .diff-sign {
+  color: var(--color-done);
+}
+
+.diff-line--del td {
+  background: var(--color-blocked-soft);
+}
+
+.diff-line--del .diff-sign {
+  color: var(--color-blocked);
+}
+
+.diff-eof {
+  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+}
+
+.diff-note {
+  padding: var(--space-2) 0;
+}
+
+/* Tool calls: one row per entry, the JSON under its disclosure. */
+.tool-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.tool-list > li {
+  border-bottom: var(--hairline) solid var(--color-line);
+}
+
+.tool-row {
+  display: inline-grid;
+  grid-template-columns: 4.5rem 7rem minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.tool-time {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-name {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.tool-name--bad {
+  color: var(--color-blocked);
+}
+
+.tool-summary {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* Findings and gates: one entry per item, separated by hairlines. */
+.finding-list,
+.gate-list,
+.evidence-list,
+.check-lines,
+.doc-links {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finding,
+.gate-item {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: var(--hairline) solid var(--color-line);
+}
+
+.finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.finding-text,
+.finding-suggestion {
+  max-width: var(--measure);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.finding-suggestion {
+  color: var(--color-text-muted);
+}
+
+.decision-next {
+  font-size: var(--text-lg);
+}
+
+.check-lines {
+  gap: 0;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+}

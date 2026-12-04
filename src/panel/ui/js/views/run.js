@@ -149,7 +149,8 @@ export function render({ api, store, navigate }) {
       if (n.kind === 'blocked-md') {
         return h('li', { class: 'needs-item' }, icon('document'), h('span', { class: 'needs-text' }, h('strong', null, 'BLOCKED.md'), ` — ${n.text}`), h('a', { class: 'btn btn--small', href: documentHash(n.root, n.path) }, 'Read it'));
       }
-      const evidence = n.attempts > 0 && m.run ? h('a', { class: 'btn btn--small', href: attemptHash(m.run.runId, n.taskId, n.attempts) }, n.kind === 'blocked' ? 'Last attempt' : 'Read the diff') : null;
+      // The evidence: why it blocked (decision.json), or what the tests change looks like (diff.patch).
+      const evidence = n.attempts > 0 && m.run ? h('a', { class: 'btn btn--small', href: attemptHash(m.run.runId, n.taskId, n.attempts, n.kind === 'blocked' ? 'decision.json' : 'diff.patch') }, n.kind === 'blocked' ? 'Last attempt' : 'Read the diff') : null;
       return h(
         'li',
         { class: 'needs-item' },

@@ -22,6 +22,20 @@ export const STATUS = {
   exited: { label: 'Exited', icon: 'done', tone: 'done' },
   cancelled: { label: 'Cancelled', icon: 'skipped', tone: 'skipped' },
   problem: { label: 'Unreadable', icon: 'failed', tone: 'blocked' },
+  // Gate results.
+  passed: { label: 'Passed', icon: 'done', tone: 'done' },
+  // Doctor checks (CheckStatus in src/doctor/doctor.ts).
+  ok: { label: 'OK', icon: 'done', tone: 'done' },
+  warn: { label: 'Warning', icon: 'needs-you', tone: 'warn' },
+  fail: { label: 'Fail', icon: 'failed', tone: 'blocked' },
+  skip: { label: 'Skipped', icon: 'skipped', tone: 'skipped' },
+  // Findings ledger statuses and review severities.
+  open: { label: 'Open', icon: 'needs-you', tone: 'warn' },
+  fixed: { label: 'Fixed', icon: 'done', tone: 'done' },
+  rejected: { label: 'Rejected', icon: 'skipped', tone: 'skipped' },
+  blocker: { label: 'Blocker', icon: 'blocked', tone: 'blocked' },
+  major: { label: 'Major', icon: 'needs-you', tone: 'warn' },
+  minor: { label: 'Minor', icon: 'pending', tone: 'neutral' },
 };
 
 /** Look a status up; anything unknown is shown as itself with a neutral tone, never blank. */

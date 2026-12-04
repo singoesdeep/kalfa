@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "findings": [
+    { "id": "R1:T1:1", "round": 1, "runId": "R1", "task": "T1", "severity": "blocker", "file": "src/util.ts", "line": 12, "message": "mul has no return for b = 0.", "status": "fixed", "test": "tests/util.test.ts > multiplies by zero" },
+    { "id": "R1:T1:2", "round": 1, "runId": "R1", "task": "T1", "severity": "minor", "file": "src/util.ts", "line": 2, "message": "The comment restates the code.", "status": "rejected", "adr": "0035" },
+    { "id": "R1:T2:1", "round": 1, "runId": "R1", "task": "T2", "severity": "major", "message": "The test does not cover negative numbers.", "status": "open" },
+    { "id": "R2:T1:1", "round": 2, "runId": "R2", "task": "T1", "severity": "major", "file": "src/b.ts", "message": "Another.", "status": "open" }
+  ]
+}

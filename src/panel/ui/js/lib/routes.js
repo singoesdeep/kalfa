@@ -6,6 +6,7 @@
 // Deep links other views build on:
 //   #/commands/job/<jobId>                 a job's console
 //   #/history/<runId>/<taskId>/<attempt>   one attempt of one task (P5)
+//   #/history/<runId>/<taskId>/<attempt>/<file>   one artifact of it (ADR 0035)
 //   #/documents/<root>/<path>              one operator doc (P5)
 //   #/findings                             the findings ledger (P5)
 
@@ -46,5 +47,6 @@ export function routeHash(view, ...segments) {
 }
 
 export const jobHash = (jobId) => routeHash('commands', 'job', jobId);
-export const attemptHash = (runId, taskId, attempt) => routeHash('history', runId, taskId, attempt);
+/** An attempt in History; `file` (attempt-relative, e.g. `diff.patch`) opens that artifact (ADR 0035). */
+export const attemptHash = (runId, taskId, attempt, file) => routeHash('history', runId, taskId, attempt, file);
 export const documentHash = (root, path) => routeHash('documents', root, path);
