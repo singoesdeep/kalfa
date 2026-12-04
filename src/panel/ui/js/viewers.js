@@ -170,16 +170,13 @@ export function diffView(text) {
 
 // Tool calls.
 
-const TOOL_LIMIT = 2000;
+/** Rows are built a page at a time; "Show more" appends the next page, so every row stays reachable. */
+const TOOL_PAGE = 2000;
 
 export function toolsView(text) {
   const rows = parseToolLog(text);
   if (rows.length === 0) return h('p', { class: 'muted' }, 'No tool calls were recorded.');
-  const shown = rows.slice(0, TOOL_LIMIT);
-  const list = h(
-    'ol',
-    { class: 'tool-list' },
-    shown.map((r) => {
+  const row = (r) => {
       const pre = h('pre', { class: 'artifact-text', tabindex: '0' });
       const d = disclosure(
         h('span', { class: 'tool-row' }, h('span', { class: 'tool-time' }, r.at ? formatTime(r.at, Date.now()) : `#${r.line}`), h('strong', { class: r.ok ? 'tool-name' : 'tool-name tool-name--bad' }, r.name), h('span', { class: 'tool-summary' }, r.summary)),
@@ -189,13 +186,23 @@ export function toolsView(text) {
         if (d.open && !pre.firstChild) pre.textContent = r.json;
       });
       return h('li', null, d);
-    }),
-  );
-  return [
-    h('p', { class: 'muted' }, `${plural(rows.length, 'entry', 'entries')}. Open one to see its JSON.`),
-    rows.length > TOOL_LIMIT ? notice(`Showing the first ${TOOL_LIMIT} of ${rows.length} entries.`) : null,
-    list,
-  ];
+  };
+  const list = h('ol', { class: 'tool-list' });
+  const status = h('p', { class: 'muted', 'aria-live': 'polite' });
+  const more = h('button', { type: 'button', class: 'btn' });
+  let shown = 0;
+  const page = () => {
+    const next = rows.slice(shown, shown + TOOL_PAGE);
+    list.append(...next.map(row));
+    shown += next.length;
+    const left = rows.length - shown;
+    status.textContent = left > 0 ? `Showing ${shown} of ${rows.length} entries.` : '';
+    more.textContent = `Show ${Math.min(left, TOOL_PAGE)} more`;
+    more.hidden = left <= 0;
+  };
+  more.addEventListener('click', page);
+  page();
+  return [h('p', { class: 'muted' }, `${plural(rows.length, 'entry', 'entries')}. Open one to see its JSON.`), status, list, h('div', { class: 'btn-row' }, more)];
 }
 
 // Review findings.
@@ -205,7 +212,7 @@ function findingItem(f) {
   return h(
     'li',
     { class: 'finding' },
-    h('div', { class: 'finding-head' }, badge(f.severity ?? 'unknown'), loc ? h('span', { class: 'mono' }, loc) : h('span', { class: 'muted' }, 'No file named'), f.check?.status ? h('span', { class: 'muted' }, `claim ${f.check.status}`) : null),
+    h('div', { class: 'finding-head' }, badge(f.severity ?? 'unknown'), loc ? h('span', { class: 'mono' }, loc) : h('span', { class: 'muted' }, 'No file named'), f.claim ? h('span', { class: 'muted finding-claim' }, `claim ${f.claim}`) : null, f.check?.status ? h('span', { class: 'muted finding-check' }, `check ${f.check.status}`) : null),
     h('p', { class: 'finding-text' }, f.summary ?? f.message ?? ''),
     f.suggestion ? h('p', { class: 'finding-suggestion' }, h('strong', null, 'Suggestion: '), f.suggestion) : null,
     f.check?.reason ? h('p', { class: 'muted' }, f.check.reason) : null,
@@ -224,9 +231,16 @@ export function findingsView(text) {
   const v = parsed.value ?? {};
   const findings = Array.isArray(v.findings) ? v.findings : Array.isArray(v) ? v : null;
   if (!findings) return [notice('This file holds no findings list; it is shown as text.'), plainText(text)];
-  const discarded = Array.isArray(v.discarded) ? v.discarded : [];
+  // The writer lists a refuted finding in `findings` (every finding, with its
+  // check) and again in `discarded`: show it once, under Discarded only.
+  const listed = Array.isArray(v.discarded) ? v.discarded : [];
+  const refuted = (f) => f?.check?.status === 'unsupported';
+  const key = (f) => JSON.stringify(f);
+  const known = new Set(listed.map(key));
+  const discarded = [...listed, ...findings.filter((f) => refuted(f) && !known.has(key(f)))];
+  const standing = findings.filter((f) => !refuted(f) && !known.has(key(f)));
   return [
-    findings.length === 0 ? h('p', null, 'The reviewer found nothing.') : findingsList(findings),
+    findings.length === 0 ? h('p', null, 'The reviewer found nothing.') : standing.length === 0 ? h('p', null, 'Every finding was discarded by the claim check.') : findingsList(standing),
     discarded.length ? h('section', { class: 'section' }, disclosure(`Discarded by the claim check · ${discarded.length}`, h('ul', { class: 'finding-list' }, discarded.map(findingItem)))) : null,
   ];
 }
@@ -277,8 +291,10 @@ export function decisionView(text, ctx = {}) {
  * One gate group (`gates/`, `landing-gates/`, `setup/`): each gate with its
  * result when the record knows it, and its stdout and stderr, fetched with
  * `load(file)` (returns the artifact body) when the operator opens it.
+ * `opts.open` names one file (attempt-relative): its stream starts open and
+ * loaded, which is where an evidence link to that file lands.
  */
-export function gatesView(files, recordGates, load) {
+export function gatesView(files, recordGates, load, opts = {}) {
   const rows = gateRows(files, recordGates);
   if (rows.length === 0) return h('p', { class: 'muted' }, 'No gate output was written.');
   return h(
@@ -289,17 +305,24 @@ export function gatesView(files, recordGates, load) {
       const stream = (label, file) => {
         if (!file) return null;
         const host = h('div', null);
-        const d = disclosure(h('span', null, label, ' ', h('span', { class: 'muted' }, formatBytes(file.size))), host, false);
-        d.addEventListener('toggle', async () => {
-          if (!d.open || host.firstChild) return;
+        const rel = attemptRelative(file.path);
+        const cited = opts.open !== undefined && opts.open !== null && rel === opts.open;
+        const d = disclosure(h('span', null, label, ' ', h('span', { class: 'mono muted' }, rel), ' ', h('span', { class: 'muted' }, formatBytes(file.size))), host, cited);
+        const fill = async () => {
+          if (host.firstChild) return;
           host.append(h('p', { class: 'muted' }, 'Loading…'));
           try {
             const body = await load(file);
             host.replaceChildren(truncatedNotice(body) ?? '', plainText(body.text));
           } catch (err) {
-            host.replaceChildren(notice(`Could not read ${attemptRelative(file.path)}: ${err.message}`, 'error'));
+            host.replaceChildren(notice(`Could not read ${rel}: ${err.message}`, 'error'));
           }
-        });
+        };
+        d.addEventListener('toggle', () => (d.open ? fill() : undefined));
+        if (cited) {
+          fill();
+          setTimeout(() => d.scrollIntoView?.({ block: 'nearest' }), 0);
+        }
         return d;
       };
       return h(

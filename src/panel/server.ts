@@ -102,7 +102,15 @@ export function createPanelServer(opts: PanelServerOptions): PanelServer {
   };
   const routes = (opts.routes ?? buildRoutes)(ctx);
 
-  const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  /**
+   * The checks every request passes before anything else: security headers,
+   * then Host (403), then Origin (403). Returns `fail` when the request may go
+   * on, or `undefined` once it has been answered.
+   */
+  const admit = (
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): ((status: number, code: string, message: string) => void) | undefined => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     res.setHeader('Cache-Control', 'no-store');
 
@@ -110,13 +118,22 @@ export function createPanelServer(opts: PanelServerOptions): PanelServer {
       sendJson(res, status, { error: { code, message } });
     };
 
-    if (!hostAllowed(req.headers.host, port)) {
-      return fail(403, 'forbidden_host', 'the Host header does not name this panel');
+    const host = req.headers.host;
+    if (!hostAllowed(host, port)) {
+      fail(403, 'forbidden_host', 'the Host header does not name this panel');
+      return undefined;
     }
     const origin = req.headers.origin;
-    if (!originAllowed(typeof origin === 'string' ? origin : undefined, port)) {
-      return fail(403, 'forbidden_origin', 'requests from another origin are refused');
+    if (!originAllowed(typeof origin === 'string' ? origin : undefined, port, host)) {
+      fail(403, 'forbidden_origin', 'requests from another origin are refused');
+      return undefined;
     }
+    return fail;
+  };
+
+  const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const fail = admit(req, res);
+    if (!fail) return;
 
     // The raw target, not a WHATWG URL: URL parsing would resolve `..` and
     // turn `\` into `/` before the path guard could see them.
@@ -130,10 +147,14 @@ export function createPanelServer(opts: PanelServerOptions): PanelServer {
         .map((route) => ({ route, params: matchPath(route.path, path) }))
         .filter((m): m is { route: Route; params: Record<string, string> } => m.params !== undefined);
 
+      const match = matches.find((m) => m.route.method === req.method);
+
+      // `?token=` stands in for the header only on the stream route this
+      // method selects: a POST sharing a stream's path must send the header.
       const header = req.headers['x-kalfa-token'];
       const authorised =
         tokenMatches(token, typeof header === 'string' ? header : undefined) ||
-        (matches.some((m) => m.route.stream) && tokenMatches(token, query.get('token')));
+        (match?.route.stream === true && tokenMatches(token, query.get('token')));
       if (!authorised) {
         drain(req);
         return fail(401, 'unauthorized', 'missing or wrong token — open the URL `kalfa panel` printed');
@@ -143,7 +164,6 @@ export function createPanelServer(opts: PanelServerOptions): PanelServer {
         drain(req);
         return fail(404, 'not_found', `no such endpoint: ${path}`);
       }
-      const match = matches.find((m) => m.route.method === req.method);
       if (!match) {
         drain(req);
         res.setHeader('Allow', [...new Set(matches.map((m) => m.route.method))].join(', '));
@@ -193,6 +213,11 @@ export function createPanelServer(opts: PanelServerOptions): PanelServer {
         return fail(500, 'internal', (err as Error).message ?? String(err));
       }
 
+      // The client may have gone while the handler ran. Its response has
+      // already closed, so a stream opened now would never see a close event
+      // and anything `start` registered (a watcher, a timer) would leak.
+      if (aborter.signal.aborted || res.destroyed) return;
+
       if (result.kind === 'json') return sendJson(res, result.status, result.body);
       if (result.kind === 'text') {
         res.writeHead(result.status, { 'Content-Type': result.contentType });
@@ -229,11 +254,20 @@ export function createPanelServer(opts: PanelServerOptions): PanelServer {
     res.end(req.method === 'HEAD' ? undefined : content);
   };
 
-  const server: Server = createServer((req, res) => {
+  // Node answers two kinds of request itself unless told not to: an HTTP/1.1
+  // request without Host (400) and an Expect it does not support (417). Both
+  // go through the panel's own checks instead, so they get its headers, its
+  // 403 for a missing Host, and its JSON error.
+  const server: Server = createServer({ requireHostHeader: false }, (req, res) => {
     handler(req, res).catch((err: Error) => {
       if (!res.headersSent) sendJson(res, 500, { error: { code: 'internal', message: err.message } });
       else res.destroy();
     });
+  });
+  server.on('checkExpectation', (req: IncomingMessage, res: ServerResponse) => {
+    const fail = admit(req, res);
+    if (!fail) return;
+    fail(417, 'expectation_failed', `unsupported Expect header: ${String(req.headers.expect ?? '')}`);
   });
 
   let listening = false;

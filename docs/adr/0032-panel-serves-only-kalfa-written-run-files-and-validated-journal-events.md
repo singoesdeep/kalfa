@@ -1,6 +1,6 @@
 # 0032. The panel serves only Kalfa-written run files and only validated journal events
 
-- **Status:** accepted
+- **Status:** superseded by 0037
 - **Task:** P2
 - **Reversal cost:** trivial
 

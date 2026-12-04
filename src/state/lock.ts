@@ -53,6 +53,51 @@ export function readLock(cwd: string, stateDir = '.kalfa'): LockInfo | undefined
   }
 }
 
+/** Thrown by `readLockStrict` for a lock file that exists but is not a lock. */
+export class MalformedLockError extends Error {
+  constructor() {
+    // Fixed text on purpose: a parser message would quote the file, and the
+    // lock's contents beyond pid and start time are not for display.
+    super('the run lock exists but is not a valid lock');
+    this.name = 'MalformedLockError';
+  }
+}
+
+/**
+ * The lock, told apart three ways: `undefined` when there is none, the lock
+ * when it is one, and `MalformedLockError` when the file exists but is not
+ * JSON or lacks a numeric pid and string runId and startedAt.
+ *
+ * For reporting only. Liveness and acquisition keep using `readLock`, which
+ * treats a corrupt lock as no lock.
+ */
+export function readLockStrict(cwd: string, stateDir = '.kalfa'): LockInfo | undefined {
+  let text: string;
+  try {
+    text = readFileSync(lockPath(cwd, stateDir), 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new MalformedLockError();
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new MalformedLockError();
+  const lock = value as Record<string, unknown>;
+  if (
+    typeof lock['pid'] !== 'number' ||
+    !Number.isFinite(lock['pid']) ||
+    typeof lock['runId'] !== 'string' ||
+    typeof lock['startedAt'] !== 'string'
+  ) {
+    throw new MalformedLockError();
+  }
+  return value as LockInfo;
+}
+
 /**
  * Is the process that took this lock still running?
  *

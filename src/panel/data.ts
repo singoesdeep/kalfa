@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { retiredWithHistory } from '../board/board.js';
 import { findConfigPath, loadConfig, loadPlan } from '../config/load.js';
 import { runDoctor, type ProbeResult } from '../doctor/doctor.js';
@@ -12,12 +12,13 @@ import { topoOrder, type Plan } from '../plan/schema.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
 import { formatWaves, waves } from '../runner/lanes.js';
 import { ancestorCost, recordCostUsd } from '../state/chain.js';
-import { isRunLive, readLock } from '../state/lock.js';
+import { isRunLive, readLockStrict } from '../state/lock.js';
 import type { RunRecord } from '../types.js';
 import { attempt, isProblem, optional, type Field } from './data/field.js';
 import { listDocs, readDoc } from './data/docs.js';
 import { followJournal, readJournal } from './data/journal.js';
-import { countTasks, currentRun, listRuns, readArtifact, requireRunId, runDetail } from './data/runs.js';
+import { confine, inside } from './data/paths.js';
+import { countTasks, currentRun, listRunIds, listRuns, readArtifact, requireRunId, runDetail, runsRoot } from './data/runs.js';
 import { HttpError, json, sse, type PanelContext, type Route } from './route.js';
 
 /**
@@ -53,11 +54,13 @@ export function createDataRoutes(ctx: PanelContext, deps: DataDeps = {}): Route[
   const { cwd, stateDir } = ctx;
   const liveOpts = { stateDir, ...(deps.isAlive ? { isAlive: deps.isAlive } : {}) };
 
-  /** A run id the client named for filtering: a run directory, or the current run. */
+  /**
+   * A run id the client named for filtering: only the name of a run directory,
+   * the current run included. Omitted, it is `undefined` and the route picks
+   * its own default.
+   */
   const knownRunId = (value: string | null): string | undefined => {
     if (value === null || value === '') return undefined;
-    const current = currentRun(cwd, stateDir);
-    if (current && !isProblem(current) && current.runId === value) return value;
     return requireRunId(cwd, stateDir, value);
   };
 
@@ -155,13 +158,35 @@ export function createDataRoutes(ctx: PanelContext, deps: DataDeps = {}): Route[
 }
 
 /** The plan the current run follows: its active revision, else the plan file. */
-function planFor(cwd: string, run: Field<RunRecord>): Field<{ path: string; plan: Plan }> {
+function planFor(cwd: string, stateDir: string, run: Field<RunRecord>): Field<{ path: string; plan: Plan }> {
   if (run && !isProblem(run) && run.activePlan) {
     const path = run.activePlan.path;
-    return attempt(() => ({ path, plan: loadRevision(cwd, path) }));
+    const file = revisionFile(cwd, stateDir, run.runId, path);
+    if (file === null || isProblem(file)) return file;
+    return attempt(() => ({ path, plan: loadRevision(cwd, file) }));
   }
   if (!existsSync(resolve(cwd, PLAN_FILE))) return null;
   return attempt(() => loadPlan(cwd, PLAN_FILE));
+}
+
+/**
+ * Where the state says the run's active revision is, confined to the run's
+ * own directory (ADR 0041): the absolute path of a `plan.rev-<n>.json` that
+ * is a regular file directly in `<stateDir>/runs/<runId>/`, also after
+ * `realpath`; `null` when there is none there; a problem when the state names
+ * a file anywhere else, which is never read.
+ */
+function revisionFile(cwd: string, stateDir: string, runId: string, path: string): Field<string> {
+  const refused = { problem: `the run's active plan ${path} is not a plan revision in ${stateDir}/runs/${runId}/` };
+  const dir = join(runsRoot(cwd, stateDir), runId);
+  const abs = resolve(cwd, path);
+  if (!inside(dir, abs)) return refused;
+  const rel = relative(dir, abs);
+  if (!/^plan\.rev-\d+\.json$/.test(rel)) return refused;
+  // Where a revision belongs, and not there: missing, as when the run's directory is gone.
+  if (!existsSync(abs)) return null;
+  if (!listRunIds(cwd, stateDir).includes(runId)) return refused;
+  return confine(dir, rel) ?? refused;
 }
 
 function overview(ctx: PanelContext, liveOpts: { stateDir: string; isAlive?: (pid: number) => boolean }) {
@@ -169,12 +194,13 @@ function overview(ctx: PanelContext, liveOpts: { stateDir: string; isAlive?: (pi
   const run = currentRun(cwd, stateDir);
   const record = run && !isProblem(run) ? run : undefined;
 
-  // The lock's contents beyond pid and start time are not served.
-  const held = optional(() => readLock(cwd, stateDir) ?? null);
-  const lock = held ? { pid: held.pid, startedAt: held.startedAt } : null;
+  // The lock's contents beyond pid and start time are not served. A lock
+  // that exists but is not one is a problem, not the same null as no lock.
+  const held = attempt(() => readLockStrict(cwd, stateDir) ?? null);
+  const lock = held && !isProblem(held) ? { pid: held.pid, startedAt: held.startedAt } : held;
   const live = !!record && !record.finishedAt && isRunLive(cwd, record.runId, liveOpts);
 
-  const loaded = planFor(cwd, run);
+  const loaded = planFor(cwd, stateDir, run);
   const plan = loaded && !isProblem(loaded) ? loaded.plan : undefined;
   const shown = plan ? [...topoOrder(plan), ...(record ? retiredWithHistory(plan, record) : [])] : [];
   const tasks = shown.map((task) => ({ ...task, record: record?.tasks[task.id] ?? null }));

@@ -189,12 +189,16 @@ A job is one spawned CLI invocation. `src/panel/jobs.ts`:
   the panel's cwd. `shell` is never true. `windowsHide: true`.
 - Keeps, per job: id, command id, argv (for display), start and end time, exit code,
   and its combined stdout/stderr as an ordered list of chunks tagged with the stream.
-  Output per job is capped (4 MB; older chunks dropped, and the job says so). The last
-  50 finished jobs are kept in memory; nothing is persisted.
+  Output per job is capped (4 MB; older chunks dropped, and the job says so). The 50
+  most recently finished jobs are kept in memory; nothing is persisted.
 - `POST /api/jobs` `{ command, values, confirm? }` -> 201 with the job.
 - `GET /api/jobs`, `GET /api/jobs/:id` (with output so far).
 - `GET /api/jobs/:id/stream?token=` SSE: replays output so far, then follows; ends with
   an `exit` event.
+  A client that leaves more than 8 MB of live output unread is disconnected, so it can
+  reconnect and replay what the job still keeps (docs/adr/0040).
+- Once the panel starts shutting down, `POST /api/jobs` answers 503 `shutting_down` and
+  starts nothing (docs/adr/0041).
 - `POST /api/jobs/:id/input` `{ text }` writes a line to the job's stdin, for the
   `spec` and `plan` interview. If the interview cannot work over a pipe (verify this
   against `askQuestions`), the catalog forces `--no-interview` for both instead, and an
