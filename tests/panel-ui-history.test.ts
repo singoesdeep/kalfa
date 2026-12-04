@@ -1,0 +1,243 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { installDom, type StubElement } from './panel-dom-stub.js';
+import { cleanup, fabricate, panel, put, RUN_ID, type Panel } from './panel-repo.js';
+import { checkFindings } from '../src/review/claims.js';
+import { parseMarkdown } from '../src/panel/ui/js/lib/markdown.js';
+import { parseRoute } from '../src/panel/ui/js/lib/routes.js';
+
+/**
+ * Review findings 20261204-171053:P5:2-8, through the History view and its
+ * viewers against a panel serving a fabricated run: gate results joined from
+ * the journal, evidence links to one stream, silent gates, the review
+ * artifact as the writer writes it, long tool transcripts, and markdown
+ * inline syntax across a soft line break.
+ */
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+installDom();
+
+let p: Panel;
+let overview: Any;
+const api = {
+  async get(path: string) {
+    const res = await p.get(path);
+    if (res.status >= 400) throw Object.assign(new Error(res.body?.error?.message ?? `HTTP ${res.status}`), { status: res.status });
+    return res.body;
+  },
+  post: async () => {
+    throw new Error('the reading views never post');
+  },
+};
+
+async function settle(el: StubElement): Promise<void> {
+  for (let i = 0; i < 80; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+    if (el.querySelectorAll('.state--loading').length === 0) return;
+  }
+}
+
+async function history(segments: string[]): Promise<StubElement> {
+  const mod = await import('../src/panel/ui/js/views/history.js');
+  const v = mod.render({ api, store: { state: { overview } }, segments, navigate: () => {} });
+  await settle(v.el);
+  expect(v.el.querySelectorAll('.state--error').map((e: StubElement) => e.textContent)).toEqual([]);
+  return v.el;
+}
+
+const ART = `.kalfa/runs/${RUN_ID}/artifacts/R5`;
+const TOOL_ROWS = 2005;
+
+/** Each gate in the open gate viewer: [name, result status, its text]. */
+const gateItems = (el: StubElement): Array<[string, string, string]> =>
+  el.querySelectorAll('section.viewer li.gate-item').map((g) => [g.querySelector('strong')!.textContent, g.querySelector('.badge')!.dataset['status'] as string, g.textContent]);
+
+beforeAll(async () => {
+  const { cwd, journal } = fabricate();
+  const statePath = join(cwd, '.kalfa', 'state.json');
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  const base = state.tasks.R2.attempts[0];
+  const at = (n: number, extra: Record<string, unknown>): Any => ({ ...base, attempt: n, artifactsDir: `${ART}/${n}`, ...extra });
+  state.tasks.R5 = {
+    id: 'R5',
+    status: 'running',
+    costUsd: 0,
+    durationMs: 0,
+    attempts: [
+      // Passed in its lane, failed when it landed: the record holds the landing results.
+      at(1, {
+        outcome: 'gate_failed',
+        landing: 'reverted',
+        gates: [
+          { name: 'unit tests', ok: false, exitCode: 1, output: 'landing broke', durationMs: 70 },
+          { name: 'e2e', ok: false, exitCode: -1, output: '', durationMs: 0, skipped: true },
+        ],
+      }),
+      // Gates that printed nothing, and a review in the writer's format.
+      at(2, { outcome: 'review_failed', gates: [{ name: 'lint', ok: true, exitCode: 0, output: '', durationMs: 5 }], reviewFindings: 3, blockingFindings: 1 }),
+      // A reverted landing the journal says nothing about.
+      at(3, { outcome: 'gate_failed', landing: 'reverted', gates: [{ name: 'unit tests', ok: false, exitCode: 3, output: '', durationMs: 9 }] }),
+    ],
+  };
+  put(cwd, '.kalfa/state.json', JSON.stringify(state, null, 2));
+
+  put(cwd, `${ART}/1/gates/unit_tests.stdout.log`, 'lane: 12 passed\n');
+  put(cwd, `${ART}/1/landing-gates/unit_tests.stdout.log`, 'combined: 1 failed\n');
+  put(cwd, `${ART}/1/landing-gates/unit_tests.stderr.log`, 'AssertionError: expected 3, got -1 after landing\n');
+  put(cwd, `${ART}/1/setup/setup-1.stdout.log`, '# npm ci\n');
+  put(
+    cwd,
+    `${ART}/1/decision.json`,
+    JSON.stringify({
+      taskId: 'R5',
+      attempt: 1,
+      outcome: 'gate_failed',
+      next: 'retry',
+      reason: 'gates failed after landing',
+      evidence: [`${ART}/1/landing-gates/unit_tests.stdout.log`, `${ART}/1/landing-gates/unit_tests.stderr.log`],
+    }),
+  );
+  put(cwd, `${ART}/3/landing-gates/unit_tests.stdout.log`, 'combined: failed\n');
+
+  // The review artifact exactly as src/review/review.ts writes it.
+  const checked = checkFindings(
+    [
+      { severity: 'blocker', summary: 'README is claimed changed.', file: 'README.md', claim: 'file_changed' },
+      { severity: 'blocker', summary: 'add returns the wrong sign.', file: 'src/add.ts', line: 3, claim: 'file_changed' },
+      { severity: 'major', summary: 'Negative numbers are untested.', claim: 'other' },
+    ],
+    ['src/add.ts'],
+  );
+  put(cwd, `${ART}/2/review.findings.json`, `${JSON.stringify({ findings: checked.all, discarded: checked.discarded }, null, 2)}\n`);
+  put(cwd, `${ART}/2/builder.tools.jsonl`, Array.from({ length: TOOL_ROWS }, (_, i) => JSON.stringify({ at: '2026-12-01T12:30:00.000Z', name: 'Bash', detail: `step ${i + 1}` })).join('\n') + '\n');
+
+  put(cwd, `.kalfa/runs/${RUN_ID}/setup/setup-1.stdout.log`, '# npm ci\n');
+  const ev = (e: Record<string, unknown>): string => JSON.stringify({ at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, ...e });
+  appendFileSync(
+    journal,
+    [
+      ev({ type: 'setup_finished', command: 'npm ci', index: 0, ok: true, exitCode: 0, durationMs: 1200, stdoutPath: `.kalfa/runs/${RUN_ID}/setup/setup-1.stdout.log` }),
+      ev({ type: 'setup_finished', taskId: 'R5', command: 'npm ci', index: 0, ok: false, exitCode: 2, durationMs: 300, stdoutPath: `${ART}/1/setup/setup-1.stdout.log`, stderrPath: `${ART}/1/setup/setup-1.stderr.log` }),
+      ev({ type: 'gates_done', taskId: 'R5', attempt: 1, phase: 'gate', results: [{ name: 'unit tests', ok: true, exitCode: 0, durationMs: 50 }] }),
+      ev({ type: 'landing_gates', taskId: 'R5', attempt: 1, over: ['R2'], commit: 'abc', results: [{ name: 'unit tests', ok: false, exitCode: 1, command: 'npm test' }, { name: 'e2e', ok: false, exitCode: -1, command: 'npm run e2e' }] }),
+    ]
+      .map((l) => `${l}\n`)
+      .join(''),
+  );
+  p = await panel(cwd);
+  overview = (await p.get('/api/overview')).body;
+});
+
+afterAll(cleanup);
+
+describe('History gate results (P5:2)', () => {
+  it('shows a gate that passed in the lane and failed at landing under the phase that ran it', async () => {
+    const lane = await history([RUN_ID, 'R5', '1', 'gates']);
+    expect(lane.querySelector('.view-head')!.textContent).toContain('Reverted at landing');
+    expect(gateItems(lane).map(([n, s]) => [n, s])).toEqual([['unit tests', 'passed']]);
+    const landing = await history([RUN_ID, 'R5', '1', 'landing-gates']);
+    expect(gateItems(landing).map(([n, s, t]) => [n, s, t.includes('exit 1')])).toEqual([
+      ['unit tests', 'failed', true],
+      ['e2e', 'skip', false],
+    ]);
+  });
+
+  it("joins a task's setup results from the journal, and the run's setup on the run page", async () => {
+    const setup = await history([RUN_ID, 'R5', '1', 'setup']);
+    expect(gateItems(setup).map(([n, s, t]) => [n, s, t.includes('exit 2')])).toEqual([['setup-1', 'failed', true]]);
+    const run = await history([RUN_ID]);
+    const items = run.querySelectorAll('li.gate-item');
+    expect(items.map((g) => [g.querySelector('strong')!.textContent, g.querySelector('.badge')!.dataset['status']])).toContainEqual(['setup-1', 'passed']);
+    expect(run.textContent).toContain('setup/setup.log');
+  });
+
+  it('falls back to the record for a reverted landing the journal does not cover', async () => {
+    const landing = await history([RUN_ID, 'R5', '3', 'landing-gates']);
+    expect(gateItems(landing).map(([n, s, t]) => [n, s, t.includes('exit 3')])).toEqual([['unit tests', 'failed', true]]);
+  });
+});
+
+describe('History evidence links (P5:3)', () => {
+  it('links a cited stderr log to that stream, and following the link shows its output', async () => {
+    const decision = await history([RUN_ID, 'R5', '1', 'decision.json']);
+    const hrefs = decision.querySelectorAll('ul.evidence-list a').map((a) => a.getAttribute('href')!);
+    expect(hrefs).toEqual([`#/history/${RUN_ID}/R5/1/${encodeURIComponent('landing-gates/unit_tests.stdout.log')}`, `#/history/${RUN_ID}/R5/1/${encodeURIComponent('landing-gates/unit_tests.stderr.log')}`]);
+    const route = parseRoute(hrefs[1]);
+    expect(route.view).toBe('history');
+    const el = await history(route.segments);
+    const open = el.querySelectorAll('section.viewer details').filter((d) => d.open);
+    expect(open).toHaveLength(1);
+    expect(open[0]!.textContent).toContain('stderr');
+    await vi.waitFor(() => expect(open[0]!.textContent).toContain('expected 3, got -1 after landing'));
+  });
+});
+
+describe('History silent gates (P5:4)', () => {
+  it('lists a Gates entry for an attempt whose gates wrote no output, with their results', async () => {
+    const el = await history([RUN_ID, 'R5', '2']);
+    expect(el.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).toContain('gates/');
+    const gates = await history([RUN_ID, 'R5', '2', 'gates']);
+    expect(gateItems(gates).map(([n, s, t]) => [n, s, t.includes('It printed nothing.')])).toEqual([['lint', 'passed', true]]);
+  });
+});
+
+describe('Review findings as the writer writes them (P5:5, P5:6)', () => {
+  it('shows a refuted finding once, under Discarded, and keeps it out of the severity counts', async () => {
+    const el = await history([RUN_ID, 'R5', '2', 'review.findings.json']);
+    expect(el.querySelectorAll('section.viewer h3').map((h) => h.textContent)).toEqual(['Blockers · 1', 'Major · 1']);
+    expect(el.textContent).toContain('Discarded by the claim check · 1');
+    expect(el.textContent.split('README is claimed changed.')).toHaveLength(2);
+  });
+
+  it("shows the reviewer's claim and Kalfa's check as separate fields", async () => {
+    const el = await history([RUN_ID, 'R5', '2', 'review.findings.json']);
+    const sign = el.querySelectorAll('li.finding').find((f) => f.textContent.includes('add returns the wrong sign.'))!;
+    expect(sign.querySelector('.finding-claim')!.textContent).toBe('claim file_changed');
+    expect(sign.querySelector('.finding-check')!.textContent).toBe('check supported');
+    const other = el.querySelectorAll('li.finding').find((f) => f.textContent.includes('Negative numbers are untested.'))!;
+    expect(other.querySelector('.finding-claim')!.textContent).toBe('claim other');
+    expect(other.querySelector('.finding-check')!.textContent).toBe('check unverifiable');
+  });
+});
+
+describe('Long tool transcripts (P5:7)', () => {
+  it('keeps every entry reachable: the next page is added on request and its rows open', async () => {
+    const el = await history([RUN_ID, 'R5', '2', 'builder.tools.jsonl']);
+    const more = el.querySelector('section.viewer button')!;
+    expect(more.textContent).toBe(`Show ${TOOL_ROWS - 2000} more`);
+    await more.dispatch('click');
+    const rows = el.querySelectorAll('ol.tool-list li');
+    expect(rows).toHaveLength(TOOL_ROWS);
+    expect(more.hidden).toBe(true);
+    const last = rows[TOOL_ROWS - 1]!.querySelector('details')!;
+    expect(last.textContent).toContain(`step ${TOOL_ROWS}`);
+    last.open = true;
+    await last.dispatch('toggle');
+    expect(last.querySelector('pre')!.textContent).toContain(`"detail": "step ${TOOL_ROWS}"`);
+  });
+});
+
+describe('Markdown inline syntax across a soft line break (P5:8)', () => {
+  it('parses emphasis, code and links that span lines of one paragraph, keeping hard breaks', () => {
+    const tree: Any = parseMarkdown('A **bold phrase\ncontinues here**.\nSee `some\ncode` and [a\nlink](https://example.invalid/x).');
+    expect(tree.children).toHaveLength(1);
+    const para = tree.children[0].children;
+    expect(para[0]).toEqual({ type: 'text', value: 'A ' });
+    expect(para[1]).toEqual({ type: 'strong', children: [{ type: 'text', value: 'bold phrase\ncontinues here' }] });
+    expect(para).toContainEqual({ type: 'code', value: 'some code' });
+    expect(para).toContainEqual({ type: 'link', href: 'https://example.invalid/x', kind: 'external', children: [{ type: 'text', value: 'a\nlink' }] });
+    const hard: Any = parseMarkdown('*one  \ntwo* and `a\\\nb`');
+    expect(hard.children[0].children).toEqual([
+      { type: 'emphasis', children: [{ type: 'text', value: 'one' }, { type: 'break' }, { type: 'text', value: 'two' }] },
+      { type: 'text', value: ' and ' },
+      { type: 'code', value: 'a b' },
+    ]);
+    // A line break is whitespace: it ends a link destination and cannot open emphasis.
+    const title: Any = parseMarkdown('[a](https://example.invalid/y\n"Title")');
+    expect(title.children[0].children).toEqual([{ type: 'link', href: 'https://example.invalid/y', kind: 'external', children: [{ type: 'text', value: 'a' }] }]);
+    expect(parseMarkdown('a **  \nb**').children[0].children.some((n: Any) => n.type === 'strong')).toBe(false);
+  });
+});

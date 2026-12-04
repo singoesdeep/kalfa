@@ -699,7 +699,8 @@
       "line": 275,
       "message": "History can display a failed landing gate as a failure of the original attempt gate. When landing is reverted, the runner puts the landing results in `attempt.record.gates`, but History attaches those results to `gates/` and displays `landing-gates/` as unrecorded. Setup results are also available in the journal, yet run-level setup is rendered as separate plain logs.",
       "suggestion": "Join the journal's `gates_done`, `landing_gates`, and `setup_finished` results to their respective groups. Use persisted attempt results as a fallback where their phase is known. Add a view test where a gate passes in the lane and fails at landing.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > shows a gate that passed in the lane and failed at landing under the phase that ran it; joins a task's setup results from the journal, and the run's setup on the run page; falls back to the record for a reverted landing the journal does not cover"
     },
     {
       "id": "20261204-171053:P5:3",
@@ -711,7 +712,8 @@
       "line": 293,
       "message": "Gate evidence links lose the specific stream they cite. `evidenceHref` turns both stdout and stderr paths into the same folder URL, and a pasted file-level URL also leaves every stream closed. The integration test checks the folder URL, so it passes without verifying that the cited log opens.",
       "suggestion": "Keep the exact attempt-relative file path in evidence links, then open and load that stream when History handles the route. Test that following a stderr evidence link displays the cited output.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History evidence links (P5:3) > links a cited stderr log to that stream, and following the link shows its output"
     },
     {
       "id": "20261204-171053:P5:4",
@@ -723,7 +725,8 @@
       "line": 224,
       "message": "An attempt whose gates all produce no output has no Gates entry, even when its record contains pass, fail, or skipped results. The gate viewer can render results without files, but History only creates the entry when it finds a log.",
       "suggestion": "Create a gate group when results exist even if no logs were written. Test an attempt with a recorded silent gate through the History view.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History silent gates (P5:4) > lists a Gates entry for an attempt whose gates wrote no output, with their results"
     },
     {
       "id": "20261204-171053:P5:5",
@@ -735,7 +738,8 @@
       "line": 229,
       "message": "Real review artifacts list discarded findings in both `findings` and `discarded`. The viewer renders them in both places, so a refuted blocker still contributes to the main Blockers count. The fixture uses disjoint lists and misses the duplication.",
       "suggestion": "Exclude findings whose check is `unsupported` from the main severity groups and display them once under Discarded. Update the fixture to match the writer's format and assert the resulting counts.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Review findings as the writer writes them (P5:5, P5:6) > shows a refuted finding once, under Discarded, and keeps it out of the severity counts"
     },
     {
       "id": "20261204-171053:P5:6",
@@ -747,7 +751,8 @@
       "line": 208,
       "message": "The review viewer omits the reviewer's `claim` field. It displays `check.status`, which is Kalfa's separate verdict, so the operator cannot see whether the reviewer classified the finding as `file_changed` or `other`.",
       "suggestion": "Render the claim classification and the check verdict separately. Cover a finding with both fields in the History view test.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Review findings as the writer writes them (P5:5, P5:6) > shows the reviewer's claim and Kalfa's check as separate fields"
     },
     {
       "id": "20261204-171053:P5:7",
@@ -759,7 +764,8 @@
       "line": 178,
       "message": "The tool transcript viewer makes every entry after row 2,000 inaccessible, even when the API returns the complete file. The notice reports the cutoff, but the operator has no way to read those entries or expand their JSON.",
       "suggestion": "Paginate or incrementally render the returned entries so every row remains reachable. Test that a row past the initial page can be opened.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Long tool transcripts (P5:7) > keeps every entry reachable: the next page is added on request and its rows open"
     },
     {
       "id": "20261204-171053:P5:8",
@@ -771,7 +777,8 @@
       "line": 148,
       "message": "The Markdown parser parses inline syntax one physical line at a time. A hard-wrapped paragraph such as `A **bold phrase` followed by `continues here**.` displays literal asterisks instead of bold text. Inline code and links spanning soft line breaks also lose their formatting.",
       "suggestion": "Parse inline syntax across the whole paragraph while preserving explicit hard breaks. Add a parser test for emphasis across a soft line break.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > Markdown inline syntax across a soft line break (P5:8) > parses emphasis, code and links that span lines of one paragraph, keeping hard breaks"
     },
     {
       "id": "20261204-171053:P6:1",

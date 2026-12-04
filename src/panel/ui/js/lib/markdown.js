@@ -132,12 +132,20 @@ function startsBlock(lines, i) {
   return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || ITEM.test(line) || isTableStart(lines, i);
 }
 
-/** Lines of a paragraph: a soft break is a newline in text; two trailing spaces or a backslash make a hard break. */
+/**
+ * Lines of a paragraph, parsed as one inline run so emphasis, code and links
+ * may span a soft line break: a soft break is a newline in text; two
+ * trailing spaces or a backslash make a hard break. A hard break is carried
+ * through the inline parse as a sentinel (a NUL, which the source cannot
+ * hold: CommonMark replaces it with U+FFFD) and becomes a break node after.
+ */
+const HARD = '\u0000';
+
 function paragraphInline(lines) {
-  const out = [];
+  let src = '';
   lines.forEach((raw, n) => {
     const last = n === lines.length - 1;
-    let line = raw.replace(/^ {0,3}/, '');
+    let line = raw.replace(/\u0000/g, '\uFFFD').replace(/^ {0,3}/, '');
     let hard = false;
     if (!last && / {2,}$/.test(line)) hard = true;
     if (!last && /\\$/.test(line)) {
@@ -145,9 +153,25 @@ function paragraphInline(lines) {
       line = line.slice(0, -1);
     }
     line = line.replace(/[ \t]+$/, '');
-    out.push(...parseInline(line));
-    if (!last) out.push(hard ? { type: 'break' } : { type: 'text', value: '\n' });
+    src += line;
+    if (!last) src += hard ? HARD : '\n';
   });
+  return hardBreaks(parseInline(src));
+}
+
+/** Turn the hard-break sentinel back into break nodes; inside a code span it is a space. */
+function hardBreaks(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    if (n.type === 'text') {
+      n.value.split(HARD).forEach((part, i) => {
+        if (i > 0) out.push({ type: 'break' });
+        if (part) out.push({ type: 'text', value: part });
+      });
+    } else if (n.type === 'code') out.push({ ...n, value: n.value.split(HARD).join(' ') });
+    else if (n.children) out.push({ ...n, children: hardBreaks(n.children) });
+    else out.push(n);
+  }
   return mergeText(out);
 }
 
@@ -383,7 +407,7 @@ function matchLink(src, i) {
   const label = src.slice(i + 1, j);
   // The destination: <...> or text with balanced parentheses, then an optional title.
   let k = j + 2;
-  while (src[k] === ' ') k += 1;
+  while (isSpace(src[k])) k += 1;
   let href = '';
   if (src[k] === '<') {
     const close = src.indexOf('>', k);
@@ -403,29 +427,32 @@ function matchLink(src, i) {
       else if (c === ')') {
         if (parens === 0) break;
         parens -= 1;
-      } else if (c === ' ' && parens === 0) break;
+      } else if (isSpace(c) && parens === 0) break;
     }
     href = src.slice(startK, k);
   }
-  while (src[k] === ' ') k += 1;
+  while (isSpace(src[k])) k += 1;
   if (src[k] === '"' || src[k] === "'") {
     const close = src.indexOf(src[k], k + 1);
     if (close === -1) return null;
     k = close + 1;
-    while (src[k] === ' ') k += 1;
+    while (isSpace(src[k])) k += 1;
   }
   if (src[k] !== ')') return null;
   return { label, href, end: k + 1 };
 }
 
 /** **strong**, __strong__, *em*, _em_ at `i`. Underscores do not open or close inside a word. */
+/** Whitespace for delimiters and link destinations: a paragraph's line breaks, the hard-break sentinel included. */
+const isSpace = (c) => c !== undefined && (c === HARD || /\s/.test(c));
+
 function matchEmphasis(src, i) {
   const c = src[i];
   const double = src[i + 1] === c;
   for (const strong of double ? [true, false] : [false]) {
     const delim = strong ? c + c : c;
     const after = src[i + delim.length];
-    if (after === undefined || /\s/.test(after)) continue;
+    if (after === undefined || isSpace(after)) continue;
     if (c === '_' && i > 0 && /[A-Za-z0-9]/.test(src[i - 1])) continue;
     let j = i + delim.length + 1;
     while (j <= src.length - delim.length) {
@@ -433,7 +460,7 @@ function matchEmphasis(src, i) {
       if (at === -1) break;
       const before = src[at - 1];
       const next = src[at + delim.length];
-      const okClose = !/\s/.test(before) && (c !== '_' || next === undefined || !/[A-Za-z0-9]/.test(next));
+      const okClose = !isSpace(before) && (c !== '_' || next === undefined || !/[A-Za-z0-9]/.test(next));
       // A single delimiter must not be half of a double one.
       const single = strong || (src[at + 1] !== c && src[at - 1] !== c);
       if (okClose && single) return { strong, inner: src.slice(i + delim.length, at), end: at + delim.length };

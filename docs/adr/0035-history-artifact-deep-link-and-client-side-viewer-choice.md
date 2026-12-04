@@ -1,6 +1,6 @@
 # 0035. An attempt's deep link takes an optional artifact segment, and the browser picks each artifact's viewer from its path
 
-- **Status:** accepted
+- **Status:** superseded by 0048
 - **Task:** P5
 - **Reversal cost:** moderate
 

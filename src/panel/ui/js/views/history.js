@@ -8,7 +8,7 @@
 import { h, mount } from '../dom.js';
 import { badge, kv, table, disclosure, emptyState, errorState, loadingState, notice } from '../components.js';
 import { isProblem, routeSegments } from '../lib/board.js';
-import { attemptEntries, attemptRelative, artifactKind } from '../lib/artifacts.js';
+import { attemptEntries, attemptGateResults, attemptRelative, artifactKind, runSetupResults } from '../lib/artifacts.js';
 import { formatBytes, formatCost, formatDuration, formatElapsed, formatTime, plural, shortSha } from '../lib/format.js';
 import { attemptHash, routeHash } from '../lib/routes.js';
 import { decisionView, diffView, findingsView, gatesView, markdownView, plainText, toolsView, truncatedNotice } from '../viewers.js';
@@ -23,6 +23,7 @@ export function render({ api, store, segments, navigate }) {
   let seg = segments;
   let ticket = 0;
   const details = new Map();
+  const journals = new Map();
 
   const fail = (err, title, actions = []) => {
     if (err.status === 401) return null;
@@ -88,6 +89,20 @@ export function render({ api, store, segments, navigate }) {
     }
   }
 
+  /**
+   * The run's journal events, for the gate results no file carries (ADR 0048).
+   * A journal that cannot be read leaves the attempt record as the only source.
+   */
+  async function loadEvents(runId) {
+    if (!journals.has(runId)) journals.set(runId, api.get(`/api/journal?runId=${encodeURIComponent(runId)}`).then((res) => (res.events ?? []).map((e) => e.event)));
+    try {
+      return await journals.get(runId);
+    } catch {
+      journals.delete(runId);
+      return [];
+    }
+  }
+
   /** Plan titles for the current run's tasks (the run detail carries ids only). */
   function titles(runId) {
     const o = store.state.overview;
@@ -101,8 +116,9 @@ export function render({ api, store, segments, navigate }) {
   async function drawRun(my, runId) {
     mount(el, crumbs(h('a', { href: routeHash('history') }, 'History'), h('span', { class: 'mono', 'aria-current': 'page' }, runId)), loadingState('Loading the run'));
     let run;
+    let events;
     try {
-      run = await loadRun(runId);
+      [run, events] = await Promise.all([loadRun(runId), loadEvents(runId)]);
     } catch (err) {
       if (my !== ticket) return;
       mount(el, crumbs(h('a', { href: routeHash('history') }, 'History'), h('span', { class: 'mono' }, runId)), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
@@ -136,13 +152,19 @@ export function render({ api, store, segments, navigate }) {
       : emptyState('No tasks recorded', 'This run wrote no task state and no attempt evidence. A run stopped before its first task looks like this.');
     if (tasks.length) board.querySelectorAll('tbody td.route').forEach((td, i) => (td.dataset.segment = segs[i]));
 
-    const runFiles = run.files.length
+    // The worktree setup is a gate group like an attempt's, with its results from the journal.
+    const setupFiles = run.files.filter((f) => artifactKind(f.path) === 'gate');
+    const setupResults = runSetupResults(events);
+    const otherFiles = run.files.filter((f) => artifactKind(f.path) !== 'gate');
+    const setup = setupFiles.length || setupResults.length ? h('div', { class: 'section' }, h('h3', null, 'setup/'), gatesView(setupFiles, setupResults, (f) => loadArtifact(runId, f))) : null;
+    const runFiles = setup || otherFiles.length
       ? h(
           'section',
           { class: 'section' },
           h('h2', null, 'Run files'),
           h('p', { class: 'muted' }, 'Worktree setup output and plan revisions, which belong to the run rather than to one task.'),
-          h('div', { class: 'viewer-stack' }, run.files.map((f) => lazyFile(runId, f))),
+          setup,
+          otherFiles.length ? h('div', { class: 'viewer-stack' }, otherFiles.map((f) => lazyFile(runId, f))) : null,
         )
       : null;
 
@@ -207,8 +229,9 @@ export function render({ api, store, segments, navigate }) {
     const top = () => crumbs(h('a', { href: routeHash('history') }, 'History'), h('a', { class: 'mono', href: routeHash('history', runId) }, runId), h('span', { 'aria-current': 'page' }, h('span', { class: 'mono' }, taskId), ` attempt ${attemptNo}`));
     mount(el, top(), loadingState('Loading the attempt'));
     let run;
+    let events;
     try {
-      run = await loadRun(runId);
+      [run, events] = await Promise.all([loadRun(runId), loadEvents(runId)]);
     } catch (err) {
       if (my === ticket) mount(el, top(), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
       return;
@@ -221,7 +244,8 @@ export function render({ api, store, segments, navigate }) {
       return;
     }
     const rec = attempt.record;
-    const entries = attemptEntries(attempt.files);
+    const results = attemptGateResults(events, taskId, attempt.attempt, rec);
+    const entries = attemptEntries(attempt.files, results);
     const selected = entries.find((e) => e.id === fileId) ?? entries.find((e) => fileId && e.files.some((f) => attemptRelative(f.path) === fileId)) ?? entries[0] ?? null;
     const tabs = h(
       'div',
@@ -241,7 +265,6 @@ export function render({ api, store, segments, navigate }) {
         )
       : emptyState('No artifacts', 'This attempt wrote no evidence files. Runs started with --no-artifacts, and attempts that never reached the builder, look like this.');
     const viewer = h('section', { class: 'section viewer', 'aria-live': 'polite' });
-    const gates = rec?.gates ?? [];
     mount(
       el,
       top(),
@@ -272,7 +295,8 @@ export function render({ api, store, segments, navigate }) {
     if (!selected) return;
     const title = h('div', { class: 'section-head' }, h('h2', null, selected.label), h('span', { class: 'muted' }, KIND_LABEL[selected.kind]));
     if (selected.kind === 'gate') {
-      mount(viewer, title, gatesView(selected.files, selected.id === 'gates' ? gates : [], (f) => loadArtifact(runId, f)));
+      // A link to one gate file (an evidence link) opens that stream.
+      mount(viewer, title, gatesView(selected.files, results[selected.id] ?? [], (f) => loadArtifact(runId, f), { open: fileId }));
       return;
     }
     mount(viewer, title, loadingState('Loading the artifact'));
@@ -290,7 +314,8 @@ export function render({ api, store, segments, navigate }) {
       if (i === -1) return null;
       const rel = p.slice(i + `/runs/${runId}/${prefix}`.length);
       const target = entries.find((e) => e.id === rel || e.files.some((f) => attemptRelative(f.path) === rel));
-      return target ? attemptHash(runId, taskId, attempt.attempt, target.id) : null;
+      // A gate file keeps its own path, so the link opens the stream it cites.
+      return target ? attemptHash(runId, taskId, attempt.attempt, target.kind === 'gate' ? rel : target.id) : null;
     };
     mount(viewer, title, truncatedNotice(body), viewerFor(selected.kind, body.text, { evidenceHref }));
   }
@@ -300,7 +325,10 @@ export function render({ api, store, segments, navigate }) {
     const my = ticket;
     const [runId, taskId, attemptNo, fileId] = seg;
     // A run page always reads afresh; attempt pages of the same run reuse it.
-    if (runId && (!taskId || !attemptNo)) details.delete(runId);
+    if (runId && (!taskId || !attemptNo)) {
+      details.delete(runId);
+      journals.delete(runId);
+    }
     if (!runId) drawList(my);
     else if (!taskId || !attemptNo) drawRun(my, runId);
     else drawAttempt(my, runId, taskId, attemptNo, fileId);
