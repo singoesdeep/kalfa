@@ -7,7 +7,10 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261204-171053` · branch `kalfa/20261204-171053` · started 2026-12-04T14:10:53.697Z
 **Status:** in progress
 
-0/6 done · 6 pending · $0.0000
+1/6 done · 5 pending · ~$5.6853
+
+> Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
+> and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
 
 Up to 2 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -15,12 +18,28 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` P1: Panel server, security, asset pipeline and the `kalfa panel` command | pending | 0 | — | — |
+| 1 | `[x]` P1: Panel server, security, asset pipeline and the `kalfa panel` command | done | 1 | `9cdc2343` | $5.6853 |
 | 2 | `[ ]` P2: Panel read API: overview, plan, config, doctor, runs, artifacts, journal stream, findings, documents | pending | 0 | — | — |
 | 3 | `[ ]` P3: Panel command catalog and job runner with live output streams | pending | 0 | — | — |
 | 4 | `[ ]` P4: Panel interface: design system, shell, the Run view and the Commands view | pending | 0 | — | — |
 | 5 | `[ ]` P5: Panel interface: History and artifact viewers, Plan, Findings, Documents, Doctor, Config | pending | 0 | — | — |
 | 6 | `[ ]` P6: Document the panel: README, command table, known limitations, agent skill template | pending | 0 | — | — |
+
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### P1: Panel server, security, asset pipeline and the `kalfa panel` command
+
+- `tests/operator-docs.test.ts`
+- `tests/panel-http.ts`
+- `tests/panel-security.test.ts`
+- `tests/panel-server.test.ts`
+
+`git show 9cdc2343`
+
 
 ## Next
 
