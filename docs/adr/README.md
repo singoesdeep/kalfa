@@ -40,6 +40,8 @@ this index before starting work; open only the records that bear on it.
 | [0030](./0030-panel-read-api-fields-are-value-null-or-problem.md) | Panel read-API fields are the value, `null`, or `{ problem }`; a run's state and goal come from where Kalfa already keeps them | accepted | P2 |
 | [0031](./0031-journal-events-are-numbered-by-position-and-streamed-by-polling.md) | Journal events are numbered by their position in the file, and the stream polls by byte offset | accepted | P2 |
 | [0032](./0032-panel-serves-only-kalfa-written-run-files-and-validated-journal-events.md) | The panel serves only Kalfa-written run files and only validated journal events | accepted | P2 |
+| [0033](./0033-panel-ui-hash-routes-and-deep-links.md) | The panel UI routes by hash, with fixed deep links for jobs, attempts and documents | accepted | P4 |
+| [0034](./0034-panel-run-state-and-actions-are-derived-in-the-browser.md) | The run indicator, task phase and Run actions are derived in the browser from the overview and the journal | accepted | P4 |
 
 ## Superseding a decision
 
