@@ -580,7 +580,8 @@
       "line": 48,
       "message": "The live feed can mix runs and permanently skip events after a reconnect. The browser opens `/api/journal/stream` without a run ID, so the server sends events for every run. When catch-up fills a gap after a newer stream event has arrived, the feed's `e.seq > feedSeq` filter discards the recovered entries even though the store merged them.",
       "suggestion": "Scope the stream and catch-up requests to the displayed run. Resume from the last confirmed cursor and reconcile the visible feed in sequence order when backfill arrives. Test a run switch and a reconnect where a newer event arrives before the catch-up response.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view live feed (P4:1) > scopes the stream and catch-up to the run, and shows events a late catch-up recovers in order"
     },
     {
       "id": "20261204-171053:P4:2",
@@ -592,7 +593,8 @@
       "line": 83,
       "message": "The shell can keep reporting a run as Live after it loses contact with the server. `state.overviewError && !overview` ignores poll failures once an overview has loaded, and the elapsed timer keeps advancing from stale data. That same timer can overwrite the disconnected indicator set by the 401 handler.",
       "suggestion": "Mark cached run data stale on a failed poll and restore the live state after a successful poll. Stop indicator updates when the shell enters the 401 state.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-shell.test.ts > Shell run indicator (P4:2) > goes stale on a failed poll, comes back live after a good one, and stays \"Not connected\" after a 401 whatever the timer does"
     },
     {
       "id": "20261204-171053:P4:3",
@@ -604,7 +606,8 @@
       "line": 40,
       "message": "The Start confirmation misstates how much a run may spend. It labels `max_task_cost_usd` as a limit for `each invocation`, but the runner deducts all recorded spend for the task, including earlier attempts. It also says the whole run stops when any ceiling is reached, although the task ceiling applies to that task. When config is missing, the dialog says the run will spend without a ceiling even though the CLI refuses to start.",
       "suggestion": "Describe the task ceiling as cumulative per task, distinguish it from the run and chain ceilings, and explain that Start requires a valid config file.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view Start confirmation (P4:3) > describes the task ceiling as cumulative per task, apart from the run and chain ceilings; says Start needs a valid config file when kalfa.yaml is missing or broken"
     },
     {
       "id": "20261204-171053:P4:4",
@@ -616,7 +619,8 @@
       "line": 297,
       "message": "Run details can stay stale after a successful poll. The redraw key includes only selected task fields and `model.needsYou.length`, so a new blocked reason, a changed protected path, an edited acceptance criterion, or a journal warning can arrive without updating the page.",
       "suggestion": "Update the affected sections when their displayed data changes. Test an update that changes a reason or warning while leaving task status and item counts unchanged.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view details (P4:4) > redraws a changed reason, acceptance criterion, protected path and journal warning with status and counts unchanged"
     },
     {
       "id": "20261204-171053:P4:5",
@@ -628,7 +632,8 @@
       "line": 152,
       "message": "The evidence links use the attempt count as the attempt ID. On resume, the runner starts numbering attempts at 1 again and appends them to the existing records. A task with recorded attempts numbered 1 and 1 therefore links to attempt 2. Tasks blocked before any attempt also get no evidence link.",
       "suggestion": "Use the latest record's actual `attempt` value and link to the available block report or task-level evidence when there is no recorded attempt.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view evidence links (P4:5, P5:1) > links a blocked task to the attempt the runner recorded, not the attempt count; links a task blocked before any attempt to its block report"
     },
     {
       "id": "20261204-171053:P4:6",
@@ -640,7 +645,8 @@
       "line": 344,
       "message": "Every job poll replaces the jobs table through `drawJobs()`, even when the jobs are unchanged. This removes the focused job link every two seconds, interrupting keyboard navigation. A change to the selected job's metadata also remounts the console and clears any unsent interview answer.",
       "suggestion": "Keep job rows and the selected job's input mounted while updating their status and duration. Verify that focus and a partially typed answer survive polling.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view (P4:6, P4:7) > keeps the job links and a partly typed answer mounted across job polls"
     },
     {
       "id": "20261204-171053:P4:7",
@@ -652,7 +658,8 @@
       "line": 60,
       "message": "Changing the command hash before the catalog finishes loading can open the wrong form or job. `update(segs)` applies the new route immediately, but `load()` later selects the first form and calls `applySegments(segments)` with the original route captured at mount.",
       "suggestion": "Keep the latest route segments in view state and apply them once the catalog is ready. Test a hash change while the catalog request is pending.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view (P4:6, P4:7) > applies a route that changed while the catalog was loading"
     },
     {
       "id": "20261204-171053:P4:8",
@@ -676,7 +683,8 @@
       "line": 153,
       "message": "Run uses the number of completed attempts as the attempt ID for protected-path evidence. The runner records the actual attempt in `protected_paths_touched` before the attempt finishes. A first attempt can flag protected changes with no link, and a later attempt can leave the link pointing to an older or unrelated diff.",
       "suggestion": "Use the latest matching `protected_paths_touched` event to link to the attempt that flagged the changes. For blocked tasks, use the actual last recorded attempt ID. Test both links through the Run view.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Run view evidence links (P4:5, P5:1) > links changed tests to the attempt whose protected_paths_touched event flagged them"
     },
     {
       "id": "20261204-171053:P5:2",

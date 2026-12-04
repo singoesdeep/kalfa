@@ -15,7 +15,7 @@ export function render({ api, store, navigate }) {
   const actionNote = h('div', { 'aria-live': 'polite' });
   let selected = null;
   let lastKey = '';
-  let feedSeq = 0;
+  let feedShown = new Map();
   let feedRun;
   let feedList = null;
   let feedSticky = null;
@@ -37,17 +37,23 @@ export function render({ api, store, navigate }) {
   async function ceilingLines() {
     try {
       const res = await api.get('/api/config');
-      if (res.config === null) return ['No kalfa.yaml was found, so no cost ceiling is configured: the run spends until it finishes or is stopped.'];
-      if (isProblem(res.config)) return [`The cost ceilings could not be read — kalfa.yaml has a problem: ${res.config.problem}`];
+      // `kalfa run` refuses to start without a valid config file (loadConfig), so say that, not what it would spend.
+      if (res.config === null) return ['No kalfa.yaml was found. `kalfa run` needs a valid config file and will refuse to start without one — run `kalfa init` to write a starter one.'];
+      if (isProblem(res.config)) return [`kalfa.yaml has a problem, and \`kalfa run\` needs a valid config file, so it will refuse to start: ${res.config.problem}`];
       const p = res.config.policy ?? {};
-      const parts = [
-        p.max_run_cost_usd !== undefined ? `run ${formatCost(p.max_run_cost_usd)}` : null,
-        p.max_task_cost_usd !== undefined ? `each invocation ${formatCost(p.max_task_cost_usd)}` : null,
-        p.max_chain_cost_usd !== undefined ? `follow-up chain ${formatCost(p.max_chain_cost_usd)}` : null,
+      // The runner's budget(): the run and chain ceilings stop the whole run; the task
+      // ceiling counts everything recorded for that task, earlier attempts included, and
+      // stops only that task.
+      const runParts = [
+        p.max_run_cost_usd !== undefined ? `this run ${formatCost(p.max_run_cost_usd)}` : null,
+        p.max_chain_cost_usd !== undefined ? `the follow-up chain ${formatCost(p.max_chain_cost_usd)}` : null,
       ].filter(Boolean);
-      return parts.length
-        ? [`Cost ceilings from kalfa.yaml: ${parts.join(', ')}. The run stops when one is reached.`]
-        : ['No cost ceiling is configured in kalfa.yaml: the run spends until it finishes or is stopped.'];
+      const lines = [];
+      if (runParts.length) lines.push(`Run cost ceilings from kalfa.yaml: ${runParts.join(', ')}. The whole run stops when one is reached.`);
+      if (p.max_task_cost_usd !== undefined) {
+        lines.push(`Task cost ceiling from kalfa.yaml: ${formatCost(p.max_task_cost_usd)} per task, counting everything spent on that task across all its attempts. Reaching it stops that task, not the run.`);
+      }
+      return lines.length ? lines : ['No cost ceiling is configured in kalfa.yaml: the run spends until it finishes or is stopped.'];
     } catch (err) {
       return [`The cost ceilings could not be read: ${err.message}`];
     }
@@ -149,8 +155,7 @@ export function render({ api, store, navigate }) {
       if (n.kind === 'blocked-md') {
         return h('li', { class: 'needs-item' }, icon('document'), h('span', { class: 'needs-text' }, h('strong', null, 'BLOCKED.md'), ` — ${n.text}`), h('a', { class: 'btn btn--small', href: documentHash(n.root, n.path) }, 'Read it'));
       }
-      // The evidence: why it blocked (decision.json), or what the tests change looks like (diff.patch).
-      const evidence = n.attempts > 0 && m.run ? h('a', { class: 'btn btn--small', href: attemptHash(m.run.runId, n.taskId, n.attempts, n.kind === 'blocked' ? 'decision.json' : 'diff.patch') }, n.kind === 'blocked' ? 'Last attempt' : 'Read the diff') : null;
+      const evidence = evidenceLink(m, n);
       return h(
         'li',
         { class: 'needs-item' },
@@ -160,6 +165,32 @@ export function render({ api, store, navigate }) {
       );
     });
     return h('section', { class: 'section', 'aria-labelledby': 'needs-head' }, h('div', { class: 'section-head' }, h('h2', { id: 'needs-head' }, 'What needs you'), h('span', { class: 'muted' }, plural(m.needsYou.length, 'item'))), h('ul', { class: 'needs' }, items));
+  }
+
+  /**
+   * The evidence for a needs-you item, by the attempt numbers the runner
+   * recorded (ADR 0046): never the count of attempts, which a resume restarts.
+   * Blocked: the last recorded attempt's decision.json, else the block report.
+   * Tests changed: the diff of the attempt the latest `protected_paths_touched`
+   * event names, else the last recorded attempt's.
+   */
+  function evidenceLink(m, n) {
+    if (!m.run) return null;
+    const task = m.tasks.find((t) => t.id === n.taskId);
+    const last = task?.attempts.length ? task.attempts[task.attempts.length - 1].attempt : null;
+    const link = (href, label) => h('a', { class: 'btn btn--small', href }, label);
+    if (n.kind === 'blocked') {
+      if (last !== null && last !== undefined) return link(attemptHash(m.run.runId, n.taskId, last, 'decision.json'), 'Last attempt');
+      const report = (store.state.docs ?? []).find((d) => d && d.kind === 'blocked');
+      return report ? link(documentHash(report.root, report.path), 'Block report') : link(routeHash('history', m.run.runId), 'Run evidence');
+    }
+    let flagged = null;
+    for (const item of store.state.events ?? []) {
+      const e = item?.event;
+      if (e?.type === 'protected_paths_touched' && e.taskId === n.taskId && e.runId === m.run.runId && typeof e.attempt === 'number') flagged = e.attempt;
+    }
+    const attempt = flagged ?? last;
+    return attempt !== null && attempt !== undefined ? link(attemptHash(m.run.runId, n.taskId, attempt, 'diff.patch'), 'Read the diff') : null;
   }
 
   function board(m) {
@@ -241,19 +272,28 @@ export function render({ api, store, navigate }) {
     feedList = h('ol', { class: 'feed', tabindex: '0', 'aria-label': 'Journal events, newest last' });
     const wrap = h('div', null, feedList);
     feedSticky = stickyPane(feedList, wrap);
-    feedSeq = 0;
+    feedShown = new Map();
     return h('section', { class: 'section', 'aria-labelledby': 'feed-head' }, h('div', { class: 'section-head' }, h('h2', { id: 'feed-head' }, 'Live feed'), h('span', { class: 'muted' }, 'Journal events as the run writes them')), wrap);
   }
 
+  /**
+   * Show every described event not yet shown, in seq order: an event a
+   * catch-up recovers after a newer one arrived is inserted where it belongs,
+   * not dropped.
+   */
   function appendFeed(events) {
-    const fresh = events.filter((e) => e.seq > feedSeq && e.description);
-    if (events.length) feedSeq = Math.max(feedSeq, events[events.length - 1].seq);
+    const fresh = events.filter((e) => e.description && !feedShown.has(e.seq));
     if (fresh.length === 0) return;
     const empty = feedList.querySelector('.feed-empty');
     feedSticky.add(() => {
       empty?.remove();
       for (const e of fresh) {
-        append(feedList, [h('li', { class: 'feed-line', dataset: { tone: FEED_TONE[e.event.type] } }, h('span', { class: 'feed-time' }, formatTime(e.event.at, Date.now())), h('span', { class: 'feed-text' }, e.description))]);
+        const li = h('li', { class: 'feed-line', dataset: { tone: FEED_TONE[e.event.type], seq: String(e.seq) } }, h('span', { class: 'feed-time' }, formatTime(e.event.at, Date.now())), h('span', { class: 'feed-text' }, e.description));
+        let before = null;
+        for (const [seq, node] of feedShown) if (seq > e.seq && (before === null || seq < before.seq)) before = { seq, node };
+        if (before) feedList.insertBefore(li, before.node);
+        else append(feedList, [li]);
+        feedShown.set(e.seq, li);
       }
     });
   }
@@ -295,7 +335,9 @@ export function render({ api, store, navigate }) {
       feedList = null;
       return;
     }
-    const key = JSON.stringify([model.state, model.tasks.map((t) => [t.status, t.attemptCount, t.phase, t.commit, t.costUsd]), model.needsYou.length, model.cost, selected, model.goal]);
+    // Everything drawn: the whole model, the selection, the journal problem and the evidence the links name.
+    const flags = (state.events ?? []).filter((e) => e?.event?.type === 'protected_paths_touched').map((e) => e.seq);
+    const key = JSON.stringify([model, selected, state.journalProblem, flags, (state.docs ?? []).filter((d) => d?.kind === 'blocked')]);
     if (key !== lastKey || !feedList || feedRun !== model.run.runId) {
       lastKey = key;
       const keepFeed = feedList && feedRun === model.run.runId ? feedList.closest('section') : null;

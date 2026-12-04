@@ -12,21 +12,32 @@ export function createStore(api) {
   const state = { overview: null, overviewError: null, events: [], journalProblem: null, docs: [], loaded: false };
   let timer = null;
   let source = null;
+  let streamRun;
   let runId;
   let polls = 0;
   let stopped = false;
   let inFlight = false;
+  // Catch-up resumes from `cursor`: the last seq a catch-up response confirmed
+  // the browser holds everything up to. A stream event never moves it, so an
+  // event the stream delivered past a gap cannot make the next catch-up skip
+  // the gap (ADR 0045).
+  let cursor = 0;
 
   const emit = () => {
     for (const fn of [...listeners]) fn(state);
   };
-  const lastSeq = () => (state.events.length ? state.events[state.events.length - 1].seq : 0);
+  const runQuery = () => (runId ? `&runId=${encodeURIComponent(runId)}` : '');
 
   async function catchUp() {
+    const forRun = runId;
     try {
-      const after = runId === undefined ? 0 : lastSeq();
-      const res = await api.get(`/api/journal?after=${after}`);
-      state.events = mergeEvents(state.events, res.events);
+      const after = runId === undefined ? 0 : cursor;
+      const res = await api.get(`/api/journal?after=${after}${runQuery()}`);
+      // The run changed while this was in flight: these events belong to the old one.
+      if (forRun !== runId) return;
+      const events = res.events ?? [];
+      state.events = mergeEvents(state.events, events);
+      cursor = Math.max(after, ...events.map((e) => (typeof e?.seq === 'number' ? e.seq : 0)));
       state.journalProblem = res.problem ?? null;
       emit();
     } catch {
@@ -42,12 +53,18 @@ export function createStore(api) {
     }
   }
 
+  /** One stream, scoped to the displayed run, and reopened when that run changes. */
   function openStream() {
-    if (source) return;
+    if (source && streamRun === runId) return;
+    source?.close();
+    streamRun = runId;
+    const forRun = runId;
     source = api.stream(
-      '/api/journal/stream',
+      runId ? `/api/journal/stream?runId=${encodeURIComponent(runId)}` : '/api/journal/stream',
       {
         journal: (data) => {
+          if (forRun !== runId) return;
+          if (runId && data?.event && data.event.runId !== runId) return;
           state.events = mergeEvents(state.events, [data]);
           emit();
         },
@@ -76,13 +93,14 @@ export function createStore(api) {
       if (nextRun !== runId) {
         runId = nextRun;
         state.events = [];
+        cursor = 0;
         await Promise.all([catchUp(), loadDocs()]);
       } else if (polls % DOCS_EVERY === 0) {
         await loadDocs();
       }
       polls += 1;
       state.loaded = true;
-      openStream();
+      if (!stopped) openStream();
     } catch (err) {
       state.overviewError = err;
       state.loaded = true;
