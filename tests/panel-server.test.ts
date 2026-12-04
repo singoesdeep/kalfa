@@ -205,6 +205,33 @@ describe('scripts/copy-panel-assets.mjs', () => {
     expect(existsSync(join(dest, 'old'))).toBe(false);
   });
 
+  it.each([
+    ['the source itself', (src: string) => src],
+    ['an ancestor of the source', (src: string) => join(src, '..')],
+    ['a directory inside the source', (src: string) => join(src, 'css')],
+  ])('refuses a destination that is %s and leaves the source intact', (_label, destOf) => {
+    const base = temp('kalfa-panel-assets-overlap-');
+    const src = join(base, 'ui');
+    mkdirSync(join(src, 'css'), { recursive: true });
+    writeFileSync(join(src, 'index.html'), '<!doctype html>', 'utf8');
+    writeFileSync(join(src, 'css', 'a.css'), 'body{}', 'utf8');
+
+    let status = 0;
+    let stderr = '';
+    try {
+      execFileSync(process.execPath, [join(ROOT, 'scripts', 'copy-panel-assets.mjs'), src, destOf(src)], { stdio: 'pipe' });
+    } catch (err) {
+      const e = err as { status: number; stderr: Buffer };
+      status = e.status;
+      stderr = e.stderr.toString('utf8');
+    }
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('overlaps source');
+    expect(readFileSync(join(src, 'index.html'), 'utf8')).toBe('<!doctype html>');
+    expect(readFileSync(join(src, 'css', 'a.css'), 'utf8')).toBe('body{}');
+  });
+
   it('is part of npm run build', () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     expect(pkg.scripts.build).toBe('tsc -p tsconfig.json && node scripts/copy-panel-assets.mjs');

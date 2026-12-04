@@ -396,7 +396,8 @@
       "line": 21,
       "message": "The asset-copy script recursively removes the destination before checking whether it overlaps the source. If the optional destination equals the source or is one of its ancestors, the script deletes the source assets before the copy can run.",
       "suggestion": "Reject overlapping source and destination directories before deleting anything. Add a temp-directory test that verifies an overlapping invocation fails and the source files survive.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses a destination that is %s and leaves the source intact"
     },
     {
       "id": "20261204-171053:P1:6",
