@@ -52,6 +52,8 @@ this index before starting work; open only the records that bear on it.
 | [0042](./0042-journal-run-filter-takes-only-run-directories-and-the-stream-renumbers-on-a-shrink.md) | A named journal run id must be a run directory, and the stream renumbers when the journal shrinks | accepted | F1.5 |
 | [0043](./0043-disconnect-a-job-stream-client-that-falls-too-far-behind.md) | Disconnect a job stream client once more than 8 MB of its live output is unsent | accepted | F1.6 |
 | [0044](./0044-job-starts-are-refused-with-503-once-panel-shutdown-begins.md) | Refuse job starts with 503 `shutting_down` once panel shutdown begins | accepted | F1.6 |
+| [0045](./0045-scope-the-journal-stream-to-the-run-and-resume-from-a-confirmed-cursor.md) | Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor | accepted | F1.7 |
+| [0046](./0046-run-view-evidence-links-use-recorded-attempt-numbers.md) | Run-view evidence links use the attempt numbers the runner recorded, with the block report as the fallback | accepted | F1.7 |
 
 ## Superseding a decision
 
