@@ -37,6 +37,9 @@ this index before starting work; open only the records that bear on it.
 | [0027](./0027-a-panel-run-is-detached-and-tailed-from-its-log-by-polling.md) | A panel-started run is detached, logged to `.kalfa/panel/`, tailed by polling, and survives the panel; other jobs die with it | accepted | P3 |
 | [0028](./0028-the-spec-and-plan-interview-is-answered-over-stdin-one-line-per-question.md) | The spec/plan interview stays on in the panel and is answered over a stdin pipe, one line per question | accepted | P3 |
 | [0029](./0029-the-job-api-wire-protocol.md) | The job API's wire protocol: `{ job }` envelopes, `output`/`truncated`/`exit` SSE events, and `GET /api/commands` | accepted | P3 |
+| [0030](./0030-panel-read-api-fields-are-value-null-or-problem.md) | Panel read-API fields are the value, `null`, or `{ problem }`; a run's state and goal come from where Kalfa already keeps them | accepted | P2 |
+| [0031](./0031-journal-events-are-numbered-by-position-and-streamed-by-polling.md) | Journal events are numbered by their position in the file, and the stream polls by byte offset | accepted | P2 |
+| [0032](./0032-panel-serves-only-kalfa-written-run-files-and-validated-journal-events.md) | The panel serves only Kalfa-written run files and only validated journal events | accepted | P2 |
 
 ## Superseding a decision
 

@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261204-171053` · branch `kalfa/20261204-171053` · started 2026-12-04T14:10:53.697Z
 **Status:** in progress
 
-2/6 done · 1 running · 3 pending · ~$18.3794
+3/6 done · 1 running · 2 pending · ~$20.0312
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -19,11 +19,11 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` P1: Panel server, security, asset pipeline and the `kalfa panel` command | done | 1 | `9cdc2343` | $5.6853 |
-| 2 | `[~]` P2: Panel read API: overview, plan, config, doctor, runs, artifacts, journal stream, findings, documents | running | 1 | — | $6.7079 |
+| 2 | `[x]` P2: Panel read API: overview, plan, config, doctor, runs, artifacts, journal stream, findings, documents | done | 2 | `b16b27f8` | $8.3597 |
 | 3 | `[x]` P3: Panel command catalog and job runner with live output streams | done | 1 | `a3f7a722` | $5.9862 |
 | 4 | `[ ]` P4: Panel interface: design system, shell, the Run view and the Commands view | pending | 0 | — | — |
 | 5 | `[ ]` P5: Panel interface: History and artifact viewers, Plan, Findings, Documents, Doctor, Config | pending | 0 | — | — |
-| 6 | `[ ]` P6: Document the panel: README, command table, known limitations, agent skill template | pending | 0 | — | — |
+| 6 | `[~]` P6: Document the panel: README, command table, known limitations, agent skill template | running | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -46,7 +46,7 @@ Read these diffs first.
 - `tests/panel-journal-stream.test.ts`
 - `tests/panel-repo.ts`
 
-(not committed — the work is in the stash)
+`git show b16b27f8`
 
 ### P3: Panel command catalog and job runner with live output streams
 
@@ -54,6 +54,12 @@ Read these diffs first.
 - `tests/panel-jobs.test.ts`
 
 `git show a3f7a722`
+
+### P6: Document the panel: README, command table, known limitations, agent skill template
+
+- `tests/operator-docs.test.ts`
+
+(not committed — the work is in the stash)
 
 
 ## Next
