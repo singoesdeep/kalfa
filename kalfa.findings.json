@@ -757,7 +757,8 @@
       "line": 635,
       "message": "The README describes browser features that are absent from this checkout. The shipped page only checks the token through `/api/ping` and displays the version and repository path. The command and job APIs exist, but the page does not use them, and `src/panel/data.ts` registers no routes. Operators who open the printed URL cannot run commands, watch a run, or open any of the listed views.",
       "suggestion": "Describe what the browser and API support today. Keep the one-sentence view descriptions and label them as planned. Identify the missing read API and browser views in the P6 report.",
-      "status": "open"
+      "status": "rejected",
+      "adr": "0037"
     },
     {
       "id": "20261204-171053:P6:2",
@@ -769,7 +770,8 @@
       "line": 665,
       "message": "The statement that nothing in the panel edits any file conflates direct editing with the effects of commands started through the job API. For example, `init --force` can overwrite configuration and plan files, and `plan` can write a plan. The log-only claim applies to writes by the panel server itself.",
       "suggestion": "Say the panel has no file editor, that its server writes run logs, and that commands started through it retain their normal file effects.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > says the panel has no file editor, only writes run logs itself, and that commands keep their file effects"
     },
     {
       "id": "20261204-171053:P6:3",
@@ -781,7 +783,8 @@
       "line": 708,
       "message": "The security section says any value starting with `-` is rejected. `buildArgv` applies that rule to string option values, while a `spec` or `plan` goal may start with `-` because it is passed after `--`.",
       "suggestion": "Limit the leading-dash rule to string option values and retain the separate explanation of how goals are passed.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > limits the leading-dash rule to string option values, as buildArgv does, and passes a goal after --"
     },
     {
       "id": "20261204-171053:P6:4",
@@ -793,7 +796,8 @@
       "line": 700,
       "message": "The Origin description omits that requests without an `Origin` header are accepted and that the server accepts both loopback hostnames at the bound port. The token requirement still applies to API requests.",
       "suggestion": "State that the server checks `Origin` when present and accepts `http://127.0.0.1:<port>` and `http://localhost:<port>`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > describes the Origin check as the server applies it: when present, either loopback name at the bound port"
     },
     {
       "id": "20261204-171053:P6:5",

@@ -662,8 +662,11 @@ start outside a git repository.
 - **Doctor** — the `kalfa doctor` report.
 - **Config** — the effective configuration and the autonomy contract.
 
-Nothing in the panel edits the plan, the configuration or any other file. The
-only thing it writes is log files under `.kalfa/panel/`.
+The panel has no file editor: no view edits the plan, the configuration or
+any other file. The panel server itself writes only run logs, under
+`.kalfa/panel/`. A command started from the panel keeps its normal file
+effects, exactly as it would from the terminal — `plan` writes a plan, and
+`init --force` overwrites the configuration and plan files.
 
 ### Closing the panel does not stop a run
 
@@ -696,17 +699,22 @@ unless every one of these holds. Each is tested.
   The page's own HTML, CSS and scripts need no token; they hold no data.
 - **It checks `Host` and `Origin`.** A request whose `Host` is not
   `127.0.0.1:<port>` or `localhost:<port>` is refused, which defeats DNS
-  rebinding — a hostile site pointing its own name at 127.0.0.1. A request
-  whose `Origin` is not the panel's own is refused, so a page open in another
-  tab cannot drive it. Anything that changes state is a `POST` with
+  rebinding — a hostile site pointing its own name at 127.0.0.1. `Origin` is
+  checked when the request has one: anything but `http://127.0.0.1:<port>` or
+  `http://localhost:<port>`, at the port the panel is bound to, is refused, so
+  a page open in another tab cannot drive it. A request without an `Origin`
+  header — a same-origin `GET`, or `curl` — is accepted by this check; an API
+  request still needs the token. Anything that changes state is a `POST` with
   `content-type: application/json`, which a plain form on another site
   cannot send.
 - **It runs only allow-listed kalfa commands, without a shell.** The page
   names a command and gives typed option values; the server builds the
   argument list from a catalog of the CLI's own commands and options and
   rejects an unknown command or option, a value of the wrong type, a number
-  out of range, and any value that starts with `-`, so a value can never be
-  read as a flag. A goal is passed as a single argument after `--`. The
+  out of range, and any string option value that starts with `-`, so an
+  option value can never be read as a flag. A `spec` or `plan` goal is not
+  held to that rule: it is passed as a single argument after `--`, where it is
+  read as an argument even if it starts with `-`. The
   command is spawned as the same `node` and the same kalfa entry point the
   panel runs on, with no shell, so nothing the page sends is ever interpreted
   by one. `status --watch` and `run --jsonl` are left out — the panel has
@@ -722,7 +730,7 @@ unless every one of these holds. Each is tested.
 
 What it will not do: listen on anything but loopback, serve TLS, have
 accounts, serve files from your repository other than the documents it shows,
-edit anything, or open a browser.
+edit a file for you, or open a browser.
 
 ## Driving it from Claude Code or Codex
 
