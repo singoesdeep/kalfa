@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261204-171053` · branch `kalfa/20261204-171053` · started 2026-12-04T14:10:53.697Z
 **Status:** in progress
 
-3/6 done · 1 running · 2 pending · ~$20.0312
+4/6 done · 1 running · 1 pending · ~$22.8868
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -21,9 +21,9 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 1 | `[x]` P1: Panel server, security, asset pipeline and the `kalfa panel` command | done | 1 | `9cdc2343` | $5.6853 |
 | 2 | `[x]` P2: Panel read API: overview, plan, config, doctor, runs, artifacts, journal stream, findings, documents | done | 2 | `b16b27f8` | $8.3597 |
 | 3 | `[x]` P3: Panel command catalog and job runner with live output streams | done | 1 | `a3f7a722` | $5.9862 |
-| 4 | `[ ]` P4: Panel interface: design system, shell, the Run view and the Commands view | pending | 0 | — | — |
+| 4 | `[~]` P4: Panel interface: design system, shell, the Run view and the Commands view | running | 0 | — | $0.0000 |
 | 5 | `[ ]` P5: Panel interface: History and artifact viewers, Plan, Findings, Documents, Doctor, Config | pending | 0 | — | — |
-| 6 | `[~]` P6: Document the panel: README, command table, known limitations, agent skill template | running | 0 | — | $0.0000 |
+| 6 | `[x]` P6: Document the panel: README, command table, known limitations, agent skill template | done | 1 | `25d12eef` | $2.8556 |
 
 ## Tests and checks were modified
 
@@ -59,7 +59,7 @@ Read these diffs first.
 
 - `tests/operator-docs.test.ts`
 
-(not committed — the work is in the stash)
+`git show 25d12eef`
 
 
 ## Next
