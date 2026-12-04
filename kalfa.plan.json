@@ -1,176 +1,136 @@
 {
   "version": 1,
-  "goal": "Add `kalfa panel`: a local web interface that runs every kalfa command, shows its output live, follows a running build, and browses everything a run recorded. Specified in docs/PANEL.md.",
+  "goal": "Follow up the 39 open review finding(s) of run 20261204-171053 (round 1).",
+  "parentRunId": "20261204-171053",
   "tasks": [
     {
-      "id": "P1",
-      "title": "Panel server, security, asset pipeline and the `kalfa panel` command",
-      "details": "Read docs/PANEL.md in full first: the 'Ground rules for every task' and section 'P1' are your specification, and the later sections tell you what the modules you create will be used for.\n\nBuild the foundation the other tasks stand on:\n- src/panel/server.ts, security.ts, sse.ts, app.ts as laid out in P1 'Layout', using node:http only.\n- Stub route modules src/panel/data.ts and src/panel/jobs.ts, each exporting `routes(ctx: PanelContext): Route[]` that returns []. app.ts must already import and concatenate both, because the next two tasks run in parallel and each may edit only its own module. Define PanelContext and Route so those tasks do not need to change server.ts or app.ts: the context carries cwd, stateDir and the injectable seams (process spawner, clock), and a Route can answer JSON, plain text or a server-sent-event stream and can read path parameters, the query string and a parsed JSON body.\n- GET /api/ping returning { ok: true, version, cwd }.\n- Every rule under P1 'Security', each with a test that makes a real HTTP request to a server listening on 127.0.0.1 port 0.\n- Static file serving from src/panel/ui resolved relative to the module (import.meta.url), and a minimal src/panel/ui shell (index.html, one css file, one js module) that performs the token handshake and calls /api/ping. No inline script or style, because of the CSP.\n- scripts/copy-panel-assets.mjs and the change to the `build` script in package.json so dist/panel/ui exists after `npm run build`. Do not add any dependency.\n- The `panel` command in the CLI, as specified in P1 'The command'. While you are in src/cli/main.ts, make the commander program importable without parsing process.argv (for example move the program construction into src/cli/program.ts exporting buildProgram(), and keep main.ts as the entry point that calls it and parses) — task P3 needs to compare its command catalog with the real program. Behaviour of every existing command must not change.\n\nYou are forbidden from running `kalfa run`, `kalfa stop`, `npm link` or a global npm install; you do not need them. Verify with `npm run typecheck`, `npm test` and `npm run build`, and by starting the panel yourself on a free port with `npx tsx src/cli/main.ts panel --port 0`, requesting it with fetch from a node one-liner, and stopping it again.",
+      "id": "F1.1",
+      "title": "Review findings in the repository root (4)",
+      "details": "Follow up 4 open review finding(s) from run 20261204-171053 (round 1) in the repository root. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P6:1] major README.md:635: The README describes browser features that are absent from this checkout. The shipped page only checks the token through `/api/ping` and displays the version and repository path. The command and job APIs exist, but the page does not use them, and `src/panel/data.ts` registers no routes. Operators who open the printed URL cannot run commands, watch a run, or open any of the listed views.\n  suggestion: Describe what the browser and API support today. Keep the one-sentence view descriptions and label them as planned. Identify the missing read API and browser views in the P6 report.\n- [20261204-171053:P6:2] major README.md:665: The statement that nothing in the panel edits any file conflates direct editing with the effects of commands started through the job API. For example, `init --force` can overwrite configuration and plan files, and `plan` can write a plan. The log-only claim applies to writes by the panel server itself.\n  suggestion: Say the panel has no file editor, that its server writes run logs, and that commands started through it retain their normal file effects.\n- [20261204-171053:P6:3] minor README.md:708: The security section says any value starting with `-` is rejected. `buildArgv` applies that rule to string option values, while a `spec` or `plan` goal may start with `-` because it is passed after `--`.\n  suggestion: Limit the leading-dash rule to string option values and retain the separate explanation of how goals are passed.\n- [20261204-171053:P6:4] minor README.md:700: The Origin description omits that requests without an `Origin` header are accepted and that the server accepts both loopback hostnames at the bound port. The token requirement still applies to API requests.\n  suggestion: State that the server checks `Origin` when present and accepts `http://127.0.0.1:<port>` and `http://localhost:<port>`.",
       "deps": [],
       "files": [
-        "src/panel/server.ts",
-        "src/panel/security.ts",
-        "src/panel/sse.ts",
-        "src/panel/app.ts",
-        "src/panel/data.ts",
-        "src/panel/jobs.ts",
-        "src/panel/ui/index.html",
-        "src/cli/main.ts",
-        "src/cli/program.ts",
-        "scripts/copy-panel-assets.mjs",
-        "package.json",
-        "tests/panel-server.test.ts",
-        "tests/panel-security.test.ts"
-      ],
-      "acceptance": [
-        "`kalfa panel --port 0` listens on 127.0.0.1 only, prints a URL containing a token, and exits 0 on SIGINT; a test asserts the listening address is 127.0.0.1",
-        "GET /api/ping without the token, or with a wrong one, returns 401; with the x-kalfa-token header it returns 200 and JSON { ok: true, version, cwd }",
-        "a request whose Host header is neither 127.0.0.1:<port> nor localhost:<port> returns 403, and a request with a foreign Origin header returns 403, each covered by a test",
-        "every response carries the Content-Security-Policy, X-Content-Type-Options and Referrer-Policy headers given in docs/PANEL.md P1, covered by a test",
-        "static requests containing '..', an encoded '%2e%2e', a backslash or an absolute path return 404 and never a file outside src/panel/ui, covered by a test",
-        "a JSON body over 1 MB returns 413 and malformed JSON returns 400, each as { error: { code, message } }",
-        "after `npm run build`, dist/panel/ui/index.html exists; a test runs scripts/copy-panel-assets.mjs against a temp directory and asserts the copy and the removal of a stale file",
-        "src/panel/data.ts and src/panel/jobs.ts exist, export routes(ctx) returning an array, and are wired in src/panel/app.ts",
-        "the commander program can be imported in a test without parsing process.argv, and it has a `panel` command",
-        "package.json dependencies and devDependencies are unchanged",
-        "no existing assertion weakened or deleted"
-      ]
-    },
-    {
-      "id": "P2",
-      "title": "Panel read API: overview, plan, config, doctor, runs, artifacts, journal stream, findings, documents",
-      "details": "Read docs/PANEL.md in full first: 'Ground rules for every task' and section 'P2' are your specification. Task P1 has already built the server; read src/panel/server.ts, security.ts, sse.ts and app.ts to learn the Route and PanelContext types before writing anything.\n\nImplement every route in the P2 table inside src/panel/data.ts (split helpers into new files under src/panel/data/ if it grows; do not edit src/panel/jobs.ts, src/panel/commands.ts, src/panel/app.ts or src/panel/server.ts — another task is working in parallel and owns jobs.ts and commands.ts). If you find you cannot implement a route without changing server.ts or app.ts, make the smallest possible change there and say so in your report.\n\nReuse the existing functions named in P2 rather than re-reading files by hand; read src/cli/status.ts and src/cli/watch.ts to see how status and the journal tail are already derived, and src/state/artifacts.ts for the artifact layout (.kalfa/runs/<run-id>/artifacts/<task>/<attempt>/...). Past runs keep their own state file in their run directory (see docs/adr/0014 and src/state/chain.ts).\n\nFollow the P2 'Rules' exactly: missing file -> 200 with null, unparseable file -> a `problem` string for that field, client-supplied run ids and paths validated and confined with realpath, documents served only from the listed set, and the journal SSE stream cleaning up its watcher on disconnect and on server close.\n\nTests build a temp git repository with a fabricated .kalfa/ directory (state file, journal.jsonl, runs/<id>/artifacts/...), start the panel server on port 0 and make real HTTP requests. tests/fixtures/state/ holds a real interrupted run's state you can copy into the temp dir. For the doctor route inject the probe or stub it so the test does not depend on claude or codex being installed.",
-      "deps": [
-        "P1"
-      ],
-      "files": [
-        "src/panel/data.ts",
-        "src/panel/data/",
-        "tests/panel-data.test.ts",
-        "tests/panel-journal-stream.test.ts"
-      ],
-      "acceptance": [
-        "every route in the docs/PANEL.md P2 table exists and returns the fields the table lists, each covered by a test that makes a real HTTP request against a temp repository",
-        "in a repository with no .kalfa/ directory, no plan and no kalfa.yaml, every P2 route answers 200 with null or empty values and none answers 5xx",
-        "a state file or plan that exists but does not parse yields a `problem` string in the response, not a 500",
-        "GET /api/runs/:runId with an id that is not a directory under .kalfa/runs returns 404, including ids containing '..' or a path separator",
-        "the artifact route returns 404 for a path that escapes the run directory by '..', by an absolute path or through a symlink (the symlink case may be skipped on Windows when symlink creation is not permitted)",
-        "an artifact larger than 2 MB is returned with truncated: true and its total size",
-        "the journal SSE stream delivers an event appended to journal.jsonl after the client connected, with its one-line description, and server close() resolves while a client is still connected",
-        "the documents route refuses any path GET /api/docs would not list, with 404",
-        "no test reads or writes a .kalfa/ directory outside a temp dir, and none spawns kalfa run or an agent",
-        "no existing assertion weakened or deleted"
-      ]
-    },
-    {
-      "id": "P3",
-      "title": "Panel command catalog and job runner with live output streams",
-      "details": "Read docs/PANEL.md in full first: 'Ground rules for every task' and section 'P3' are your specification. Task P1 has already built the server; read src/panel/server.ts, security.ts, sse.ts and app.ts to learn the Route and PanelContext types, and src/cli/program.ts (or wherever P1 put the importable commander program) before writing anything.\n\nCreate src/panel/commands.ts (the catalog and buildArgv) and implement src/panel/jobs.ts (the job manager and its routes) as P3 describes. Do not edit src/panel/data.ts, src/panel/app.ts or src/panel/server.ts — another task is working in parallel and owns data.ts. If you cannot avoid a change to server.ts or app.ts, make the smallest possible one and say so in your report.\n\nPoints that are easy to get wrong:\n- The catalog test must walk the real commander program and fail when a command or option has no catalog entry and is not in the explicit exclusion list (status --watch, status --interval, run --jsonl, each with its reason).\n- buildArgv never produces a string for a shell; jobs are spawned with an argv array, shell false, windowsHide true, using process.execPath + process.execArgv + the CLI entry path. The spawner is taken from PanelContext so tests replace it.\n- A string option value starting with '-' is rejected. The free-text goal for spec and plan goes after '--' as one element.\n- Dangerous actions (run without --dry-run, stop, anything with --force or --new) return 409 unless the body carries confirm: true. A second mutating job while one is active returns 409.\n- A real `run` is spawned detached with output appended to .kalfa/panel/run-<timestamp>.log and unref'd; its stream tails that file. Cancelling a job uses the existing killTree from src/process/kill-tree.ts.\n- Output is capped at 4 MB per job and the last 50 finished jobs are kept.\n- For the spec/plan interview, read askQuestions in src/cli/main.ts and src/plan/generate.ts and determine whether it works when stdin is a pipe. If it does, POST /api/jobs/:id/input feeds it. If it does not, force --no-interview for both in the catalog and write an ADR explaining what you found.\n\nYou are forbidden from running `kalfa run` or `kalfa stop`, and no test may. Tests either inject a fake spawner or spawn `process.execPath -e \"<script>\"` children that the test itself wrote (to cover real streaming, stdin, exit codes and cancellation). Safe real commands such as `contract` and `validate` may be spawned through the real CLI entry in a temp repository.",
-      "deps": [
-        "P1"
-      ],
-      "files": [
-        "src/panel/commands.ts",
-        "src/panel/jobs.ts",
-        "src/panel/jobs/",
-        "tests/panel-commands.test.ts",
-        "tests/panel-jobs.test.ts"
-      ],
-      "acceptance": [
-        "a test walks the real commander program and fails if any command or option lacks a catalog entry and is not in the documented exclusion list",
-        "buildArgv rejects an unknown command, an unknown option, a value of the wrong type, and a string value starting with '-', each covered by a test",
-        "buildArgv output for every catalog command is accepted by the real commander program in a parse-only test (no action executed)",
-        "POST /api/jobs for `contract` in a temp repository returns 201 and the job's stream delivers the autonomy contract text followed by an exit event with code 0",
-        "the job stream replays output produced before the client connected and then follows new output, covered by a test with a child that prints in two bursts",
-        "POST /api/jobs/:id/input delivers a line to the child's stdin, covered by a test with a child that echoes stdin",
-        "POST /api/jobs/:id/cancel ends a long-running child and the job records that it was cancelled",
-        "`run` without confirm: true returns 409; with confirm: true the injected spawner is called with detached: true and an argv array starting with the CLI entry and 'run', and output is directed to a file under .kalfa/panel/",
-        "`stop`, and any command with --force or --new, returns 409 without confirm: true",
-        "starting a second mutating job while one is active returns 409 naming the active job",
-        "no job is ever spawned with shell: true (asserted on the injected spawner's recorded options)",
-        "no test starts or stops a real kalfa run or calls an agent",
-        "no existing assertion weakened or deleted"
-      ]
-    },
-    {
-      "id": "P4",
-      "title": "Panel interface: design system, shell, the Run view and the Commands view",
-      "details": "Read docs/PANEL.md in full first: 'Ground rules for every task' and section 'P4' are your specification; P2 and P3 describe the API you are building on. Then read src/panel/data.ts and src/panel/jobs.ts and src/panel/commands.ts for the exact response shapes — build against what is there, not against the table.\n\nBefore writing any CSS, follow P4 'The design skill' in docs/PANEL.md to the letter: the Impeccable skill is vendored at .claude/skills/impeccable/ (guidance only — its launcher scripts are deliberately absent; never download or run them, take the skill's 'Launcher unavailable' path). Read the files in the order that section lists. You are unattended, so the skill's question, concept-roll and decision-page steps cannot run: do that thinking yourself, choose a direction on its merits, and record it in docs/PANEL-DESIGN.md as that section specifies before you build. The technical rules in docs/PANEL.md always hold; on matters of taste the skill wins over the Do and Do not lists. This interface is the operator's instrument for an unattended build. It must read as a well-made product of its category and must not look like a generic AI-generated dashboard.\n\nReplace the P1 shell under src/panel/ui/ with the structure P4 gives: css/tokens.css, base.css, components.css, views.css; js/main.js, api.js, dom.js, js/lib/*.js (pure, no DOM), js/views/*.js. Build:\n- the design tokens and both themes;\n- the component set the views need (navigation, status badge with glyph and label, table, key-value list, tabs, button variants, form controls, disclosure, the native <dialog> confirmation, the console/output pane, empty/loading/error states);\n- the shell with hash routing, the global run indicator and the 401 state;\n- the Run view and the Commands view exactly as P4 describes them. The Commands view renders forms from the catalog served by the API; it has no per-command code.\n- Leave the other six views (History, Plan, Findings, Documents, Doctor, Config) registered in the navigation with a view module each that renders a designed 'not built yet' empty state; the next task fills them.\n\nBrowser code is plain ES modules served as-is: no build step, no TypeScript, no framework, no network requests to any other host. Never use innerHTML, outerHTML, insertAdjacentHTML or document.write. No inline style attributes in HTML and no inline scripts (the CSP forbids them); setting element.style from JS for computed values is allowed only where a token class cannot express it.\n\nPut everything that can be pure into js/lib/ and unit-test it with vitest by importing the .js module directly: the ANSI parser, duration/cost/time formatting, the reducer that turns overview + journal events into the task board model (including the phase of a running task), the function that builds the displayed command line from catalog values, the scroll-stick decision. Add the static checks named in P4 as tests: no forbidden DOM APIs under src/panel/ui, no raw colour literal outside tokens.css, every file referenced by index.html and every relative import in js/ resolves to an existing file, and every view named in the shell has a module.\n\nYou cannot see a browser. Compensate: serve the panel with `npx tsx src/cli/main.ts panel --port 0` in a temp repository you fabricate with a .kalfa/ directory, fetch every asset, and re-read your CSS against the Do and Do not lists before you finish. In your report, describe the visual design in a short paragraph (palette, type, layout) so the operator knows what to expect.",
-      "deps": [
-        "P2",
-        "P3"
-      ],
-      "files": [
-        "src/panel/ui/index.html",
-        "src/panel/ui/css/",
-        "src/panel/ui/js/",
-        "tests/panel-ui-static.test.ts",
-        "tests/panel-ui-lib.test.ts",
-        "docs/PANEL-DESIGN.md"
-      ],
-      "acceptance": [
-        "src/panel/ui/ has css/tokens.css, css/base.css, css/components.css, css/views.css, js/main.js, js/api.js, js/dom.js, js/lib/ and js/views/ with one module per view named in docs/PANEL.md P4 'The shell'",
-        "docs/PANEL-DESIGN.md exists and states the use scene behind the default theme, the colour strategy and each palette colour's job, the type choices, the density, the signature move and where it lives, and the component vocabulary; every colour token it names is defined in css/tokens.css (covered by a test)",
-        "status icons are authored SVG (DOM-created or a static sprite under src/panel/ui/), not Unicode glyphs or emoji; a test asserts every status in the status model names an icon that exists",
-        "a test asserts no file under src/panel/ui contains innerHTML, outerHTML, insertAdjacentHTML or document.write",
-        "a test asserts no colour literal (hex, rgb(), hsl(), oklch(), named colour keyword used as a value) appears in any css file other than tokens.css, and that tokens.css defines both a light and a dark theme",
-        "a test asserts index.html has no inline <script> body, no style attribute and no http:// or https:// URL, and that every asset it references and every relative import under js/ resolves to an existing file",
-        "a test asserts css contains a prefers-reduced-motion rule and a :focus-visible rule",
-        "GET / and every css and js file under src/panel/ui are served by the panel server with status 200 and the right Content-Type, covered by a test",
-        "the ANSI parser, the formatting helpers, the task-board reducer (including a running task's phase derived from journal events) and the command-line builder are in js/lib/, import nothing that touches the DOM, and are unit-tested",
-        "every status the Run view can show (pending, running, done, blocked, skipped, live, finished, died) has both a text label and an icon in the status model, covered by a test of that model",
-        "the Commands view contains no command-specific branch: a test adds a fake command to a catalog fixture and the form model built from it includes that command's options",
-        "package.json dependencies and devDependencies are unchanged",
-        "no existing assertion weakened or deleted"
-      ]
-    },
-    {
-      "id": "P5",
-      "title": "Panel interface: History and artifact viewers, Plan, Findings, Documents, Doctor, Config",
-      "details": "Read docs/PANEL.md in full first: 'Ground rules for every task' and section 'P5' are your specification, and P4's Do and Do not lists bind this task too. Then read what task P4 built under src/panel/ui/ — tokens.css, components.css, dom.js, api.js, and the Run and Commands views — and reuse its components and conventions. Do not introduce a second visual language: no new colours outside tokens.css, no new component where an existing one fits. Read src/panel/data.ts for the exact response shapes.\n\nRead docs/PANEL-DESIGN.md — the visual world task P4 committed — and the vendored Impeccable skill as docs/PANEL.md P4 'The design skill' describes (guidance only; never download or run its launcher scripts). In the skill's terms you are extending an established surface: inherit its world. Read reference/craft-floor.md immediately before your first UI edit.\n\nReplace the six placeholder view modules with the real views described in P5: History (runs -> tasks -> attempts -> artifact viewers by kind), Plan, Findings, Documents, Doctor, Config. Make the Run view's links to attempts and evidence land on the right place in History.\n\nPure logic goes in js/lib/ and is unit-tested by importing the .js module in vitest: the unified-diff parser (files, hunks, line numbers, added/removed/context, 'no newline at end of file', renames, binary files), the markdown parser producing a data tree as P5 'Markdown' specifies (with the link-scheme rules and raw HTML treated as text), the JSONL tool-call summariser, the artifact-kind classifier from a relative path, and the findings filter. The DOM builders consume those trees and create nodes; they never use innerHTML.\n\nUse real data to check your parsers: this repository's own .kalfa/runs/ is not available in your worktree, so write fixtures under tests/fixtures/panel/ modelled on the artifact layout in src/state/artifacts.ts — a small diff.patch, a builder.report.md, a builder.tools.jsonl, a review.findings.json, a decision.json and gate output files.\n\nYou cannot see a browser. Serve the panel against a fabricated temp repository, fetch the assets, and re-read the views against P4's lists before finishing. Keep the static tests P4 added passing; extend them, do not relax them. In your report, describe each view's layout in a sentence.",
-      "deps": [
-        "P4"
-      ],
-      "files": [
-        "src/panel/ui/js/views/",
-        "src/panel/ui/js/lib/",
-        "src/panel/ui/css/views.css",
-        "src/panel/ui/css/components.css",
-        "tests/panel-ui-readers.test.ts",
-        "tests/fixtures/panel/",
-        "docs/PANEL-DESIGN.md"
-      ],
-      "acceptance": [
-        "the History, Plan, Findings, Documents, Doctor and Config view modules no longer render the placeholder state; a test asserts none of them contains the placeholder marker P4 used",
-        "the unified-diff parser returns files with added/removed counts and hunks with old and new line numbers for a fixture with two files, a rename and a 'No newline at end of file' marker, covered by tests",
-        "the markdown parser handles headings, paragraphs, nested lists, fenced code, inline code, emphasis, tables, blockquotes and links, covered by tests",
-        "the markdown parser renders a link with a javascript: or data: scheme as plain text and represents raw HTML in the source as text nodes, covered by tests",
-        "the artifact-kind classifier maps diff.patch, *.md, *.jsonl, review.findings.json, decision.json and files under gates/, landing-gates/ and setup/ to distinct viewers and everything else to plain text, covered by a test",
-        "the findings filter narrows a ledger fixture by status and by severity, covered by a test",
-        "the static tests from P4 (forbidden DOM APIs, colour literals outside tokens.css, resolvable imports, reduced-motion and focus-visible rules) still pass and still cover every file under src/panel/ui",
-        "package.json dependencies and devDependencies are unchanged",
-        "no existing assertion weakened or deleted"
-      ]
-    },
-    {
-      "id": "P6",
-      "title": "Document the panel: README, command table, known limitations, agent skill template",
-      "details": "Read docs/PANEL.md in full first: 'Ground rules for every task' and section 'P6' are your specification. Then read what is actually implemented — src/panel/server.ts, security.ts, commands.ts, jobs.ts, data.ts and the `panel` command in the CLI — and document that, not the specification, wherever the two differ (and say in your report where they differ).\n\nIn README.md: add the section 'The panel' after 'Watching a run you are not sitting in front of', add `kalfa panel` to the command table under 'Use', and add the honest limitations under 'Known limitations', as P6 lists. Match the README's existing voice: plain, specific, explaining why each rule exists. Do not describe views in more detail than a sentence each; the interface is still being built by other tasks, so describe what each view is for (as docs/PANEL.md P4 and P5 define them) rather than how it looks.\n\nIn src/config/templates.ts: add the short paragraph to the agent skill template that P6 describes. tests/operator-docs.test.ts and tests/init.test.ts assert things about the README and the templates; read them first, keep them passing, and add assertions for the new section and the new command-table row. Do not edit anything under src/panel/.",
-      "deps": [
-        "P3"
-      ],
-      "files": [
         "README.md",
-        "src/config/templates.ts",
-        "tests/operator-docs.test.ts"
+        "src/panel/data.ts"
       ],
       "acceptance": [
-        "README.md has a section titled 'The panel' placed after 'Watching a run you are not sitting in front of', and the command table under 'Use' has a row for `kalfa panel`",
-        "the README section states that the panel listens on 127.0.0.1 only, requires the per-launch token, runs only allow-listed kalfa commands without a shell, and that stopping the panel does not stop a run; a test asserts each of these statements is present",
-        "'Known limitations' names the panel's limits: token-only access, single user, not for network exposure, in-memory job history",
-        "the agent skill template mentions the panel and tells the agent to keep using the CLI, covered by a test",
-        "every flag the README attributes to `kalfa panel` exists on the real commander program, covered by a test",
-        "no file under src/panel/ is changed by this task",
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.2",
+      "title": "Review findings in scripts (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261204-171053 (round 1) in scripts. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P1:5] major scripts/copy-panel-assets.mjs:21: The asset-copy script recursively removes the destination before checking whether it overlaps the source. If the optional destination equals the source or is one of its ancestors, the script deletes the source assets before the copy can run.\n  suggestion: Reject overlapping source and destination directories before deleting anything. Add a temp-directory test that verifies an overlapping invocation fails and the source files survive.",
+      "deps": [],
+      "files": [
+        "scripts/copy-panel-assets.mjs"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.3",
+      "title": "Review findings in the panel server and its security checks (4)",
+      "details": "Follow up 4 open review finding(s) from run 20261204-171053 (round 1) in the panel server and its security checks. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P1:1] major src/panel/security.ts:57: The Origin check accepts either loopback hostname independently of the request's Host. A request to 127.0.0.1 with a localhost Origin therefore passes even though the browser treats those as distinct origins. The Origin test explicitly expects 200 for that combination.\n  suggestion: Compare a supplied Origin with the origin derived from the validated Host. Test that both hostnames work with their matching origins and that mismatched pairs return 403.\n- [20261204-171053:P1:2] major src/panel/server.ts:136: Query-token authorization checks whether any route matching the path is a stream before selecting the route for the request method. If a GET stream and a POST handler share a path, the POST inherits the stream's query-token exception.\n  suggestion: Use the method-selected route to decide whether to accept a query token. Add an HTTP test with stream and non-stream routes sharing a path.\n- [20261204-171053:P1:3] major src/panel/server.ts:232: Node can send final responses before the panel's request handler runs. An unsupported Expect header gets Node's default 417 without the required security headers or API JSON error. Node also handles a missing HTTP/1.1 Host itself by default, returning 400 before the panel can return its required 403.\n  suggestion: Route expectation handling and Host validation through the panel's shared response policy. Cover both cases with real HTTP tests that assert status, headers, and the API error envelope.\n- [20261204-171053:P1:4] major src/panel/server.ts:202: A client can disconnect while an async route handler is pending. The server aborts the request signal but still calls `openSse(res)` and starts the stream when the handler resolves. By then the response's close event may already have fired, so a watcher or timer registered by the late stream can leak.\n  suggestion: Check the abort signal and response state after awaiting the handler, before opening or starting an SSE stream. Test that a handler resolving after client disconnect never starts its stream.",
+      "deps": [
+        "F1.1"
+      ],
+      "files": [
+        "src/panel/security.ts",
+        "src/panel/server.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.5",
+      "title": "Review findings in the panel read API (8)",
+      "details": "Follow up 8 open review finding(s) from run 20261204-171053 (round 1) in the panel read API. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P2:1] major src/panel/data/runs.ts:163: The artifact allow-list accepts every non-hidden file under an attempt directory. A stray file placed there is listed and served even if Kalfa never wrote or redacted it. The canonical-path check applies the same broad rule.\n  suggestion: Use the filenames and layouts produced by the artifact writers in both listing and download. Add an HTTP test that verifies a stray file inside an attempt is rejected.\n- [20261204-171053:P2:2] major src/panel/data.ts:161: Overview passes the active revision path from state directly to `loadRevision`. That helper accepts absolute paths and follows symlinks, so overview can read and return a plan outside the run directory. It also reports a missing revision as a problem, although P2 requires `plan: null` for a missing file.\n  suggestion: Resolve and confine the revision to its run directory before loading it. Return null if it is missing, preserve a problem for a malformed revision, and cover both cases through HTTP.\n- [20261204-171053:P2:3] major src/panel/data.ts:173: The lock field returns null for a malformed lock because `readLock` suppresses parse errors. Operators therefore get the same response for corrupt lock data and an absent lock.\n  suggestion: Expose a strict lock-read mode that distinguishes missing, malformed, and valid data while preserving the existing liveness behavior. Assert those outcomes through `/api/overview`.\n- [20261204-171053:P2:4] major src/panel/data/journal.ts:89: Malformed JSON lines are discarded by `JournalTail` before validation, so `/api/journal` can return `problem: null` for a journal containing invalid JSON. The new tests exercise valid JSON with invalid event shapes and miss this case.\n  suggestion: Let the shared tail report malformed complete lines while retaining incomplete trailing lines for the next read. Add a request test that checks the problem and verifies the next valid event is still returned.\n- [20261204-171053:P2:5] major src/panel/data/journal.ts:141: After `JournalTail` detects a journal shrink and restarts at byte zero, the SSE stream keeps incrementing the old sequence counter. The same events then have different IDs in SSE and `/api/journal`, so a client using its last SSE ID as `after` can miss events.\n  suggestion: Reset the stream counter when the shared tail resets and test that stream IDs match the history endpoint after truncation.\n- [20261204-171053:P2:6] major src/panel/data/docs.ts:61: `readAdrs(base)` reads each matching ADR before `locate` checks the path, so listing or fetching documents can read through a symlink outside the allowed root. A regular file at `docs/adr` also makes its directory enumeration throw, returning HTTP 500 from both document routes and `/api/findings`.\n  suggestion: Safely enumerate ADR candidates, validate each path before opening it, and reuse `parseAdr` on the approved files. Cover a symlinked ADR and a file occupying the ADR directory path.\n- [20261204-171053:P2:7] major src/panel/data.ts:60: The journal run filter accepts the ID from current state before checking directory membership. If current state survives removal of its run directory, both journal endpoints accept an explicit ID that P2 requires them to reject with 404.\n  suggestion: Apply the run-directory check to every explicit run ID and keep the current-run default for requests that omit it.\n- [20261204-171053:P2:8] major src/panel/data/runs.ts:159: The blanket ban on dot-prefixed segments hides genuine artifacts for valid task IDs that begin with a dot. `TaskSchema` accepts those IDs and `ArtifactStore` preserves a single leading dot, so the task appears in run detail with its evidence omitted and direct artifact requests return 404.\n  suggestion: Validate the task directory using the writer's naming rules and separately restrict artifact filenames. Exercise a dot-prefixed task through the listing and download endpoints.",
+      "deps": [],
+      "files": [
+        "src/panel/data/runs.ts",
+        "src/panel/data.ts",
+        "src/panel/data/journal.ts",
+        "src/panel/data/docs.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.6",
+      "title": "Review findings in the panel job runner (3)",
+      "details": "Follow up 3 open review finding(s) from run 20261204-171053 (round 1) in the panel job runner. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P3:1] major src/panel/jobs.ts:252: New jobs can start while the panel is shutting down. The server still accepts requests while it awaits cleanup, and a POST whose body finishes during that window can spawn a child after the shutdown sweep. That child escapes cleanup and can keep the panel process alive or continue running after Ctrl-C.\n  suggestion: Set a shutdown flag before sweeping jobs and reject new starts once it is set. Test a POST that finishes while shutdown is waiting for a piped child.\n- [20261204-171053:P3:2] major src/panel/jobs.ts:238: A slow or paused SSE client can bypass the 4 MB memory cap. The live listener forwards every chunk, and the SSE helper keeps writing after the HTTP response signals backpressure. Evicting chunks from the job history leaves their queued SSE frames in memory.\n  suggestion: Bound pending SSE output per connection and disconnect clients that exceed the limit so they can reconnect and replay the retained output.\n- [20261204-171053:P3:3] major src/panel/jobs.ts:467: Finished jobs are evicted in start order. If an early job finishes after 50 later jobs, pruning immediately deletes the job that just finished, so its detail and replay endpoints return 404.\n  suggestion: Evict in completion order while preserving oldest-first listing. Add an overlapping-jobs test where the first job started is the last to finish.",
+      "deps": [
+        "F1.3"
+      ],
+      "files": [
+        "src/panel/jobs.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.7",
+      "title": "Review findings in the panel Run and Commands views (8)",
+      "details": "Follow up 8 open review finding(s) from run 20261204-171053 (round 1) in the panel Run and Commands views. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P4:1] major src/panel/ui/js/store.js:48: The live feed can mix runs and permanently skip events after a reconnect. The browser opens `/api/journal/stream` without a run ID, so the server sends events for every run. When catch-up fills a gap after a newer stream event has arrived, the feed's `e.seq > feedSeq` filter discards the recovered entries even though the store merged them.\n  suggestion: Scope the stream and catch-up requests to the displayed run. Resume from the last confirmed cursor and reconcile the visible feed in sequence order when backfill arrives. Test a run switch and a reconnect where a newer event arrives before the catch-up response.\n- [20261204-171053:P4:2] major src/panel/ui/js/main.js:83: The shell can keep reporting a run as Live after it loses contact with the server. `state.overviewError && !overview` ignores poll failures once an overview has loaded, and the elapsed timer keeps advancing from stale data. That same timer can overwrite the disconnected indicator set by the 401 handler.\n  suggestion: Mark cached run data stale on a failed poll and restore the live state after a successful poll. Stop indicator updates when the shell enters the 401 state.\n- [20261204-171053:P4:3] major src/panel/ui/js/views/run.js:40: The Start confirmation misstates how much a run may spend. It labels `max_task_cost_usd` as a limit for `each invocation`, but the runner deducts all recorded spend for the task, including earlier attempts. It also says the whole run stops when any ceiling is reached, although the task ceiling applies to that task. When config is missing, the dialog says the run will spend without a ceiling even though the CLI refuses to start.\n  suggestion: Describe the task ceiling as cumulative per task, distinguish it from the run and chain ceilings, and explain that Start requires a valid config file.\n- [20261204-171053:P4:4] major src/panel/ui/js/views/run.js:297: Run details can stay stale after a successful poll. The redraw key includes only selected task fields and `model.needsYou.length`, so a new blocked reason, a changed protected path, an edited acceptance criterion, or a journal warning can arrive without updating the page.\n  suggestion: Update the affected sections when their displayed data changes. Test an update that changes a reason or warning while leaving task status and item counts unchanged.\n- [20261204-171053:P4:5] major src/panel/ui/js/views/run.js:152: The evidence links use the attempt count as the attempt ID. On resume, the runner starts numbering attempts at 1 again and appends them to the existing records. A task with recorded attempts numbered 1 and 1 therefore links to attempt 2. Tasks blocked before any attempt also get no evidence link.\n  suggestion: Use the latest record's actual `attempt` value and link to the available block report or task-level evidence when there is no recorded attempt.\n- [20261204-171053:P4:6] major src/panel/ui/js/views/commands.js:344: Every job poll replaces the jobs table through `drawJobs()`, even when the jobs are unchanged. This removes the focused job link every two seconds, interrupting keyboard navigation. A change to the selected job's metadata also remounts the console and clears any unsent interview answer.\n  suggestion: Keep job rows and the selected job's input mounted while updating their status and duration. Verify that focus and a partially typed answer survive polling.\n- [20261204-171053:P4:7] major src/panel/ui/js/views/commands.js:60: Changing the command hash before the catalog finishes loading can open the wrong form or job. `update(segs)` applies the new route immediately, but `load()` later selects the first form and calls `applySegments(segments)` with the original route captured at mount.\n  suggestion: Keep the latest route segments in view state and apply them once the catalog is ready. Test a hash change while the catalog request is pending.\n- [20261204-171053:P5:1] major src/panel/ui/js/views/run.js:153: Run uses the number of completed attempts as the attempt ID for protected-path evidence. The runner records the actual attempt in `protected_paths_touched` before the attempt finishes. A first attempt can flag protected changes with no link, and a later attempt can leave the link pointing to an older or unrelated diff.\n  suggestion: Use the latest matching `protected_paths_touched` event to link to the attempt that flagged the changes. For blocked tasks, use the actual last recorded attempt ID. Test both links through the Run view.",
+      "deps": [],
+      "files": [
+        "src/panel/ui/js/store.js",
+        "src/panel/ui/js/main.js",
+        "src/panel/ui/js/views/run.js",
+        "src/panel/ui/js/views/commands.js"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.8",
+      "title": "Review findings in the panel History view, viewers and Markdown (7)",
+      "details": "Follow up 7 open review finding(s) from run 20261204-171053 (round 1) in the panel History view, viewers and Markdown. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P5:2] major src/panel/ui/js/views/history.js:275: History can display a failed landing gate as a failure of the original attempt gate. When landing is reverted, the runner puts the landing results in `attempt.record.gates`, but History attaches those results to `gates/` and displays `landing-gates/` as unrecorded. Setup results are also available in the journal, yet run-level setup is rendered as separate plain logs.\n  suggestion: Join the journal's `gates_done`, `landing_gates`, and `setup_finished` results to their respective groups. Use persisted attempt results as a fallback where their phase is known. Add a view test where a gate passes in the lane and fails at landing.\n- [20261204-171053:P5:3] major src/panel/ui/js/views/history.js:293: Gate evidence links lose the specific stream they cite. `evidenceHref` turns both stdout and stderr paths into the same folder URL, and a pasted file-level URL also leaves every stream closed. The integration test checks the folder URL, so it passes without verifying that the cited log opens.\n  suggestion: Keep the exact attempt-relative file path in evidence links, then open and load that stream when History handles the route. Test that following a stderr evidence link displays the cited output.\n- [20261204-171053:P5:4] major src/panel/ui/js/views/history.js:224: An attempt whose gates all produce no output has no Gates entry, even when its record contains pass, fail, or skipped results. The gate viewer can render results without files, but History only creates the entry when it finds a log.\n  suggestion: Create a gate group when results exist even if no logs were written. Test an attempt with a recorded silent gate through the History view.\n- [20261204-171053:P5:5] major src/panel/ui/js/viewers.js:229: Real review artifacts list discarded findings in both `findings` and `discarded`. The viewer renders them in both places, so a refuted blocker still contributes to the main Blockers count. The fixture uses disjoint lists and misses the duplication.\n  suggestion: Exclude findings whose check is `unsupported` from the main severity groups and display them once under Discarded. Update the fixture to match the writer's format and assert the resulting counts.\n- [20261204-171053:P5:6] major src/panel/ui/js/viewers.js:208: The review viewer omits the reviewer's `claim` field. It displays `check.status`, which is Kalfa's separate verdict, so the operator cannot see whether the reviewer classified the finding as `file_changed` or `other`.\n  suggestion: Render the claim classification and the check verdict separately. Cover a finding with both fields in the History view test.\n- [20261204-171053:P5:7] major src/panel/ui/js/viewers.js:178: The tool transcript viewer makes every entry after row 2,000 inaccessible, even when the API returns the complete file. The notice reports the cutoff, but the operator has no way to read those entries or expand their JSON.\n  suggestion: Paginate or incrementally render the returned entries so every row remains reachable. Test that a row past the initial page can be opened.\n- [20261204-171053:P5:8] major src/panel/ui/js/lib/markdown.js:148: The Markdown parser parses inline syntax one physical line at a time. A hard-wrapped paragraph such as `A **bold phrase` followed by `continues here**.` displays literal asterisks instead of bold text. Inline code and links spanning soft line breaks also lose their formatting.\n  suggestion: Parse inline syntax across the whole paragraph while preserving explicit hard breaks. Add a parser test for emphasis across a soft line break.",
+      "deps": [
+        "F1.7"
+      ],
+      "files": [
+        "src/panel/ui/js/views/history.js",
+        "src/panel/ui/js/viewers.js",
+        "src/panel/ui/js/lib/markdown.js"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F1.4",
+      "title": "Review findings in tests (4)",
+      "details": "Follow up 4 open review finding(s) from run 20261204-171053 (round 1) in tests. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261204-171053:P1:6] major tests/panel-security.test.ts:264: The body-limit tests derive their payload sizes from the implementation's `MAX_BODY_BYTES`. Both `Buffer.alloc(MAX_BODY_BYTES + 1, 0x20)` and the exact-limit case still pass if the server changes its limit away from the specified 1 MiB.\n  suggestion: Use a test-owned 1,048,576-byte boundary for both HTTP requests so the suite detects changes to the required limit.\n- [20261204-171053:P1:7] major tests/panel-server.test.ts:171: The UI handshake test only checks source strings such as `expect(js).toContain('history.replaceState')`. It still passes if the module never calls `ping()` or sends the wrong token value. The separate HTTP tests supply the token themselves, so they cannot catch either failure.\n  suggestion: Execute the shipped UI module with a controlled location and history, and have its fetch reach the real loopback server. Assert that the URL loses the token and the authenticated response updates the UI.\n- [20261204-171053:P4:8] major tests/panel-ui-static.test.ts:142: The required CSS check allows raw colours outside `tokens.css`. It removes entire `var()` calls before checking, so `color: var(--color-text, #fff)` passes. The named-colour list also omits valid keywords such as `rebeccapurple`.\n  suggestion: Exclude only custom-property names from the check, inspect fallback values, and cover the full set of CSS named colours. Add fixtures for both bypasses that run through the same check as the stylesheets.\n- [20261204-171053:P6:5] minor tests/operator-docs.test.ts:503: The flag test misses options documented separately from a command invocation. The README already uses that form when it says the busy-port error suggests `--port`. An unsupported option added in the same form would pass because the test only scans text that starts with `kalfa panel`.\n  suggestion: Check standalone options attributed to `kalfa panel` against the real Commander options as well. Keep options discussed for commands launched through the panel outside that check.",
+      "deps": [],
+      "files": [
+        "tests/operator-docs.test.ts",
+        "tests/panel-security.test.ts",
+        "tests/panel-server.test.ts",
+        "tests/panel-ui-static.test.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
         "no existing assertion weakened or deleted"
       ]
     }
