@@ -161,7 +161,15 @@ describe('the UI shell', () => {
       const text = readFileSync(file, 'utf8');
       expect(text, file).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
     }
-    for (const rel of [['index.html'], ['css', 'panel.css'], ['js', 'main.js']]) {
+    // P4 replaced the shell's one stylesheet with the design system's four; every one is checked.
+    for (const rel of [
+      ['index.html'],
+      ['css', 'tokens.css'],
+      ['css', 'base.css'],
+      ['css', 'components.css'],
+      ['css', 'views.css'],
+      ['js', 'main.js'],
+    ]) {
       const text = readFileSync(join(UI_SRC, ...rel), 'utf8');
       expect(text, rel.join('/')).not.toMatch(/https?:\/\//);
       expect(text, rel.join('/')).not.toMatch(/localStorage/);

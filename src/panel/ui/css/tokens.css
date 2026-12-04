@@ -1,0 +1,211 @@
+/*
+ * Kalfa panel design tokens. The only file with colour or pixel values.
+ * docs/PANEL-DESIGN.md says what each colour is for.
+ *
+ * Light is the primary composition (the morning read, in daylight). Dark is
+ * composed for the late-night check. The page follows prefers-color-scheme;
+ * the shell's theme switch sets data-theme on <html> for the session.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Ground and surfaces: stone tinted toward cobalt. */
+  --color-ground: oklch(0.968 0.007 255);
+  --color-surface: oklch(0.992 0.003 255);
+  --color-surface-sunken: oklch(0.948 0.009 255);
+  --color-line: oklch(0.895 0.012 255);
+  --color-line-strong: oklch(0.79 0.018 257);
+
+  /* Text: blue-black, never pure black. */
+  --color-text: oklch(0.25 0.03 263);
+  --color-text-muted: oklch(0.45 0.028 260);
+  --color-text-faint: oklch(0.54 0.022 260);
+
+  /* The shell: a committed cobalt field. */
+  --color-shell: oklch(0.335 0.095 263);
+  --color-shell-text: oklch(0.975 0.008 255);
+  --color-shell-muted: oklch(0.82 0.04 258);
+  --color-shell-active: oklch(0.43 0.115 263);
+  --color-shell-line: oklch(0.42 0.08 263);
+
+  /* Action and selection. */
+  --color-accent: oklch(0.5 0.165 263);
+  --color-accent-hover: oklch(0.44 0.16 263);
+  --color-accent-text: oklch(0.985 0.005 255);
+  --color-accent-soft: oklch(0.925 0.04 262);
+
+  /* State. Each also has a label and an icon; colour never carries it alone. */
+  --color-live: oklch(0.51 0.1 200);
+  --color-live-soft: oklch(0.935 0.04 196);
+  --color-done: oklch(0.49 0.12 152);
+  --color-done-soft: oklch(0.94 0.04 152);
+  --color-blocked: oklch(0.52 0.185 32);
+  --color-blocked-soft: oklch(0.94 0.035 32);
+  --color-warn: oklch(0.51 0.11 68);
+  --color-warn-soft: oklch(0.945 0.05 85);
+  --color-skipped: oklch(0.5 0.02 260);
+  --color-skipped-soft: oklch(0.93 0.01 260);
+
+  /* Browser surfaces. */
+  --color-focus: oklch(0.55 0.18 263);
+  --color-selection: oklch(0.87 0.065 262);
+  --color-scrollbar: oklch(0.78 0.02 258);
+  --color-backdrop: oklch(0.25 0.03 263 / 0.4);
+
+  /* ANSI output, mapped onto the palette. */
+  --color-ansi-black: oklch(0.3 0.02 263);
+  --color-ansi-red: oklch(0.52 0.185 32);
+  --color-ansi-green: oklch(0.49 0.12 152);
+  --color-ansi-yellow: oklch(0.51 0.11 68);
+  --color-ansi-blue: oklch(0.5 0.165 263);
+  --color-ansi-magenta: oklch(0.5 0.16 330);
+  --color-ansi-cyan: oklch(0.51 0.1 200);
+  --color-ansi-white: oklch(0.55 0.02 260);
+  --color-ansi-bright: oklch(0.2 0.03 263);
+
+  /* Type: two system stacks; five sizes. */
+  --font-sans: system-ui, "Segoe UI", -apple-system, "Helvetica Neue", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.375rem;
+  --leading-tight: 1.25;
+  --leading: 1.5;
+  --weight-regular: 400;
+  --weight-strong: 600;
+  --measure: 68ch;
+
+  /* Space: a 4px scale. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-7: 2rem;
+  --space-8: 3rem;
+
+  /* Sizes. */
+  --row: 2rem;
+  --control: 2rem;
+  --control-small: 1.625rem;
+  --icon: 1rem;
+  --rail: 15rem;
+  --pane-min: 18rem;
+  --console-height: 28rem;
+  --feed-height: 16rem;
+  --hairline: 1px;
+  --ring: 2px;
+  --ring-offset: 2px;
+  --route-width: 2px;
+  --route-dash: 4px;
+  --underline-offset: 0.2em;
+
+  /* Radii and the one shadow. */
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-round: 999px;
+  --shadow-pop: 0 12px 32px oklch(0.25 0.05 263 / 0.22), 0 2px 6px oklch(0.25 0.05 263 / 0.12);
+
+  /* Motion. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-pulse: 1600ms;
+}
+
+/* Dark: the night check. Composed, not inverted. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ground: oklch(0.19 0.016 263);
+  --color-surface: oklch(0.225 0.019 263);
+  --color-surface-sunken: oklch(0.165 0.015 263);
+  --color-line: oklch(0.3 0.022 263);
+  --color-line-strong: oklch(0.42 0.026 262);
+  --color-text: oklch(0.93 0.012 255);
+  --color-text-muted: oklch(0.75 0.02 258);
+  --color-text-faint: oklch(0.64 0.02 258);
+  --color-shell: oklch(0.27 0.075 263);
+  --color-shell-text: oklch(0.96 0.01 255);
+  --color-shell-muted: oklch(0.79 0.035 258);
+  --color-shell-active: oklch(0.365 0.095 263);
+  --color-shell-line: oklch(0.34 0.06 263);
+  --color-accent: oklch(0.73 0.13 263);
+  --color-accent-hover: oklch(0.79 0.11 263);
+  --color-accent-text: oklch(0.18 0.035 263);
+  --color-accent-soft: oklch(0.31 0.06 263);
+  --color-live: oklch(0.8 0.11 195);
+  --color-live-soft: oklch(0.29 0.05 200);
+  --color-done: oklch(0.78 0.13 152);
+  --color-done-soft: oklch(0.28 0.05 152);
+  --color-blocked: oklch(0.73 0.15 32);
+  --color-blocked-soft: oklch(0.3 0.06 32);
+  --color-warn: oklch(0.83 0.12 80);
+  --color-warn-soft: oklch(0.3 0.05 80);
+  --color-skipped: oklch(0.71 0.02 260);
+  --color-skipped-soft: oklch(0.28 0.012 260);
+  --color-focus: oklch(0.76 0.14 263);
+  --color-selection: oklch(0.4 0.085 263);
+  --color-scrollbar: oklch(0.4 0.025 262);
+  --color-backdrop: oklch(0.1 0.02 263 / 0.6);
+  --color-ansi-black: oklch(0.55 0.02 262);
+  --color-ansi-red: oklch(0.73 0.15 32);
+  --color-ansi-green: oklch(0.78 0.13 152);
+  --color-ansi-yellow: oklch(0.83 0.12 80);
+  --color-ansi-blue: oklch(0.73 0.13 263);
+  --color-ansi-magenta: oklch(0.76 0.13 330);
+  --color-ansi-cyan: oklch(0.8 0.11 195);
+  --color-ansi-white: oklch(0.88 0.012 255);
+  --color-ansi-bright: oklch(0.98 0.005 255);
+  --shadow-pop: 0 12px 32px oklch(0.05 0.02 263 / 0.55), 0 2px 6px oklch(0.05 0.02 263 / 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-ground: oklch(0.19 0.016 263);
+    --color-surface: oklch(0.225 0.019 263);
+    --color-surface-sunken: oklch(0.165 0.015 263);
+    --color-line: oklch(0.3 0.022 263);
+    --color-line-strong: oklch(0.42 0.026 262);
+    --color-text: oklch(0.93 0.012 255);
+    --color-text-muted: oklch(0.75 0.02 258);
+    --color-text-faint: oklch(0.64 0.02 258);
+    --color-shell: oklch(0.27 0.075 263);
+    --color-shell-text: oklch(0.96 0.01 255);
+    --color-shell-muted: oklch(0.79 0.035 258);
+    --color-shell-active: oklch(0.365 0.095 263);
+    --color-shell-line: oklch(0.34 0.06 263);
+    --color-accent: oklch(0.73 0.13 263);
+    --color-accent-hover: oklch(0.79 0.11 263);
+    --color-accent-text: oklch(0.18 0.035 263);
+    --color-accent-soft: oklch(0.31 0.06 263);
+    --color-live: oklch(0.8 0.11 195);
+    --color-live-soft: oklch(0.29 0.05 200);
+    --color-done: oklch(0.78 0.13 152);
+    --color-done-soft: oklch(0.28 0.05 152);
+    --color-blocked: oklch(0.73 0.15 32);
+    --color-blocked-soft: oklch(0.3 0.06 32);
+    --color-warn: oklch(0.83 0.12 80);
+    --color-warn-soft: oklch(0.3 0.05 80);
+    --color-skipped: oklch(0.71 0.02 260);
+    --color-skipped-soft: oklch(0.28 0.012 260);
+    --color-focus: oklch(0.76 0.14 263);
+    --color-selection: oklch(0.4 0.085 263);
+    --color-scrollbar: oklch(0.4 0.025 262);
+    --color-backdrop: oklch(0.1 0.02 263 / 0.6);
+    --color-ansi-black: oklch(0.55 0.02 262);
+    --color-ansi-red: oklch(0.73 0.15 32);
+    --color-ansi-green: oklch(0.78 0.13 152);
+    --color-ansi-yellow: oklch(0.83 0.12 80);
+    --color-ansi-blue: oklch(0.73 0.13 263);
+    --color-ansi-magenta: oklch(0.76 0.13 330);
+    --color-ansi-cyan: oklch(0.8 0.11 195);
+    --color-ansi-white: oklch(0.88 0.012 255);
+    --color-ansi-bright: oklch(0.98 0.005 255);
+    --shadow-pop: 0 12px 32px oklch(0.05 0.02 263 / 0.55), 0 2px 6px oklch(0.05 0.02 263 / 0.4);
+  }
+}
