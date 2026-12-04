@@ -34,6 +34,9 @@ this index before starting work; open only the records that bear on it.
 | [0024](./0024-fail-lock-acquisition-when-hard-links-are-unavailable.md) | Fail lock acquisition when the filesystem cannot hard-link, instead of falling back to a direct write | accepted | F1.8 |
 | [0025](./0025-panel-routes-are-data-and-the-server-owns-every-cross-cutting-rule.md) | Panel routes are data; the server owns every cross-cutting rule | accepted | P1 |
 | [0026](./0026-panel-command-logic-lives-in-runpanelcommand-with-an-abort-signal.md) | `kalfa panel` is a function taking an AbortSignal; the CLI only wires Ctrl-C to it | accepted | P1 |
+| [0027](./0027-a-panel-run-is-detached-and-tailed-from-its-log-by-polling.md) | A panel-started run is detached, logged to `.kalfa/panel/`, tailed by polling, and survives the panel; other jobs die with it | accepted | P3 |
+| [0028](./0028-the-spec-and-plan-interview-is-answered-over-stdin-one-line-per-question.md) | The spec/plan interview stays on in the panel and is answered over a stdin pipe, one line per question | accepted | P3 |
+| [0029](./0029-the-job-api-wire-protocol.md) | The job API's wire protocol: `{ job }` envelopes, `output`/`truncated`/`exit` SSE events, and `GET /api/commands` | accepted | P3 |
 
 ## Superseding a decision
 
