@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261205-001619` · branch `kalfa/20261205-001619` · started 2026-12-04T21:16:20.224Z
 **Status:** in progress
 
-6/8 done · 1 running · 1 pending · ~$22.2518
+7/8 done · 1 running · ~$25.7643
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -24,8 +24,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 4 | `[x]` F1.5: Review findings in the panel read API (8) | done | 1 | `83193d4d` | $7.1970 |
 | 5 | `[x]` F1.6: Review findings in the panel job runner (3) | done | 1 | `bff62668` | $2.7502 |
 | 6 | `[x]` F1.7: Review findings in the panel Run and Commands views (8) | done | 2 | `91ded56e` | $5.3691 |
-| 7 | `[ ]` F1.8: Review findings in the panel History view, viewers and Markdown (7) | pending | 0 | — | — |
-| 8 | `[~]` F1.4: Review findings in tests (4) | running | 0 | — | $0.0000 |
+| 7 | `[~]` F1.8: Review findings in the panel History view, viewers and Markdown (7) | running | 0 | — | $0.0000 |
+| 8 | `[x]` F1.4: Review findings in tests (4) | done | 1 | `b560bb28` | $3.5125 |
 
 ## Tests and checks were modified
 
@@ -81,10 +81,9 @@ Read these diffs first.
 - `tests/panel-ui-handshake.test.ts`
 - `tests/panel-ui-static.test.ts`
 
-(not committed — the work is in the stash)
+`git show b560bb28`
 
 
 ## Next
 
-- `kalfa run --run-id 20261205-001619` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.

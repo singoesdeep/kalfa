@@ -54,6 +54,7 @@ this index before starting work; open only the records that bear on it.
 | [0044](./0044-job-starts-are-refused-with-503-once-panel-shutdown-begins.md) | Refuse job starts with 503 `shutting_down` once panel shutdown begins | accepted | F1.6 |
 | [0045](./0045-scope-the-journal-stream-to-the-run-and-resume-from-a-confirmed-cursor.md) | Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor | accepted | F1.7 |
 | [0046](./0046-run-view-evidence-links-use-recorded-attempt-numbers.md) | Run-view evidence links use the attempt numbers the runner recorded, with the block report as the fallback | accepted | F1.7 |
+| [0047](./0047-standalone-options-belong-to-kalfa-panel-in-its-lead-and-paragraphs-naming-it.md) | A standalone option in the README belongs to `kalfa panel` in the panel section's lead and in any paragraph or list item that names `kalfa panel` | accepted | F1.4 |
 
 ## Superseding a decision
 
