@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261205-001619` · branch `kalfa/20261205-001619` · started 2026-12-04T21:16:20.224Z
 **Status:** in progress
 
-7/8 done · 1 running · ~$25.7643
+8/8 done · ~$33.4417
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -24,7 +24,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 4 | `[x]` F1.5: Review findings in the panel read API (8) | done | 1 | `83193d4d` | $7.1970 |
 | 5 | `[x]` F1.6: Review findings in the panel job runner (3) | done | 1 | `bff62668` | $2.7502 |
 | 6 | `[x]` F1.7: Review findings in the panel Run and Commands views (8) | done | 2 | `91ded56e` | $5.3691 |
-| 7 | `[~]` F1.8: Review findings in the panel History view, viewers and Markdown (7) | running | 0 | — | $0.0000 |
+| 7 | `[x]` F1.8: Review findings in the panel History view, viewers and Markdown (7) | done | 1 | `3a962b93` | $7.6774 |
 | 8 | `[x]` F1.4: Review findings in tests (4) | done | 1 | `b560bb28` | $3.5125 |
 
 ## Tests and checks were modified
@@ -73,6 +73,12 @@ Read these diffs first.
 - `tests/panel-ui-shell.test.ts`
 
 `git show 91ded56e`
+
+### F1.8: Review findings in the panel History view, viewers and Markdown (7)
+
+- `tests/panel-ui-history.test.ts`
+
+`git show 3a962b93`
 
 ### F1.4: Review findings in tests (4)
 
