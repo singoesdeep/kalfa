@@ -50,6 +50,8 @@ this index before starting work; open only the records that bear on it.
 | [0040](./0040-panel-serves-writer-named-run-files-and-counts-every-bad-journal-line.md) | The panel serves only run files named as Kalfa's writers name them, and counts every bad journal line | accepted | F1.5 |
 | [0041](./0041-overview-confines-the-active-revision-and-reports-a-malformed-lock.md) | The overview reads the active revision only from its run directory, and reports a malformed lock as a problem | accepted | F1.5 |
 | [0042](./0042-journal-run-filter-takes-only-run-directories-and-the-stream-renumbers-on-a-shrink.md) | A named journal run id must be a run directory, and the stream renumbers when the journal shrinks | accepted | F1.5 |
+| [0043](./0043-disconnect-a-job-stream-client-that-falls-too-far-behind.md) | Disconnect a job stream client once more than 8 MB of its live output is unsent | accepted | F1.6 |
+| [0044](./0044-job-starts-are-refused-with-503-once-panel-shutdown-begins.md) | Refuse job starts with 503 `shutting_down` once panel shutdown begins | accepted | F1.6 |
 
 ## Superseding a decision
 
