@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Add `kalfa panel`: a local web interface that runs every kalfa command, shows its output live, follows a running build, and browses everything a run recorded. Specified in docs/PANEL.md.
 
 **Run:** `20261204-171053` · branch `kalfa/20261204-171053` · started 2026-12-04T14:10:53.697Z
-**Status:** in progress
+**Finished:** 2026-12-04T16:15:13.761Z
 
 6/6 done · ~$45.1993
 
