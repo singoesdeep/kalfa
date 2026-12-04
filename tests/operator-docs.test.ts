@@ -22,7 +22,7 @@ import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runne
  */
 
 const README = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
-const MAIN = readFileSync(fileURLToPath(new URL('../src/cli/main.ts', import.meta.url)), 'utf8');
+const MAIN = readFileSync(fileURLToPath(new URL('../src/cli/program.ts', import.meta.url)), 'utf8');
 const GIT_TS = readFileSync(fileURLToPath(new URL('../src/git/git.ts', import.meta.url)), 'utf8');
 const WORKSPACE_TS = readFileSync(fileURLToPath(new URL('../src/runner/workspace.ts', import.meta.url)), 'utf8');
 const RUNNER_TS = readFileSync(fileURLToPath(new URL('../src/runner/runner.ts', import.meta.url)), 'utf8');
