@@ -2,14 +2,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeSync } from 'node:fs';
-import { request } from 'node:http';
+import { request, type IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AUTONOMY_CONTRACT } from '../src/prompts/contract.js';
-import { MAX_FINISHED_JOBS, MAX_OUTPUT_BYTES, type JobView, type OutputChunk } from '../src/panel/jobs.js';
+import {
+  MAX_FINISHED_JOBS,
+  MAX_OUTPUT_BYTES,
+  MAX_SSE_PENDING_BYTES,
+  type JobView,
+  type OutputChunk,
+} from '../src/panel/jobs.js';
 import type { CliInvocation, Spawner } from '../src/panel/route.js';
 import { createPanelServer, type PanelServer } from '../src/panel/server.js';
 import { raw } from './panel-http.js';
@@ -561,4 +567,150 @@ describe('job limits', () => {
     expect(jobs.at(-1)!.id).toBe(String(total));
     expect((await api(server, 'GET', '/api/jobs/1')).status).toBe(404);
   });
+
+  it('evicts finished jobs in the order they finished, so the first job started and last to finish is kept', async () => {
+    const children: FakeChild[] = [];
+    const { spawner } = recording((call) => {
+      const c = fakeChild(call.options);
+      children.push(c);
+      // Every job but the first ends straight away; the first runs until told.
+      if (children.length > 1) setImmediate(() => c.end(0));
+      return c as unknown as ChildProcess;
+    });
+    const { server } = await start({ spawner });
+    const first = await api(server, 'POST', '/api/jobs', { command: 'contract' });
+    expect(first.json.job.id).toBe('1');
+    for (let i = 0; i < MAX_FINISHED_JOBS; i++) {
+      const { json } = await api(server, 'POST', '/api/jobs', { command: 'contract' });
+      await until('the job to end', async () =>
+        (await api(server, 'GET', `/api/jobs/${json.job.id}`)).json.job.status !== 'running',
+      );
+    }
+    children[0]!.end(0);
+    const res = await until('job 1 to finish or be forgotten', async () => {
+      const r = await api(server, 'GET', '/api/jobs/1');
+      return (r.status !== 200 || r.json.job.status !== 'running') && r;
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.job.status).toBe('exited');
+
+    const jobs = (await api(server, 'GET', '/api/jobs')).json.jobs as JobView[];
+    expect(jobs).toHaveLength(MAX_FINISHED_JOBS);
+    // Still listed oldest-started first; job 2, the first to finish, is the one forgotten.
+    expect(jobs[0]!.id).toBe('1');
+    expect(jobs[1]!.id).toBe('3');
+    expect((await api(server, 'GET', '/api/jobs/2')).status).toBe(404);
+    const stream = openStream(server, '1');
+    await stream.ended;
+    expect(stream.events.at(-1)!.event).toBe('exit');
+  });
+
+  it('disconnects a stream client that stops reading, instead of queueing live output for it without bound', async () => {
+    const children: FakeChild[] = [];
+    const { spawner } = recording((call) => {
+      const c = fakeChild(call.options);
+      children.push(c);
+      return c as unknown as ChildProcess;
+    });
+    const { server } = await start({ spawner });
+    const { json } = await api(server, 'POST', '/api/jobs', { command: 'contract' });
+
+    const res = await new Promise<IncomingMessage>((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: server.port,
+          path: `/api/jobs/${json.job.id}/stream?token=${encodeURIComponent(server.token)}`,
+          headers: { host: `127.0.0.1:${server.port}` },
+          agent: false,
+        },
+        resolve,
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(res.statusCode).toBe(200);
+    // A client that has stopped reading: nothing it is sent leaves the socket buffers.
+    res.pause();
+
+    const megabyte = 'x'.repeat(1024 * 1024);
+    const total = 4 * MAX_SSE_PENDING_BYTES;
+    for (let sent = 0; sent < total; sent += megabyte.length) {
+      children[0]!.stdout!.write(megabyte);
+      await new Promise((r) => setImmediate(r));
+    }
+
+    let received = 0;
+    const gone = new Promise<void>((resolve) => {
+      res.on('end', () => resolve());
+      res.on('close', () => resolve());
+      res.on('error', () => resolve());
+      res.socket.on('close', () => resolve());
+    });
+    res.on('data', (data: Buffer) => (received += data.length));
+    res.resume();
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = await Promise.race([
+      gone.then(() => false),
+      new Promise<boolean>((r) => (timer = setTimeout(() => r(true), 10_000))),
+    ]);
+    clearTimeout(timer);
+    res.destroy();
+    // The server dropped the client while the job still ran; it can reconnect and replay.
+    expect(timedOut).toBe(false);
+    expect(received).toBeLessThan(total);
+    const job = (await api(server, 'GET', `/api/jobs/${json.job.id}`)).json.job as JobView;
+    expect(job.status).toBe('running');
+    children[0]!.end(0);
+  }, 30_000);
+});
+
+describe('panel shutdown', () => {
+  it('refuses a job whose request finishes while shutdown waits for a piped child, and spawns nothing', async () => {
+    const { spawner, calls } = recording((call) => fakeChild(call.options) as unknown as ChildProcess);
+    const { server } = await start({ spawner });
+    const first = await api(server, 'POST', '/api/jobs', { command: 'contract' });
+    expect(first.status).toBe(201);
+
+    const body = JSON.stringify({ command: 'contract' });
+    let send!: (rest: string) => void;
+    const answer = new Promise<{ status: number; json: any }>((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: server.port,
+          method: 'POST',
+          path: '/api/jobs',
+          headers: {
+            host: `127.0.0.1:${server.port}`,
+            'x-kalfa-token': server.token,
+            'content-type': 'application/json',
+            'content-length': Buffer.byteLength(body),
+          },
+          agent: false,
+        },
+        (res) => {
+          let text = '';
+          res.setEncoding('utf8');
+          res.on('data', (t: string) => (text += t));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, json: text ? JSON.parse(text) : undefined }));
+          res.on('error', reject);
+        },
+      );
+      req.on('error', reject);
+      req.write(body.slice(0, 5));
+      send = (rest) => req.end(rest);
+    });
+    // Let the server read the headers and start waiting for the body.
+    await new Promise((r) => setTimeout(r, 100));
+
+    // The fake child never exits, so shutdown waits for it with the server still answering.
+    const closing = server.close();
+    send(body.slice(5));
+    const late = await answer;
+    expect(late.status).toBe(503);
+    expect(late.json.error.code).toBe('shutting_down');
+    expect(calls).toHaveLength(1);
+    await closing;
+  }, 30_000);
 });

@@ -541,7 +541,8 @@
       "line": 252,
       "message": "New jobs can start while the panel is shutting down. The server still accepts requests while it awaits cleanup, and a POST whose body finishes during that window can spawn a child after the shutdown sweep. That child escapes cleanup and can keep the panel process alive or continue running after Ctrl-C.",
       "suggestion": "Set a shutdown flag before sweeping jobs and reject new starts once it is set. Test a POST that finishes while shutdown is waiting for a piped child.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > panel shutdown > refuses a job whose request finishes while shutdown waits for a piped child, and spawns nothing"
     },
     {
       "id": "20261204-171053:P3:2",
@@ -553,7 +554,8 @@
       "line": 238,
       "message": "A slow or paused SSE client can bypass the 4 MB memory cap. The live listener forwards every chunk, and the SSE helper keeps writing after the HTTP response signals backpressure. Evicting chunks from the job history leaves their queued SSE frames in memory.",
       "suggestion": "Bound pending SSE output per connection and disconnect clients that exceed the limit so they can reconnect and replay the retained output.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > job limits > disconnects a stream client that stops reading, instead of queueing live output for it without bound"
     },
     {
       "id": "20261204-171053:P3:3",
@@ -565,7 +567,8 @@
       "line": 467,
       "message": "Finished jobs are evicted in start order. If an early job finishes after 50 later jobs, pruning immediately deletes the job that just finished, so its detail and replay endpoints return 404.",
       "suggestion": "Evict in completion order while preserving oldest-first listing. Add an overlapping-jobs test where the first job started is the last to finish.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > job limits > evicts finished jobs in the order they finished, so the first job started and last to finish is kept"
     },
     {
       "id": "20261204-171053:P4:1",
