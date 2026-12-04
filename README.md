@@ -490,6 +490,7 @@ stays).
 | `kalfa stop` | End the running kalfa process and all its descendants. The run stays resumable |
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
+| `kalfa panel [--port <n>]` | Serve a local web page on 127.0.0.1 for running commands and watching runs. Ctrl-C closes it; a run keeps going |
 
 ## Watching a run you are not sitting in front of
 
@@ -622,6 +623,106 @@ the planner learned about your repository, and artifacts are meant to be
 pasted into issues; set `observability.capture_prompts: true` to keep them.
 
 No hidden model reasoning is ever recorded.
+
+## The panel
+
+```bash
+kalfa panel              # serves http://127.0.0.1:4517/?token=<token>
+kalfa panel --port 0     # any free port
+```
+
+`kalfa panel` starts a small web server on this machine and prints one URL.
+Open it in a browser and you can do what the CLI does — run any command, watch
+its output as it arrives, follow a live run, read what a run wrote down about
+itself — without typing commands. It is a second front end to the same code,
+not a new system: every action it offers runs a `kalfa` command, and
+everything it shows comes from the files under `.kalfa/` and the run's
+worktree that `kalfa status` already reads. It adds no run behaviour, no
+state and no configuration keys.
+
+It does not open a browser for you; copy the URL, token included. The default
+port is 4517. If that port is taken it says so, names the port and suggests
+`--port`; `--port 0` picks a free one. Like every other command it refuses to
+start outside a git repository.
+
+### What each view is for
+
+- **Run** — the first screen: is the current run still going and going well,
+  and once it has finished, what needs you.
+- **Commands** — every `kalfa` command as a form, with its output streamed
+  as it runs. `spec` and `plan` still ask their questions there, and you answer
+  them one line per question.
+- **History** — every run, its tasks and attempts, and the artifacts each
+  attempt left.
+- **Plan** — the plan as `validate` sees it: order, dependencies, parallel
+  waves and blast radius.
+- **Findings** — the review findings ledger and how it changed round to round.
+- **Documents** — the decision records, SPEC, PRD, review documents,
+  `TASKS.md` and `BLOCKED.md`.
+- **Doctor** — the `kalfa doctor` report.
+- **Config** — the effective configuration and the autonomy contract.
+
+Nothing in the panel edits the plan, the configuration or any other file. The
+only thing it writes is log files under `.kalfa/panel/`.
+
+### Closing the panel does not stop a run
+
+A run started from the panel is spawned detached, with its output appended to
+`.kalfa/panel/run-<timestamp>.log`, and it outlives the panel exactly as a run
+started from the terminal outlives the terminal. Ctrl-C closes the panel and
+exits `0`; the run carries on, and `kalfa status`, `kalfa status --watch` and
+`kalfa stop` see it as they see any other run. A panel started again later no
+longer lists that job — it does not need to, because the live view is built
+on the state file, the lock and the journal.
+
+Everything else the panel runs — `spec`, `plan`, `doctor`, a dry run — is a
+child of the panel and is ended when the panel closes. A `spec` or `plan`
+still spending on a model with nobody able to see or answer it is worse than
+one that stopped. Cancelling a run from the panel ends its whole process tree,
+the way `kalfa stop` would, and leaves it interrupted.
+
+### Why it is safe to leave running
+
+A page that can start commands on your machine is a remote-code-execution hole
+unless every one of these holds. Each is tested.
+
+- **It listens on 127.0.0.1 only.** There is no option to change that.
+  Nothing else on your network can connect to it.
+- **It requires the per-launch token.** Each start creates a new random
+  256-bit token and puts it in the URL it prints. Every API request must carry
+  it, compared in constant time, or it is refused with 401. A URL from an
+  earlier launch stops working. The page keeps the token in memory, not in
+  browser storage, and takes it out of the address bar once it has read it.
+  The page's own HTML, CSS and scripts need no token; they hold no data.
+- **It checks `Host` and `Origin`.** A request whose `Host` is not
+  `127.0.0.1:<port>` or `localhost:<port>` is refused, which defeats DNS
+  rebinding — a hostile site pointing its own name at 127.0.0.1. A request
+  whose `Origin` is not the panel's own is refused, so a page open in another
+  tab cannot drive it. Anything that changes state is a `POST` with
+  `content-type: application/json`, which a plain form on another site
+  cannot send.
+- **It runs only allow-listed kalfa commands, without a shell.** The page
+  names a command and gives typed option values; the server builds the
+  argument list from a catalog of the CLI's own commands and options and
+  rejects an unknown command or option, a value of the wrong type, a number
+  out of range, and any value that starts with `-`, so a value can never be
+  read as a flag. A goal is passed as a single argument after `--`. The
+  command is spawned as the same `node` and the same kalfa entry point the
+  panel runs on, with no shell, so nothing the page sends is ever interpreted
+  by one. `status --watch` and `run --jsonl` are left out — the panel has
+  its own live view — as is `panel` itself.
+- **It asks the server, not the page, to confirm what is dangerous.** `run`
+  (unless it is a dry run), `stop`, and anything with `--force` or `--new` are
+  refused unless the request says it was confirmed. Only one of `run`, `spec`,
+  `plan`, `init` and `followup` may be active at a time.
+- **It tells the browser to trust nothing else.** Every response carries a
+  Content-Security-Policy that allows only the panel itself and forbids
+  framing, plus `nosniff` and `no-referrer`. The page loads no fonts, scripts
+  or anything else from another host.
+
+What it will not do: listen on anything but loopback, serve TLS, have
+accounts, serve files from your repository other than the documents it shows,
+edit anything, or open a browser.
 
 ## Driving it from Claude Code or Codex
 
@@ -1532,6 +1633,25 @@ moved, would be cheaper and less honest. This happens on resume whatever
   means a large crate or directory becomes one large task: on tohum, 13 of 22
   findings landed in a single task. Split it by hand in `kalfa.plan.json` before
   running when a task carries more than a handful of findings.
+- **The panel's only access control is its token.** There are no accounts and
+  no TLS. Anyone who has the URL `kalfa panel` printed — from terminal
+  scrollback, shell history, a shared screen — and can reach 127.0.0.1 on this
+  machine can run any allow-listed command, `kalfa run` included, until the
+  panel is closed. Close it when you are done with it; the next launch makes a
+  new token.
+- **The panel is for a single user.** Every tab that has the token sees and
+  drives the same jobs, and nothing records who started what. Two people
+  sharing one panel would be cancelling and confirming each other's work.
+- **The panel is not for exposure on a network.** It listens on loopback on
+  purpose. Port-forwarding, tunnelling or reverse-proxying it publishes command
+  execution on your machine behind one token sent over plain HTTP; its `Host`
+  check refuses most proxied requests anyway, and that is not something to
+  work around.
+- **The panel's job history is in memory.** It keeps the last
+  50 finished jobs, each with at most 4 MB of output (older output is dropped,
+  and the job says so), and forgets all of it when the panel closes. A run
+  started from the panel keeps its console only in `.kalfa/panel/run-*.log`,
+  with stdout and stderr interleaved, and nothing deletes those logs.
 
 ## Development
 

@@ -425,6 +425,16 @@ skipped tasks, \`1\` something failed before the run started.
 - \`kalfa status --watch --json\` gives the same events for a run you did not
   launch yourself.
 
+### The panel is for the user, not for you
+
+\`kalfa panel\` serves a local web page on 127.0.0.1 where the user can watch a
+run, read its history and start commands. It exists for the human. Keep using
+the CLI yourself — \`kalfa status --watch\`, \`kalfa status --json\` and the
+files below — and do not start the panel for your own use or drive it over
+HTTP. If the user wants to follow along in a browser, tell them to run
+\`kalfa panel\` themselves and open the URL it prints; closing it does not
+stop the run.
+
 ## Reporting back
 
 The run worked in its own worktree, not in this checkout. \`kalfa status\`
