@@ -1,0 +1,10 @@
+{
+  "findings": [
+    { "severity": "minor", "summary": "The comment restates the code.", "file": "src/util.ts", "line": 2, "suggestion": "Drop the comment." },
+    { "severity": "blocker", "summary": "mul has no return for b = 0.", "file": "src/util.ts", "line": 12, "claim": "file_changed", "check": { "status": "supported" } },
+    { "severity": "major", "summary": "The test does not cover negative numbers." }
+  ],
+  "discarded": [
+    { "severity": "major", "summary": "README not updated.", "file": "README.md", "claim": "file_changed", "check": { "status": "unsupported", "reason": "README.md is not in the diff" } }
+  ]
+}

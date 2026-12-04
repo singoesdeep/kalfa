@@ -32,6 +32,18 @@ this index before starting work; open only the records that bear on it.
 | [0022](./0022-an-aborted-gate-is-a-failure-whatever-its-exit-code.md) | An aborted gate is a failure whatever its exit code, and its pipes are destroyed when it settles | accepted | F1.4 |
 | [0023](./0023-publish-the-run-lock-whole-with-a-hard-link.md) | Publish the run lock whole, by writing a temp file and hard-linking it into place | accepted | F1.8 |
 | [0024](./0024-fail-lock-acquisition-when-hard-links-are-unavailable.md) | Fail lock acquisition when the filesystem cannot hard-link, instead of falling back to a direct write | accepted | F1.8 |
+| [0025](./0025-panel-routes-are-data-and-the-server-owns-every-cross-cutting-rule.md) | Panel routes are data; the server owns every cross-cutting rule | accepted | P1 |
+| [0026](./0026-panel-command-logic-lives-in-runpanelcommand-with-an-abort-signal.md) | `kalfa panel` is a function taking an AbortSignal; the CLI only wires Ctrl-C to it | accepted | P1 |
+| [0027](./0027-a-panel-run-is-detached-and-tailed-from-its-log-by-polling.md) | A panel-started run is detached, logged to `.kalfa/panel/`, tailed by polling, and survives the panel; other jobs die with it | accepted | P3 |
+| [0028](./0028-the-spec-and-plan-interview-is-answered-over-stdin-one-line-per-question.md) | The spec/plan interview stays on in the panel and is answered over a stdin pipe, one line per question | accepted | P3 |
+| [0029](./0029-the-job-api-wire-protocol.md) | The job API's wire protocol: `{ job }` envelopes, `output`/`truncated`/`exit` SSE events, and `GET /api/commands` | accepted | P3 |
+| [0030](./0030-panel-read-api-fields-are-value-null-or-problem.md) | Panel read-API fields are the value, `null`, or `{ problem }`; a run's state and goal come from where Kalfa already keeps them | accepted | P2 |
+| [0031](./0031-journal-events-are-numbered-by-position-and-streamed-by-polling.md) | Journal events are numbered by their position in the file, and the stream polls by byte offset | accepted | P2 |
+| [0032](./0032-panel-serves-only-kalfa-written-run-files-and-validated-journal-events.md) | The panel serves only Kalfa-written run files and only validated journal events | accepted | P2 |
+| [0033](./0033-panel-ui-hash-routes-and-deep-links.md) | The panel UI routes by hash, with fixed deep links for jobs, attempts and documents | accepted | P4 |
+| [0034](./0034-panel-run-state-and-actions-are-derived-in-the-browser.md) | The run indicator, task phase and Run actions are derived in the browser from the overview and the journal | accepted | P4 |
+| [0035](./0035-history-artifact-deep-link-and-client-side-viewer-choice.md) | An attempt's deep link takes an optional artifact segment, and the browser picks each artifact's viewer from its path | accepted | P5 |
+| [0036](./0036-markdown-links-resolve-inside-the-panel-or-render-as-text.md) | Rendered markdown links leave the panel only for http(s); relative links resolve to panel routes or render as text | accepted | P5 |
 
 ## Superseding a decision
 

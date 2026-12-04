@@ -12,6 +12,11 @@ import { LEDGER_FILE, REOPEN_LINE_WINDOW } from '../src/followup/ledger.js';
 import { CHALLENGES_TITLE, DEFAULT_MAX_FOLLOWUP_ROUNDS, PLAN_FILE } from '../src/followup/followup.js';
 import { DEFAULT_GRACE_MS } from '../src/runner/stop.js';
 import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runner/lanes.js';
+import { buildProgram } from '../src/cli/program.js';
+import { DEFAULT_PANEL_PORT } from '../src/panel/command.js';
+import { EXCLUDED } from '../src/panel/commands.js';
+import { MAX_FINISHED_JOBS, MAX_OUTPUT_BYTES } from '../src/panel/jobs.js';
+import { LOOPBACK } from '../src/panel/security.js';
 
 /**
  * SPEC "Docs": the README and the operator skill must describe `kalfa stop`,
@@ -22,10 +27,12 @@ import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runne
  */
 
 const README = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
-const MAIN = readFileSync(fileURLToPath(new URL('../src/cli/main.ts', import.meta.url)), 'utf8');
+const MAIN = readFileSync(fileURLToPath(new URL('../src/cli/program.ts', import.meta.url)), 'utf8');
 const GIT_TS = readFileSync(fileURLToPath(new URL('../src/git/git.ts', import.meta.url)), 'utf8');
 const WORKSPACE_TS = readFileSync(fileURLToPath(new URL('../src/runner/workspace.ts', import.meta.url)), 'utf8');
 const RUNNER_TS = readFileSync(fileURLToPath(new URL('../src/runner/runner.ts', import.meta.url)), 'utf8');
+const SECURITY_TS = readFileSync(fileURLToPath(new URL('../src/panel/security.ts', import.meta.url)), 'utf8');
+const JOBS_TS = readFileSync(fileURLToPath(new URL('../src/panel/jobs.ts', import.meta.url)), 'utf8');
 const PACKAGE = JSON.parse(
   readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
 ) as Record<string, unknown>;
@@ -433,5 +440,91 @@ describe('SPEC R6: package contents', () => {
 
   it('keeps the kalfa bin', () => {
     expect((PACKAGE.bin as Record<string, string>).kalfa).toBe('dist/cli/main.js');
+  });
+});
+
+/**
+ * docs/PANEL.md P6: the README documents `kalfa panel` and its security model,
+ * and the agent skill tells agents to leave the panel to the human. The
+ * numbers and names are taken from the panel's own constants and from the
+ * real commander program, so the docs cannot drift from the code unnoticed.
+ */
+describe('P6: the panel is documented', () => {
+  const COMMAND_TS = readFileSync(fileURLToPath(new URL('../src/panel/command.ts', import.meta.url)), 'utf8');
+  const flat = (s: string): string => s.replace(/\s+/g, ' ');
+
+  it('has a section "The panel" right after "Watching a run you are not sitting in front of"', () => {
+    const watching = README.search(/^## Watching a run you are not sitting in front of\r?$/m);
+    const panel = README.search(/^## The panel\r?$/m);
+    expect(watching).toBeGreaterThanOrEqual(0);
+    expect(panel).toBeGreaterThan(watching);
+    const nextTopLevel = README.indexOf('\n## ', watching + 1);
+    expect(nextTopLevel + 1).toBe(panel);
+  });
+
+  it('lists kalfa panel in the command table', () => {
+    expect(README).toMatch(/^\| `kalfa panel \[--port <n>\]` \|/m);
+  });
+
+  it('states the security model and that closing the panel does not stop a run', () => {
+    const section = flat(readmeSection('The panel'));
+    expect(LOOPBACK).toBe('127.0.0.1');
+    expect(section).toContain(`It listens on ${LOOPBACK} only.`);
+    expect(section).toContain('It requires the per-launch token.');
+    expect(section).toContain('It runs only allow-listed kalfa commands, without a shell.');
+    expect(section).toContain('Closing the panel does not stop a run');
+    expect(section).toContain('Ctrl-C closes the panel');
+    expect(section).toContain(`The default port is ${DEFAULT_PANEL_PORT}.`);
+    expect(section).toContain(`http://${LOOPBACK}:${DEFAULT_PANEL_PORT}/?token=<token>`);
+    // What the command really prints, and what the code really does.
+    expect(COMMAND_TS).toContain("write('Ctrl-C stops the panel. It does not stop a run.");
+    expect(SECURITY_TS).toContain("export const LOOPBACK = '127.0.0.1';");
+    expect(SECURITY_TS).toContain('randomBytes(32)');
+    expect(section).toContain('256-bit token');
+    expect(JOBS_TS).toContain('shell: false');
+    expect(JOBS_TS).not.toContain('shell: true');
+  });
+
+  it('names what the panel leaves out, as the catalog excludes it', () => {
+    const section = flat(readmeSection('The panel'));
+    for (const e of EXCLUDED) {
+      if (e.flag === '--interval') continue; // only meaningful with --watch
+      expect(section).toContain(e.flag ? `\`${e.command} ${e.flag}\`` : `\`${e.command}\` itself`);
+    }
+  });
+
+  it('only attributes flags to kalfa panel that the real panel command has', () => {
+    const panel = buildProgram().commands.find((c) => c.name() === 'panel');
+    expect(panel).toBeDefined();
+    const real = new Set(panel!.options.map((o) => o.long));
+    // Every `kalfa panel ...` span in backticks and every `kalfa panel ...`
+    // line in a code block, up to the end of the span or a comment.
+    const spans = [
+      ...README.matchAll(/`(kalfa panel[^`\n]*)`/g),
+      ...README.matchAll(/^(kalfa panel[^#\n]*)/gm),
+    ].map((m) => m[1]!);
+    const flags = spans.flatMap((s) => s.match(/--[a-z][a-z-]*/g) ?? []);
+    expect(flags.length).toBeGreaterThan(0);
+    expect(flags).toContain('--port');
+    for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
+  });
+
+  it('names the panel limits under Known limitations, with the real job history caps', () => {
+    const limits = flat(readmeSection('Known limitations'));
+    expect(limits).toContain("The panel's only access control is its token.");
+    expect(limits).toContain('The panel is for a single user.');
+    expect(limits).toContain('The panel is not for exposure on a network.');
+    expect(limits).toContain("The panel's job history is in memory.");
+    expect(limits).toContain(`It keeps the last ${MAX_FINISHED_JOBS} finished jobs`);
+    expect(MAX_OUTPUT_BYTES % (1024 * 1024)).toBe(0);
+    expect(limits).toContain(`at most ${MAX_OUTPUT_BYTES / (1024 * 1024)} MB of output`);
+  });
+
+  it('tells the agent the panel is for the human and to keep using the CLI', () => {
+    const skill = flat(AGENT_SKILL);
+    expect(skill).toContain('kalfa panel');
+    expect(skill).toContain('It exists for the human.');
+    expect(skill).toContain('Keep using the CLI yourself');
+    expect(skill).toContain('do not start the panel for your own use or drive it over HTTP');
   });
 });
