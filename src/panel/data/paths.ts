@@ -27,6 +27,17 @@ export function confine(root: string, rel: string): string | undefined {
   }
 }
 
+/** A writer-named file at its exact relative path, including every ancestor. */
+export function confineExact(root: string, rel: string): string | undefined {
+  const file = confine(root, rel);
+  if (!file) return undefined;
+  try {
+    return file === join(realpathSync(root), ...rel.split('/')) ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Strictly inside: `root` itself is not inside `root`. */
 export function inside(root: string, path: string): boolean {
   const rel = relative(root, path);

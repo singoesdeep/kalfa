@@ -24,6 +24,8 @@ export function buildFormModel(catalog) {
         dangerous: Boolean(o.dangerous),
         min: o.min,
         max: o.max,
+        fractional: o.fractional,
+        conflicts: o.conflicts ?? [],
         choices: o.choices ?? [],
         argument: false,
         required: false,
@@ -53,11 +55,12 @@ export function collectValues(form, raw) {
     if (v === undefined || v === null || v === '' || v === false) continue;
     const text = String(v);
     if (f.kind === 'number') {
-      if (!/^-?\d+$/.test(text.trim())) {
-        errors[f.id] = 'a whole number';
+      const syntax = f.fractional ? /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i : /^-?\d+$/;
+      const n = Number(text.trim());
+      if (!syntax.test(text.trim()) || !Number.isFinite(n)) {
+        errors[f.id] = f.fractional ? 'a finite number' : 'a whole number';
         continue;
       }
-      const n = Number(text.trim());
       if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) {
         errors[f.id] = `between ${f.min ?? '-∞'} and ${f.max ?? '∞'}`;
         continue;
@@ -77,6 +80,12 @@ export function collectValues(form, raw) {
   }
   const arg = form.fields.find((f) => f.argument);
   if (arg && arg.required && values[arg.id] === undefined) errors[arg.id] = 'required';
+  for (const f of form.fields) {
+    if (values[f.id] === undefined) continue;
+    for (const id of f.conflicts ?? []) {
+      if (values[id] !== undefined) errors[id] = `omitted when ${f.flag} is set`;
+    }
+  }
   return { values, errors };
 }
 

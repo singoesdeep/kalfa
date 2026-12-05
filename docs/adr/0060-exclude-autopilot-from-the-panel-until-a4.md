@@ -1,6 +1,6 @@
 # 0060. Exclude autopilot from the panel until A4
 
-- **Status:** accepted
+- **Status:** superseded by 0062
 - **Task:** A3
 - **Reversal cost:** trivial
 

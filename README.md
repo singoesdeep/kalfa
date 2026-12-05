@@ -654,7 +654,8 @@ start outside a git repository.
 ### What each view is for
 
 - **Run** — the first screen: is the current run still going and going well,
-  and once it has finished, what needs you.
+  and once it has finished, what needs you. Autopilot runs also show the chain,
+  round, latest autopilot event and a link to the report once it is written.
 - **Commands** — every `kalfa` command as a form, with its output streamed
   as it runs. `spec` and `plan` still ask their questions there, and you answer
   them one line per question.
@@ -669,16 +670,16 @@ start outside a git repository.
 - **Config** — the effective configuration and the autonomy contract.
 
 The panel has no file editor: no view edits the plan, the configuration or
-any other file. The panel server itself writes only run logs, under
+any other file. The panel server itself writes only detached job logs, under
 `.kalfa/panel/`. A command started from the panel keeps its normal file
 effects, exactly as it would from the terminal — `plan` writes a plan, and
 `init --force` overwrites the configuration and plan files.
 
 ### Closing the panel does not stop a run
 
-A run started from the panel is spawned detached, with its output appended to
-`.kalfa/panel/run-<timestamp>.log`, and it outlives the panel exactly as a run
-started from the terminal outlives the terminal. Ctrl-C closes the panel and
+A `run` or `auto` job started from the panel is spawned detached and outlives
+the panel. Its output is appended to `.kalfa/panel/run-<timestamp>.log` or
+`.kalfa/panel/auto-<timestamp>.log`, respectively. Ctrl-C closes the panel and
 exits `0`; the run carries on, and `kalfa status`, `kalfa status --watch` and
 `kalfa stop` see it as they see any other run. A panel started again later no
 longer lists that job — it does not need to, because the live view is built
@@ -725,13 +726,12 @@ unless every one of these holds. Each is tested.
   read as an argument even if it starts with `-`. The
   command is spawned as the same `node` and the same kalfa entry point the
   panel runs on, with no shell, so nothing the page sends is ever interpreted
-  by one. `status --watch` and `run --jsonl` are left out — the panel has
-  its own live view — as is `panel` itself. Run `auto` itself from the
-  terminal until the panel supports detached autopilot jobs.
+  by one. The panel's live view replaces `status --watch`, `run --jsonl`
+  and `auto --jsonl`. The catalog also excludes `panel` itself.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
-  (unless it is a dry run), `stop`, and anything with `--force` or `--new` are
-  refused unless the request says it was confirmed. Only one of `run`, `spec`,
-  `plan`, `init` and `followup` may be active at a time.
+  (unless it is a dry run), `auto`, `stop`, and anything with `--force` or
+  `--new` are refused unless the request says it was confirmed. Only one of
+  `run`, `auto`, `spec`, `plan`, `init` and `followup` may be active at a time.
 - **It tells the browser to trust nothing else.** Every response carries a
   Content-Security-Policy that allows only the panel itself and forbids
   framing, plus `nosniff` and `no-referrer`. The page loads no fonts, scripts

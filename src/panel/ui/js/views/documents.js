@@ -4,6 +4,7 @@
 //
 //   #/documents                      the list, first document open
 //   #/documents/<root>/<path>        that document (ADR 0033)
+//   #/documents/auto/<chainId>         an autopilot report (ADR 0061)
 
 import { h, mount } from '../dom.js';
 import { badge, emptyState, errorState, loadingState } from '../components.js';
@@ -110,22 +111,39 @@ export function render({ api, segments }) {
   }
 
   async function draw() {
+    const [root, path] = seg;
+    const my = ++ticket;
+    if (root === 'auto' && path) {
+      const title = h('header', { class: 'view-head' }, h('h1', null, `Autopilot report · ${path}`));
+      mount(el, title, loadingState('Reading the report'));
+      try {
+        const body = await api.get(`/api/auto/${encodeURIComponent(path)}/report`);
+        if (my === ticket && alive) mount(el, title, truncatedNotice(body), markdownView(body.text));
+      } catch (err) {
+        if (my === ticket && alive && err.status !== 401) {
+          mount(el, title, errorState('Cannot read this report', err.message, [h('a', { class: 'btn', href: routeHash('run') }, 'Back to Run')]));
+        }
+      }
+      return;
+    }
+
     if (docs === null) {
       mount(el, head(), loadingState('Listing documents'));
       try {
         docs = (await api.get('/api/docs')).docs;
       } catch (err) {
-        if (alive && err.status !== 401) mount(el, head(), errorState('Cannot list the documents', `${err.message} Reload the page; if it persists, check that \`kalfa panel\` is still running.`));
+        if (alive && my === ticket && err.status !== 401) mount(el, head(), errorState('Cannot list the documents', `${err.message} Reload the page; if it persists, check that \`kalfa panel\` is still running.`));
         return;
       }
-      if (!alive) return;
-      if (docs.length === 0) {
-        mount(el, head(), emptyState('No documents yet', 'Decision records (docs/adr/), docs/SPEC.md, docs/PRD.md and review documents appear here once a run or `kalfa spec` writes them, and the current run’s TASKS.md and BLOCKED.md while it has a worktree.', [h('a', { class: 'btn', href: routeHash('commands', 'spec') }, 'Write a spec')]));
-        return;
-      }
+      if (!alive || my !== ticket) return;
+    }
+    if (docs.length === 0) {
+      mount(el, head(), emptyState('No documents yet', 'Decision records (docs/adr/), docs/SPEC.md, docs/PRD.md and review documents appear here once a run or `kalfa spec` writes them, and the current run’s TASKS.md and BLOCKED.md while it has a worktree.', [h('a', { class: 'btn', href: routeHash('commands', 'spec') }, 'Write a spec')]));
+      return;
+    }
+    if (reader.parentNode?.parentNode !== el) {
       mount(el, head(), h('div', { class: 'documents-work' }, list, reader));
     }
-    const [root, path] = seg;
     const asked = root && path ? docs.find((d) => d.root === root && d.path === path) : null;
     const sel = asked ?? (root && path ? null : docs.find((d) => d.kind === 'blocked') ?? docs.find((d) => d.kind === 'spec') ?? docs[0]);
     drawList(sel);

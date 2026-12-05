@@ -8,6 +8,7 @@ afterEach(cleanup);
 
 const ROUTES = [
   '/api/overview',
+  '/api/auto',
   '/api/plan',
   '/api/config',
   '/api/doctor',
@@ -34,6 +35,8 @@ describe('read API in a repository with nothing in it', () => {
     expect(overview.plan).toBeNull();
     expect(overview.costUsd).toBeNull();
     expect(overview.chain).toBeNull();
+    expect(overview.autopilot).toBeNull();
+    expect((await p.get('/api/auto')).body).toBeNull();
     expect(overview.repo.head).toBeNull();
 
     const plan = (await p.get('/api/plan')).body;
@@ -65,6 +68,67 @@ describe('read API in a repository with nothing in it', () => {
     const overview = (await p.get('/api/overview')).body;
     expect(overview.repo.branch).toBeNull();
     expect(overview.repo.head).toBeNull();
+  });
+});
+
+describe('autopilot read API', () => {
+  const checkpoint = (cwd: string, chainId: string, startedAt: string, ...followups: string[]) => {
+    const state = {
+      chainId, startedAt, phase: 'ended', endReason: 'converged',
+      runs: [chainId, ...followups].map((runId) => ({ runId })),
+    };
+    put(cwd, `.kalfa/auto/${chainId}.json`, JSON.stringify(state));
+    return state;
+  };
+
+  it('serves the latest checkpoint and looks up the displayed run in an older chain', async () => {
+    const { cwd, journal } = fabricate();
+    const newer = '20261202-100000';
+    const older = checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const latest = checkpoint(cwd, newer, '2026-12-02T10:00:00Z');
+    const events = [
+      { type: 'auto_round', chainId: older.chainId, runId: RUN_ID, round: 1 },
+      { type: 'auto_end', chainId: older.chainId, runId: PARENT_ID, reason: 'converged' },
+      { type: 'auto_start', chainId: newer, runId: newer },
+    ];
+    appendFileSync(journal, events.map((e) => JSON.stringify({ at: '2026-12-02T10:00:00Z', ...e })).join('\n') + '\n');
+    const p = await panel(cwd);
+    expect((await p.get('/api/auto')).body).toEqual(latest);
+    expect((await p.get('/api/overview')).body.autopilot).toMatchObject({
+      chainId: PARENT_ID, round: 1, hasReport: false, latestEvent: { event: events[1] },
+    });
+    const route = `/api/auto/${PARENT_ID}/report`;
+    expect((await p.get(route)).status).toBe(404);
+    put(cwd, `.kalfa/auto/${PARENT_ID}/REPORT.md`, '# Converged\n');
+    const report = await p.get(route);
+    expect(report.status).toBe(200);
+    expect(report.body).toEqual({ text: '# Converged\n', size: 12, truncated: false });
+    expect((await p.get('/api/overview')).body.autopilot.hasReport).toBe(true);
+  });
+
+  it('refuses traversal, a report without a checkpoint and a mismatched checkpoint', async () => {
+    const cwd = temp('kalfa-panel-auto-');
+    put(cwd, `.kalfa/auto/${RUN_ID}/REPORT.md`, 'orphan report');
+    put(cwd, `.kalfa/auto/${PARENT_ID}/REPORT.md`, 'mismatched report');
+    put(cwd, `.kalfa/auto/${PARENT_ID}.json`, JSON.stringify({ chainId: RUN_ID }));
+    const p = await panel(cwd);
+    expect((await p.get('/api/auto')).body.problem).toMatch(/invalid autopilot chain/);
+    for (const id of [RUN_ID, PARENT_ID, '..%2F..', 'a%5Cb', 'not-a-chain']) {
+      expect((await p.get(`/api/auto/${id}/report`)).status, id).toBe(404);
+    }
+  });
+
+  it('refuses a report directory redirected through a symlink or junction', async () => {
+    const cwd = temp('kalfa-panel-auto-');
+    const other = temp('kalfa-panel-other-');
+    checkpoint(cwd, RUN_ID, '2026-12-01T12:28:08Z');
+    put(other, 'REPORT.md', 'outside the repository');
+    symlinkSync(other, join(cwd, '.kalfa', 'auto', RUN_ID), 'junction');
+    const p = await panel(cwd);
+    const report = await p.get(`/api/auto/${RUN_ID}/report`);
+    expect(report.status).toBe(404);
+    expect(report.text).not.toContain('outside the repository');
+    expect((await p.get('/api/auto')).body.chainId).toBe(RUN_ID);
   });
 });
 

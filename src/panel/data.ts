@@ -15,6 +15,7 @@ import { ancestorCost, recordCostUsd } from '../state/chain.js';
 import { isRunLive, readLockStrict } from '../state/lock.js';
 import type { RunRecord } from '../types.js';
 import { attempt, isProblem, optional, type Field } from './data/field.js';
+import { autoReport, autopilotForRun, latestChain } from './data/auto.js';
 import { listDocs, readDoc } from './data/docs.js';
 import { followJournal, readJournal } from './data/journal.js';
 import { confine, inside } from './data/paths.js';
@@ -66,6 +67,12 @@ export function createDataRoutes(ctx: PanelContext, deps: DataDeps = {}): Route[
 
   return [
     { method: 'GET', path: '/api/overview', handle: () => json(overview(ctx, liveOpts)) },
+    { method: 'GET', path: '/api/auto', handle: () => json(latestChain(ctx)) },
+    {
+      method: 'GET',
+      path: '/api/auto/:chainId/report',
+      handle: (req) => json(autoReport(ctx, req.params['chainId'] ?? '')),
+    },
     { method: 'GET', path: '/api/plan', handle: () => json(planReport(cwd)) },
     {
       method: 'GET',
@@ -224,6 +231,7 @@ function overview(ctx: PanelContext, liveOpts: { stateDir: string; isAlive?: (pi
     costUsd,
     costEstimated: record?.costEstimated === true,
     costIncomplete: record?.costIncomplete === true,
+    autopilot: record ? autopilotForRun(ctx, record.runId) : null,
     chain:
       record && ancestors
         ? {

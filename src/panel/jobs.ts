@@ -19,9 +19,9 @@ import type { SseStream } from './sse.js';
 export const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 /** Finished jobs kept in memory; the oldest beyond this are forgotten. */
 export const MAX_FINISHED_JOBS = 50;
-/** How often a detached run's log file is checked for new output. */
+/** How often a detached job's log file is checked for new output. */
 export const TAIL_POLL_MS = 200;
-/** Largest single read from a run's log file. */
+/** Largest single read from a detached job's log file. */
 const TAIL_READ_BYTES = 64 * 1024;
 const KEEP_ALIVE_MS = 15_000;
 /**
@@ -55,7 +55,7 @@ export interface JobView {
   /** Why the process could not be started or failed outside its own exit code. */
   error: string | null;
   pid: number | null;
-  /** A detached `run`: its output goes to this file, which the stream tails. */
+  /** A detached job's output goes to this file, which the stream tails. */
   logPath: string | null;
   detached: boolean;
   /** `POST /api/jobs/:id/input` reaches it (while it runs). */
@@ -93,7 +93,7 @@ interface Job {
   droppedBytes: number;
   child: ChildProcess | null;
   readonly listeners: Set<(e: JobEvent) => void>;
-  /** Stops the log tail of a detached run. */
+  /** Stops the log tail of a detached job. */
   stopTail: (() => void) | null;
   readonly done: Promise<void>;
   finish: () => void;
@@ -191,7 +191,7 @@ export class JobManager {
       }
     }
 
-    const detached = command === 'run' && opts['dryRun'] !== true;
+    const detached = command === 'auto' || (command === 'run' && opts['dryRun'] !== true);
     const acceptsInput = Boolean(entry.acceptsInput) && opts['noInterview'] !== true;
     const job = this.create(command, argv, entry.mutating, detached, acceptsInput);
     try {
@@ -264,8 +264,8 @@ export class JobManager {
   }
 
   /**
-   * The panel is closing: end every piped job and stop tailing logs. A
-   * detached `run` keeps running — it must outlive the panel.
+   * The panel is closing: end piped jobs and stop tailing detached jobs.
+   * Detached jobs keep running after the panel closes.
    */
   async shutdown(): Promise<void> {
     // First, so a request that arrives while the sweep waits starts nothing.
@@ -389,8 +389,8 @@ export class JobManager {
   }
 
   /**
-   * A real `run` must outlive the panel: detached, output appended to
-   * `.kalfa/panel/run-<timestamp>.log`, unref'd, and tailed from that file.
+   * Builds outlive the panel. Their detached jobs are unref'd and tailed
+   * from logs in `.kalfa/panel/`.
    */
   private spawnDetached(job: Job): void {
     // Only the log directory: `run`'s own preflight claims `.kalfa/` (its
@@ -398,7 +398,7 @@ export class JobManager {
     const dir = join(this.ctx.cwd, this.ctx.stateDir, 'panel');
     mkdirSync(dir, { recursive: true });
     const stamp = iso(this.ctx.clock.now()).replace(/[:.]/g, '-');
-    const logPath = join(dir, `run-${stamp}.log`);
+    const logPath = join(dir, `${job.command}-${stamp}.log`);
     job.logPath = logPath;
 
     const fd = openSync(logPath, 'a');

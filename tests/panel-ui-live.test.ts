@@ -16,6 +16,7 @@ const { createStore } = await import('../src/panel/ui/js/store.js');
 const { createIndicator } = await import('../src/panel/ui/js/indicator.js');
 const runView = await import('../src/panel/ui/js/views/run.js');
 const commandsView = await import('../src/panel/ui/js/views/commands.js');
+const documentsView = await import('../src/panel/ui/js/views/documents.js');
 
 const tick = async (n = 5): Promise<void> => {
   for (let i = 0; i < n; i += 1) await new Promise((r) => setTimeout(r, 0));
@@ -213,6 +214,40 @@ function renderRun(state: Any, api: Any = scriptedApi(() => ({}))) {
 }
 
 const needsHrefs = (el: StubElement): string[] => el.querySelectorAll('ul.needs a').map((a) => a.getAttribute('href')!);
+
+describe('Run view autopilot', () => {
+  it('renders the chain and follows the report link through the Documents viewer', async () => {
+    const chainId = '20261201-120000';
+    const autopilot = {
+      chainId, round: 0, hasReport: false,
+      latestEvent: ev(4, RUN, 'Autopilot started', { type: 'auto_start', chainId }),
+    };
+    const { el, store } = renderRun({ overview: runOverview(RUN, { autopilot }) });
+    const header = () => el.querySelector('header')!;
+    expect(header().textContent).toContain(`Autopilot ${chainId} · round 0 · Autopilot started`);
+    expect(header().querySelector('a')).toBeNull();
+
+    store.set({ overview: runOverview(RUN, { autopilot: {
+      ...autopilot, hasReport: true,
+      latestEvent: ev(5, RUN, 'Autopilot ended · converged', { type: 'auto_end', chainId }),
+    } }) });
+    expect(header().textContent).toContain('Autopilot ended · converged');
+    const href = header().querySelector('a')?.getAttribute('href');
+    expect(href).toBe(`#/documents/auto/${chainId}`);
+    const api = scriptedApi((path) => {
+      expect(path).toBe(`/api/auto/${chainId}/report`);
+      return { text: '# Converged\n', size: 12, truncated: false };
+    });
+    const report = documentsView.render({ api, segments: href!.split('/').slice(2) });
+    cleanups.push(() => report.destroy());
+    await tick();
+    expect(api.gets).toEqual([`/api/auto/${chainId}/report`]);
+    expect(report.el.querySelector('h2')?.textContent).toBe('Converged');
+
+    store.set({ overview: runOverview('ordinary', { autopilot: null }) });
+    expect(header().textContent).not.toContain('Autopilot');
+  });
+});
 
 describe('Run view details (P4:4)', () => {
   it('redraws a changed reason, acceptance criterion, protected path and journal warning with status and counts unchanged', () => {

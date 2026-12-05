@@ -325,6 +325,16 @@ describe('command line builder', () => {
       .replace(/icon(?::\s*|\(\s*)'[a-z-]+'/g, '');
     for (const c of CATALOG) expect(source, c.id).not.toMatch(new RegExp(`['"\`]${c.id}['"\`]`));
   });
+
+  it('collects a fractional autopilot cost and flags conflicting resume options', () => {
+    const auto = form('auto');
+    expect(collectValues(auto, { maxCost: '1.25', maxRounds: '0' })).toEqual({
+      values: { maxCost: 1.25, maxRounds: 0 }, errors: {},
+    });
+    expect(collectValues(auto, { resume: true, maxCost: '0' }).errors).toEqual({
+      maxCost: 'omitted when --resume is set',
+    });
+  });
 });
 
 describe('scroll stick decision', () => {

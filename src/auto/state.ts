@@ -63,6 +63,21 @@ export function saveChain(cwd: string, chain: ChainState): void {
   writeAtomic(join(autoDir(cwd), `${chain.chainId}.json`), `${JSON.stringify(chain, null, 2)}\n`);
 }
 
+export const isAutoRunId = (id: string): boolean => /^\d{8}-\d{6}$/.test(id);
+
+export function readChainFile(path: string, id: string): ChainState {
+  const chain = JSON.parse(readFileSync(path, 'utf8')) as ChainState;
+  if (chain?.chainId !== id || typeof chain.startedAt !== 'string' ||
+      !Array.isArray(chain.runs) || chain.runs[0]?.runId !== id ||
+      !chain.runs.every((run) => typeof run?.runId === 'string' && isAutoRunId(run.runId))) {
+    throw new Error(`invalid autopilot chain state at ${path}`);
+  }
+  return chain;
+}
+
+export const newestChainFirst = (a: ChainState, b: ChainState): number =>
+  b.startedAt.localeCompare(a.startedAt) || b.chainId.localeCompare(a.chainId);
+
 export function readChains(cwd: string, stateDir = STATE_DIR): ChainState[] {
   const dir = join(cwd, stateDir, 'auto');
   let names: string[];
@@ -72,13 +87,5 @@ export function readChains(cwd: string, stateDir = STATE_DIR): ChainState[] {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;
   }
-  return names.map((name) => {
-    const path = join(dir, name);
-    const chain = JSON.parse(readFileSync(path, 'utf8')) as ChainState;
-    if (chain?.chainId !== name.slice(0, -5) || chain.runs?.[0]?.runId !== chain.chainId ||
-        !chain.runs.every((run) => /^\d{8}-\d{6}$/.test(run.runId))) {
-      throw new Error(`invalid autopilot chain state at ${path}`);
-    }
-    return chain;
-  }).sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.chainId.localeCompare(a.chainId));
+  return names.map((name) => readChainFile(join(dir, name), name.slice(0, -5))).sort(newestChainFirst);
 }

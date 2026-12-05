@@ -85,10 +85,10 @@ export interface JournalRead {
 }
 
 /** Every valid event in the journal, in order. A missing journal is empty; an unreadable one is a problem. */
-export function readJournal(cwd: string, stateDir: string): JournalRead {
+export function readJournal(cwd: string, stateDir: string, path = journalPath(cwd, stateDir)): JournalRead {
   let entries: JournalTailRead;
   try {
-    entries = new JournalTail(journalPath(cwd, stateDir)).readDetailed();
+    entries = new JournalTail(path).readDetailed();
   } catch (err) {
     return { events: [], problem: `${stateDir}/journal.jsonl could not be read: ${err instanceof Error ? err.message : String(err)}` };
   }

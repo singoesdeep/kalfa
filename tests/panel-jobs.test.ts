@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildProgram } from '../src/cli/program.js';
+import type { CatalogCommand } from '../src/panel/commands.js';
 import { AUTONOMY_CONTRACT } from '../src/prompts/contract.js';
 import {
   MAX_FINISHED_JOBS,
@@ -426,6 +428,49 @@ describe('dangerous and concurrent jobs', () => {
     neverShell(calls);
   });
 
+  it('confirms autopilot, tails its detached log and excludes other mutating jobs', async () => {
+    const children: FakeChild[] = [];
+    const { spawner, calls } = recording(({ options }) => {
+      const stdio = options.stdio as unknown[];
+      expect(stdio[1]).toBe(stdio[2]);
+      writeSync(stdio[1] as number, 'autopilot started\n');
+      const child = fakeChild(options);
+      children.push(child);
+      return child as unknown as ChildProcess;
+    });
+    const { server, cwd } = await start({ spawner, now: Date.UTC(2026, 11, 4, 17, 10, 53, 123) });
+    const values = { maxRounds: 2, fixSeverity: 'minor', maxCost: 1.25 };
+    const refused = await api(server, 'POST', '/api/jobs', { command: 'auto', values });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error.code).toBe('confirmation_required');
+    expect(calls).toHaveLength(0);
+
+    const started = await api(server, 'POST', '/api/jobs', { command: 'auto', values, confirm: true });
+    expect(started.status).toBe(201);
+    expect(started.json.job).toMatchObject({
+      detached: true,
+      logPath: join(cwd, '.kalfa', 'panel', 'auto-2026-12-04T17-10-53-123Z.log'),
+    });
+    expect(readFileSync(started.json.job.logPath, 'utf8')).toBe('autopilot started\n');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.options.detached).toBe(true);
+    expect(calls[0]!.args).toEqual([
+      ...FAKE_CLI.execArgv, FAKE_CLI.entry, 'auto', '--max-rounds', '2', '--fix-severity', 'minor', '--max-cost', '1.25',
+    ]);
+    expect(children[0]!.unrefCalled).toBe(true);
+    const busy = await api(server, 'POST', '/api/jobs', { command: 'run', values: { dryRun: true } });
+    expect(busy.status).toBe(409);
+    expect(busy.json.error.code).toBe('job_active');
+
+    const stream = openStream(server, started.json.job.id);
+    await until('the autopilot log', () => textOf(stream.events).includes('autopilot started'));
+    children[0]!.emit('exit', 0, null);
+    await stream.ended;
+    expect(stream.events.at(-1)?.event).toBe('exit');
+    expect(stream.events.at(-1)?.data.exitCode).toBe(0);
+    neverShell(calls);
+  });
+
   it('refuses stop, --force and --new without confirm: true', async () => {
     const { spawner, calls, children } = fakes();
     const { server } = await start({ spawner });
@@ -514,6 +559,17 @@ describe('dangerous and concurrent jobs', () => {
     expect(res.status).toBe(200);
     expect(res.json.commands.map((c: { id: string }) => c.id)).toContain('run');
     expect(res.json.excluded.length).toBeGreaterThan(0);
+  });
+
+  it('serves the dangerous autopilot command with the CLI help for its initial plan', async () => {
+    const { spawner } = fakes();
+    const { server } = await start({ spawner });
+    const res = await api(server, 'GET', '/api/commands');
+    expect(res.status).toBe(200);
+    const auto = (res.json.commands as CatalogCommand[]).find((c) => c.id === 'auto');
+    const plan = buildProgram().commands.find((c) => c.name() === 'auto')!.options.find((o) => o.long === '--plan')!;
+    expect(auto?.dangerous).toBe(true);
+    expect(auto?.options.find((o) => o.flag === '--plan')).toMatchObject({ help: plan.description });
   });
 });
 
