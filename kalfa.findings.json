@@ -855,7 +855,8 @@
       "line": 666,
       "message": "The log-only guarantee overlooks writes triggered by the Doctor view. GET /api/doctor calls runDoctor inside the server, which invokes git status without disabling optional locks. Git can refresh and write the repository index when an operator opens that view.",
       "suggestion": "Describe run logs as the files the server explicitly creates, and scope the no-editor guarantee to operator files such as the plan and configuration.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > read API in a repository with nothing in it > GET /api/doctor checks cleanliness without refreshing the Git index"
     },
     {
       "id": "20261205-001619:F1.1:2",

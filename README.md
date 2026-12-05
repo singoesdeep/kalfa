@@ -669,9 +669,10 @@ start outside a git repository.
 - **Doctor** — the `kalfa doctor` report.
 - **Config** — the effective configuration and the autonomy contract.
 
-The panel has no file editor: no view edits the plan, the configuration or
-any other file. The panel server itself writes only detached job logs, under
-`.kalfa/panel/`. A command started from the panel keeps its normal file
+The panel has no file editor. The plan and configuration views are read-only.
+The panel server itself writes only detached job logs, under `.kalfa/panel/`.
+The Doctor view checks Git status without refreshing the index on disk.
+A command started from the panel keeps its normal file
 effects, exactly as it would from the terminal — `plan` writes a plan, and
 `init --force` overwrites the configuration and plan files.
 

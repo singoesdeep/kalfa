@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { appendFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { AUTONOMY_CONTRACT } from '../src/prompts/contract.js';
 import { cleanup, fabricate, gitRepo, panel, put, temp, PARENT_ID, RUN_ID, CONFIG } from './panel-repo.js';
 
 afterEach(cleanup);
+afterEach(() => vi.unstubAllEnvs());
 
 const ROUTES = [
   '/api/overview',
@@ -20,6 +21,23 @@ const ROUTES = [
 ];
 
 describe('read API in a repository with nothing in it', () => {
+  it('GET /api/doctor checks cleanliness without refreshing the Git index', async () => {
+    vi.stubEnv('GIT_OPTIONAL_LOCKS', '1');
+    const cwd = gitRepo({ commit: true });
+    const indexPath = join(cwd, '.git', 'index');
+    const originalIndex = readFileSync(indexPath);
+    // Keep the content clean while making the index's cached stat data stale.
+    const older = new Date('2000-01-01T00:00:00Z');
+    utimesSync(join(cwd, 'README.md'), older, older);
+    const p = await panel(cwd);
+
+    const report = await p.get('/api/doctor');
+
+    expect(report.status).toBe(200);
+    expect(report.body.checks).toContainEqual(expect.objectContaining({ id: 'git-clean', status: 'ok' }));
+    expect(readFileSync(indexPath).equals(originalIndex)).toBe(true);
+  });
+
   it('answers 200 with null or empty values on every route, and creates no .kalfa/', async () => {
     const cwd = gitRepo();
     const p = await panel(cwd);
