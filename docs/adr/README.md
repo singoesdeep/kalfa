@@ -78,6 +78,7 @@ this index before starting work; open only the records that bear on it.
 | [0068](./0068-enforce-job-stream-backlog-after-writes.md) | Enforce the job stream backlog limit after live writes | accepted | P1.5 |
 | [0069](./0069-scope-history-gates-to-attempt-executions.md) | Scope History gate results to the latest execution of each attempt | accepted | P1.6 |
 | [0070](./0070-fall-back-to-the-current-run-journal.md) | Fall back to the current-run journal when the named run is unavailable | accepted | P1.6 |
+| [0071](./0071-merge-journal-backfill-in-rendered-order.md) | Merge journal backfill in rendered sequence order | accepted | P1.7 |
 
 ## Superseding a decision
 
