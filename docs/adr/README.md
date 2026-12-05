@@ -67,7 +67,10 @@ this index before starting work; open only the records that bear on it.
 | [0057](./0057-keep-saved-autopilot-settings-on-resume.md) | Keep saved autopilot settings on resume | accepted | A3 |
 | [0058](./0058-request-autopilot-stop-through-the-run-lock.md) | Request autopilot stop through the run lock | accepted | A3 |
 | [0059](./0059-report-autopilot-status-for-the-current-run.md) | Report autopilot status for the current run | accepted | A3 |
-| [0060](./0060-exclude-autopilot-from-the-panel-until-a4.md) | Exclude autopilot from the panel until A4 | accepted | A3 |
+| [0060](./0060-exclude-autopilot-from-the-panel-until-a4.md) | Exclude autopilot from the panel until A4 | superseded by 0062 | A3 |
+| [0061](./0061-show-current-autopilot-chain-in-overview.md) | Show the displayed run's autopilot chain in the overview | accepted | A4 |
+| [0062](./0062-describe-autopilot-option-constraints-in-the-catalog.md) | Describe autopilot option constraints in the catalog | accepted | A4 |
+| [0063](./0063-verify-detached-log-paths-through-the-job-api.md) | Verify detached log paths through the job API | accepted | A4 |
 
 ## Superseding a decision
 
