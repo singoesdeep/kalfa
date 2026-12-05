@@ -64,7 +64,7 @@ const agentResult = (text: string, costUsd = 0.01): AgentRun => ({
 
 function options(
   reviews: (options: RunnerOptions) => ReviewFinding[] = (run) => run.plan.parentRunId ? [] : [major],
-  overrides: { autopilot?: object; policy?: object; notify?: object; isolation?: object } = {},
+  overrides: { autopilot?: object; policy?: object; notify?: object; isolation?: object; gates?: object[] } = {},
   shouldFix = true,
 ): AutopilotOptions {
   const config = ConfigSchema.parse({
@@ -99,9 +99,55 @@ function options(
 describe('autopilot', () => {
   it('loads the documented defaults from a config without autopilot', () => {
     writeFileSync(join(cwd, 'kalfa.yaml'), 'agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n');
-    expect(loadConfig(cwd).config.autopilot).toEqual({
+    const config = loadConfig(cwd).config;
+    expect(config.policy.on_review_churn).toBe('block');
+    expect(config.autopilot).toEqual({
       fix_severity: 'major', max_rounds: 6, stall_rounds: 2, max_cost_usd: null,
     });
+  });
+
+  it.each([1, 2])('lands review churn and follows up below the severity threshold with parallel=%s', async (parallel) => {
+    writeFileSync(join(cwd, 'kalfa.plan.json'), JSON.stringify({
+      version: 1, goal: 'Build the seed', tasks: [
+        { id: 'T1', title: 'Build T1' },
+        { id: 'T2', title: 'Build T2', deps: ['T1'], review: false },
+      ],
+    }));
+    git('commit', '-qam', 'add dependent task');
+    const messages = ['Handle missing keys', 'Preserve escaped values', 'Report expired sessions'];
+    let review = 0;
+    const result = await runAutopilot(options(
+      (run) => run.plan.parentRunId ? [] : [{ ...major, summary: messages[review++]! }],
+      {
+        policy: { parallel, blocking_severity: 'major', on_review_churn: 'land', max_attempts: 3, review_second_opinion: false },
+        autopilot: { fix_severity: 'blocker' },
+        gates: [{ name: 'built', run: `node -e "require('fs').readFileSync('tests/seed.test.ts')"` }],
+      },
+    ));
+
+    expect(result).toMatchObject({ reason: 'converged', rounds: 1 });
+    const first = chain().runs[0]!;
+    expect(git('log', '--format=%s', first.branch)).toContain('T2: Build T2');
+    const taskCommit = git('log', '--format=%H', '--grep=^T1: Build T1$', first.branch);
+    expect(git('show', `${taskCommit}:tests/seed.test.ts`)).toBe('// build 3');
+    const board = git('show', `${first.branch}:TASKS.md`);
+    expect(board).toContain('done, landed over review (3 blocking)');
+    expect(board).toContain('## Landed over review');
+    expect(board).toContain(`.kalfa/runs/${first.runId}/artifacts/T1/`);
+    for (const message of messages) expect(board).toContain(message);
+    expect(new Journal(cwd, first.runId).read()).toContainEqual(expect.objectContaining({
+      type: 'task_landed_over_review', runId: first.runId, taskId: 'T1', attempts: 3, findings: expect.any(Array),
+    }));
+
+    const ledger = JSON.parse(git('show', `${first.branch}:kalfa.findings.json`));
+    expect(ledger.findings).toEqual(messages.map((message) => expect.objectContaining({
+      task: 'T1', message, status: 'open', severity: 'major', landedOverReview: true,
+    })));
+    expect(new Set(ledger.findings.map((entry: { id: string }) => entry.id)).size).toBe(3);
+
+    // Standalone followup can also read the first round after its state has been archived.
+    expect(followup({ cwd, runId: first.runId, force: true, write: () => undefined })).toBe(0);
+    expect(readLedger(cwd).findings).toEqual(ledger.findings);
   });
 
   it('refuses an isolation directory redirected inside the checkout before starting a chain', async () => {

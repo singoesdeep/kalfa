@@ -280,6 +280,12 @@ export interface TaskRecord {
    * that the reviewer made a claim about a file it never looked at.
    */
   discardedFindings?: string[];
+  landedOverReview?: {
+    attempts: number;
+    blockingSeverity: ReviewFinding['severity'];
+    findings: string[];
+    evidenceDir: string;
+  };
   /**
    * Decision records this task produced.
    *

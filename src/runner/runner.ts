@@ -1,4 +1,5 @@
 import { existsSync, rmdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import type { KalfaConfig } from '../config/schema.js';
 import {
   checkLanePath,
@@ -43,10 +44,11 @@ import { Journal } from '../journal/journal.js';
 import { StateStore } from '../state/store.js';
 import { Redactor } from '../state/redact.js';
 import { ancestorCost } from '../state/chain.js';
-import type { ArtifactStore } from '../state/artifacts.js';
+import { ArtifactStore, safe } from '../state/artifacts.js';
 import { writeBoard } from '../board/board.js';
 import { adrInstructions, nextAdrNumber, readAdrs, refreshAdrIndex, type AdrRenumbering } from '../adr/adr.js';
 import * as git from '../git/git.js';
+import { checkedTreePath } from '../git/tree-path.js';
 import type {
   AgentRun,
   AttemptRecord,
@@ -56,6 +58,7 @@ import type {
   ReplanChange,
   ReviewFinding,
   ReviewResult,
+  TaskRecord,
   TaskStatus,
   ToolEvent,
 } from '../types.js';
@@ -1786,6 +1789,7 @@ export class Runner {
     adrsBefore: number,
     evidence: string[],
     record: (outcome: AttemptRecord['outcome'], extra?: Partial<AttemptRecord>) => void,
+    landedOverReview?: TaskRecord['landedOverReview'],
   ): Promise<{ landed: true } | { landed: false; feedback: Feedback[] }> {
     const lanes = this.lanes!;
     const lane = ctx.lane!;
@@ -1890,16 +1894,18 @@ export class Runner {
         }
       }
 
-      record('passed');
+      const outcome = landedOverReview ? 'review_failed' : 'passed';
+      record(outcome);
       this.recordDecision(task.id, attempt, {
-        outcome: 'passed',
+        outcome,
         next: 'commit',
+        ...(landedOverReview ? { blocking: ctx.reviewRounds.at(-1)! } : {}),
         evidence,
         ...(renumbered.length > 0 ? { adrsRenumbered: renumbered } : {}),
       });
       if (carried.blockedNote) journal.appendBlocked(carried.blockedNote, this.workDir);
       refreshAdrIndex(this.workDir);
-      store.setStatus(task.id, 'done', { adrsWritten, ...(commit ? { commit } : {}) });
+      this.markTaskDone(task.id, { adrsWritten, ...(commit ? { commit } : {}) }, landedOverReview);
       store.unset(task.id, 'worktree');
       this.refreshBoard(true);
       const artifactsDir = this.artifactsDir(task.id, attempt);
@@ -2066,6 +2072,8 @@ export class Runner {
     // Every attempt's failure, not just the last, so a worker can recognise
     // when it is going round in circles.
     const prior: PriorAttempt[] = [];
+    let allGatesPassed = true;
+    const reviewsWithoutArtifacts: Array<{ attempt: number; findings: ReviewFinding[] }> = [];
 
     for (let attempt = 1; attempt <= config.policy.max_attempts; attempt += 1) {
       this.providerWait.check();
@@ -2325,6 +2333,7 @@ export class Runner {
       });
 
       const failed = blockingFailures(gateResults, gates);
+      allGatesPassed &&= gateResults.every((gate) => gate.ok || gate.skipped);
       if (failed.length > 0) {
         record('gate_failed', { gates: gateResults });
         feedback = ctx.lastFeedback = failed.map((g) => ({
@@ -2370,6 +2379,7 @@ export class Runner {
         touchedProtected.length > 0 ? protectedPathsCallout(touchedProtected) : undefined;
 
       let passed: Partial<AttemptRecord>;
+      let landedOverReview: TaskRecord['landedOverReview'];
       if (wantsReview && this.reviewer) {
         // The builder's spend this attempt is real but not yet in the store.
         const reviewAllowance = this.budget(task.id, run.costUsd);
@@ -2526,41 +2536,45 @@ export class Runner {
           }
         }
 
-        if (blocking.length > 0) {
-          store.addAttempt(task.id, {
-            attempt,
-            agentCostUsd: run.costUsd,
-            reviewCostUsd,
-            durationMs: Date.now() - attemptStart,
-            gates: gateResults,
-            reviewFindings: review.findings.length,
-            blockingFindings: blocking.length,
-            outcome: 'review_failed',
-            ...(artifactsDir ? { artifactsDir } : {}),
-          });
-          ctx.reviewRounds.push(blocking);
-          feedback = ctx.lastFeedback = [
-            {
-              kind: 'review',
-              source: this.reviewer.label,
-              detail: formatFindings(blocking),
-            },
-          ];
-          this.recordDecision(task.id, attempt, {
-            outcome: 'review_failed',
-            next: attempt < config.policy.max_attempts ? 'retry' : 'block',
-            reason: formatFindings(blocking),
-            blocking,
-            evidence,
-          });
-          continue;
-        }
-
         passed = {
           gates: gateResults,
           reviewCostUsd,
           reviewFindings: review.findings.length,
+          blockingFindings: blocking.length,
         };
+        if (blocking.length > 0) {
+          ctx.reviewRounds.push(blocking);
+          if (config.policy.on_review_churn === 'land') {
+            if (!review.findingsPath) reviewsWithoutArtifacts.push({ attempt, findings: review.findings });
+            if (lastChance && allGatesPassed && !ctx.costStop && !this.opts.signal?.aborted &&
+                ctx.reviewRounds.length === attempt) {
+              const churn = detectNonConvergence(ctx.reviewRounds);
+              if (churn) {
+                this.providerWait.check();
+                this.recordNonConvergence(task.id, churn);
+                landedOverReview = this.reviewLanding(task.id, churn, ctx.reviewRounds, reviewsWithoutArtifacts);
+              }
+            }
+          }
+          if (!landedOverReview) {
+            record('review_failed', passed);
+            feedback = ctx.lastFeedback = [
+              {
+                kind: 'review',
+                source: this.reviewer.label,
+                detail: formatFindings(blocking),
+              },
+            ];
+            this.recordDecision(task.id, attempt, {
+              outcome: 'review_failed',
+              next: lastChance ? 'block' : 'retry',
+              reason: formatFindings(blocking),
+              blocking,
+              evidence,
+            });
+            continue;
+          }
+        }
       } else {
         passed = { gates: gateResults };
       }
@@ -2569,17 +2583,27 @@ export class Runner {
         // Landing is part of the attempt: a conflict with work that landed
         // meanwhile, or gates that fail on the combination, is a failed
         // attempt like any other — fed back, and retried from the new tip.
-        const landing = await this.laneLand(task, attempt, ctx, adrsBefore, evidence, (outcome, extra) =>
-          record(outcome, { ...passed, ...extra }),
+        const landing = await this.laneLand(
+          task, attempt, ctx, adrsBefore, evidence,
+          (outcome, extra) => record(outcome, { ...passed, ...extra }),
+          landedOverReview,
         );
         if (landing.landed) return 'done';
         feedback = ctx.lastFeedback = landing.feedback;
+        // A conflict or failed combined-tree gate is now the final failure.
+        if (landedOverReview) ctx.reviewRounds = [];
         continue;
       }
 
-      record('passed', passed);
-      this.recordDecision(task.id, attempt, { outcome: 'passed', next: 'commit', evidence });
-      return this.completeTask(task, attempt, adrsBefore, ctx);
+      const outcome = landedOverReview ? 'review_failed' : 'passed';
+      record(outcome, passed);
+      this.recordDecision(task.id, attempt, {
+        outcome,
+        next: 'commit',
+        ...(landedOverReview ? { blocking: ctx.reviewRounds.at(-1)! } : {}),
+        evidence,
+      });
+      return this.completeTask(task, attempt, adrsBefore, ctx, landedOverReview);
     }
 
     this.providerWait.check();
@@ -2597,14 +2621,7 @@ export class Runner {
     if (!ctx.costStop && ctx.reviewRounds.length === config.policy.max_attempts) {
       ctx.nonConvergence = detectNonConvergence(ctx.reviewRounds);
     }
-    if (ctx.nonConvergence) {
-      journal.event('review_not_converging', {
-        taskId: task.id,
-        attempts: ctx.nonConvergence.attempts,
-        blockingPerAttempt: ctx.nonConvergence.blockingPerAttempt,
-        blockingSeverity: config.policy.blocking_severity,
-      });
-    }
+    if (ctx.nonConvergence) this.recordNonConvergence(task.id, ctx.nonConvergence);
 
     return this.blockTask(
       task,
@@ -2618,6 +2635,52 @@ export class Runner {
       adrsBefore,
       ctx,
     );
+  }
+
+  private recordNonConvergence(taskId: string, churn: NonConvergence): void {
+    this.opts.journal.event('review_not_converging', {
+      taskId,
+      attempts: churn.attempts,
+      blockingPerAttempt: churn.blockingPerAttempt,
+      blockingSeverity: this.opts.config.policy.blocking_severity,
+    });
+  }
+
+  private reviewLanding(
+    taskId: string,
+    churn: NonConvergence,
+    rounds: ReviewFinding[][],
+    reviewsWithoutArtifacts: Array<{ attempt: number; findings: ReviewFinding[] }>,
+  ): NonNullable<TaskRecord['landedOverReview']> {
+    const { cwd, runId, journal, config } = this.opts;
+    const redactor = new Redactor(config.observability.redact_patterns);
+    // Keep the parsed reviews required by followup even with general artifacts off.
+    const artifacts = this.opts.artifacts ??
+      new ArtifactStore(cwd, runId, redactor, relative(cwd, dirname(journal.path)));
+    const evidenceDir = join(artifacts.dir, 'artifacts', safe(taskId));
+    for (const { attempt, findings } of reviewsWithoutArtifacts) {
+      checkedTreePath(cwd, join(evidenceDir, String(attempt), 'review.findings.json'));
+      artifacts.writeJson(taskId, attempt, 'review.findings.json', { findings });
+    }
+    return {
+      attempts: churn.attempts,
+      blockingSeverity: config.policy.blocking_severity,
+      findings: rounds.flatMap((round) => round.map((finding) =>
+        redactor.redact(formatFindings([{ ...finding, suggestion: '' }])).text.replace(/\s+/g, ' '))),
+      evidenceDir: artifacts.rel(evidenceDir),
+    };
+  }
+
+  private markTaskDone(
+    taskId: string,
+    extra: Partial<TaskRecord>,
+    landedOverReview?: TaskRecord['landedOverReview'],
+  ): void {
+    this.opts.store.setStatus(taskId, 'done', { ...extra, ...(landedOverReview ? { landedOverReview } : {}) });
+    if (landedOverReview) {
+      const { attempts, findings } = landedOverReview;
+      this.opts.journal.event('task_landed_over_review', { taskId, attempts, findings });
+    }
   }
 
   /** The commit message a passed task lands with. */
@@ -2634,14 +2697,20 @@ export class Runner {
       .trim();
   }
 
-  private completeTask(task: Task, attempt: number, adrsBefore: number, ctx: TaskContext): TaskStatus {
-    const { config, store, journal } = this.opts;
+  private completeTask(
+    task: Task,
+    attempt: number,
+    adrsBefore: number,
+    ctx: TaskContext,
+    landedOverReview?: TaskRecord['landedOverReview'],
+  ): TaskStatus {
+    const { config, journal } = this.opts;
     const cwd = ctx.dir;
     const adrsWritten = Math.max(0, readAdrs(cwd).length - adrsBefore);
     const artifactsDir = this.artifactsDir(task.id, attempt);
 
     if (!config.policy.commit_per_task) {
-      store.setStatus(task.id, 'done', { adrsWritten });
+      this.markTaskDone(task.id, { adrsWritten }, landedOverReview);
       this.refreshBoard();
       journal.event('task_done', { taskId: task.id, attempt, artifactsDir });
       this.emit({
@@ -2656,7 +2725,7 @@ export class Runner {
     this.phase(task.id, attempt, 'commit');
 
     const commit = git.commitAll(cwd, this.commitMessage(task, attempt));
-    store.setStatus(task.id, 'done', { adrsWritten, ...(commit ? { commit } : {}) });
+    this.markTaskDone(task.id, { adrsWritten, ...(commit ? { commit } : {}) }, landedOverReview);
     this.refreshBoard();
     journal.event('task_done', { taskId: task.id, attempt, commit, artifactsDir });
     this.emit({

@@ -77,6 +77,12 @@ const TaskRecordSchema = z
     worktree: z.string().optional(),
     protectedPaths: z.array(z.string()).optional(),
     discardedFindings: z.array(z.string()).optional(),
+    landedOverReview: z.object({
+      attempts: z.number().int().min(2),
+      blockingSeverity: z.enum(['blocker', 'major', 'minor']),
+      findings: z.array(z.string()),
+      evidenceDir: z.string(),
+    }).optional(),
     adrsWritten: z.number().optional(),
     costUsd: z.number().default(0),
     durationMs: z.number().default(0),

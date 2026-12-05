@@ -264,7 +264,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     if (!opts.resume) journal.event('auto_start', { chainId: chain.chainId, settings: chain.settings });
     const save = (): void => saveChain(cwd, chain);
     const selected = (entry: LedgerEntry): boolean =>
-      SEVERITY_RANK[entry.severity] >= SEVERITY_RANK[chain.settings.fix_severity] &&
+      (entry.landedOverReview || SEVERITY_RANK[entry.severity] >= SEVERITY_RANK[chain.settings.fix_severity]) &&
       chain.runs.some((run) => run.runId === entry.runId);
     const clean = (round: AutoRound): void => {
       if (config.isolation.keep || !existsSync(round.worktree)) return;

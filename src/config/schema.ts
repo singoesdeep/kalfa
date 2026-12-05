@@ -122,6 +122,7 @@ export const PolicySchema = z
     review: z.boolean().default(true),
     /** Findings at or above this severity force another attempt. */
     blocking_severity: z.enum(['blocker', 'major', 'minor']).default('major'),
+    on_review_churn: z.enum(['block', 'land']).default('block'),
     /**
      * Re-ask the reviewer once before a blocking finding costs the work.
      *

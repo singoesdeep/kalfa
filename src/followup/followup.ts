@@ -2,9 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, resolve } from 'node:path';
 import { applyAdrRenumbering, type AdrRenumbering } from '../adr/adr.js';
 import { findConfigPath, loadConfig } from '../config/load.js';
-import { DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK } from '../config/schema.js';
+import { DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK, SEVERITY_RANK } from '../config/schema.js';
 import { PlanSchema, type Plan, type Task } from '../plan/schema.js';
+import { safe } from '../state/artifacts.js';
 import { STATE_DIR } from '../state/dir.js';
+import { readAncestorState } from '../state/chain.js';
 import { readRunRecord } from '../state/store.js';
 import {
   LEDGER_FILE,
@@ -98,9 +100,9 @@ export interface RunFindings {
   /** Every task id the run left evidence for. */
   tasks: string[];
   /** Ledger entries without a round, in task then finding order. */
-  findings: Array<
-    Pick<LedgerEntry, 'id' | 'runId' | 'task' | 'severity' | 'file' | 'line' | 'message' | 'suggestion' | 'status'>
-  >;
+  findings: Array<Pick<LedgerEntry,
+    'id' | 'runId' | 'task' | 'severity' | 'file' | 'line' | 'message' | 'suggestion' | 'status' | 'landedOverReview'
+  >>;
 }
 
 const runsDir = (cwd: string, stateDir: string): string => join(cwd, stateDir, 'runs');
@@ -204,7 +206,7 @@ export function renumberMapFor(
 }
 
 /**
- * Read the findings of each task's last reviewed attempt.
+ * Read each task's latest review, plus earlier blockers if it landed over review.
  *
  * Findings git refuted (`check.status: "unsupported"`) are dropped: the
  * reviewer claimed a change the diff does not contain. The `<n>` in each id
@@ -216,43 +218,55 @@ export function renumberMapFor(
  */
 export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR): RunFindings {
   const artifacts = join(runsDir(cwd, stateDir), runId, 'artifacts');
-  const tasks = isDir(artifacts)
+  const current = readRunRecord(cwd, stateDir);
+  const record = current?.runId === runId ? current : readAncestorState(cwd, runId, stateDir);
+  const artifactTasks = isDir(artifacts)
     ? readdirSync(artifacts)
         .filter((name) => isDir(join(artifacts, name)))
-        .sort()
     : [];
+  const landings = new Map(Object.values(record?.tasks ?? {})
+    .filter((task) => task.status === 'done' && task.landedOverReview)
+    .map((task) => [safe(task.id), task.landedOverReview!]));
+  const tasks = [...new Set([...artifactTasks, ...landings.keys()])].sort();
 
   const findings: RunFindings['findings'] = [];
   for (const task of tasks) {
     const taskDir = join(artifacts, task);
-    const attempt = attemptsOf(taskDir).find((a) => existsSync(join(taskDir, String(a), 'review.findings.json')));
-    if (attempt === undefined) continue;
+    const landed = landings.get(task);
+    const latest = landed?.attempts ??
+      attemptsOf(taskDir).find((a) => existsSync(join(taskDir, String(a), 'review.findings.json')));
+    if (latest === undefined) continue;
 
-    const stored = readReviewFindings(join(taskDir, String(attempt), 'review.findings.json'), stateDir, runId, task, attempt);
-
-    const map = renumberMapFor(cwd, runId, task, attempt, stateDir);
-    const rewrite = (text: string): string => (map.length > 0 ? applyAdrRenumbering(text, map) : text);
-
-    (stored.findings as StoredFinding[]).forEach((finding, index) => {
-      if (!finding || typeof finding !== 'object') return;
-      if (finding.check?.status === 'unsupported') return;
-      const severity = SEVERITIES.includes(finding.severity as Severity) ? (finding.severity as Severity) : 'major';
-      const file = typeof finding.file === 'string' && finding.file.trim() ? normalizePath(finding.file) : undefined;
-      const line = typeof finding.line === 'number' && Number.isInteger(finding.line) ? finding.line : undefined;
-      const suggestion =
-        typeof finding.suggestion === 'string' && finding.suggestion.trim() ? rewrite(finding.suggestion) : undefined;
-      findings.push({
-        id: `${runId}:${task}:${index + 1}`,
-        runId,
-        task,
-        severity,
-        ...(file ? { file } : {}),
-        ...(line !== undefined ? { line } : {}),
-        message: rewrite(typeof finding.summary === 'string' ? finding.summary : ''),
-        ...(suggestion ? { suggestion } : {}),
-        status: 'open',
+    const attempts = landed ? Array.from({ length: latest }, (_, index) => index + 1) : [latest];
+    for (const attempt of attempts) {
+      const stored = readReviewFindings(join(taskDir, String(attempt), 'review.findings.json'), stateDir, runId, task, attempt);
+      const map = renumberMapFor(cwd, runId, task, attempt, stateDir);
+      const rewrite = (text: string): string => (map.length > 0 ? applyAdrRenumbering(text, map) : text);
+      (stored.findings as StoredFinding[]).forEach((finding, index) => {
+        if (!finding || typeof finding !== 'object') return;
+        if (finding.check?.status === 'unsupported') return;
+        const severity = SEVERITIES.includes(finding.severity as Severity) ? (finding.severity as Severity) : 'major';
+        const blocking = landed && SEVERITY_RANK[severity] >= SEVERITY_RANK[landed.blockingSeverity];
+        if (attempt !== latest && !blocking) return;
+        const file = typeof finding.file === 'string' && finding.file.trim() ? normalizePath(finding.file) : undefined;
+        const line = typeof finding.line === 'number' && Number.isInteger(finding.line) ? finding.line : undefined;
+        const suggestion =
+          typeof finding.suggestion === 'string' && finding.suggestion.trim() ? rewrite(finding.suggestion) : undefined;
+        const position = attempt === latest ? String(index + 1) : `a${attempt}:${index + 1}`;
+        findings.push({
+          id: `${runId}:${task}:${position}`,
+          runId,
+          task,
+          severity,
+          ...(file ? { file } : {}),
+          ...(line !== undefined ? { line } : {}),
+          message: rewrite(typeof finding.summary === 'string' ? finding.summary : ''),
+          ...(suggestion ? { suggestion } : {}),
+          status: 'open',
+          ...(blocking ? { landedOverReview: true } : {}),
+        });
       });
-    });
+    }
   }
   return { runId, tasks, findings };
 }

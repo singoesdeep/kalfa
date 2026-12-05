@@ -8,6 +8,8 @@ import { PlanSchema } from '../src/plan/schema.js';
 import { Runner } from '../src/runner/runner.js';
 import { StateStore } from '../src/state/store.js';
 import { Journal } from '../src/journal/journal.js';
+import { followup } from '../src/followup/followup.js';
+import { readLedger } from '../src/followup/ledger.js';
 import type { AgentInvoker } from '../src/agents/provider.js';
 import type { AgentRun } from '../src/types.js';
 
@@ -578,6 +580,7 @@ describe('runner: a review that does not converge', () => {
     costUsd: 0,
     costKnown: true,
     durationMs: 1,
+    toolEventsSupported: false,
   });
   const config = {
     agents: { builder: { provider: 'claude' }, reviewer: { provider: 'codex' } },
@@ -605,8 +608,10 @@ describe('runner: a review that does not converge', () => {
     expect(report).toContain('blocking_severity: blocker');
   });
 
-  it('blocks the ordinary way when the same finding comes back', async () => {
-    const { runner, store } = harness(config, [{ id: 'T1', title: 'first' }], {
+  it.each(['block', 'land'] as const)('blocks when the same finding comes back with %s', async (on_review_churn) => {
+    const { runner, store } = harness({
+      ...config, policy: { ...config.policy, on_review_churn },
+    }, [{ id: 'T1', title: 'first' }], {
       builder: builder(),
       reviewer: stubAgent([
         blocks('quoted paths with tabs are not unescaped'),
@@ -618,6 +623,43 @@ describe('runner: a review that does not converge', () => {
     await runner.run();
     expect(store.task('T1').reason).toContain('no attempt passed verification');
     expect(readFileSync(join(repo, 'BLOCKED.md'), 'utf8')).not.toContain('REVIEW NOT CONVERGING');
+  });
+
+  it('keeps parsed reviews for followup when general artifacts are disabled', async () => {
+    const messages = ['Handle missing keys', 'Preserve escaped values', 'Report expired sessions'];
+    const { runner, store } = harness({
+      ...config, policy: { ...config.policy, on_review_churn: 'land' },
+    }, [{ id: 'T1', title: 'first' }], {
+      builder: builder(),
+      reviewer: stubAgent(messages.map(blocks)),
+    });
+
+    expect((await runner.run()).counts.done).toBe(1);
+    expect(store.task('T1').attempts).toHaveLength(3);
+    expect(followup({ cwd: repo, write: () => undefined })).toBe(0);
+    expect(readLedger(repo).findings.map((entry) => entry.message)).toEqual(messages);
+  });
+
+  it.each([true, false])('blocks under land after an earlier gate fails with required=%s', async (required) => {
+    const { runner, store } = harness({
+      ...config,
+      policy: { ...config.policy, on_review_churn: 'land' },
+      gates: [{
+        name: 'check', required,
+        run: `node -e "process.exit(Number(require('fs').readFileSync('a.txt','utf8'))===1?1:0)"`,
+      }],
+    }, [{ id: 'T1', title: 'first' }], {
+      builder: builder(),
+      reviewer: stubAgent([
+        blocks('quoted paths with tabs are not unescaped'),
+        blocks('binary file headers lose the rename'),
+        blocks('mode-only changes are reported as edits'),
+      ]),
+    });
+
+    expect((await runner.run()).counts.blocked).toBe(1);
+    expect(store.task('T1').attempts[0]?.gates[0]?.ok).toBe(false);
+    expect(store.task('T1').landedOverReview).toBeUndefined();
   });
 });
 
