@@ -891,7 +891,8 @@
       "line": 37,
       "message": "ADR 0039 says RFC 9110 “requires 417 for an expectation the server cannot meet.” Section 10.1.1 uses MAY, so the ADR misstates the standard when ruling out an alternative. [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1)",
       "suggestion": "Describe 417 as the panel’s policy and explain that it tells clients the expectation could not be met.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: requests Node would answer itself > documents the panel 417 for unsupported expectations as an option under RFC 9110"
     },
     {
       "id": "20261205-001619:F1.4:1",
