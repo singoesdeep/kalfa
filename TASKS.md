@@ -7,7 +7,10 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261205-232222` · branch `kalfa/20261205-232222` · started 2026-12-05T20:22:22.549Z
 **Status:** in progress
 
-0/4 done · 4 pending · $0.0000
+1/4 done · 1 running · 2 pending · ~$0.8333
+
+> Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
+> and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
 
 Up to 2 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -15,10 +18,24 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` A3: The `kalfa auto` command, status integration and README command row | pending | 0 | — | — |
-| 2 | `[ ]` A6: With policy.on_review_churn: land, a task whose gates passed every attempt and whose reviews never converged lands instead of blocking | pending | 0 | — | — |
+| 1 | `[~]` A3: The `kalfa auto` command, status integration and README command row | running | 0 | — | $0.0000 |
+| 2 | `[x]` A6: With policy.on_review_churn: land, a task whose gates passed every attempt and whose reviews never converged lands instead of blocking | done | 1 | `f056f7b4` | $0.8333 |
 | 3 | `[ ]` A4: Panel: run the autopilot from the command catalog and show the chain in the Run view | pending | 0 | — | — |
 | 4 | `[ ]` A5: Document the autopilot and provider-failure handling | pending | 0 | — | — |
+
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### A6: With policy.on_review_churn: land, a task whose gates passed every attempt and whose reviews never converged lands instead of blocking
+
+- `tests/auto.test.ts`
+- `tests/runner.test.ts`
+
+`git show f056f7b4`
+
 
 ## Next
 
