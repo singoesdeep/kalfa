@@ -141,6 +141,13 @@ export class StateStore {
     this.flush();
   }
 
+  /** Spend from a provider call that did not produce a task attempt. */
+  addTaskCost(id: string, costUsd: number): void {
+    if (costUsd === 0) return;
+    this.task(id).costUsd += costUsd;
+    this.flush();
+  }
+
   /**
    * Record that the planner was consulted, and — when it produced a plan the
    * run will now follow — which revision a resume must load.

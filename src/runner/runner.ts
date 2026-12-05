@@ -19,6 +19,7 @@ import type { Plan, Task } from '../plan/schema.js';
 import { topoOrder } from '../plan/schema.js';
 import { loadRevision, replanAfterBlock, replanAgent } from '../plan/replan.js';
 import { AgentInvoker } from '../agents/provider.js';
+import { ProviderPaused, ProviderWait, type ProviderClock, type ProviderEvent } from './provider-wait.js';
 import {
   blockingFailures,
   gatesForTask,
@@ -39,6 +40,7 @@ import {
 } from '../prompts/contract.js';
 import { Journal } from '../journal/journal.js';
 import { StateStore } from '../state/store.js';
+import { Redactor } from '../state/redact.js';
 import { ancestorCost } from '../state/chain.js';
 import type { ArtifactStore } from '../state/artifacts.js';
 import { writeBoard } from '../board/board.js';
@@ -94,6 +96,8 @@ export interface RunnerOptions {
   onEvent?: (event: RunnerEvent) => void;
   /** Injection seam for tests. Defaults to the real subprocess invoker. */
   makeInvoker?: (role: 'builder' | 'reviewer') => AgentInvoker;
+  /** Clock used only for provider retry deadlines and sleeps. */
+  providerClock?: ProviderClock;
   /**
    * Injection seam for the replanner (src/plan/replan.ts). Defaults to a
    * read-only planner subprocess - unless `makeInvoker` is injected, in which
@@ -111,6 +115,7 @@ export interface RunnerOptions {
  * terminal, `.kalfa/journal.jsonl`, and through it `kalfa status --watch`.
  */
 export type RunnerEvent =
+  | ProviderEvent
   | { type: 'run_start'; total: number; branch?: string; runDir?: string; workDir?: string; parallel?: number }
   /**
    * One `isolation.setup` command, before it runs (no `ok`) and after. With a
@@ -271,6 +276,8 @@ export type RunnerEvent =
 export interface TaskContext {
   /** Where this task's builder, gates, reviewer and diff run. */
   dir: string;
+  /** Baseline for parking unfinished serial work on a provider stop. */
+  attemptHead?: string;
   /** Carried out of the attempt loop so a blocked task can explain itself. */
   lastFeedback: Feedback[];
   lastReport: string;
@@ -354,6 +361,7 @@ export class SetupError extends Error {
  * a dependency that never landed, a cost ceiling, repeated blocks.
  */
 export class Runner {
+  private readonly providerWait: ProviderWait;
   private readonly builder: AgentInvoker;
   private readonly reviewer?: AgentInvoker;
   /**
@@ -380,6 +388,11 @@ export class Runner {
   constructor(private readonly opts: RunnerOptions) {
     this.plan = opts.plan;
     this.workDir = opts.workDir ?? opts.cwd;
+    this.providerWait = new ProviderWait(opts.config.policy.provider_wait_minutes, (event) => {
+      const { type, ...fields } = event;
+      opts.journal.event(type, fields);
+      this.emit(event);
+    }, new Redactor(opts.config.observability.redact_patterns), opts.providerClock, opts.signal);
     const make =
       opts.makeInvoker ??
       ((role: 'builder' | 'reviewer') => {
@@ -394,6 +407,16 @@ export class Runner {
 
   private emit(event: RunnerEvent): void {
     this.opts.onEvent?.(event);
+  }
+
+  private providerInvoker(agent: AgentInvoker, taskId: string) {
+    return this.providerWait.wrap(agent, taskId, (run) => {
+      this.noteCost(costQualityOf(run));
+      this.opts.store.addTaskCost(taskId, run.costUsd);
+      const grants = this.lanes?.grants;
+      const grant = grants?.get(taskId);
+      if (grant !== undefined) grants?.set(taskId, Math.max(0, grant - run.costUsd));
+    });
   }
 
   /**
@@ -545,6 +568,7 @@ export class Runner {
     second?: boolean;
     /** What this review may spend; undefined when no ceiling is set. */
     maxBudgetUsd?: number;
+    spentUsd: number;
   }): Promise<ReviewResult> {
     const { task, attempt, gateCommands, callout, evidence, changedFiles } = opts;
     const second = opts.second ?? false;
@@ -566,7 +590,7 @@ export class Runner {
 
     const reviewerSystemPrompt = this.reviewerSystemPrompt();
     const result = await reviewTask({
-      reviewer,
+      reviewer: this.providerInvoker(reviewer, task.id),
       task,
       cwd: opts.ctx.dir,
       gateCommands,
@@ -610,6 +634,11 @@ export class Runner {
           (stream === 'stdout' ? stdout : stderr)?.write(chunk);
         },
       },
+    }).catch((error: unknown) => {
+      stdout?.close();
+      stderr?.close();
+      if (error instanceof ProviderPaused) this.opts.store.addTaskCost(task.id, opts.spentUsd);
+      throw error;
     });
 
     // Sinks create their file on first write, as the builder's do, so a
@@ -728,7 +757,7 @@ export class Runner {
     let toolCalls = 0;
 
     try {
-      const run = await this.builder.invoke(prompt, {
+      const run = await this.providerInvoker(this.builder, taskId).invoke(prompt, {
         cwd: ctx.dir,
         systemPrompt: this.systemPrompt('builder'),
         // Mechanical, not a request: these hold even under bypassPermissions.
@@ -800,6 +829,7 @@ export class Runner {
       // the run continues to treat it as a failed attempt rather than dying.
       stdout?.close();
       stderr?.close();
+      tools?.close();
       const message = (err as Error).message;
       this.commandEnd({
         type: 'command_end',
@@ -810,6 +840,7 @@ export class Runner {
         ok: false,
         durationMs: Date.now() - started,
       });
+      if (err instanceof ProviderPaused) throw err;
       return {
         text: '',
         ok: false,
@@ -932,7 +963,13 @@ export class Runner {
       ...(parallel > 1 ? { parallel } : {}),
     });
 
-    const stoppedEarly = this.lanes ? await this.runLanes() : await this.runInOrder(tasks);
+    const stop = this.lanes ? await this.runLanes() : await this.runInOrder(tasks);
+    const stoppedEarly = this.providerWait.reason ?? stop;
+    if (this.providerWait.reason) {
+      for (const task of this.plan.tasks) {
+        if (!store.run.tasks[task.id]) store.setStatus(task.id, 'pending');
+      }
+    }
 
     const counts = store.counts();
     const costUsd = store.totalCostUsd();
@@ -1013,6 +1050,7 @@ export class Runner {
       this.emit({ type: 'task_start', task, index, total: tasks.length });
       const ctx = newTaskContext(this.workDir);
       const status = await this.runTask(task, ctx);
+      if (status === 'pending') return this.providerWait.reason ?? 'aborted by user';
 
       // Checked here, not only at the top of the loop: a ceiling hit on the
       // last task would otherwise never be reported, and the consecutive-block
@@ -1033,6 +1071,9 @@ export class Runner {
         if (await this.replan(task, handled, ctx.blockDetail)) {
           tasks = topoOrder(this.plan);
           index = -1;
+        }
+        if (this.providerWait.reason || this.opts.signal?.aborted) {
+          return this.providerWait.reason ?? 'aborted by user';
         }
       }
     }
@@ -1264,9 +1305,11 @@ export class Runner {
       store,
       journal,
       ...(this.opts.signal ? { signal: this.opts.signal } : {}),
-      planner: () =>
-        this.opts.makePlanner?.() ??
-        (this.opts.makeInvoker ? undefined : new AgentInvoker(replanAgent(config))),
+      planner: () => {
+        const planner = this.opts.makePlanner?.() ??
+          (this.opts.makeInvoker ? undefined : new AgentInvoker(replanAgent(config)));
+        return planner && this.providerInvoker(planner, task.id);
+      },
       trigger: task,
       reason: store.task(task.id).reason ?? 'blocked',
       ...(blockDetail ? { detail: blockDetail } : {}),
@@ -1514,11 +1557,13 @@ export class Runner {
     let started = 0;
 
     for (;;) {
+      stoppedEarly ??= this.providerWait.reason;
       if (!stoppedEarly && this.opts.signal?.aborted) stoppedEarly = 'aborted by user';
 
-      if (!stoppedEarly) {
+      if (!stoppedEarly && !this.providerWait.isWaiting) {
         const order = topoOrder(this.plan);
         for (const task of order) {
+          if (this.providerWait.reason || this.providerWait.isWaiting) break;
           if (inFlight.size >= lanes.parallel) break;
           if (handled.has(task.id)) continue;
 
@@ -1580,7 +1625,7 @@ export class Runner {
         stoppedEarly ??= done.ctx.costStop.reason;
         continue;
       }
-      if (stoppedEarly) continue;
+      if (stoppedEarly || this.providerWait.reason) continue;
 
       if (done.status === 'done') {
         consecutiveBlocks = 0;
@@ -1966,6 +2011,23 @@ export class Runner {
   }
 
   private async runTask(task: Task, ctx: TaskContext): Promise<TaskStatus> {
+    try {
+      return await this.runTaskAttempts(task, ctx);
+    } catch (error) {
+      if (!(error instanceof ProviderPaused)) throw error;
+      const { config, journal, store, runId } = this.opts;
+      let stashRef: string | undefined;
+      if (!ctx.lane && config.policy.commit_per_task) {
+        if (ctx.attemptHead && git.headSha(ctx.dir) !== ctx.attemptHead) git.softResetTo(ctx.dir, ctx.attemptHead);
+        stashRef = git.stashAll(ctx.dir, `kalfa ${runId} paused ${task.id}`);
+      }
+      store.setStatus(task.id, 'pending', stashRef ? { stashRef } : {});
+      journal.event('task_interrupted', { taskId: task.id, worktree: ctx.lane?.worktree, stashRef });
+      return 'pending';
+    }
+  }
+
+  private async runTaskAttempts(task: Task, ctx: TaskContext): Promise<TaskStatus> {
     const { config, store, journal } = this.opts;
     const gates = gatesForTask(config.gates, task.gates);
     const gateCommands = gates.map((g) => g.run);
@@ -2001,6 +2063,7 @@ export class Runner {
     const prior: PriorAttempt[] = [];
 
     for (let attempt = 1; attempt <= config.policy.max_attempts; attempt += 1) {
+      this.providerWait.check();
       if (this.opts.signal?.aborted) break;
       // A grant from the previous attempt is in the store by now.
       this.lanes?.grants.delete(task.id);
@@ -2027,6 +2090,7 @@ export class Runner {
 
       const attemptStart = Date.now();
       const headBefore = git.headSha(cwd);
+      ctx.attemptHead = headBefore;
       const artifactsDir = this.artifactsDir(task.id, attempt);
       const evidence: string[] = [];
       ctx.previousEvidence = ctx.lastEvidence;
@@ -2327,6 +2391,7 @@ export class Runner {
           callout,
           evidence,
           changedFiles: pendingFiles,
+          spentUsd: run.costUsd,
           ...(reviewAllowance.remaining !== undefined ? { maxBudgetUsd: reviewAllowance.remaining } : {}),
         });
         if (review.budgetExceeded) {
@@ -2417,6 +2482,7 @@ export class Runner {
             evidence,
             changedFiles: pendingFiles,
             second: true,
+            spentUsd: run.costUsd + reviewCostUsd,
             ...(secondAllowance.remaining !== undefined ? { maxBudgetUsd: secondAllowance.remaining } : {}),
           });
           this.noteCost(costQualityOf(second));
@@ -2511,6 +2577,7 @@ export class Runner {
       return this.completeTask(task, attempt, adrsBefore, ctx);
     }
 
+    this.providerWait.check();
     // Interrupted, in a lane: left running, with its worktree, for a resume
     // to discard and restart. Blocking it would park half a builder's work as
     // if it had failed on its merits, and spend a replan on it.

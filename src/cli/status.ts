@@ -122,6 +122,7 @@ export function renderStatus(plan: Plan, run: RunRecord, live: boolean, ancestor
   }
   const caveat = costCaveat(run);
   if (caveat) write(`${caveat}\n`);
+  if (run.stoppedEarly) write(`stopped early: ${run.stoppedEarly}\n`);
 
   if (!run.finishedAt && !live) {
     const stuck = shown.filter((t) => run.tasks[t.id]?.status === 'running').map((t) => t.id);

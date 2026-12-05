@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative } from 'node:path';
 import { z } from 'zod';
 import type { AgentInvoker } from '../agents/provider.js';
+import { ProviderPaused } from '../runner/provider-wait.js';
 import { AgentSchema, type AgentConfig, type KalfaConfig } from '../config/schema.js';
 import type { Journal } from '../journal/journal.js';
 import { readSpec } from '../spec/spec.js';
@@ -380,6 +381,7 @@ export function validateRevision(
 }
 
 export interface RequestResult {
+  paused?: boolean;
   revision?: Revision;
   /** Why no revision, when there is none: the last validation errors. */
   error?: string;
@@ -393,7 +395,7 @@ export interface RequestResult {
  * errors go back verbatim, at most `maxTries` times, then give up.
  */
 export async function requestRevision(
-  planner: AgentInvoker,
+  planner: Pick<AgentInvoker, 'invoke'>,
   input: ReplanInput,
   opts: { cwd: string; signal?: AbortSignal; maxTries?: number; onTry?: (attempt: number, errors?: string) => void },
 ): Promise<RequestResult> {
@@ -415,6 +417,7 @@ export async function requestRevision(
         ...(opts.signal ? { signal: opts.signal } : {}),
       });
     } catch (err) {
+      if (err instanceof ProviderPaused) return { paused: true, error: err.message, tries, costUsd, costKnown };
       return { error: `the planner could not be started: ${(err as Error).message}`, tries, costUsd, costKnown };
     }
     costUsd += run.costUsd;
@@ -564,7 +567,7 @@ export interface ReplanHost {
   journal: Journal;
   signal?: AbortSignal;
   /** The planner, built on first use. Undefined means none is available. */
-  planner: () => AgentInvoker | undefined;
+  planner: () => Pick<AgentInvoker, 'invoke' | 'label'> | undefined;
   trigger: Task;
   reason: string;
   detail?: string;
@@ -687,6 +690,13 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
         ? git.stashAll(cwd, `kalfa ${host.runId} replan after ${trigger.id} left changes`)
         : undefined;
     error = `the planner changed the repository, which it must not do${stash ? ` (parked in stash ${stash.slice(0, 8)})` : ''}`;
+  }
+
+  if (result.paused) {
+    store.addTaskCost(trigger.id, result.costUsd);
+    const reason = error ?? 'provider paused';
+    journal.event('replan_skipped', { taskId: trigger.id, reason, costUsd: result.costUsd });
+    return { kind: 'skipped', reason };
   }
 
   const base: ReplanRecord = {

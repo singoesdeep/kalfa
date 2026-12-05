@@ -28,6 +28,7 @@ import { Redactor } from '../state/redact.js';
 import { acquireLock, LockError } from '../state/lock.js';
 import { createRenderer } from './render.js';
 import { notify, type NotifyEvent, type NotifyPayload } from './notify.js';
+import { PROVIDER_UNAVAILABLE_PREFIX } from '../agents/provider-failure.js';
 import { watchRun } from './watch.js';
 import { showStatus } from './status.js';
 import { stopRun, systemTreeKill } from '../runner/stop.js';
@@ -801,6 +802,7 @@ export function buildProgram(): Command {
         release();
       }
       const { counts } = summary;
+      const providerUnavailable = summary.stoppedEarly?.startsWith(PROVIDER_UNAVAILABLE_PREFIX);
 
       // `running` after the run has ended means interrupted in a parallel lane:
       // unfinished, and restarted by a resume — not a clean finish.
@@ -824,7 +826,7 @@ export function buildProgram(): Command {
       // keep: false removes the directory, never the branch, and only here —
       // after a run that ended on its own. A crashed run keeps its worktree so
       // it can be resumed.
-      if (workspace.mode === 'worktree' && !config.isolation.keep) {
+      if (workspace.mode === 'worktree' && !config.isolation.keep && !providerUnavailable) {
         const warning = removeRunWorktree(cwd, workspace.workDir);
         if (warning) out(`kalfa: ${warning}\n`);
         else worktreeRemoved = true;
@@ -835,16 +837,16 @@ export function buildProgram(): Command {
       } else if (summary.branch) {
         out(`branch ${summary.branch}\n`);
       }
-      if (summary.stoppedEarly) out(`stopped early: ${summary.stoppedEarly}\n`);
+      if (summary.stoppedEarly && !providerUnavailable) out(`stopped early: ${summary.stoppedEarly}\n`);
       if (needsYou) out(`read ${inWork('BLOCKED.md')} for what needs you\n`);
       out(`read ${inWork('docs/adr/README.md')} for what it decided instead of asking\n`);
       if (artifacts) out(`every attempt's full evidence is in ${artifacts.rel(artifacts.dir)}/artifacts/\n`);
-      if (needsYou) {
+      if (providerUnavailable || needsYou) {
         out(`resume with: kalfa run --run-id ${runId}\n`);
-        process.exitCode = 2;
+        process.exitCode = providerUnavailable ? 1 : 2;
       }
 
-      await announce(needsYou ? 'blocked' : 'completed');
+      await announce(providerUnavailable ? 'failed' : needsYou ? 'blocked' : 'completed');
     });
 
   program

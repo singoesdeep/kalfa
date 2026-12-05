@@ -122,6 +122,8 @@ policy:
   use_current_branch: false
   stash_failed_work: true     # park abandoned work; recover with \`git stash list\`
   abort_after_consecutive_blocks: 3
+  # Maximum minutes to wait for a transient provider failure. 0 stops immediately.
+  provider_wait_minutes: 180
   # Independent tasks at once (tasks whose dependencies are all done). 1 runs
   # the plan one task at a time. 2–3 is a good start: each running task gets its
   # own worktree, runs isolation.setup in it (an \`npm ci\` per task), and lands

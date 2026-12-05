@@ -1,5 +1,7 @@
 /** Shared runtime types. Config/plan shapes live with their zod schemas. */
 
+import type { ProviderFailure } from './agents/provider-failure.js';
+
 export type TaskStatus = 'pending' | 'running' | 'done' | 'blocked' | 'skipped';
 
 /**
@@ -73,6 +75,8 @@ export function costQualityOf(run: { costQuality?: CostQuality | undefined; cost
 }
 
 export interface AgentRun {
+  /** A diagnosis from the provider's error output. */
+  providerFailure?: ProviderFailure;
   /** Final assistant message. */
   text: string;
   ok: boolean;

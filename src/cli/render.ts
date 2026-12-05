@@ -240,6 +240,13 @@ export function createRenderer(opts: RenderOptions): (event: RunnerEvent) => voi
         );
         break;
 
+      case 'provider_wait':
+        write(`provider wait: ${event.provider}: ${event.message} — ${event.waitMs / 1000}s` +
+          `${event.retryAt ? `, retry at ${event.retryAt}` : ', wait limit reached at end of wait'}\n`);
+        break;
+      case 'provider_unavailable':
+        write(`${event.reason}\n`);
+        break;
       case 'run_end':
         break;
     }

@@ -158,6 +158,7 @@ export const PolicySchema = z
     stash_failed_work: z.boolean().default(true),
     /** Stop the whole run after this many consecutive blocked tasks. */
     abort_after_consecutive_blocks: z.number().int().min(1).default(3),
+    provider_wait_minutes: z.number().finite().min(0).default(180),
     /**
      * Ceiling for the entire run.
      *

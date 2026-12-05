@@ -388,6 +388,10 @@ export function describe(event: JournalEvent): string | undefined {
       }`;
     case 'lane_failed':
       return `${where} KALFA ERROR — ${field('error') ?? ''}`;
+    case 'provider_wait':
+      return `${where} provider wait: ${field('provider')}: ${field('message')} — ${Number(event['waitMs']) / 1000}s`;
+    case 'provider_unavailable':
+      return `${where} ${field('reason')}`;
     case 'run_end':
       return 'run finished';
     default:
