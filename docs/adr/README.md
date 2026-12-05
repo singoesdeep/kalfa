@@ -72,6 +72,7 @@ this index before starting work; open only the records that bear on it.
 | [0062](./0062-describe-autopilot-option-constraints-in-the-catalog.md) | Describe autopilot option constraints in the catalog | accepted | A4 |
 | [0063](./0063-verify-detached-log-paths-through-the-job-api.md) | Verify detached log paths through the job API | accepted | A4 |
 | [0064](./0064-disable-optional-git-locks-in-doctor.md) | Disable optional Git locks for Doctor's status check | accepted | P1.1 |
+| [0065](./0065-resolve-panel-asset-paths-before-removal.md) | Resolve panel asset paths before removal | accepted | P1.3 |
 
 ## Superseding a decision
 
