@@ -102,9 +102,10 @@ describe.each([
 });
 
 describe('README', () => {
-  it('lists stop and followup in the command table', () => {
+  it('lists stop, followup and auto in the command table', () => {
     expect(README).toMatch(/^\| `kalfa stop` \|/m);
     expect(README).toMatch(/^\| `kalfa followup \[--run-id <id>\] \[--force\]` \|/m);
+    expect(README).toMatch(/^\| `kalfa auto` \|/m);
   });
 
   it('shows both new policy keys in the configuration example', () => {

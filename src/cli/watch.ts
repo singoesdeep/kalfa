@@ -4,7 +4,7 @@ import type { Plan } from '../plan/schema.js';
 import type { JournalEvent } from '../journal/journal.js';
 import { readRunRecord } from '../state/store.js';
 import { StateError, remedyFor } from '../state/schema.js';
-import { isRunLive, readLock } from '../state/lock.js';
+import { isProcessAlive, isRunLive, readLock } from '../state/lock.js';
 import { readChains } from '../auto/state.js';
 import { costLabel, renderBoardPlain } from '../board/board.js';
 import { PHASE_LABEL, type Phase, type RunRecord } from '../types.js';
@@ -110,8 +110,33 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
   for (;;) {
     if (opts.signal?.aborted) return WATCH_EXIT.nothingToWatch;
 
+    let chainLive = false;
+    if (chain) {
+      const lock = readLock(opts.cwd, stateDir);
+      if (lock?.command === 'kalfa auto' && !chainRuns.has(lock.runId)) {
+        const latest = readChains(opts.cwd, stateDir).find((candidate) => candidate.chainId === chain.chainId);
+        for (const round of latest?.runs ?? []) chainRuns.add(round.runId);
+      }
+      chainLive = Boolean(lock && chainRuns.has(lock.runId) && (opts.isAlive ?? isProcessAlive)(lock.pid));
+    }
+
+    // The owner appends auto_end before releasing its lock. Read after the
+    // liveness check so a final event cannot be overtaken by the lock release.
     for (const event of reader.read()) {
       if (matches(event)) printer.live(event);
+    }
+
+    if (chain) {
+      if (autoEnd && autoEnd !== 'interrupted') {
+        return autoEnd === 'converged' || autoEnd === 'max_rounds' || autoEnd === 'cost' || autoEnd === 'stalled'
+          ? WATCH_EXIT.clean : WATCH_EXIT.needsYou;
+      }
+      if (!chainLive) {
+        if (!opts.json) write(`autopilot ${chain.chainId} is no longer running. Resume with: kalfa auto --resume\n`);
+        return WATCH_EXIT.died;
+      }
+      await sleep(pollMs);
+      continue;
     }
 
     // The run owns this file and is rewriting it underneath us. A read that
@@ -122,23 +147,6 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
       record = readRunRecord(opts.cwd, stateDir) ?? initial;
     } catch (err) {
       if (!(err instanceof StateError)) throw err;
-    }
-    if (chain) {
-      if (autoEnd && autoEnd !== 'interrupted') {
-        return autoEnd === 'converged' || autoEnd === 'max_rounds' || autoEnd === 'cost' || autoEnd === 'stalled'
-          ? WATCH_EXIT.clean : WATCH_EXIT.needsYou;
-      }
-      const lock = readLock(opts.cwd, stateDir);
-      if (lock?.command === 'kalfa auto' && !chainRuns.has(lock.runId)) {
-        const latest = readChains(opts.cwd, stateDir).find((candidate) => candidate.chainId === chain.chainId);
-        for (const round of latest?.runs ?? []) chainRuns.add(round.runId);
-      }
-      if (!lock || !chainRuns.has(lock.runId) || !isRunLive(opts.cwd, lock.runId, liveOptions)) {
-        if (!opts.json) write(`autopilot ${chain.chainId} is no longer running. Resume with: kalfa auto --resume\n`);
-        return WATCH_EXIT.died;
-      }
-      await sleep(pollMs);
-      continue;
     }
     if (printer.sawRunEnd || record.finishedAt) {
       return report(write, opts, record);
@@ -305,7 +313,8 @@ class TransitionPrinter {
       // The tail of the backlog, so an operator attaching mid-run sees where
       // it actually is rather than only what happens next.
       for (const [index, event] of this.caughtUp.entries()) {
-        if (index < this.caughtUp.length - 5 && !event.type.startsWith('auto_')) continue;
+        if (index < this.caughtUp.length - 5 &&
+            !event.type.startsWith('auto_') && !event.type.startsWith('provider_')) continue;
         const line = describe(event);
         if (line) this.write(`  ${line}\n`);
       }
@@ -348,11 +357,13 @@ export function describe(event: JournalEvent): string | undefined {
     case 'auto_start':
       return `autopilot ${field('chainId')} started`;
     case 'auto_round':
-      return `autopilot ${field('chainId')} round ${String(event['round'])} · run ${event.runId} on ${field('branch')}`;
+      return `autopilot ${field('chainId')} round ${String(event['round'])} · run ${event.runId} on ${field('branch')}` +
+        (field('parentRunId') ? ` · follows ${field('parentRunId')}` : '');
     case 'auto_followup':
       return `autopilot ${field('chainId')} planned ${String(event['tasksPlanned'])} follow-up task(s) for ${event.runId}`;
     case 'auto_end':
-      return `autopilot ${field('chainId')} ended · ${field('reason')}`;
+      return `autopilot ${field('chainId')} ended · ${field('reason')}` +
+        (field('finalBranch') ? ` · ${field('finalBranch')}` : '');
     case 'run_start':
       return (
         `run started — ${String(event['total'] ?? '?')} tasks${event['branch'] ? ` on ${String(event['branch'])}` : ''}` +
@@ -429,9 +440,10 @@ export function describe(event: JournalEvent): string | undefined {
     case 'lane_failed':
       return `${where} KALFA ERROR — ${field('error') ?? ''}`;
     case 'provider_wait':
-      return `${where} provider wait: ${field('provider')}: ${field('message')} — ${Number(event['waitMs']) / 1000}s`;
+      return `${where ? `${where} ` : ''}provider wait: ${field('provider')}: ${field('message')} — ${Number(event['waitMs']) / 1000}s` +
+        (field('retryAt') ? `, retry at ${field('retryAt')}` : '');
     case 'provider_unavailable':
-      return `${where} ${field('reason')}`;
+      return `${where ? `${where} ` : ''}${field('reason')}`;
     case 'run_end':
       return 'run finished';
     default:

@@ -312,10 +312,15 @@ describe('autopilot', () => {
     expect(journal[2]).toMatchObject({ open: { major: 1, minor: 0, blocker: 0 }, tasksPlanned: 1 });
     let status = '';
     expect(showStatus({ cwd, json: false, planPath: 'kalfa.plan.json', write: (text) => { status += text; } })).toBe(0);
-    expect(status).toContain('ended · converged');
+    expect(status.split('\n').filter((line) => line.startsWith('autopilot '))).toEqual([
+      `autopilot ${chain().chainId} · round 1 of at most 6 · ended`,
+    ]);
     let watched = '';
     expect(await watchRun({ cwd, tty: false, json: false, write: (text) => { watched += text; } })).toBe(0);
     expect(watched).toContain('ended · converged');
+    expect(watched).toContain(`autopilot ${chain().chainId} started`);
+    expect(watched).toContain('planned 1 follow-up task(s)');
+    expect(watched).toContain(`round 1 · run ${chain().runs[1]!.runId}`);
     await expect(runAutopilot({ ...opts, resume: true })).rejects.toThrow(/already ended.*converged/);
   });
 

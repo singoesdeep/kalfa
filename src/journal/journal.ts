@@ -37,6 +37,7 @@ export class Journal {
     private readonly runId: string,
     stateDir = '.kalfa',
     private readonly redactor = new Redactor(),
+    private readonly onEvent?: (event: JournalEvent) => void,
   ) {
     this.journalPath = join(ensureStateDir(cwd, stateDir), 'journal.jsonl');
   }
@@ -59,6 +60,7 @@ export class Journal {
     // being matched, so the patterns still hit.
     const line = this.redactor.redact(JSON.stringify(event)).text;
     appendFileSync(this.journalPath, `${line}\n`, 'utf8');
+    this.onEvent?.(JSON.parse(line) as JournalEvent);
   }
 
   /** Read back this run's events, for `kalfa report`. */

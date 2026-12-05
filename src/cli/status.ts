@@ -8,8 +8,6 @@ import { readRunRecord } from '../state/store.js';
 import { ancestorCost, recordCostUsd, type AncestorCost } from '../state/chain.js';
 import { StateError, remedyFor } from '../state/schema.js';
 import type { RunRecord } from '../types.js';
-import { Journal } from '../journal/journal.js';
-import { describe } from './watch.js';
 import { readChains } from '../auto/state.js';
 import { showHeadAt } from '../git/git.js';
 import { PlanSchema } from '../plan/schema.js';
@@ -64,39 +62,47 @@ export function showStatus(opts: StatusOptions): number {
 
   // Only a follow-up run has a chain worth showing (SPEC W6).
   const ancestors = run.parentRunId ? ancestorCost(cwd, run.parentRunId, stateDir) : undefined;
+  const chainState = readChains(cwd, stateDir).find((candidate) =>
+    candidate.runs.some((round) => round.runId === run.runId));
+  const roundIndex = chainState?.runs.findIndex((round) => round.runId === run.runId);
+  const autopilot = chainState && roundIndex !== undefined ? {
+    chainId: chainState.chainId,
+    round: roundIndex,
+    maxRounds: chainState.settings.max_rounds,
+    phase: chainState.phase,
+    ...(chainState.endReason ? { endReason: chainState.endReason } : {}),
+    ...(chainState.lastStop ? { lastStop: chainState.lastStop } : {}),
+  } : undefined;
 
   if (opts.json) {
     const chain = ancestors ? { chainCostUsd: recordCostUsd(run) + ancestors.costUsd } : {};
-    write(`${JSON.stringify({ ...run, live, ...chain }, null, 2)}\n`);
+    write(`${JSON.stringify({ ...run, live, ...chain, ...(autopilot ? { autopilot } : {}) }, null, 2)}\n`);
     return 0;
   }
 
   let plan: Plan;
-  const autopilot = readChains(cwd, stateDir).find((candidate) => candidate.runs.some((round) => round.runId === run.runId));
-  const round = autopilot?.runs.find((candidate) => candidate.runId === run.runId);
+  const round = autopilot ? chainState?.runs[autopilot.round] : undefined;
   try {
     // A replanned run is reported against the plan it is following, which
     // is not necessarily the plan file on whatever branch is checked out.
     plan = run.activePlan ? loadRevision(cwd, run.activePlan.path)
       : round?.parentRunId ? PlanSchema.parse(JSON.parse(showHeadAt(cwd, round.startPoint, PLAN_FILE)))
-      : loadPlan(cwd, autopilot?.planPath ?? opts.planPath).plan;
+      : loadPlan(cwd, chainState?.planPath ?? opts.planPath).plan;
   } catch {
     return fail(`run ${run.runId} exists but ${opts.planPath} could not be read — pass --plan`);
   }
 
-  write(renderStatus(plan, run, live, ancestors));
+  write(renderStatus(plan, run, live, ancestors, autopilot && !autopilot.endReason ? 'kalfa auto --resume' : undefined));
   if (autopilot) {
-    for (const event of new Journal(cwd, run.runId, stateDir).read()) {
-      if (event.chainId !== autopilot.chainId || !event.type.startsWith('auto_')) continue;
-      const line = describe(event);
-      if (line) write(`${line}\n`);
-    }
+    write(`autopilot ${autopilot.chainId} · round ${autopilot.round} of at most ${autopilot.maxRounds} · ${autopilot.phase}\n`);
   }
   return 0;
 }
 
 /** The human-readable report, for a run whose liveness is already known. */
-export function renderStatus(plan: Plan, run: RunRecord, live: boolean, ancestors?: AncestorCost): string {
+export function renderStatus(
+  plan: Plan, run: RunRecord, live: boolean, ancestors?: AncestorCost, resume = `kalfa run --run-id ${run.runId}`,
+): string {
   const out: string[] = [];
   const write = (text: string): void => void out.push(text);
 
@@ -164,7 +170,7 @@ export function renderStatus(plan: Plan, run: RunRecord, live: boolean, ancestor
   }
   const resumable = counts.blocked + counts.skipped + counts.pending + (interrupted ? counts.running : 0);
   if (resumable > 0 || (!run.finishedAt && !live)) {
-    write(`\nresume with: kalfa run --run-id ${run.runId}\n`);
+    write(`\nresume with: ${resume}\n`);
     write(`details in TASKS.md and BLOCKED.md${run.worktree ? ' in the worktree' : ''}\n`);
   }
   return out.join('');

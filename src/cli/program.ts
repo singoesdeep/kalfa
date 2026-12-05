@@ -11,7 +11,7 @@ import {
   PlanGenerationError,
   type Answer,
 } from '../plan/generate.js';
-import { ensureStateDir, repoRelative } from '../state/dir.js';
+import { ensureStateDir } from '../state/dir.js';
 import {
   WorkspaceError,
   detectSetup,
@@ -35,7 +35,6 @@ import { stopRun, systemTreeKill } from '../runner/stop.js';
 import { freshRunNote } from './run-note.js';
 import { followup, followupPolicyFor } from '../followup/followup.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
-import { costCaveat, costLabel } from '../board/board.js';
 import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
 import { renderReport } from '../doctor/render.js';
 import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
@@ -46,12 +45,14 @@ import type { RunRecord } from '../types.js';
 import { Journal } from '../journal/journal.js';
 import { topoOrder } from '../plan/schema.js';
 import { analyseDeps, formatDepWarnings } from '../plan/deps.js';
-import { formatWaves, tasksRootFor } from '../runner/lanes.js';
+import { formatWaves } from '../runner/lanes.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
 import { codexOnPath, writeStarterFiles } from '../config/init.js';
 import * as git from '../git/git.js';
 import { VERSION } from '../version.js';
 import { DEFAULT_PANEL_PORT, runPanelCommand } from '../panel/command.js';
+import { addAutoCommand } from './auto.js';
+import { writeRunStart, writeRunTotals } from './run-prose.js';
 
 /**
  * The commander program, built without parsing anything: `main.ts` is the
@@ -320,7 +321,7 @@ export function buildProgram(): Command {
 
   program
     .command('stop')
-    .description('End the running kalfa process and its descendants; the run stays resumable')
+    .description('Stop the running build or autopilot chain and leave it resumable')
     .action(async () => {
       process.exitCode = await stopRun({
         cwd: process.cwd(),
@@ -715,22 +716,7 @@ export function buildProgram(): Command {
 
       const startedAt = Date.now();
       if (!opts.jsonl) {
-        process.stdout.write(`kalfa run ${runId}\n${plan.goal}\n`);
-        if (workspace.mode === 'worktree') {
-          process.stdout.write(
-            `worktree ${workspace.workDir} (${workspace.action}) on ${workspace.branch} — ` +
-              `your checkout is not touched\n`,
-          );
-          if (config.policy.parallel > 1) {
-            process.stdout.write(
-              `parallel up to ${config.policy.parallel} tasks — each in a worktree under ${tasksRootFor(workspace.workDir)}` +
-                `${config.isolation.setup.length > 0 ? `, set up with ${config.isolation.setup.join(' && ')}` : ''}\n`,
-            );
-          }
-        }
-        process.stdout.write(
-          `events in ${repoRelative(cwd, journal.path)} · follow with: kalfa status --watch\n\n`,
-        );
+        writeRunStart((text) => void process.stdout.write(text), { cwd, runId, plan, config, journal }, workspace);
       }
 
       const render = createRenderer({
@@ -820,15 +806,7 @@ export function buildProgram(): Command {
         ? (text: string): void => void process.stderr.write(text)
         : (text: string): void => void process.stdout.write(text);
 
-      out(
-        `\n${counts.done} done, ${counts.blocked} blocked, ${counts.skipped} skipped` +
-          (counts.running > 0 ? `, ${counts.running} interrupted (a resume restarts them)` : '') +
-          `  ·  ${costLabel(summary.costUsd, store.run, usd)}` +
-          `  ·  ${seconds(Date.now() - startedAt)}\n`,
-      );
-      const caveat = costCaveat(store.run);
-      if (caveat) out(`${caveat}
-`);
+      writeRunTotals(out, summary, store.run, startedAt);
       // keep: false removes the directory, never the branch, and only here —
       // after a run that ended on its own. A crashed run keeps its worktree so
       // it can be resumed.
@@ -854,6 +832,8 @@ export function buildProgram(): Command {
 
       await announce(providerUnavailable ? 'failed' : needsYou ? 'blocked' : 'completed');
     });
+
+  addAutoCommand(program);
 
   program
     .command('panel')
@@ -900,7 +880,6 @@ function readRunOrFail(cwd: string): RunRecord | undefined {
   }
 }
 
-const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 const usd = (n: number): string => `$${n.toFixed(4)}`;
 
 /**

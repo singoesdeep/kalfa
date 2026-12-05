@@ -149,6 +149,7 @@ export interface AcquireOptions {
  * failure to clean up must not mask the run's own outcome.
  */
 export function acquireLock(cwd: string, opts: AcquireOptions): (() => void) & {
+  readonly info: Readonly<LockInfo>;
   setRunId(runId: string): void;
 } {
   const stateDir = opts.stateDir ?? '.kalfa';
@@ -192,6 +193,7 @@ export function acquireLock(cwd: string, opts: AcquireOptions): (() => void) & {
     }
   };
   return Object.assign(release, {
+    info,
     setRunId(runId: string): void {
       const current = readLock(cwd, stateDir);
       if (released || current?.pid !== info.pid || current.startedAt !== info.startedAt) {

@@ -78,9 +78,9 @@ describe('the command catalog', () => {
     expect(catalogGaps(program).sort()).toEqual(['command shiny has no catalog entry', 'validate --strict has no catalog entry']);
   });
 
-  it('excludes exactly status --watch, status --interval, run --jsonl and panel, each with a reason', () => {
+  it('accounts for every deliberate panel exclusion with a reason', () => {
     expect(EXCLUDED.map((e) => `${e.command}${e.flag ? ` ${e.flag}` : ''}`).sort()).toEqual(
-      ['panel', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
+      ['auto', 'panel', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
     );
     for (const e of EXCLUDED) expect(e.reason.length).toBeGreaterThan(10);
   });
@@ -111,9 +111,10 @@ describe('buildArgv', () => {
     expect((caught as ArgvError).code).toBe(code);
   };
 
-  it('rejects an unknown command', () => {
+  it('rejects unknown and excluded commands', () => {
     rejects('rm', {}, 'unknown_command');
     rejects('panel', {}, 'unknown_command');
+    rejects('auto', {}, 'unknown_command');
   });
 
   it('rejects an unknown option, including an excluded one', () => {

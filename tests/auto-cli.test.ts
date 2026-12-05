@@ -1,0 +1,230 @@
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { stringify } from 'yaml';
+import { AgentInvoker } from '../src/agents/provider.js';
+import { readChains } from '../src/auto/state.js';
+import { buildProgram } from '../src/cli/program.js';
+import { showStatus } from '../src/cli/status.js';
+import { watchRun } from '../src/cli/watch.js';
+import { Journal } from '../src/journal/journal.js';
+import { acquireLock } from '../src/state/lock.js';
+import type { AgentRun, ReviewFinding } from '../src/types.js';
+
+let root: string;
+let cwd: string;
+let previousExit: typeof process.exitCode;
+
+const git = (...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const plan = {
+  version: 1, goal: 'Build through the CLI', tasks: [{ id: 'T1', title: 'Build the seed' }],
+};
+const config = (policy = {}, autopilot = {}) => ({
+  agents: {
+    builder: { provider: 'claude', model: 'builder-stub' },
+    reviewer: { provider: 'claude', model: 'reviewer-stub' },
+  },
+  isolation: { mode: 'worktree' },
+  policy: { review: true, blocking_severity: 'blocker', ...policy },
+  autopilot,
+});
+const major: ReviewFinding = { severity: 'major', summary: 'Return a result', file: 'work.txt', line: 1 };
+const success: AgentRun = { text: 'done', ok: true, costUsd: 0.01, costKnown: true, durationMs: 1, toolEventsSupported: false };
+
+function fakeAgents(findings: ReviewFinding[]): void {
+  let builds = 0;
+  vi.spyOn(AgentInvoker.prototype, 'invoke').mockImplementation(async function (this: AgentInvoker, _, opts) {
+    if (this.label.endsWith(':reviewer-stub')) {
+      return { ...success, costUsd: 0, text: JSON.stringify({ findings }) };
+    }
+    writeFileSync(join(opts.cwd, 'work.txt'), `build ${++builds}\n`);
+    return success;
+  });
+}
+
+async function cli(...args: string[]): Promise<typeof process.exitCode> {
+  await buildProgram().exitOverride().parseAsync(args, { from: 'user' });
+  return process.exitCode;
+}
+
+function capture() {
+  let stdout = '';
+  let stderr = '';
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => { stdout += String(chunk); return true; });
+  vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { stderr += String(chunk); return true; });
+  return { stdout: () => stdout, stderr: () => stderr };
+}
+
+beforeEach(() => {
+  previousExit = process.exitCode;
+  root = mkdtempSync(join(tmpdir(), 'kalfa-auto-cli-'));
+  cwd = join(root, 'repo');
+  mkdirSync(cwd);
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(cwd, 'kalfa.plan.json'), JSON.stringify(plan));
+  writeFileSync(join(cwd, 'kalfa.yaml'), stringify(config()));
+  git('add', '.');
+  git('commit', '-qm', 'seed');
+  vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  process.exitCode = previousExit;
+  rmSync(root, { force: true, recursive: true });
+});
+
+it('lists every flag in auto help', async () => {
+  let out = '';
+  const program = buildProgram();
+  program.commands.find((command) => command.name() === 'auto')!
+    .exitOverride().configureOutput({ writeOut: (chunk) => { out += chunk; } });
+  await expect(program.parseAsync(['auto', '--help'], { from: 'user' })).rejects.toMatchObject({ code: 'commander.helpDisplayed' });
+  for (const flag of ['-c, --config', '-p, --plan', '--resume', '--max-rounds', '--fix-severity', '--max-cost', '-v, --verbose', '--jsonl']) {
+    expect(out).toContain(flag);
+  }
+});
+
+it.each([
+  ['converged', 0, [], {}, {}],
+  ['max_rounds', 0, [major], { max_rounds: 0 }, {}],
+  ['stalled', 0, [major], { stall_rounds: 1 }, {}],
+  ['cost', 0, [major], { max_cost_usd: 0.01 }, {}],
+  ['run_stopped', 1, [], {}, { max_run_cost_usd: 0.01 }],
+  ['followup_failed', 1, [major], {}, {}],
+] as const)('exits for %s through the CLI and writes the report', async (reason, exit, findings, autopilot, policy) => {
+  const output = capture();
+  writeFileSync(join(cwd, 'kalfa.yaml'), stringify(config(policy, autopilot)));
+  if (reason === 'followup_failed') {
+    writeFileSync(join(cwd, 'kalfa.findings.json'), '{malformed');
+    git('add', 'kalfa.findings.json');
+    git('commit', '-qm', 'malformed ledger');
+  }
+  fakeAgents([...findings]);
+  expect(await cli('auto')).toBe(exit);
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe(reason);
+  const report = join(cwd, '.kalfa', 'auto', chain!.chainId, 'REPORT.md');
+  expect(readFileSync(report, 'utf8')).toContain('## Rounds');
+  const stdout = output.stdout();
+  expect(stdout).toContain(`round 0 · run ${chain!.chainId} · from ${chain!.baseCommit}`);
+  expect(stdout).toContain(`kalfa run ${chain!.chainId}\n${plan.goal}`);
+  expect(stdout.trimEnd().endsWith(`Autopilot report: ${report}`)).toBe(true);
+  if (reason === 'stalled') {
+    expect(stdout).toContain(`round 1 · run ${chain!.runs[1]!.runId} · from ${chain!.runs[0]!.branch}`);
+  }
+});
+
+it('persists CLI overrides and keeps prose off JSONL stdout', async () => {
+  const output = capture();
+  fakeAgents([major]);
+  writeFileSync(join(cwd, 'custom.yaml'), stringify(config({}, { max_rounds: 4, fix_severity: 'minor', max_cost_usd: 10 })));
+  writeFileSync(join(cwd, 'custom.json'), JSON.stringify({ ...plan, goal: 'Use the alternate plan' }));
+  expect(await cli('auto', '-c', 'custom.yaml', '-p', 'custom.json', '--max-rounds', '0',
+    '--fix-severity', 'major', '--max-cost', '2.5', '-v', '--jsonl')).toBe(0);
+  const [chain] = readChains(cwd);
+  expect(chain).toMatchObject({
+    planPath: join(cwd, 'custom.json'), endReason: 'max_rounds',
+    settings: { max_rounds: 0, fix_severity: 'major', max_cost_usd: 2.5 },
+  });
+  const events = output.stdout().trim().split('\n').map((line) => JSON.parse(line));
+  expect(events.map((event) => event.type)).toEqual(expect.arrayContaining(['auto_start', 'auto_round', 'task_start', 'auto_end']));
+  expect(events.at(-1)).toMatchObject({ type: 'auto_end', reason: 'max_rounds' });
+  expect(output.stderr()).toContain('round 0 ·');
+  expect(output.stderr()).toContain('Autopilot report: ');
+  expect(await cli('auto', '--resume', '-c', 'custom.yaml')).toBe(1);
+  expect(output.stderr()).toContain('already ended (max_rounds)');
+});
+
+it('reports a provider failure through auto and status watch', async () => {
+  capture();
+  const message = 'Failed to authenticate: expired login';
+  vi.spyOn(AgentInvoker.prototype, 'invoke').mockResolvedValue({
+    ...success, text: message, ok: false, costUsd: 0, providerFailure: { kind: 'fatal', message },
+  });
+  expect(await cli('auto')).toBe(1);
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe('provider_unavailable');
+  let watched = '';
+  const journal = new Journal(cwd, chain!.chainId);
+  journal.event('provider_wait', { provider: 'claude', message: 'overloaded', waitMs: 1000 });
+  for (let i = 0; i < 6; i += 1) journal.event('phase', { phase: 'gate' });
+  const events = journal.read();
+  const end = events.find((event) => event.type === 'auto_end');
+  expect(end).toMatchObject({ reason: 'provider_unavailable' });
+  writeFileSync(journal.path, events.filter((event) => event !== end).map((event) => `${JSON.stringify(event)}\n`).join(''));
+  const release = acquireLock(cwd, { command: 'kalfa auto', runId: chain!.chainId });
+  // Finish after watch reads the backlog, while it checks the owner's liveness.
+  expect(await watchRun({
+    cwd, tty: false, json: false, write: (line) => { watched += line; },
+    isAlive: () => {
+      appendFileSync(journal.path, `${JSON.stringify(end)}\n`);
+      release();
+      return false;
+    },
+  })).toBe(2);
+  expect(watched).toContain(`provider unavailable: claude: ${message}`);
+  expect(watched).toContain('provider wait: claude: overloaded — 1s');
+  expect(watched).toContain('ended · provider_unavailable');
+});
+
+it('stops through the CLI, records an interruption and resumes the same chain', async () => {
+  const output = capture();
+  let agentStarted!: () => void;
+  const started = new Promise<void>((resolve) => { agentStarted = resolve; });
+  const invoke = vi.spyOn(AgentInvoker.prototype, 'invoke').mockImplementation(async (_, opts) => {
+    if (!opts.signal?.aborted) {
+      await new Promise<void>((resolve) => {
+        opts.signal!.addEventListener('abort', () => resolve(), { once: true });
+        agentStarted();
+      });
+    }
+    return { ...success, ok: false, costUsd: 0, text: 'interrupted' };
+  });
+  let autoCode: typeof process.exitCode;
+  const running = cli('auto', '--max-rounds', '0').then((code) => { autoCode = code; });
+  await Promise.race([started, running]);
+  expect(invoke).toHaveBeenCalled();
+  expect(await cli('stop')).toBe(0);
+  await running;
+  expect(autoCode).toBe(130);
+  const [chain] = readChains(cwd);
+  expect(chain).toMatchObject({ phase: 'run', lastStop: 'interrupted' });
+  expect(chain?.endReason).toBeUndefined();
+  const journal = new Journal(cwd, chain!.chainId);
+  expect(journal.read()).toContainEqual(expect.objectContaining({ type: 'auto_end', reason: 'interrupted' }));
+  expect(readFileSync(join(cwd, '.kalfa', 'auto', chain!.chainId, 'REPORT.md'), 'utf8')).toMatch(/^# interrupted/);
+  expect(output.stdout()).toContain('resume with: kalfa auto --resume');
+
+  invoke.mockRestore();
+  fakeAgents([major]);
+  expect(await cli('auto', '--resume')).toBe(0);
+  expect(readChains(cwd)).toEqual([expect.objectContaining({
+    chainId: chain!.chainId, endReason: 'max_rounds', settings: expect.objectContaining({ max_rounds: 0 }),
+  })]);
+});
+
+it('adds status metadata only when the latest run belongs to a chain', async () => {
+  const output = capture();
+  fakeAgents([]);
+  expect(await cli('auto', '--max-rounds', '3')).toBe(0);
+  const [chain] = readChains(cwd);
+  expect(await cli('status', '--json')).toBe(0);
+  const json = output.stdout().slice(output.stdout().lastIndexOf('\n{') + 1);
+  expect(JSON.parse(json).autopilot).toEqual({
+    chainId: chain!.chainId, round: 0, maxRounds: 3, phase: 'ended', endReason: 'converged',
+  });
+
+  expect(await cli('run', '--run-id', '20000101-000000')).toBe(0);
+  let prose = '';
+  expect(showStatus({ cwd, json: false, planPath: 'kalfa.plan.json', write: (line) => { prose += line; } })).toBe(0);
+  expect(prose).not.toMatch(/^autopilot /m);
+  let standalone = '';
+  expect(showStatus({ cwd, json: true, planPath: 'kalfa.plan.json', write: (line) => { standalone += line; } })).toBe(0);
+  expect(JSON.parse(standalone)).not.toHaveProperty('autopilot');
+});

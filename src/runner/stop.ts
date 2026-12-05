@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { AUTO_STOP_POLL_MS, requestAutoStop } from '../auto/stop.js';
 import { Journal } from '../journal/journal.js';
 import { isProcessAlive, readLock } from '../state/lock.js';
 import { readRunRecord } from '../state/store.js';
@@ -267,12 +268,33 @@ export async function stopRun(opts: StopOptions): Promise<number> {
     write('nothing is running: no run lock in this repository\n');
     return 0;
   }
+  const resume = lock.command === 'kalfa auto' ? 'kalfa auto --resume' : `kalfa run --run-id ${lock.runId}`;
   if (!isAlive(lock.pid)) {
     write(
       `nothing is running: run ${lock.runId}'s lock names pid ${lock.pid}, which is not alive\n` +
-        `resume with: kalfa run --run-id ${lock.runId}\n`,
+        `resume with: ${resume}\n`,
     );
     return 0;
+  }
+
+  if (lock.command === 'kalfa auto') {
+    requestAutoStop(cwd, stateDir, lock);
+    // The owner writes the interruption report before releasing the lock.
+    // Its run id can change while the stop request is being delivered.
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      await sleep(AUTO_STOP_POLL_MS);
+      const current = readLock(cwd, stateDir);
+      if (current?.pid !== lock.pid || current.startedAt !== lock.startedAt) {
+        write(`stopped autopilot (pid ${lock.pid})\nresume with: ${resume}\n`);
+        return 0;
+      }
+      if (!isAlive(lock.pid)) {
+        write(`autopilot exited before releasing its lock\nresume with: ${resume}\n`);
+        return 1;
+      }
+    }
+    write(`autopilot stop requested for pid ${lock.pid}; still waiting for its checkpoint\n`);
+    return 1;
   }
 
   let killError: string | undefined;
@@ -341,7 +363,7 @@ export async function stopRun(opts: StopOptions): Promise<number> {
         '\n',
     );
   }
-  write(`resume with: kalfa run --run-id ${lock.runId}\n`);
+  write(`resume with: ${resume}\n`);
   // Lock cleanup above follows the root's liveness alone; the exit code also
   // reflects whether the rest of the tree was reached.
   return dead && killError === undefined ? 0 : 1;

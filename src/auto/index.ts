@@ -9,10 +9,10 @@ import {
 import { LEDGER_FILE, readLedger, type LedgerEntry } from '../followup/ledger.js';
 import * as git from '../git/git.js';
 import { checkedTreePath } from '../git/tree-path.js';
-import { Journal } from '../journal/journal.js';
+import { Journal, type JournalEvent } from '../journal/journal.js';
 import { PlanSchema } from '../plan/schema.js';
 import { Runner, type RunnerOptions, type RunSummary } from '../runner/runner.js';
-import { isInside, prepareWorktree, removeRunWorktree, runBranch, worktreePathFor } from '../runner/workspace.js';
+import { isInside, prepareWorktree, removeRunWorktree, runBranch, worktreePathFor, type Workspace } from '../runner/workspace.js';
 import { ArtifactStore } from '../state/artifacts.js';
 import { readAncestorState, recordCostUsd } from '../state/chain.js';
 import { STATE_DIR, repoRelative } from '../state/dir.js';
@@ -22,6 +22,7 @@ import { makeRunId, readRunRecord, StateStore } from '../state/store.js';
 import type { RunRecord } from '../types.js';
 import { writeReport, type AutoSummary } from './report.js';
 import { autoDir, readChains, saveChain, type AutoRound, type ChainState, type EndReason } from './state.js';
+import { watchAutoStop } from './stop.js';
 
 export type { AutoSummary } from './report.js';
 export type { ChainState, EndReason } from './state.js';
@@ -35,6 +36,8 @@ export interface AutopilotOptions {
   signal?: AbortSignal;
   write?: (text: string) => void;
   onEvent?: RunnerOptions['onEvent'];
+  onChainEvent?: (event: JournalEvent) => void;
+  onRoundStart?: (options: RunnerOptions, workspace: Workspace) => void;
   run?: (options: RunnerOptions) => Promise<RunSummary>;
   followup?: typeof followup;
 }
@@ -72,7 +75,7 @@ function assertIsolated(checkout: string, worktree: string): void {
   }
 }
 
-function runWorktree(cwd: string, round: AutoRound): ReturnType<typeof prepareWorktree> {
+function runWorktree(cwd: string, round: AutoRound): Workspace {
   const checkout = git.topLevel(cwd);
   assertIsolated(checkout, round.worktree);
   const workspace = prepareWorktree({
@@ -165,13 +168,15 @@ async function executeRound(
   };
   let summary: RunSummary;
   try {
-    summary = await run({
+    const options: RunnerOptions = {
       cwd, workDir: workspace.workDir, config: { ...config, policy: { ...config.policy, branch: round.branch } },
       plan, planPath, runId: round.runId, store, journal, artifacts,
       ...(setup.length ? { setup, setupTimeoutMs: config.isolation.setup_timeout_ms } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
       ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
-    });
+    };
+    opts.onRoundStart?.(options, workspace);
+    summary = await run(options);
   } catch (err) {
     await announce('failed', errorMessage(err));
     throw err;
@@ -227,6 +232,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     throw new Error('autopilot requires worktree isolation and commits on separate run branches');
   }
   const release = acquireLock(cwd, { runId: makeRunId(), command: 'kalfa auto' });
+  const stopRequest = watchAutoStop(cwd, STATE_DIR, release.info, opts.signal);
   try {
     const previous = readRunRecord(cwd);
     let chain: ChainState;
@@ -260,7 +266,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       throw new Error(`run ${previous.runId} is unfinished; resume it before resuming autopilot`);
     }
     const redactor = new Redactor(config.observability.redact_patterns);
-    const journal = new Journal(cwd, chain.chainId, STATE_DIR, redactor);
+    const journal = new Journal(cwd, chain.chainId, STATE_DIR, redactor, opts.onChainEvent);
     if (!opts.resume) journal.event('auto_start', { chainId: chain.chainId, settings: chain.settings });
     const save = (): void => saveChain(cwd, chain);
     const selected = (entry: LedgerEntry): boolean =>
@@ -296,10 +302,9 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       writeReport(cwd, chain, result);
       save();
       const last = chain.runs.at(-1)!;
-      const endJournal = new Journal(cwd, last.runId, STATE_DIR, redactor);
+      const endJournal = new Journal(cwd, last.runId, STATE_DIR, redactor, opts.onChainEvent);
       const { chainId, rounds, costUsd, finalBranch } = result;
       endJournal.event('auto_end', { chainId, reason, rounds, costUsd, finalBranch });
-      write(`Autopilot report: ${reportPath}\n`);
       const warning = await notify(config.notify, {
         ...result, event: 'auto_end', runId: last.runId,
         ...(final ? { branch: final.branch, worktree: final.worktree } : {}),
@@ -312,13 +317,15 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       }, cwd);
       if (warning) write(`kalfa: ${warning}\n`);
       if (reason !== 'interrupted' && final) clean(final);
+      if (result.detail) write(`${result.detail}\n`);
+      write(`Autopilot report: ${reportPath}\n`);
       return result;
     };
 
     if (opts.resume && !chain.lastStop && (chain.phase === 'followup' || active.status === 'running')) {
       await end('interrupted', 'The previous invocation exited before recording a stop.');
     }
-    if (chain.lastStop && !opts.signal?.aborted) {
+    if (chain.lastStop && !stopRequest.signal.aborted) {
       delete chain.lastStop;
       save();
     }
@@ -327,9 +334,10 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       for (;;) {
         const index = chain.runs.length - 1;
         const round = chain.runs[index]!;
-        const roundJournal = new Journal(cwd, round.runId, STATE_DIR, redactor);
+        const roundJournal = new Journal(cwd, round.runId, STATE_DIR, redactor, opts.onChainEvent);
         release.setRunId(round.runId);
-        if (opts.signal?.aborted) return { reason: 'interrupted' };
+        stopRequest.check();
+        if (stopRequest.signal.aborted) return { reason: 'interrupted' };
         if (chain.phase === 'run') {
           let summary: RunSummary | undefined;
           let record = readRunRecord(cwd);
@@ -351,7 +359,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
             }
             write(`round ${index} · run ${round.runId} · from ${chain.runs[index - 1]?.branch ?? chain.baseCommit}\n`);
             try {
-              summary = await executeRound({ ...opts, write }, cwd, chain, round, index, redactor);
+              summary = await executeRound({ ...opts, write, signal: stopRequest.signal }, cwd, chain, round, index, redactor);
             } catch (err) {
               const latest = readRunRecord(cwd);
               captureTasks(round, latest?.runId === round.runId ? latest : undefined);
@@ -369,7 +377,8 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
           }
           captureTasks(round, record?.runId === round.runId ? record : undefined, summary);
           const stopped = summary?.stoppedEarly ?? record?.stoppedEarly;
-          const stopReason = opts.signal?.aborted || interrupted(stopped) ? 'interrupted'
+          stopRequest.check();
+          const stopReason = stopRequest.signal.aborted || interrupted(stopped) ? 'interrupted'
             : /^provider unavailable:/i.test(stopped ?? '') ? 'provider_unavailable'
             : stopped ? 'run_stopped' : undefined;
           round.status = stopReason === 'interrupted' ? 'interrupted' : stopReason ? 'stopped' : 'finished';
@@ -389,8 +398,9 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
           save();
         }
 
-        if (opts.signal?.aborted) return { reason: 'interrupted' };
-        const follow = commitFollowup(opts, cwd, chain, round, index, selected);
+        stopRequest.check();
+        if (stopRequest.signal.aborted) return { reason: 'interrupted' };
+        const follow = commitFollowup({ ...opts, signal: stopRequest.signal }, cwd, chain, round, index, selected);
         if (!follow) return { reason: 'interrupted' };
         round.followupCommit = follow.tip;
         save();
@@ -400,7 +410,8 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
             chainId: chain.chainId, runId: round.runId, open: round.open, tasksPlanned: follow.tasks, commit: follow.tip,
           });
         }
-        if (opts.signal?.aborted) return { reason: 'interrupted' };
+        stopRequest.check();
+        if (stopRequest.signal.aborted) return { reason: 'interrupted' };
         const next = nextRound(cwd, config, chain.branchTemplate, follow.tip, round.runId);
         chain.runs.push(next);
         chain.phase = 'run';
@@ -410,11 +421,13 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       }
     };
     const stop = await advance().catch((err: unknown) => ({
-      reason: opts.signal?.aborted || chain.phase === 'run' ? 'interrupted' as const : 'followup_failed' as const,
+      reason: chain.phase === 'run' ? 'interrupted' as const : 'followup_failed' as const,
       detail: errorMessage(err),
     }));
-    return await end(stop.reason, stop.detail);
+    stopRequest.check();
+    return await end(stopRequest.signal.aborted ? 'interrupted' : stop.reason, stop.detail);
   } finally {
+    stopRequest.close();
     release();
   }
 }

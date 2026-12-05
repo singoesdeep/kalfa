@@ -487,7 +487,8 @@ stays).
 | `kalfa run --force` | Take the run lock even if another run appears to hold it |
 | `kalfa run --verbose` | Print every command, tool call and gate line as it happens |
 | `kalfa run --jsonl` | Emit the structured event stream on stdout; prose moves to stderr |
-| `kalfa stop` | End the running kalfa process and all its descendants. The run stays resumable |
+| `kalfa auto` | Run the plan and follow up on review findings until the chain stops. Resume an unfinished chain with `--resume` |
+| `kalfa stop` | Stop the active run or autopilot chain and leave it resumable |
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
 | `kalfa panel [--port <n>]` | Serve a local web page on 127.0.0.1 for running commands and watching runs. Ctrl-C closes it; a run keeps going |
@@ -580,6 +581,11 @@ running, kills nothing, leaves the lock as it is and exits `0`. It exits `1`
 when the pid is still alive after the kill, or when any part of the tree could
 not be listed or signalled — those failures are printed and journalled as
 `killError`. The lock's pid is trusted as it is: there is no pid-reuse check.
+
+For `kalfa auto`, `stop` asks the process to checkpoint the interruption and
+write its report. It waits up to 30 seconds for the lock to be released. If
+the process needs longer, `stop` exits `1` and the request stays pending.
+Use `kalfa auto --resume` after the chain stops.
 
 ### When a summary is not enough
 
@@ -720,7 +726,8 @@ unless every one of these holds. Each is tested.
   command is spawned as the same `node` and the same kalfa entry point the
   panel runs on, with no shell, so nothing the page sends is ever interpreted
   by one. `status --watch` and `run --jsonl` are left out — the panel has
-  its own live view — as is `panel` itself.
+  its own live view — as is `panel` itself. Run `auto` itself from the
+  terminal until the panel supports detached autopilot jobs.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
   (unless it is a dry run), `stop`, and anything with `--force` or `--new` are
   refused unless the request says it was confirmed. Only one of `run`, `spec`,

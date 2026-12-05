@@ -269,6 +269,10 @@ export const EXCLUDED: readonly Exclusion[] = [
     reason: 'the panel has its own live view built on the journal; prose output is what the console shows',
   },
   {
+    command: 'auto',
+    reason: 'autopilot needs the detached job and confirmation support specified in A4',
+  },
+  {
     command: 'panel',
     reason: 'the panel is already running; starting another from inside it serves nothing',
   },
