@@ -252,6 +252,43 @@ kalfa auto [-c <config>] [-p <plan>] [--resume] [--max-rounds <n>]
   with the same path confinement every other file read has.
 - Tests in the style of the existing `tests/panel-*.test.ts`.
 
+## A6. A reviewer that never converges does not throw green work away
+
+Observed while building this very feature: task A2 passed every gate on all
+three attempts. Each time the reviewer raised one new blocker, never one it
+had raised before (all about writes through symlinks or junctions inside
+Kalfa's own directories). Kalfa recognised the pattern — `reviewer not
+converging` (`src/review/convergence.ts`) — and still blocked the task, parked
+its work on a `-blocked` branch and skipped three dependent tasks. A human
+had to merge the parked work by hand the next morning. Unattended, that is a
+night lost.
+
+- New setting `policy.on_review_churn`: `block` (today's behaviour, the
+  default) or `land`.
+- With `land`, when a task ends in the non-convergence state (gates passed on
+  every attempt, every review blocked on findings that were all new), the
+  last attempt's work **lands** like a passing task instead of being parked:
+  committed on the run branch, gates already green. The task's status is
+  `done`, and the board marks it `landed over review` with the count of
+  unresolved blocking findings, so it is read first in the morning.
+- The blocking findings of every attempt stay in their `review.findings.json`
+  and are picked up by `kalfa followup` (and therefore by the autopilot)
+  exactly like non-blocking ones; their severity is kept. A blocker landed
+  this way makes the autopilot run at least one more round, whatever
+  `fix_severity` says.
+- Dependents run as usual.
+- Journal `task_landed_over_review` (taskId, attempts, findings), and TASKS.md
+  gets a *Landed over review* section naming each such task, its findings
+  and the evidence directory.
+- Anything other than that exact state (a gate failed on any attempt, or a
+  review repeated a finding from an earlier attempt) still blocks as today.
+- This repository's `kalfa.yaml` sets `on_review_churn: land`.
+- Tests: with `land`, a stubbed reviewer that blocks on a new finding every
+  attempt while gates pass leaves the task done, its work committed, its
+  dependents run, and the findings in the follow-up ledger; with `block`
+  nothing changes; a repeated finding or a failed gate still blocks under
+  `land`.
+
 ## A5. Documentation
 
 - README: a section "Autopilot: leaving it overnight" after *Following up
