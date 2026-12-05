@@ -57,6 +57,11 @@ this index before starting work; open only the records that bear on it.
 | [0047](./0047-standalone-options-belong-to-kalfa-panel-in-its-lead-and-paragraphs-naming-it.md) | A standalone option in the README belongs to `kalfa panel` in the panel section's lead and in any paragraph or list item that names `kalfa panel` | accepted | F1.4 |
 | [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | accepted | F1.8 |
 | [0049](./0049-split-fileless-follow-up-findings-in-ledger-order.md) | Split fileless follow-up findings in ledger order | accepted | A1 |
+| [0050](./0050-checkpoint-autopilot-interruptions-for-resume.md) | Checkpoint autopilot interruptions for resume | accepted | A2 |
+| [0051](./0051-plan-open-findings-at-the-chain-threshold.md) | Plan open findings at the chain threshold | accepted | A2 |
+| [0052](./0052-require-isolated-commits-and-review-evidence-for-autopilot.md) | Require isolated commits and review evidence for autopilot | accepted | A2 |
+| [0053](./0053-resolve-worktree-paths-through-existing-ancestors.md) | Resolve worktree paths through existing ancestors | accepted | A2 |
+| [0054](./0054-confine-generated-writes-at-their-destination.md) | Confine generated writes at their destination | accepted | A2 |
 
 ## Superseding a decision
 

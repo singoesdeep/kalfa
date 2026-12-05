@@ -170,6 +170,12 @@ export function buildProgram(): Command {
           }\n`,
         );
 
+        const auto = config.autopilot;
+        const autoCost = auto.max_cost_usd ?? config.policy.max_chain_cost_usd;
+        process.stdout.write(
+          `  autopilot fix_severity=${auto.fix_severity} max_rounds=${auto.max_rounds} ` +
+            `stall_rounds=${auto.stall_rounds} max_cost_usd=${autoCost ?? 'null'}\n`,
+        );
         process.stdout.write(`\nplan    ${planPath}\n`);
         process.stdout.write(`  goal      ${plan.goal}\n`);
         process.stdout.write(`  tasks     ${plan.tasks.length}, execution order:\n`);

@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve, relative } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { checkedTreePath } from '../git/tree-path.js';
 import { z } from 'zod';
 import type { AgentInvoker } from '../agents/provider.js';
 import { AgentSchema, type AgentConfig, type KalfaConfig } from '../config/schema.js';
@@ -721,6 +722,15 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
   }
 
   const revised = result.revision;
+  const source = resolve(stateDir, host.planPath);
+  let planOutput = source;
+  if (stateDir !== cwd) {
+    const fromWorktree = relative(cwd, source);
+    const fromState = relative(stateDir, source);
+    const isLocal = (path: string): boolean => !!path && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+    planOutput = checkedTreePath(cwd, isLocal(fromWorktree) ? fromWorktree : isLocal(fromState) ? fromState : basename(source));
+    mkdirSync(dirname(planOutput), { recursive: true });
+  }
   const dir = runDir(stateDir, host.runId);
   const rationale = renderRationale({ revision, trigger, reason: host.reason, result: revised, at });
   const paths = writeRevision(dir, revision, revised.plan, rationale, host.plan);
@@ -739,7 +749,7 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
 
   // The plan file on the run branch is the revision too, so `git log` shows
   // the plan changing in the commit that changed it.
-  writeFileSync(resolve(cwd, relative(stateDir, resolve(stateDir, host.planPath))), `${JSON.stringify(revised.plan, null, 2)}\n`, 'utf8');
+  writeFileSync(stateDir === cwd ? planOutput : checkedTreePath(cwd, planOutput), `${JSON.stringify(revised.plan, null, 2)}\n`, 'utf8');
 
   journal.event('plan_revised', {
     taskId: trigger.id,

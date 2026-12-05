@@ -1,6 +1,7 @@
 import { existsSync, rmdirSync } from 'node:fs';
 import type { KalfaConfig } from '../config/schema.js';
 import {
+  checkLanePath,
   cutLane,
   discardLane,
   interruptedBranchFor,
@@ -932,7 +933,10 @@ export class Runner {
       ...(parallel > 1 ? { parallel } : {}),
     });
 
-    const stoppedEarly = this.lanes ? await this.runLanes() : await this.runInOrder(tasks);
+    const stop = this.lanes ? await this.runLanes() : await this.runInOrder(tasks);
+    // A signal during the final task can arrive after the scheduler's last
+    // stop check. Persist the interruption so its caller can resume this run.
+    const stoppedEarly = this.opts.signal?.aborted ? 'aborted by user' : stop;
 
     const counts = store.counts();
     const costUsd = store.totalCostUsd();
@@ -1459,6 +1463,7 @@ export class Runner {
     for (const record of Object.values(store.run.tasks)) {
       if (!record.worktree || record.status === 'done') continue;
       const worktree = record.worktree;
+      checkLanePath(this.workDir, worktree);
       let parkedBranch: string | undefined;
       if (existsSync(worktree)) {
         try {

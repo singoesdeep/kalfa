@@ -8,6 +8,12 @@ import { readRunRecord } from '../state/store.js';
 import { ancestorCost, recordCostUsd, type AncestorCost } from '../state/chain.js';
 import { StateError, remedyFor } from '../state/schema.js';
 import type { RunRecord } from '../types.js';
+import { Journal } from '../journal/journal.js';
+import { describe } from './watch.js';
+import { readChains } from '../auto/state.js';
+import { showHeadAt } from '../git/git.js';
+import { PlanSchema } from '../plan/schema.js';
+import { PLAN_FILE } from '../followup/followup.js';
 
 /**
  * `kalfa status`, once.
@@ -66,15 +72,26 @@ export function showStatus(opts: StatusOptions): number {
   }
 
   let plan: Plan;
+  const autopilot = readChains(cwd, stateDir).find((candidate) => candidate.runs.some((round) => round.runId === run.runId));
+  const round = autopilot?.runs.find((candidate) => candidate.runId === run.runId);
   try {
     // A replanned run is reported against the plan it is following, which
     // is not necessarily the plan file on whatever branch is checked out.
-    plan = run.activePlan ? loadRevision(cwd, run.activePlan.path) : loadPlan(cwd, opts.planPath).plan;
+    plan = run.activePlan ? loadRevision(cwd, run.activePlan.path)
+      : round?.parentRunId ? PlanSchema.parse(JSON.parse(showHeadAt(cwd, round.startPoint, PLAN_FILE)))
+      : loadPlan(cwd, autopilot?.planPath ?? opts.planPath).plan;
   } catch {
     return fail(`run ${run.runId} exists but ${opts.planPath} could not be read — pass --plan`);
   }
 
   write(renderStatus(plan, run, live, ancestors));
+  if (autopilot) {
+    for (const event of new Journal(cwd, run.runId, stateDir).read()) {
+      if (event.chainId !== autopilot.chainId || !event.type.startsWith('auto_')) continue;
+      const line = describe(event);
+      if (line) write(`${line}\n`);
+    }
+  }
   return 0;
 }
 
