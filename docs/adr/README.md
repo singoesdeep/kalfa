@@ -52,10 +52,10 @@ this index before starting work; open only the records that bear on it.
 | [0042](./0042-journal-run-filter-takes-only-run-directories-and-the-stream-renumbers-on-a-shrink.md) | A named journal run id must be a run directory, and the stream renumbers when the journal shrinks | accepted | F1.5 |
 | [0043](./0043-disconnect-a-job-stream-client-that-falls-too-far-behind.md) | Disconnect a job stream client once more than 8 MB of its live output is unsent | accepted | F1.6 |
 | [0044](./0044-job-starts-are-refused-with-503-once-panel-shutdown-begins.md) | Refuse job starts with 503 `shutting_down` once panel shutdown begins | accepted | F1.6 |
-| [0045](./0045-scope-the-journal-stream-to-the-run-and-resume-from-a-confirmed-cursor.md) | Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor | accepted | F1.7 |
+| [0045](./0045-scope-the-journal-stream-to-the-run-and-resume-from-a-confirmed-cursor.md) | Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor | superseded by 0068 | F1.7 |
 | [0046](./0046-run-view-evidence-links-use-recorded-attempt-numbers.md) | Run-view evidence links use the attempt numbers the runner recorded, with the block report as the fallback | accepted | F1.7 |
 | [0047](./0047-standalone-options-belong-to-kalfa-panel-in-its-lead-and-paragraphs-naming-it.md) | A standalone option in the README belongs to `kalfa panel` in the panel section's lead and in any paragraph or list item that names `kalfa panel` | accepted | F1.4 |
-| [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | accepted | F1.8 |
+| [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | superseded by 0067 | F1.8 |
 | [0049](./0049-split-fileless-follow-up-findings-in-ledger-order.md) | Split fileless follow-up findings in ledger order | accepted | A1 |
 | [0050](./0050-retry-provider-errors-within-the-current-invocation.md) | Retry provider errors within the current invocation | accepted | A0 |
 | [0051](./0051-checkpoint-autopilot-interruptions-for-resume.md) | Checkpoint autopilot interruptions for resume | accepted | A2 |
@@ -76,6 +76,8 @@ this index before starting work; open only the records that bear on it.
 | [0066](./0066-retain-observed-journal-resets-across-failed-reads.md) | Retain observed journal resets across failed reads | accepted | P1.4 |
 | [0067](./0067-match-attempt-setup-logs-to-lane-writer.md) | Match attempt setup log paths to the lane writer | accepted | P1.5 |
 | [0068](./0068-enforce-job-stream-backlog-after-writes.md) | Enforce the job stream backlog limit after live writes | accepted | P1.5 |
+| [0069](./0069-scope-history-gates-to-attempt-executions.md) | Scope History gate results to the latest execution of each attempt | accepted | P1.6 |
+| [0070](./0070-fall-back-to-the-current-run-journal.md) | Fall back to the current-run journal when the named run is unavailable | accepted | P1.6 |
 
 ## Superseding a decision
 
