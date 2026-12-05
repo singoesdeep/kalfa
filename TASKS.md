@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Make Kalfa run overnight without waiting for anyone: a provider outage pauses or stops a run instead of blocking its tasks, follow-up tasks are split to a finishable size, and `kalfa auto` chains a run and its follow-up rounds on stacked branches until the work converges or a limit stops it, then writes a report. Specified in docs/AUTOPILOT.md.
 
 **Run:** `20261205-222731` · branch `kalfa/20261205-222731` · started 2026-12-05T19:27:31.572Z
-**Status:** in progress
+**Finished:** 2026-12-05T20:18:30.746Z
 
 2/6 done · 1 blocked · 3 skipped · ~$4.4303
 
