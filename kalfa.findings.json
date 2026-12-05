@@ -1006,7 +1006,8 @@
       "line": 63,
       "message": "The live feed goes blank when the current state outlives its run directory. `/api/overview` still returns the run from `.kalfa/state.json`, but both newly scoped journal requests return 404 under ADR 0042. The store swallows the catch-up failure and keeps the failed EventSource, so later polls cannot recover even if the directory is restored.",
       "suggestion": "Handle this case while preserving run isolation. The unscoped journal GET already defaults to the current run. Validate its returned run ID, filter any fallback stream events by the displayed run, and allow polling to reopen a closed stream.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts: keeps the live feed isolated and recovers when the current run directory returns"
     },
     {
       "id": "20261205-001619:F1.7:2",
@@ -1054,7 +1055,8 @@
       "line": 153,
       "message": "History drops persisted lane gate results after a landing conflict. The runner merges `passed.gates` into the conflict record, so those results belong under `gates/`. With an unavailable journal, the new mapping leaves existing logs unrecorded and hides the group entirely if the gates were silent.",
       "suggestion": "Use the conflict record's gates for `gates/`, and add a History test for a landing conflict with no journal results.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: shows persisted lane gates after a landing conflict when the journal is unavailable"
     },
     {
       "id": "20261205-001619:F1.8:2",
@@ -1066,7 +1068,8 @@
       "line": 147,
       "message": "A resumed attempt can inherit an earlier execution's landing failure. If attempt 1 failed at landing before resume and its replacement fails in the builder, the old `landing_gates` event is still the last match and History displays it alongside the replacement's builder failure.",
       "suggestion": "Scope phase results to the latest execution of the attempt using the journal's task-worktree and attempt-start boundaries. Add a History test that shows the landing result before resume and omits it once the replacement attempt starts.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: drops the earlier landing result when a resumed execution repeats the attempt number"
     },
     {
       "id": "20261205-001619:F1.8:3",
@@ -1078,7 +1081,8 @@
       "line": 148,
       "message": "Task setup results disappear with `--no-artifacts`. The runner still writes `setup_finished` events, but both paths are absent, so History drops every task setup result even when a later attempt record exists.",
       "suggestion": "Associate pathless setup events with the attempt carried by the preceding `task_worktree` event for that task. Test a recorded attempt with setup results and no setup files.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: shows pathless task setup results on the recorded attempt with no artifacts"
     },
     {
       "id": "20261205-001619:F1.8:4",
@@ -1090,7 +1094,8 @@
       "line": 146,
       "message": "A journal event with a malformed result entry can break the gate viewer. The journal API validates the event envelope, and `Array.isArray` admits a results array containing `null`. `gateRows` then throws while reading `g.name`, leaving the selected viewer blank.",
       "suggestion": "Validate individual gate results before passing them to the viewer. Keep valid results and file streams visible, and add a History test for a malformed journal result.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: keeps valid gate results and streams visible when a journal result is malformed"
     },
     {
       "id": "20261205-001619:F1.8:5",
@@ -1102,7 +1107,8 @@
       "line": 153,
       "message": "Multiline inline code loses literal backslashes. When a physical line inside a code span ends in a backslash, paragraph preprocessing removes that character before inline parsing sees it. The new test at line 236 expects the shortened value `a b`, locking in the loss.",
       "suggestion": "Preserve raw line endings until the inline parser identifies code spans. Normalize the newline to a space inside code while retaining the backslash, and update the test to assert the literal value.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: renders the literal backslash in a multiline code span in a History report"
     },
     {
       "id": "20261205-222731:A0:1",

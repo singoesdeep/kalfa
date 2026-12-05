@@ -90,6 +90,64 @@ afterEach(() => {
 });
 
 describe('Run view live feed (P4:1)', () => {
+  it('keeps the live feed isolated and recovers when the current run directory returns', async () => {
+    let directoryExists = false;
+    let currentJournalRun = 'A';
+    const api = scriptedApi((path) => {
+      if (path === '/api/overview') return runOverview('A');
+      if (path === '/api/docs') return { docs: [] };
+      if (path.startsWith('/api/journal?')) {
+        const query = new URLSearchParams(path.split('?')[1]);
+        const asked = query.get('runId');
+        if (asked && !directoryExists) throw Object.assign(new Error('No such run'), { status: 404 });
+        const runId = asked ?? currentJournalRun;
+        const events = directoryExists || runId !== 'A'
+          ? [ev(5, runId, runId === 'A' ? 'missed during disconnect' : 'other run catch-up')]
+          : [ev(1, 'A', 'before stream')];
+        return {
+          runId,
+          events: events.filter((event) => event.seq > Number(query.get('after'))),
+          problem: runId === 'B' ? 'Other run warning' : null,
+        };
+      }
+      throw new Error(path);
+    });
+    const store = createStore(api);
+    cleanups.push(() => store.stop());
+    const view = runView.render({ api, store, navigate: () => {} });
+    cleanups.push(() => view.destroy());
+    store.start();
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['before stream']);
+    const fallback = api.streams[0]!;
+    expect(fallback.path).toBe('/api/journal/stream');
+
+    currentJournalRun = 'B';
+    fallback.handlers['open']!(null);
+    fallback.handlers['journal']!(ev(3, 'B', 'other run stream'));
+    fallback.handlers['journal']!(ev(4, 'A', 'from fallback stream'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['before stream', 'from fallback stream']);
+    expect(store.state.journalProblem).toBeNull();
+
+    fallback.close();
+    store.refresh();
+    await tick();
+    const reopened = api.streams.at(-1)!;
+    expect(reopened).not.toBe(fallback);
+    expect(reopened.path).toBe('/api/journal/stream');
+
+    directoryExists = true;
+    store.refresh();
+    await tick();
+    expect(reopened.closed).toBe(true);
+    const scoped = api.streams.at(-1)!;
+    expect(scoped.path).toBe('/api/journal/stream?runId=A');
+    scoped.handlers['journal']!(ev(6, 'A', 'from restored scoped stream'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['before stream', 'from fallback stream', 'missed during disconnect', 'from restored scoped stream']);
+  });
+
   it('scopes the stream and catch-up to the run, and shows events a late catch-up recovers in order', async () => {
     let overview: Any = runOverview('A');
     const journal: Array<{ after: string; d: ReturnType<typeof deferred<Any>> }> = [];

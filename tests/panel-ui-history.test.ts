@@ -40,9 +40,9 @@ async function settle(el: StubElement): Promise<void> {
   }
 }
 
-async function history(segments: string[]): Promise<StubElement> {
+async function history(segments: string[], viewApi = api): Promise<StubElement> {
   const mod = await import('../src/panel/ui/js/views/history.js');
-  const v = mod.render({ api, store: { state: { overview } }, segments, navigate: () => {} });
+  const v = mod.render({ api: viewApi, store: { state: { overview } }, segments, navigate: () => {} });
   await settle(v.el);
   expect(v.el.querySelectorAll('.state--error').map((e: StubElement) => e.textContent)).toEqual([]);
   return v.el;
@@ -80,6 +80,12 @@ beforeAll(async () => {
       at(2, { outcome: 'review_failed', gates: [{ name: 'lint', ok: true, exitCode: 0, output: '', durationMs: 5 }], reviewFindings: 3, blockingFindings: 1 }),
       // A reverted landing the journal says nothing about.
       at(3, { outcome: 'gate_failed', landing: 'reverted', gates: [{ name: 'unit tests', ok: false, exitCode: 3, output: '', durationMs: 9 }] }),
+      at(4, { outcome: 'gate_failed', landing: 'conflict', gates: [
+        { name: 'unit tests', ok: true, exitCode: 0, output: 'passed', durationMs: 15 },
+        { name: 'lint', ok: true, exitCode: 0, output: '', durationMs: 5 },
+      ] }),
+      at(5, { outcome: 'agent_failed', artifactsDir: undefined, gates: [] }),
+      at(6, { outcome: 'agent_failed', gates: [] }),
     ],
   };
   put(cwd, '.kalfa/state.json', JSON.stringify(state, null, 2));
@@ -101,6 +107,9 @@ beforeAll(async () => {
     }),
   );
   put(cwd, `${ART}/3/landing-gates/unit_tests.stdout.log`, 'combined: failed\n');
+  put(cwd, `${ART}/4/gates/unit_tests.stdout.log`, 'passed\n');
+  put(cwd, `${ART}/6/gates/build.stdout.log`, 'build output without a result\n');
+  put(cwd, `${ART}/6/builder.report.md`, 'Path: `a\\\nb`\n');
 
   // The review artifact exactly as src/review/review.ts writes it.
   const checked = checkFindings(
@@ -123,6 +132,12 @@ beforeAll(async () => {
       ev({ type: 'setup_finished', taskId: 'R5', command: 'npm ci', index: 0, ok: false, exitCode: 2, durationMs: 300, stdoutPath: `${ART}/1/setup/setup-1.stdout.log`, stderrPath: `${ART}/1/setup/setup-1.stderr.log` }),
       ev({ type: 'gates_done', taskId: 'R5', attempt: 1, phase: 'gate', results: [{ name: 'unit tests', ok: true, exitCode: 0, durationMs: 50 }] }),
       ev({ type: 'landing_gates', taskId: 'R5', attempt: 1, over: ['R2'], commit: 'abc', results: [{ name: 'unit tests', ok: false, exitCode: 1, command: 'npm test' }, { name: 'e2e', ok: false, exitCode: -1, command: 'npm run e2e' }] }),
+      ev({ type: 'task_worktree', taskId: 'R5', attempt: 5 }),
+      ev({ type: 'setup_finished', taskId: 'R5', index: 0, ok: true, exitCode: 0, durationMs: 300 }),
+      ev({ type: 'attempt_start', taskId: 'R5', attempt: 5 }),
+      ev({ type: 'task_worktree', taskId: 'R5', attempt: 6 }),
+      ev({ type: 'attempt_start', taskId: 'R5', attempt: 6 }),
+      ev({ type: 'gates_done', taskId: 'R5', attempt: 6, results: [null, { name: 'lint', ok: true, exitCode: 0 }] }),
     ]
       .map((l) => `${l}\n`)
       .join(''),
@@ -157,6 +172,61 @@ describe('History gate results (P5:2)', () => {
   it('falls back to the record for a reverted landing the journal does not cover', async () => {
     const landing = await history([RUN_ID, 'R5', '3', 'landing-gates']);
     expect(gateItems(landing).map(([n, s, t]) => [n, s, t.includes('exit 3')])).toEqual([['unit tests', 'failed', true]]);
+  });
+
+  it('shows persisted lane gates after a landing conflict when the journal is unavailable', async () => {
+    const viewApi = {
+      ...api,
+      async get(path: string) {
+        if (path.startsWith('/api/journal?')) throw new Error('journal unavailable');
+        return api.get(path);
+      },
+    };
+    const lane = await history([RUN_ID, 'R5', '4', 'gates'], viewApi);
+    expect(gateItems(lane).map(([name, status]) => [name, status])).toEqual([['unit tests', 'passed'], ['lint', 'passed']]);
+    expect(lane.textContent).toContain('gates/unit_tests.stdout.log');
+    expect(lane.textContent).toContain('It printed nothing.');
+    expect(lane.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+  });
+
+  it('drops the earlier landing result when a resumed execution repeats the attempt number', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const combined = { name: 'combined', ok: false, exitCode: 1 };
+    const record = { ...task.attempts[0], attempt: 1, outcome: 'gate_failed', landing: 'reverted', gates: [{ ...combined, durationMs: 20 }] };
+    task.attempts = [record];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    appendFileSync(journal, event('task_worktree') + event('attempt_start') +
+      event('landing_gates', { results: [combined] }));
+    const server = await panel(cwd);
+    const viewApi = { ...api, get: async (url: string) => (await server.get(url)).body };
+    const route = [RUN_ID, 'R2', '1', 'landing-gates'];
+    const before = await history(route, viewApi);
+    expect(gateItems(before).map(([name, status]) => [name, status])).toEqual([['combined', 'failed']]);
+
+    appendFileSync(journal, event('task_worktree') + event('attempt_start'));
+    task.attempts.push({ ...record, outcome: 'agent_failed', landing: undefined, gates: [] });
+    put(cwd, path, JSON.stringify(state));
+    const after = await history(route, viewApi);
+    expect(after.querySelector('.view-head')!.textContent).toContain('Builder failed');
+    expect(after.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+  });
+
+  it('shows pathless task setup results on the recorded attempt with no artifacts', async () => {
+    const setup = await history([RUN_ID, 'R5', '5', 'setup']);
+    expect(gateItems(setup).map(([name, status]) => [name, status])).toEqual([['setup-1', 'passed']]);
+    expect(setup.textContent).toContain('It printed nothing.');
+  });
+
+  it('keeps valid gate results and streams visible when a journal result is malformed', async () => {
+    const lane = await history([RUN_ID, 'R5', '6', 'gates/build.stdout.log']);
+    expect(gateItems(lane).map(([name, status]) => [name, status])).toEqual([['lint', 'passed'], ['build', 'pending']]);
+    await vi.waitFor(() => expect(lane.querySelector('section.viewer')!.textContent).toContain('build output without a result'));
   });
 });
 
@@ -221,6 +291,11 @@ describe('Long tool transcripts (P5:7)', () => {
 });
 
 describe('Markdown inline syntax across a soft line break (P5:8)', () => {
+  it('renders the literal backslash in a multiline code span in a History report', async () => {
+    const report = await history([RUN_ID, 'R5', '6', 'builder.report.md']);
+    await vi.waitFor(() => expect(report.querySelector('section.viewer code')!.textContent).toBe('a\\ b'));
+  });
+
   it('parses emphasis, code and links that span lines of one paragraph, keeping hard breaks', () => {
     const tree: Any = parseMarkdown('A **bold phrase\ncontinues here**.\nSee `some\ncode` and [a\nlink](https://example.invalid/x).');
     expect(tree.children).toHaveLength(1);
@@ -233,7 +308,7 @@ describe('Markdown inline syntax across a soft line break (P5:8)', () => {
     expect(hard.children[0].children).toEqual([
       { type: 'emphasis', children: [{ type: 'text', value: 'one' }, { type: 'break' }, { type: 'text', value: 'two' }] },
       { type: 'text', value: ' and ' },
-      { type: 'code', value: 'a b' },
+      { type: 'code', value: 'a\\ b' },
     ]);
     // A line break is whitespace: it ends a link destination and cannot open emphasis.
     const title: Any = parseMarkdown('[a](https://example.invalid/y\n"Title")');

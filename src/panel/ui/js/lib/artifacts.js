@@ -116,7 +116,11 @@ export function gateRows(files, recordGates) {
 
 /** Gate results from `decision.json`'s `gates` list, which carries the same shape as the record. */
 export function gatesFromDecision(decision) {
-  return Array.isArray(decision?.gates) ? decision.gates.filter((g) => g && typeof g.name === 'string') : [];
+  return namedGateResults(decision?.gates);
+}
+
+function namedGateResults(results) {
+  return Array.isArray(results) ? results.filter((g) => typeof g?.name === 'string') : [];
 }
 
 const setupName = (index) => `setup-${Number(index) + 1}`;
@@ -127,31 +131,47 @@ const setupResult = (e) => ({ name: setupName(e.index), ok: e.ok, exitCode: e.ex
 /**
  * Each gate group's per-gate results for one attempt, keyed by folder
  * (`gates`, `landing-gates`, `setup`), joined from the run's journal events
- * (ADR 0048): `gates_done` -> `gates`, `landing_gates` -> `landing-gates`,
- * and a task's `setup_finished` -> `setup` (matched by the files it names,
- * since that event carries no attempt). Attempt numbers restart on resume,
- * so the last matching event wins. The attempt record's `gates` then take
- * the folder of the phase they belong to, over the journal, because they
- * are complete (`landing_gates` carries no durations and no `skipped`):
- * the landing re-run when the record says the landing was reverted, the
- * lane's gates when it names no landing, neither after a landing conflict.
+ * (ADR 0069). Worktree and builder starts bound repeated executions of an
+ * attempt number. Setup precedes the builder start, and inherits the attempt
+ * from the worktree when it has no paths. The record's more complete results
+ * override the journal for the landing rerun on a revert, or the lane otherwise.
  */
 export function attemptGateResults(events, taskId, attempt, record) {
   const n = Number(attempt);
   const out = {};
   const setup = new Map();
   const dir = `/artifacts/${safeName(taskId)}/${n}/setup/`;
+  let worktreeAttempt;
+  let started = false;
   for (const e of events ?? []) {
     if (!e || e.taskId !== taskId) continue;
-    if (e.type === 'gates_done' && Number(e.attempt) === n && Array.isArray(e.results)) out.gates = e.results;
-    else if (e.type === 'landing_gates' && Number(e.attempt) === n && Array.isArray(e.results)) out['landing-gates'] = e.results;
-    else if (e.type === 'setup_finished' && [e.stdoutPath, e.stderrPath].some((p) => typeof p === 'string' && p.replace(/\\/g, '/').includes(dir))) setup.set(setupName(e.index), setupResult(e));
+    if (e.type === 'task_worktree') worktreeAttempt = Number(e.attempt);
+    if (Number(e.attempt) === n) {
+      if (e.type === 'task_worktree' || e.type === 'attempt_start') {
+        delete out.gates;
+        delete out['landing-gates'];
+        // Keep the setup already collected for the first builder start on this cut.
+        if (e.type === 'task_worktree' || started) setup.clear();
+        started = e.type === 'attempt_start';
+      } else if (e.type === 'gates_done' && Array.isArray(e.results)) {
+        out.gates = namedGateResults(e.results);
+      } else if (e.type === 'landing_gates' && Array.isArray(e.results)) {
+        out['landing-gates'] = namedGateResults(e.results);
+      }
+    }
+    if (e.type === 'setup_finished') {
+      const paths = [e.stdoutPath, e.stderrPath].filter((p) => typeof p === 'string');
+      const matches = paths.length
+        ? paths.some((p) => ('/' + p.replace(/\\/g, '/')).includes(dir))
+        : worktreeAttempt === n;
+      if (matches) setup.set(setupName(e.index), setupResult(e));
+    }
   }
   if (setup.size > 0) out.setup = [...setup.values()];
-  const recorded = Array.isArray(record?.gates) ? record.gates : [];
+  const recorded = namedGateResults(record?.gates);
   if (recorded.length > 0) {
-    const folder = record.landing === 'reverted' ? 'landing-gates' : record.landing ? null : 'gates';
-    if (folder) out[folder] = recorded;
+    const folder = record.landing === 'reverted' ? 'landing-gates' : 'gates';
+    out[folder] = recorded;
   }
   return out;
 }

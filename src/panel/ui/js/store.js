@@ -6,6 +6,7 @@ import { mergeEvents } from './lib/board.js';
 
 export const OVERVIEW_POLL_MS = 3000;
 const DOCS_EVERY = 5;
+const STREAM_CLOSED = 2; // EventSource.CLOSED
 
 export function createStore(api) {
   const listeners = new Set();
@@ -13,6 +14,7 @@ export function createStore(api) {
   let timer = null;
   let source = null;
   let streamRun;
+  let streamFallback = false;
   let runId;
   let polls = 0;
   let stopped = false;
@@ -26,23 +28,34 @@ export function createStore(api) {
   const emit = () => {
     for (const fn of [...listeners]) fn(state);
   };
-  const runQuery = () => (runId ? `&runId=${encodeURIComponent(runId)}` : '');
-
-  async function catchUp() {
+  async function catchUp(fallback = false, connection) {
     const forRun = runId;
+    const after = cursor;
+    const path = `/api/journal?after=${after}`;
+    const isCurrent = () => !stopped && forRun === runId && (!connection || connection === source);
     try {
-      const after = runId === undefined ? 0 : cursor;
-      const res = await api.get(`/api/journal?after=${after}${runQuery()}`);
-      // The run changed while this was in flight: these events belong to the old one.
-      if (forRun !== runId) return;
-      const events = res.events ?? [];
+      let res;
+      if (forRun && !fallback) {
+        try {
+          res = await api.get(`${path}&runId=${encodeURIComponent(forRun)}`);
+        } catch (err) {
+          if (err.status !== 404 || !isCurrent()) return;
+          fallback = true;
+        }
+      }
+      res ??= await api.get(path);
+      if (!isCurrent()) return;
+      // The default GET reads whichever run is current on the server.
+      if (fallback && res.runId !== forRun) return fallback;
+      const events = (res.events ?? []).filter((entry) => !forRun || entry?.event?.runId === forRun);
       state.events = mergeEvents(state.events, events);
-      cursor = Math.max(after, ...events.map((e) => (typeof e?.seq === 'number' ? e.seq : 0)));
+      cursor = Math.max(cursor, ...events.map((e) => (typeof e?.seq === 'number' ? e.seq : 0)));
       state.journalProblem = res.problem ?? null;
       emit();
     } catch {
       // The overview poll reports connection trouble.
     }
+    return fallback;
   }
 
   async function loadDocs() {
@@ -53,32 +66,34 @@ export function createStore(api) {
     }
   }
 
-  /** One stream, scoped to the displayed run, and reopened when that run changes. */
-  function openStream() {
-    if (source && streamRun === runId) return;
+  /** One stream, replaced when its run or scope changes or it closes permanently. */
+  function openStream(fallback) {
+    if (source && streamRun === runId && streamFallback === fallback && source.readyState !== STREAM_CLOSED) return;
     source?.close();
     streamRun = runId;
+    streamFallback = fallback;
     const forRun = runId;
-    source = api.stream(
-      runId ? `/api/journal/stream?runId=${encodeURIComponent(runId)}` : '/api/journal/stream',
+    const connection = api.stream(
+      forRun && !fallback ? `/api/journal/stream?runId=${encodeURIComponent(forRun)}` : '/api/journal/stream',
       {
         journal: (data) => {
-          if (forRun !== runId) return;
-          if (runId && data?.event && data.event.runId !== runId) return;
+          if (forRun !== runId || connection !== source) return;
+          if (forRun && data?.event?.runId !== forRun) return;
           state.events = mergeEvents(state.events, [data]);
           emit();
         },
         // Every (re)connect: the stream sends only what is appended after it, so fetch what came before.
-        open: () => void catchUp(),
+        open: () => {
+          if (forRun === runId && connection === source) void catchUp(fallback, connection);
+        },
         problem: (data) => {
+          if (forRun !== runId || connection !== source) return;
           state.journalProblem = data?.problem ?? null;
           emit();
         },
       },
-      () => {
-        // EventSource reconnects on its own; its `open` fetches what was missed.
-      },
     );
+    source = connection;
   }
 
   async function poll() {
@@ -90,17 +105,22 @@ export function createStore(api) {
       const nextRun = run ? run.runId : null;
       state.overview = overview;
       state.overviewError = null;
-      if (nextRun !== runId) {
+      const runChanged = nextRun !== runId;
+      if (runChanged) {
         runId = nextRun;
         state.events = [];
         cursor = 0;
-        await Promise.all([catchUp(), loadDocs()]);
-      } else if (polls % DOCS_EVERY === 0) {
-        await loadDocs();
       }
+      // Probe the scoped route on polls while falling back so a restored
+      // directory puts both requests back on their named-run routes.
+      const retryJournal = runChanged || !source || streamFallback || source.readyState === STREAM_CLOSED;
+      const [fallback] = await Promise.all([
+        retryJournal ? catchUp() : streamFallback,
+        runChanged || polls % DOCS_EVERY === 0 ? loadDocs() : undefined,
+      ]);
       polls += 1;
       state.loaded = true;
-      if (!stopped) openStream();
+      if (!stopped) openStream(fallback ?? (!runChanged && streamFallback));
     } catch (err) {
       state.overviewError = err;
       state.loaded = true;
