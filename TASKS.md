@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261205-222731` · branch `kalfa/20261205-222731` · started 2026-12-05T19:27:31.572Z
 **Status:** in progress
 
-2/6 done · 1 blocked · 3 pending · ~$4.4303
+2/6 done · 1 blocked · 1 skipped · 2 pending · ~$4.4303
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -21,7 +21,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 1 | `[x]` A0: Provider failures pause or stop the run instead of blocking tasks | done | 1 | `8c932172` | $1.0666 |
 | 2 | `[x]` A1: Split large follow-up areas into tasks of at most followup_max_findings_per_task findings | done | 1 | `9ee8ef33` | $0.3447 |
 | 3 | `[!]` A2: Autopilot engine in src/auto: the run, follow-up, next-run loop with stop rules, chain state, resume and report | blocked | 3 | — | $3.0190 |
-| 4 | `[ ]` A3: The `kalfa auto` command, status integration and README command row | pending | 0 | — | — |
+| 4 | `[-]` A3: The `kalfa auto` command, status integration and README command row | skipped | 0 | — | $0.0000 |
 | 5 | `[ ]` A4: Panel: run the autopilot from the command catalog and show the chain in the Run view | pending | 0 | — | — |
 | 6 | `[ ]` A5: Document the autopilot and provider-failure handling | pending | 0 | — | — |
 
@@ -71,6 +71,11 @@ Read these diffs first.
 - **Last attempt:** 1 blocking review finding
 - **Decisions recorded:** 5 — its own account of why, on the branch below
 - **Abandoned work:** committed to branch `kalfa/20261205-222731--A2-blocked` — `git log -p kalfa/20261205-222731..kalfa/20261205-222731--A2-blocked` to read it, `git cherry-pick kalfa/20261205-222731..kalfa/20261205-222731--A2-blocked` to bring it over
+
+### A3: The `kalfa auto` command, status integration and README command row
+
+- **Status:** skipped
+- **Reason:** dependencies not satisfied: A2
 
 
 ## Next

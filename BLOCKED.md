@@ -64,3 +64,7 @@ ABANDONED WORK: committed to branch kalfa/20261205-
 ### Replanning after A2 failed
 - the planner did not produce a valid revision in 3 tries. Last problems:
 - Fell back to skipping its dependents, as Kalfa did before replanning existed.
+
+## A3: The `kalfa auto` command, status integration and README command row
+- **When:** 2026-12-05T20:18:30.151Z
+- **Reason:** dependencies not satisfied: A2
