@@ -99,14 +99,14 @@ function harness(overrides: Partial<ConstructorParameters<typeof Runner>[0]> = {
   return { runner, store, journal };
 }
 
-function fakeClaude(body: string): void {
+function fakeProvider(provider: 'claude' | 'codex', body: string): void {
   const dir = ensureStateDir(repo);
-  const script = join(dir, 'fake-claude.cjs');
+  const script = join(dir, `fake-${provider}.cjs`);
   writeFileSync(script, `process.stdin.resume(); process.stdin.on('end', () => { ${body} });\n`);
   if (process.platform === 'win32') {
-    writeFileSync(join(dir, 'claude.cmd'), `@"${process.execPath}" "${script}" %*\r\n`);
+    writeFileSync(join(dir, `${provider}.cmd`), `@"${process.execPath}" "${script}" %*\r\n`);
   } else {
-    const bin = join(dir, 'claude');
+    const bin = join(dir, provider);
     writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
     chmodSync(bin, 0o755);
   }
@@ -129,7 +129,7 @@ function writeChange(opts: InvokeOptions): AgentRun {
 
 it('stops on the real Claude OAuth result and resumes the same run', async () => {
   const raw = { type: 'result', result: `${oauth}\nMore detail`, terminal_reason: 'api_error', is_error: true, total_cost_usd: 0 };
-  fakeClaude(`console.log(${JSON.stringify(JSON.stringify(raw))});`);
+  fakeProvider('claude', `console.log(${JSON.stringify(JSON.stringify(raw))});`);
   const { runner, store, journal } = harness();
   const summary = await runner.run();
   expect(summary.stoppedEarly).toBe(`provider unavailable: claude: ${oauth}`);
@@ -162,7 +162,7 @@ it('prints the provider stop once, sends a failed notification, and accepts --ru
   git(['add', '.']);
   git(['commit', '-qm', 'configure run']);
   const raw = { type: 'result', result: oauth, terminal_reason: 'api_error', is_error: true, total_cost_usd: 0 };
-  fakeClaude(`console.log(${JSON.stringify(JSON.stringify(raw))});`);
+  fakeProvider('claude', `console.log(${JSON.stringify(JSON.stringify(raw))});`);
 
   const main = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -180,7 +180,7 @@ it('prints the provider stop once, sends a failed notification, and accepts --ru
     counts: { pending: 2, blocked: 0 },
   });
 
-  fakeClaude(`
+  fakeProvider('claude', `
     require('node:fs').appendFileSync('work.txt', 'change\\n');
     console.log(JSON.stringify({ type: 'result', result: 'done', is_error: false, total_cost_usd: 0 }));
   `);
@@ -216,6 +216,55 @@ it('stops at the wait limit without consuming a task attempt or trying the depen
   expect(summary.stoppedEarly).toBe('provider unavailable: claude: network error: read ECONNRESET');
   expect(summary.counts).toMatchObject({ pending: 2, blocked: 0, skipped: 0, running: 0 });
   expect(store.task('T1').attempts).toHaveLength(0);
+});
+
+function codexFailureHarness(minutes: number, errors: string[], stderr = '') {
+  const events = errors.slice(0, -1).map((message) => ({ type: 'error', message }));
+  const terminal = { type: 'turn.failed', error: { message: errors.at(-1) } };
+  const stdout = [...events, terminal].map((event) => JSON.stringify(event)).join('\n');
+  fakeProvider('codex', `
+    console.log(${JSON.stringify(stdout)});
+    process.stderr.write(${JSON.stringify(stderr)});
+    process.exitCode = 1;
+  `);
+  return harness({
+    config: ConfigSchema.parse({
+      gates: [], agents: { builder: { provider: 'codex' } },
+      policy: { review: false, provider_wait_minutes: minutes },
+    }),
+  });
+}
+
+it('uses the Codex usage-limit reset and stop reason after a reconnect event', async () => {
+  const message = 'Usage limit reached. Resets at 2026-12-05T16:04:00Z.';
+  const { runner, journal } = codexFailureHarness(3, ['Reconnecting...', `${message}\nMore detail`]);
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([3 * minute]);
+  expect(summary.stoppedEarly).toBe(`provider unavailable: codex: ${message}`);
+  expect(journal.read().filter((event) => event.type === 'provider_wait'))
+    .toMatchObject([{ message, waitMs: 3 * minute }]);
+});
+
+it('stops without sleeping when Codex stderr has a fatal error and JSONL has a rate limit', async () => {
+  const { runner } = codexFailureHarness(2, ['Rate limit reached'], 'Invalid API key');
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([]);
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: Invalid API key');
+});
+
+it('schedules a zone-less Codex ISO reset in the runner local zone', async () => {
+  vi.stubEnv('TZ', 'America/Los_Angeles');
+  const { runner, journal } = codexFailureHarness(4, ['Usage limit reached. Resets at 2026-12-05T08:04:00']);
+
+  await runner.run();
+
+  expect(waits).toEqual([4 * minute]);
+  expect(journal.read().filter((event) => event.type === 'provider_wait'))
+    .toMatchObject([{ waitMs: 4 * minute, retryAt: '2026-12-05T16:04:00.000Z' }]);
 });
 
 it.each([

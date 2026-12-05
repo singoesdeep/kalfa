@@ -1140,7 +1140,8 @@
       "line": 32,
       "message": "The message used for reset scheduling can come from an unrelated diagnostic. The classifier returns `message: candidates[0]!` even when only a later candidate matched. For example, an initial Codex `Reconnecting...` event followed by a usage-limit `turn.failed` event with a reset time uses the ordinary backoff and reports `Reconnecting...` as the stop reason.",
       "suggestion": "Retain the diagnostic that matched and use its reset hint and first line when earlier output is unrelated. Test a Codex transcript with a reconnect event followed by a terminal usage-limit message.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > uses the Codex usage-limit reset and stop reason after a reconnect event"
     },
     {
       "id": "20261205-222731:A0:3",
@@ -1152,7 +1153,8 @@
       "line": 55,
       "message": "A transient Codex JSONL diagnostic masks fatal authentication output on stderr. In `classifyProviderFailure(...errors) ?? classifyProviderFailure(stderr)`, a rate-limit or network event wins even if stderr contains `Invalid API key`, causing retries for a fatal failure.",
       "suggestion": "Evaluate JSONL and stderr diagnostics together so fatal patterns take precedence across both sources. Cover a mixed-output failure and assert that it stops without sleeping.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > stops without sleeping when Codex stderr has a fatal error and JSONL has a rate limit"
     },
     {
       "id": "20261205-222731:A0:4",
@@ -1164,7 +1166,8 @@
       "line": 69,
       "message": "The reset parser falls back to backoff for valid local timestamps such as `resets at 2026-12-05T19:04:00`. The ISO expression requires a zone and the wall-clock expression cannot read an ISO date, even though the ADR says a reset without a zone uses the runner's local zone.",
       "suggestion": "Parse zone-less ISO date-times in the runner's local zone and test the resulting wait with the injected clock.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > schedules a zone-less Codex ISO reset in the runner local zone"
     },
     {
       "id": "20261205-222731:A1:1",
