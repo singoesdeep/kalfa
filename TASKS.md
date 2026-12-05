@@ -25,6 +25,18 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 5 | `[ ]` A4: Panel: run the autopilot from the command catalog and show the chain in the Run view | pending | 0 | — | — |
 | 6 | `[ ]` A5: Document the autopilot and provider-failure handling | pending | 0 | — | — |
 
+## Plan revised
+
+A task blocked and the planner was consulted to revise what had not run yet.
+Done tasks were never touched. Each change and its stated reason:
+
+### Replanning after A2 failed
+
+the planner did not produce a valid revision in 3 tries. Last problems:
+
+Its dependents were skipped, as they would have been without replanning. $0.0000
+
+
 ## Tests and checks were modified
 
 These tasks changed files that are supposed to be judging the work.

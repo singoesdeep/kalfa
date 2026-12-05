@@ -60,3 +60,7 @@ DECISIONS RECORDED: 5 — the worker's own account of its choices.
 
 ABANDONED WORK: committed to branch kalfa/20261205-
 ```
+
+### Replanning after A2 failed
+- the planner did not produce a valid revision in 3 tries. Last problems:
+- Fell back to skipping its dependents, as Kalfa did before replanning existed.
