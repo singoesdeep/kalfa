@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261205-222731` · branch `kalfa/20261205-222731` · started 2026-12-05T19:27:31.572Z
 **Status:** in progress
 
-2/6 done · 1 blocked · 1 skipped · 2 pending · ~$4.4303
+2/6 done · 1 blocked · 2 skipped · 1 pending · ~$4.4303
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -22,7 +22,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 2 | `[x]` A1: Split large follow-up areas into tasks of at most followup_max_findings_per_task findings | done | 1 | `9ee8ef33` | $0.3447 |
 | 3 | `[!]` A2: Autopilot engine in src/auto: the run, follow-up, next-run loop with stop rules, chain state, resume and report | blocked | 3 | — | $3.0190 |
 | 4 | `[-]` A3: The `kalfa auto` command, status integration and README command row | skipped | 0 | — | $0.0000 |
-| 5 | `[ ]` A4: Panel: run the autopilot from the command catalog and show the chain in the Run view | pending | 0 | — | — |
+| 5 | `[-]` A4: Panel: run the autopilot from the command catalog and show the chain in the Run view | skipped | 0 | — | $0.0000 |
 | 6 | `[ ]` A5: Document the autopilot and provider-failure handling | pending | 0 | — | — |
 
 ## Plan revised
@@ -76,6 +76,11 @@ Read these diffs first.
 
 - **Status:** skipped
 - **Reason:** dependencies not satisfied: A2
+
+### A4: Panel: run the autopilot from the command catalog and show the chain in the Run view
+
+- **Status:** skipped
+- **Reason:** dependencies not satisfied: A3
 
 
 ## Next

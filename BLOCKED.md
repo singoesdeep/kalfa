@@ -68,3 +68,7 @@ ABANDONED WORK: committed to branch kalfa/20261205-
 ## A3: The `kalfa auto` command, status integration and README command row
 - **When:** 2026-12-05T20:18:30.151Z
 - **Reason:** dependencies not satisfied: A2
+
+## A4: Panel: run the autopilot from the command catalog and show the chain in the Run view
+- **When:** 2026-12-05T20:18:30.348Z
+- **Reason:** dependencies not satisfied: A3
