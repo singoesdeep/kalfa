@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installDom, type StubElement } from './panel-dom-stub.js';
+import { installDom, StubNode, type StubElement } from './panel-dom-stub.js';
 
 /**
  * The live parts of the panel UI (findings 20261204-171053:P4:1–P4:7, P5:1):
@@ -271,6 +271,49 @@ function renderRun(state: Any, api: Any = scriptedApi(() => ({}))) {
   return { store, el: view.el as StubElement };
 }
 
+describe('Run view journal rendering', () => {
+  it('renders a sorted journal and merges interleaved backfill with linear row traversal', () => {
+    const count = 128;
+    const events = Array.from({ length: 2 * count + 1 }, (_, i) => ev(i + 1, RUN, String(i + 1)));
+    const initial = events.filter((e) => e.seq % 2 === 1 && e.seq < 2 * count);
+    // Count row visits through the sequence index or the DOM, independent of host speed.
+    let indexedVisits = 0;
+    const entries = Map.prototype[Symbol.iterator];
+    const index = vi.spyOn(Map.prototype, Symbol.iterator).mockImplementation(function* (this: Map<unknown, unknown>) {
+      for (const entry of entries.call(this)) {
+        const node = entry[1] as StubElement | undefined;
+        if (node?.classList?.contains('feed-line')) indexedVisits += 1;
+        yield entry;
+      }
+    } as typeof entries);
+    const siblings = vi.spyOn(StubNode.prototype, 'nextSibling', 'get');
+    try {
+      const { store, el } = renderRun({ overview: runOverview(RUN), events: initial });
+      expect(feedTexts(el)).toEqual(initial.map((e) => e.description));
+      expect(indexedVisits + siblings.mock.calls.length).toBeLessThanOrEqual(count);
+
+      const priorRows = el.querySelectorAll('ol.feed li.feed-line');
+      indexedVisits = 0;
+      siblings.mockClear();
+      store.set({ events });
+      expect(feedTexts(el)).toEqual(events.map((e) => e.description));
+      const mergedRows = el.querySelectorAll('ol.feed li.feed-line');
+      expect(priorRows.every((row, i) => row === mergedRows[2 * i])).toBe(true);
+      expect(indexedVisits + siblings.mock.calls.length).toBeLessThanOrEqual(events.length);
+
+      indexedVisits = 0;
+      siblings.mockClear();
+      const tail = ev(events.length + 1, RUN, 'latest');
+      store.set({ events: [...events, tail] });
+      expect(feedTexts(el).at(-1)).toBe('latest');
+      expect(indexedVisits + siblings.mock.calls.length).toBe(0);
+    } finally {
+      siblings.mockRestore();
+      index.mockRestore();
+    }
+  });
+});
+
 const needsHrefs = (el: StubElement): string[] => el.querySelectorAll('ul.needs a').map((a) => a.getAttribute('href')!);
 
 describe('Run view autopilot', () => {
@@ -401,27 +444,29 @@ describe('Commands view (P4:6, P4:7)', () => {
   });
 
   it('keeps the job links and a partly typed answer mounted across job polls', async () => {
-    const job = { id: '1', argv: ['spec'], status: 'running', acceptsInput: true, detached: false, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null };
-    let jobs: Any[] = [job, { ...job, id: '2', argv: ['doctor'], acceptsInput: false }];
+    vi.useFakeTimers();
+    const job = { id: '2', argv: ['spec'], status: 'running', acceptsInput: true, detached: false, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null };
+    const oldest = { ...job, id: '1', argv: ['doctor'], acceptsInput: false, status: 'exited', exitCode: 0, endedAt: job.startedAt };
+    let jobs: Any[] = [oldest, job, { ...job, id: '3', argv: ['doctor'], acceptsInput: false }];
     const api = scriptedApi((path) => {
       if (path === '/api/commands') return CATALOG;
       if (path === '/api/jobs') return { jobs };
       throw new Error(path);
     });
-    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['job', '1'], navigate: () => {} });
+    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['job', '2'], navigate: () => {} });
     cleanups.push(() => v.destroy());
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);
     const el = v.el as StubElement;
-    const jobLink = (root: StubElement) => root.querySelectorAll('a').find((a) => a.getAttribute('href') === '#/commands/job/2') ?? null;
+    body.append(el);
+    const jobLink = (root: StubElement) => root.querySelectorAll('a').find((a) => a.getAttribute('href') === '#/commands/job/3') ?? null;
     const link = jobLink(el)!;
     const field = el.querySelector('form.console-input input')!;
     expect(link).not.toBeNull();
     expect(field).not.toBeNull();
     field.value = 'half an ans';
     // The selected job's metadata changes; the other job finishes.
-    jobs = [{ ...job, pid: 42 }, { ...jobs[1], status: 'succeeded', exitCode: 0, endedAt: new Date().toISOString() }];
-    await new Promise((r) => setTimeout(r, 2300));
-    await tick();
+    jobs = [oldest, { ...job, pid: 42 }, { ...jobs[2], status: 'exited', exitCode: 0, endedAt: new Date().toISOString() }];
+    await vi.advanceTimersByTimeAsync(2000);
     const isAttached = (n: StubElement): boolean => {
       let at: Any = n;
       while (at && at !== el) at = at.parentNode;
@@ -433,5 +478,21 @@ describe('Commands view (P4:6, P4:7)', () => {
     expect(el.querySelector('form.console-input input')).toBe(field);
     expect(field.value).toBe('half an ans');
     expect(api.gets.filter((p) => p === '/api/jobs').length).toBeGreaterThanOrEqual(2);
+
+    link.focus();
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    const newest = { ...job, id: '4', argv: ['validate'], acceptsInput: false };
+    const showJobLinks = () => el.querySelectorAll('.job-list tbody a').map((a) => a.textContent);
+    jobs = [...jobs, newest];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#4', '#3', '#2', '#1']);
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    expect(jobLink(el)).toBe(link);
+
+    jobs = jobs.slice(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#4', '#3', '#2']);
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    expect(jobLink(el)).toBe(link);
   }, 10_000);
 });

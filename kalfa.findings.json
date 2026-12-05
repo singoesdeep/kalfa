@@ -1019,7 +1019,8 @@
       "line": 348,
       "message": "Job polling still drops keyboard focus when a job is added or an old job is pruned. Either change alters the list key and remounts every row, including a focused link for a job that remains in the list. This can happen when another tab starts a job or when a job finishes and the server prunes its history.",
       "suggestion": "Reconcile rows by job ID so surviving links stay mounted as jobs are added or removed. Extend the polling regression to cover a list change while a surviving link has focus.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts: keeps the job links and a partly typed answer mounted across job polls"
     },
     {
       "id": "20261205-001619:F1.7:3",
@@ -1043,7 +1044,8 @@
       "line": 293,
       "message": "Loading an existing run now takes quadratic time in the number of described journal events. The insertion loop scans all previously shown rows for every incoming row, including an initial catch-up that is already sorted. The uncapped journal response makes this a main-thread stall on long runs.",
       "suggestion": "Append events beyond the last rendered sequence directly. Reconcile backfill with a single ordered pass through existing and incoming rows.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts: renders a sorted journal and merges interleaved backfill with linear row traversal"
     },
     {
       "id": "20261205-001619:F1.8:1",

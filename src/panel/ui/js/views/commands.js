@@ -3,7 +3,7 @@
 // knows any command by name.
 
 import { h, icon, mount, clear } from '../dom.js';
-import { badge, button, table, emptyState, errorState, loadingState, notice, confirmAction, createConsoleBody } from '../components.js';
+import { badge, button, table, tableRow, emptyState, errorState, loadingState, notice, confirmAction, createConsoleBody } from '../components.js';
 import { buildFormModel, collectValues, commandLine, isDangerous, emptyRaw } from '../lib/commandline.js';
 import { jobStatus } from '../lib/status.js';
 import { stripAnsi } from '../lib/ansi.js';
@@ -11,6 +11,7 @@ import { formatDuration, formatElapsed, formatTime } from '../lib/format.js';
 import { jobHash, routeHash } from '../lib/routes.js';
 
 const JOBS_POLL_MS = 2000;
+const JOB_COLUMNS = [{ label: 'Job' }, { label: 'Command' }, { label: 'Status' }, { label: 'Started' }, { label: 'Took', num: true }];
 
 export function render({ api, store, segments, navigate }) {
   const el = h('div', { class: 'view view--commands' });
@@ -32,7 +33,17 @@ export function render({ api, store, segments, navigate }) {
   const listEl = h('ul', { class: 'command-list', 'aria-label': 'Commands' });
   const formEl = h('section', { class: 'command-form', 'aria-labelledby': 'form-head' });
   const consoleEl = h('section', { class: 'console', 'aria-label': 'Console' });
-  const jobsEl = h('section', { class: 'section job-list', 'aria-labelledby': 'jobs-head' });
+  const jobsTable = table(JOB_COLUMNS, []);
+  const jobsBody = jobsTable.querySelector('tbody');
+  const jobsEmpty = h('p', { class: 'muted' }, 'No jobs yet. Jobs started here are kept until the panel stops.');
+  const jobsEl = h(
+    'section',
+    { class: 'section job-list', 'aria-labelledby': 'jobs-head' },
+    h('div', { class: 'section-head' }, h('h2', { id: 'jobs-head' }, 'Jobs'), h('span', { class: 'muted' }, 'This panel session only')),
+    jobsTable,
+    jobsEmpty,
+  );
+  jobsTable.hidden = true;
   const body = createConsoleBody();
 
   function applySegments(segs) {
@@ -336,49 +347,61 @@ export function render({ api, store, segments, navigate }) {
     body.setWrap(wrap);
   }
 
-  // Job rows stay mounted across polls: a poll that brings the same jobs in
-  // the same order updates each row's status and duration in place, so a
-  // focused job link keeps its focus.
-  let jobsKey = null;
-  const jobCells = new Map();
+  const jobRows = new Map();
 
   const tookText = (j) => (j.endedAt ? formatDuration(Date.parse(j.endedAt) - Date.parse(j.startedAt)) : formatElapsed(j.startedAt, Date.now()));
 
   function drawJobs() {
-    const key = JSON.stringify([jobs.map((j) => [j.id, j.argv]), jobId]);
-    if (key === jobsKey) {
-      for (const j of jobs) {
-        const cells = jobCells.get(j.id);
-        if (!cells) continue;
-        const status = jobStatus(j);
-        if (cells.status !== status) {
-          cells.status = status;
-          mount(cells.statusEl, badge(status));
-        }
-        const took = tookText(j);
-        if (cells.tookEl.textContent !== took) cells.tookEl.textContent = took;
+    const ids = new Set(jobs.map((j) => j.id));
+    for (const [id, row] of jobRows) {
+      if (!ids.has(id)) {
+        row.el.remove();
+        jobRows.delete(id);
       }
-      return;
     }
-    jobsKey = key;
-    jobCells.clear();
-    const rows = jobs.map((j) => {
+
+    // The API keeps surviving jobs in start order. Inserting new rows before
+    // the next survivor leaves its link mounted and preserves keyboard focus.
+    let before = jobsBody.firstChild;
+    for (const j of jobs) {
       const status = jobStatus(j);
-      const statusEl = h('span', null, badge(status));
-      const tookEl = h('span', null, tookText(j));
-      jobCells.set(j.id, { status, statusEl, tookEl });
-      return {
-        key: j.id,
-        selected: j.id === jobId,
-        onSelect: () => navigate(jobHash(j.id)),
-        cells: [h('a', { href: jobHash(j.id), class: 'mono' }, `#${j.id}`), h('span', { class: 'mono' }, j.argv.join(' ')), statusEl, formatTime(j.startedAt, Date.now()), tookEl],
-      };
-    });
-    mount(
-      jobsEl,
-      h('div', { class: 'section-head' }, h('h2', { id: 'jobs-head' }, 'Jobs'), h('span', { class: 'muted' }, 'This panel session only')),
-      rows.length ? table([{ label: 'Job' }, { label: 'Command' }, { label: 'Status' }, { label: 'Started' }, { label: 'Took', num: true }], rows) : h('p', { class: 'muted' }, 'No jobs yet. Jobs started here are kept until the panel stops.'),
-    );
+      const selected = j.id === jobId;
+      const argv = j.argv.join(' ');
+      const took = tookText(j);
+      let row = jobRows.get(j.id);
+      if (!row) {
+        const argvEl = h('span', { class: 'mono' }, argv);
+        const statusEl = h('span', null, badge(status));
+        const startedEl = h('span', null, formatTime(j.startedAt, Date.now()));
+        const tookEl = h('span', null, took);
+        const href = jobHash(j.id);
+        const el = tableRow(JOB_COLUMNS, {
+          key: j.id,
+          selected,
+          onSelect: () => navigate(href),
+          cells: [h('a', { href, class: 'mono' }, `#${j.id}`), argvEl, statusEl, startedEl, tookEl],
+        });
+        row = { el, argvEl, statusEl, startedEl, tookEl, status, startedAt: j.startedAt };
+        jobRows.set(j.id, row);
+      } else {
+        if (row.status !== status) {
+          row.status = status;
+          mount(row.statusEl, badge(status));
+        }
+        if (row.startedAt !== j.startedAt) {
+          row.startedAt = j.startedAt;
+          row.startedEl.textContent = formatTime(j.startedAt, Date.now());
+        }
+        if (row.argvEl.textContent !== argv) row.argvEl.textContent = argv;
+        if (row.tookEl.textContent !== took) row.tookEl.textContent = took;
+        const ariaSelected = String(selected);
+        if (row.el.getAttribute('aria-selected') !== ariaSelected) row.el.setAttribute('aria-selected', ariaSelected);
+      }
+      if (row.el === before) before = before.nextSibling;
+      else jobsBody.insertBefore(row.el, before);
+    }
+    jobsTable.hidden = jobs.length === 0;
+    jobsEmpty.hidden = jobs.length !== 0;
   }
 
   async function pollJobs() {

@@ -40,23 +40,21 @@ export function kv(items, opts = {}) {
  */
 export function table(columns, rows, opts = {}) {
   const head = h('thead', null, h('tr', null, columns.map((c) => h('th', { scope: 'col', class: c.num ? 'num' : c.class }, c.label))));
-  const body = h(
-    'tbody',
-    null,
-    rows.map((r) =>
-      h(
-        'tr',
-        {
-          class: r.onSelect ? 'is-clickable' : null,
-          'aria-selected': r.onSelect ? String(Boolean(r.selected)) : null,
-          onclick: r.onSelect ? (ev) => (ev.target.closest('a, button') ? null : r.onSelect()) : null,
-          dataset: { key: r.key },
-        },
-        r.cells.map((cell, i) => h('td', { class: [columns[i]?.num ? 'num' : null, columns[i]?.class].filter(Boolean).join(' ') || null }, cell)),
-      ),
-    ),
-  );
+  const body = h('tbody', null, rows.map((r) => tableRow(columns, r)));
   return h('div', { class: 'table-wrap' }, h('table', { class: `table${opts.class ? ` ${opts.class}` : ''}` }, opts.caption ? h('caption', { class: 'visually-hidden' }, opts.caption) : null, head, body));
+}
+
+export function tableRow(columns, row) {
+  return h(
+    'tr',
+    {
+      class: row.onSelect ? 'is-clickable' : null,
+      'aria-selected': row.onSelect ? String(Boolean(row.selected)) : null,
+      onclick: row.onSelect ? (ev) => (ev.target.closest('a, button') ? null : row.onSelect()) : null,
+      dataset: { key: row.key },
+    },
+    row.cells.map((cell, i) => h('td', { class: [columns[i]?.num ? 'num' : null, columns[i]?.class].filter(Boolean).join(' ') || null }, cell)),
+  );
 }
 
 export function disclosure(summary, body, open = false) {
