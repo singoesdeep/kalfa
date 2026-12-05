@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
 **Status:** in progress
 
-3/19 done · 1 running · 15 pending · ~$1.3272
+4/19 done · 1 running · 14 pending · ~$1.7803
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -21,8 +21,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 1 | `[x]` P1.1: Review findings of run 20261205-001619 in the repository root (1) | done | 1 | `35ad08dc` | $0.5484 |
 | 2 | `[x]` P1.2: Review findings of run 20261205-001619 in docs/adr (1) | done | 1 | `a271d0a0` | $0.3986 |
 | 3 | `[x]` P1.3: Review findings of run 20261205-001619 in scripts (1) | done | 1 | `334138b3` | $0.3803 |
-| 4 | `[~]` P1.4: Review findings of run 20261205-001619 in src/cli (1) | running | 0 | — | $0.0000 |
-| 5 | `[ ]` P1.5: Review findings of run 20261205-001619 in src/panel (part 1 of 3, 3) | pending | 0 | — | — |
+| 4 | `[x]` P1.4: Review findings of run 20261205-001619 in src/cli (1) | done | 1 | `01b2518b` | $0.4531 |
+| 5 | `[~]` P1.5: Review findings of run 20261205-001619 in src/panel (part 1 of 3, 3) | running | 0 | — | $0.0000 |
 | 6 | `[ ]` P1.6: Review findings of run 20261205-001619 in src/panel (part 2 of 3, 6) | pending | 0 | — | — |
 | 7 | `[ ]` P1.7: Review findings of run 20261205-001619 in src/panel (part 3 of 3, 2) | pending | 0 | — | — |
 | 8 | `[ ]` P1.8: Review findings of run 20261205-001619 in src/state (1) | pending | 0 | — | — |
@@ -61,6 +61,12 @@ Read these diffs first.
 - `tests/panel-server.test.ts`
 
 `git show 334138b3`
+
+### P1.4: Review findings of run 20261205-001619 in src/cli (1)
+
+- `tests/panel-read-findings.test.ts`
+
+`git show 01b2518b`
 
 
 ## Next
