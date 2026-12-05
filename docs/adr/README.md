@@ -81,6 +81,7 @@ this index before starting work; open only the records that bear on it.
 | [0071](./0071-merge-journal-backfill-in-rendered-order.md) | Merge journal backfill in rendered sequence order | accepted | P1.7 |
 | [0072](./0072-validate-required-fields-in-the-strict-lock-reader.md) | Validate required fields in the strict lock reader | accepted | P1.8 |
 | [0073](./0073-model-file-symlinks-on-windows-without-link-privilege.md) | Model the file symlink in the ADR HTTP test when Windows denies creation | accepted | P1.9 |
+| [0074](./0074-use-the-matching-provider-diagnostic.md) | Use the matching provider diagnostic for waits and stop reasons | accepted | E1.1 |
 
 ## Superseding a decision
 
