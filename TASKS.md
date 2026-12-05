@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Finish the autopilot: the `kalfa auto` command and status, the panel, the docs, and landing green work whose review never converges. The engine (src/auto/), provider-failure handling and follow-up splitting are already on this branch. Specified in docs/AUTOPILOT.md.
 
 **Run:** `20261205-232222` · branch `kalfa/20261205-232222` · started 2026-12-05T20:22:22.549Z
-**Status:** in progress
+**Finished:** 2026-12-05T21:05:20.524Z
 
 4/4 done · ~$3.4901
 
