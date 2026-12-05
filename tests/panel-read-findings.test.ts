@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFile
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { ArtifactStore } from '../src/state/artifacts.js';
+import { isProcessAlive } from '../src/state/lock.js';
 import { cleanup, fabricate, panel, put, temp, PLAN, RUN_ID } from './panel-repo.js';
 
 const journalOpenFailure = vi.hoisted(() => ({ path: '', count: 0 }));
@@ -245,6 +246,25 @@ describe('overview tells a malformed lock from an absent one (20261204-171053:P2
 
     rmSync(lock);
     expect((await p.get('/api/overview')).body.lock).toBeNull();
+  });
+});
+
+describe('overview validates the lock shape (20261205-001619:F1.5:3)', () => {
+  it.each([
+    { name: 'a missing command', pid: process.pid, command: undefined, live: true },
+    { name: 'a non-string command', pid: process.pid, command: 42, live: true },
+    { name: 'a fractional pid', pid: 1.5, command: 'kalfa run', live: false },
+    { name: 'a zero pid', pid: 0, command: 'kalfa run', live: false },
+    { name: 'a negative pid', pid: -1, command: 'kalfa run', live: false },
+  ])('reports a lock with $name as a problem', async ({ pid, command, live }) => {
+    const { cwd } = fabricate();
+    put(cwd, '.kalfa/run.lock', JSON.stringify({ pid, runId: RUN_ID, startedAt: '2026-12-01T12:28:08.421Z', command }));
+    const p = await panel(cwd, { isAlive: isProcessAlive });
+
+    const overview = await p.get('/api/overview');
+    expect(overview.status).toBe(200);
+    expect(overview.body.lock).toEqual({ problem: 'the run lock exists but is not a valid lock' });
+    expect(overview.body.live).toBe(live);
   });
 });
 

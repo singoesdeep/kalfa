@@ -956,7 +956,8 @@
       "line": 91,
       "message": "`readLockStrict()` accepts a lock with a missing or non-string `command` and returns it as `LockInfo`, whose `command` field is required. It also accepts fractional and nonpositive PIDs that `isProcessAlive()` rejects. Overview presents these malformed records as ordinary locks.",
       "suggestion": "Validate the required `command` field and require a positive integer PID in the strict reader. Cover both malformed shapes through `/api/overview` and preserve the existing liveness reader.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > overview validates the lock shape (20261205-001619:F1.5:3) > reports a lock with $name as a problem"
     },
     {
       "id": "20261205-001619:F1.5:4",

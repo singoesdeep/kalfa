@@ -66,7 +66,7 @@ export class MalformedLockError extends Error {
 /**
  * The lock, told apart three ways: `undefined` when there is none, the lock
  * when it is one, and `MalformedLockError` when the file exists but is not
- * JSON or lacks a numeric pid and string runId and startedAt.
+ * a JSON object with a positive integer pid and string runId, startedAt, and command.
  *
  * For reporting only. Liveness and acquisition keep using `readLock`, which
  * treats a corrupt lock as no lock.
@@ -89,9 +89,11 @@ export function readLockStrict(cwd: string, stateDir = '.kalfa'): LockInfo | und
   const lock = value as Record<string, unknown>;
   if (
     typeof lock['pid'] !== 'number' ||
-    !Number.isFinite(lock['pid']) ||
+    !Number.isInteger(lock['pid']) ||
+    lock['pid'] <= 0 ||
     typeof lock['runId'] !== 'string' ||
-    typeof lock['startedAt'] !== 'string'
+    typeof lock['startedAt'] !== 'string' ||
+    typeof lock['command'] !== 'string'
   ) {
     throw new MalformedLockError();
   }
