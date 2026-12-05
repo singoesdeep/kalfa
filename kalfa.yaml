@@ -5,16 +5,29 @@
 # misunderstanding produced the bug.
 
 agents:
+  # The claude CLI's login expired on 2026-12-05 and cannot be renewed
+  # unattended, so the builder is codex until someone runs `claude auth login`.
+  # To switch back, restore the claude builder below.
+  #
+  # Inside codex's Windows sandbox the builder can run `npm run typecheck` but
+  # not vitest (the sandbox denies reading the worktree's parent directories),
+  # so the test gate is where the suite runs. TEMP is writable for scratch work.
   builder:
-    provider: claude
-    model: opus
-    # bypassPermissions, not acceptEdits: acceptEdits auto-approves edits but
-    # NOT Bash, so an unattended builder stops and asks before it can run your
-    # tests — and reports success while leaving the work unverified.
-    # policy.deny_commands below still holds under bypassPermissions.
-    permission_mode: bypassPermissions
-    max_turns: 120
+    provider: codex
+    sandbox: workspace-write
+    add_dirs: ['C:\Users\singo\AppData\Local\Temp']
     timeout_ms: 2700000       # 45 min per attempt
+
+  # builder (claude):
+  #   provider: claude
+  #   model: opus
+  #   # bypassPermissions, not acceptEdits: acceptEdits auto-approves edits but
+  #   # NOT Bash, so an unattended builder stops and asks before it can run your
+  #   # tests — and reports success while leaving the work unverified.
+  #   # policy.deny_commands below still holds under bypassPermissions.
+  #   permission_mode: bypassPermissions
+  #   max_turns: 120
+  #   timeout_ms: 2700000       # 45 min per attempt
 
   reviewer:
     provider: codex
@@ -116,6 +129,9 @@ policy:
     - "Bash(kalfa stop:*)"
     - "Bash(node dist/cli/main.js run:*)"
     - "Bash(node dist/cli/main.js stop:*)"
+    - "Bash(kalfa auto)"
+    - "Bash(kalfa auto:*)"
+    - "Bash(node dist/cli/main.js auto:*)"
     # The same again for PowerShell, which claude offers beside Bash on Windows.
     - "PowerShell(git push)"
     - "PowerShell(git push:*)"
@@ -138,6 +154,9 @@ policy:
     - "PowerShell(kalfa stop:*)"
     - "PowerShell(node dist/cli/main.js run:*)"
     - "PowerShell(node dist/cli/main.js stop:*)"
+    - "PowerShell(kalfa auto)"
+    - "PowerShell(kalfa auto:*)"
+    - "PowerShell(node dist/cli/main.js auto:*)"
 
 # What the run writes down about itself. Every attempt gets a directory under
 # .kalfa/runs/<run-id>/artifacts/<task>/<attempt>/ holding the builder's
