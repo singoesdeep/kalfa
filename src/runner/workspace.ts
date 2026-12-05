@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { IsolationConfig, PolicyConfig } from '../config/schema.js';
 import type { RunRecord } from '../types.js';
 import { isStateEntry } from '../state/dir.js';
@@ -63,23 +63,31 @@ export function runBranch(policy: Pick<PolicyConfig, 'branch'>, runId: string): 
   return policy.branch.replace('{run_id}', runId);
 }
 
-/** Canonical form for comparing paths: real, and case-folded on Windows. */
+/** Resolve the existing prefix even when the worktree directory is still missing. */
 function canonical(path: string): string {
-  let real = resolve(path);
-  try {
-    // .native expands Windows 8.3 short names (C:\Users\RUNNER~1), which git
-    // never prints and tmpdir() sometimes does.
-    real = realpathSync.native(real);
-  } catch {
-    // Does not exist yet; the resolved form is the best there is.
+  let ancestor = resolve(path);
+  const missing: string[] = [];
+  for (;;) {
+    try {
+      // .native expands Windows 8.3 short names, which tmpdir() can return.
+      const real = join(realpathSync.native(ancestor), ...missing);
+      return process.platform === 'win32' ? real.toLowerCase() : real;
+    } catch (err) {
+      const parent = dirname(ancestor);
+      // A dangling link can report ENOENT through realpath but still occupies
+      // this path. Its destination is unknown, so fail the containment check.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || parent === ancestor ||
+          lstatSync(ancestor, { throwIfNoEntry: false })) throw err;
+      missing.unshift(basename(ancestor));
+      ancestor = parent;
+    }
   }
-  return process.platform === 'win32' ? real.toLowerCase() : real;
 }
 
 /** Is `child` the same as or inside `parent`? */
 export function isInside(parent: string, child: string): boolean {
   const rel = relative(canonical(parent), canonical(child));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /** Is there a git checkout rooted exactly at `path`? */

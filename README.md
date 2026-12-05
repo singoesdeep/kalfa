@@ -487,7 +487,8 @@ stays).
 | `kalfa run --force` | Take the run lock even if another run appears to hold it |
 | `kalfa run --verbose` | Print every command, tool call and gate line as it happens |
 | `kalfa run --jsonl` | Emit the structured event stream on stdout; prose moves to stderr |
-| `kalfa stop` | End the running kalfa process and all its descendants. The run stays resumable |
+| `kalfa auto` | Run the plan and follow up on review findings until the chain stops. Resume an unfinished chain with `--resume` |
+| `kalfa stop` | Stop the active run or autopilot chain and leave it resumable |
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
 | `kalfa panel [--port <n>]` | Serve a local web page on 127.0.0.1 for running commands and watching runs. Ctrl-C closes it; a run keeps going |
@@ -581,6 +582,11 @@ when the pid is still alive after the kill, or when any part of the tree could
 not be listed or signalled — those failures are printed and journalled as
 `killError`. The lock's pid is trusted as it is: there is no pid-reuse check.
 
+For `kalfa auto`, `stop` asks the process to checkpoint the interruption and
+write its report. It waits up to 30 seconds for the lock to be released. If
+the process needs longer, `stop` exits `1` and the request stays pending.
+Use `kalfa auto --resume` after the chain stops.
+
 ### When a summary is not enough
 
 Every line a run prints is short, and each one names the file behind it. Under
@@ -648,7 +654,8 @@ start outside a git repository.
 ### What each view is for
 
 - **Run** — the first screen: is the current run still going and going well,
-  and once it has finished, what needs you.
+  and once it has finished, what needs you. Autopilot runs also show the chain,
+  round, latest autopilot event and a link to the report once it is written.
 - **Commands** — every `kalfa` command as a form, with its output streamed
   as it runs. `spec` and `plan` still ask their questions there, and you answer
   them one line per question.
@@ -663,16 +670,16 @@ start outside a git repository.
 - **Config** — the effective configuration and the autonomy contract.
 
 The panel has no file editor: no view edits the plan, the configuration or
-any other file. The panel server itself writes only run logs, under
+any other file. The panel server itself writes only detached job logs, under
 `.kalfa/panel/`. A command started from the panel keeps its normal file
 effects, exactly as it would from the terminal — `plan` writes a plan, and
 `init --force` overwrites the configuration and plan files.
 
 ### Closing the panel does not stop a run
 
-A run started from the panel is spawned detached, with its output appended to
-`.kalfa/panel/run-<timestamp>.log`, and it outlives the panel exactly as a run
-started from the terminal outlives the terminal. Ctrl-C closes the panel and
+A `run` or `auto` job started from the panel is spawned detached and outlives
+the panel. Its output is appended to `.kalfa/panel/run-<timestamp>.log` or
+`.kalfa/panel/auto-<timestamp>.log`, respectively. Ctrl-C closes the panel and
 exits `0`; the run carries on, and `kalfa status`, `kalfa status --watch` and
 `kalfa stop` see it as they see any other run. A panel started again later no
 longer lists that job — it does not need to, because the live view is built
@@ -719,12 +726,12 @@ unless every one of these holds. Each is tested.
   read as an argument even if it starts with `-`. The
   command is spawned as the same `node` and the same kalfa entry point the
   panel runs on, with no shell, so nothing the page sends is ever interpreted
-  by one. `status --watch` and `run --jsonl` are left out — the panel has
-  its own live view — as is `panel` itself.
+  by one. The panel's live view replaces `status --watch`, `run --jsonl`
+  and `auto --jsonl`. The catalog also excludes `panel` itself.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
-  (unless it is a dry run), `stop`, and anything with `--force` or `--new` are
-  refused unless the request says it was confirmed. Only one of `run`, `spec`,
-  `plan`, `init` and `followup` may be active at a time.
+  (unless it is a dry run), `auto`, `stop`, and anything with `--force` or
+  `--new` are refused unless the request says it was confirmed. Only one of
+  `run`, `auto`, `spec`, `plan`, `init` and `followup` may be active at a time.
 - **It tells the browser to trust nothing else.** Every response carries a
   Content-Security-Policy that allows only the panel itself and forbids
   framing, plus `nosniff` and `no-referrer`. The page loads no fonts, scripts
@@ -996,9 +1003,9 @@ Set `policy.replan: false` to get the old behaviour.
 
 ## Following up review findings
 
-Only findings at or above `blocking_severity` force a retry. Everything below
-it lands with the task and is recorded nowhere but that attempt's
-`review.findings.json`. `kalfa followup` carries those findings forward:
+Only findings at or above `blocking_severity` force a retry. A task can land
+with lower-severity findings recorded in its `review.findings.json`.
+`kalfa followup` carries review findings forward:
 
 ```bash
 kalfa followup                     # the most recent run
@@ -1011,12 +1018,13 @@ writes three files:
 
 1. **`kalfa.findings.json`, the ledger**, at the repository root. It is meant
    to be committed, so every worktree a follow-up run creates sees it. For
-   each task, the findings of its last reviewed attempt are added. Findings
-   git refuted are left out (the reviewer claimed a change the diff does not
-   contain). ADR numbers in their text are rewritten with that task's renumber
-   map, so a finding cites the record as it landed. Each entry has a stable id
-   `<runId>:<task>:<n>`, plus `round`, `runId`, `task`, `severity`, `file`,
-   `line`, `message`, an optional `suggestion`, and `status: "open"`. The
+   each task, the findings of its last reviewed attempt are added. Tasks
+   landed over review also carry forward blocking findings from earlier
+   attempts. Findings git refuted are left out (the reviewer claimed a change
+   the diff does not contain). ADR numbers in their text are rewritten with
+   that task's renumber map, so a finding cites the record as it landed. Each
+   entry has a stable id `<runId>:<task>:<n>`, plus `round`, `runId`, `task`,
+   `severity`, `file`, `line`, `message`, an optional `suggestion`, and `status: "open"`. The
    ledger is append-only by id: an entry already in it is never touched, so
    re-running `followup` for the same run changes nothing. A handled finding
    is `fixed` with a `test` naming the regression test, or `rejected` with an
@@ -1024,11 +1032,13 @@ writes three files:
 2. **`docs/review/findings-<runId>.md`**, the human-readable list of the run's
    open findings, grouped by task.
 3. **`kalfa.plan.json`**, a follow-up plan with `"parentRunId": "<runId>"`.
-   Open findings are grouped into one task per source area, the first two
-   path segments (`src/runner`, `crates/tohum-proto`; a root file is `.`,
-   findings with no file come last). Task ids are `F<round>.<n>`. Each task's
-   `files` lists the files its findings name, and a task depends on every
-   earlier task that lists one of the same files. Each task's details tell the
+   Open findings are grouped by source area, using up to two directory
+   segments such as `src/runner` or `crates/tohum-proto`. Root files have
+   their own area. Larger areas are split by file in path order, with a
+   target of `policy.followup_max_findings_per_task` (default `6`). Findings
+   without a file follow the source areas and are split in ledger order.
+   Task ids are `F<round>.<n>`. Each task depends on the latest earlier task
+   that lists each shared file. Each task's details tell the
    builder to verify every claim, then either fix it with a regression test on
    the real code path or reject it with an ADR that cites code. It must never
    weaken an assertion, and must set each handled finding's ledger status to
@@ -1054,7 +1064,7 @@ trend: round 1: 45 findings $51.00 · round 2: 22 findings $47.00
 wrote kalfa.findings.json
 wrote docs/review/findings-20261201-121027.md
 wrote kalfa.plan.json (parentRunId 20261201-121027):
-  F2.1: Review findings in crates/tohum-proto (12)
+  F2.1: Review findings in crates/tohum-proto (part 1 of 2, 6)
   ...
 
 next:
@@ -1119,6 +1129,81 @@ chain total $98.1234 over 3 run(s), following up 20261201-121027
 ```
 
 `status --json` adds `chainCostUsd`.
+
+## Autopilot: leaving it overnight
+
+Run `kalfa auto` from the repository root with a committed starting point.
+Round 0 runs `kalfa.plan.json` from your current `HEAD` by default. Autopilot
+requires `isolation.mode: worktree` with worktrees outside your checkout,
+`policy.commit_per_task: true`, and separate run branches. The branch pattern
+must include `{run_id}` and defaults to `kalfa/{run_id}`.
+
+After a round finishes, Kalfa considers open findings from all runs in the
+chain. If another round is needed, it commits the ledger, findings list and
+follow-up plan on the round's branch. The next round starts from that commit,
+so the final branch contains the stack. Autopilot follows up the supplied
+plan and leaves pushes, pull requests and merges into your branch to you.
+Kalfa keeps the plan and code edits in the run worktrees and writes local
+run and chain state under `.kalfa/` in your checkout.
+
+### Stop rules
+
+The first applicable rule wins. Blocked tasks in an otherwise finished run
+appear in the report, and the chain can still follow up its findings.
+
+| Reason | When | Exit code |
+|---|---|---:|
+| `interrupted` | Ctrl-C, `kalfa stop`, or a run error interrupts the chain. | 130 |
+| `provider_unavailable` | A fatal provider error, an exhausted wait, or an exhausted invocation budget stops provider retries. | 1 |
+| `run_stopped` | The runner stops early, for example on a run or chain cost ceiling or the consecutive-block limit. | 1 |
+| `converged` | The chain has no open findings at or above `fix_severity` and no open blockers carried from tasks landed over review. | 0 |
+| `max_rounds` | The configured number of follow-up rounds has run. | 0 |
+| `stalled` | For `stall_rounds` consecutive rounds, each round left at least as many eligible open findings as the preceding round. | 0 |
+| `cost` | The recorded chain spend has reached the effective `autopilot.max_cost_usd` after a round. | 0 |
+| `followup_failed` | Kalfa cannot read the findings or ledger, or preparing or committing the follow-up fails. | 1 |
+
+### Configuration
+
+The optional top-level `autopilot` section in `kalfa.yaml` defaults to:
+
+```yaml
+autopilot:
+  fix_severity: major  # blocker, major, or minor
+  max_rounds: 6       # follow-up rounds after round 0
+  stall_rounds: 2     # consecutive rounds without a decrease in eligible findings
+  max_cost_usd: null  # falls back to policy.max_chain_cost_usd, then no chain cap
+```
+
+`autopilot.max_rounds` governs this loop. `policy.max_followup_rounds` governs
+standalone `kalfa followup`. Set `max_rounds` to `0` to run only the initial
+plan. `kalfa auto --max-rounds <n> --fix-severity <severity> --max-cost <usd>`
+overrides those settings for a new chain. The autopilot cost limit is checked
+between rounds and spend can exceed it within a round. The runner continues
+to enforce the configured task, run and chain ceilings during each round.
+
+### Report and resume
+
+Kalfa prints the path to `.kalfa/auto/<chainId>/REPORT.md` when the invocation
+ends. The chain ID is the first run's ID. The report gives the stop reason,
+follow-up round count, total cost and final branch, with `git log`, `git diff`
+and `git merge` commands. Each round lists its run ID, branch, done and blocked
+task counts, findings raised, fixed and rejected, and cost. The report also
+lists blocked tasks with their reasons and any parked work, residual findings
+by severity (including findings below `fix_severity`), and tasks that changed
+tests or other protected paths. If `notify.command` is set, Kalfa sends an
+`auto_end` summary as JSON on stdin in addition to the individual run
+notifications.
+
+`kalfa status` shows the chain, current round and phase. Use Ctrl-C or
+`kalfa stop` to checkpoint an interruption. If the process is killed before
+it can write a report, the next resume uses the last saved checkpoint in
+`.kalfa/auto/<chainId>.json`. `kalfa auto --resume` continues the latest
+unfinished chain using its saved plan and limits. It resumes the interrupted
+run or continues a pending follow-up, then returns to the loop. A terminal
+outcome such as `provider_unavailable` ends the chain. After restoring the
+provider, use the `kalfa run --run-id <id>` command shown by `kalfa status`
+to resume that round on its own. Pass `--plan <path>` if the round used a plan
+other than `kalfa.plan.json` in your checkout, as follow-up rounds do.
 
 ## The autonomy contract
 
@@ -1262,12 +1347,15 @@ See `kalfa.yaml` from `kalfa init`. The parts worth thinking about:
 policy:
   max_attempts: 3             # per task, including the first
   blocking_severity: major    # which review findings force a retry
+  on_review_churn: block      # block or land when green attempts exhaust retries on new findings
   verify_review_claims: true  # check a finding against the diff before it may block
   abort_after_consecutive_blocks: 3
+  provider_wait_minutes: 180 # per agent invocation, starting at its first transient error
   # max_run_cost_usd: 25.0    # whole run; checked before every attempt and review
   # max_task_cost_usd: 5.0    # one task, all attempts; blocks that task, run continues
   # max_chain_cost_usd: 100.0 # this run plus its follow-up ancestors; stops the run
   max_followup_rounds: 3      # rounds `kalfa followup` will plan; past it, residual risk
+  followup_max_findings_per_task: 6 # target for split area tasks
   deny_commands:              # denied to a claude builder even under bypassPermissions
     - "Bash(git push:*)"      # ...the full default list is in `kalfa init`'s kalfa.yaml
                               # [] turns it off
@@ -1283,6 +1371,41 @@ agents:
   #   model: opus             # always read-only: write tools denied and acceptEdits
   #                           # (claude), sandbox read-only (codex)
 ```
+
+`policy.on_review_churn` defaults to `block`, which parks the work when
+review keeps blocking through the last attempt. With `land`, the last attempt
+can land as `done` after two or more attempts if every attempt passed its gates
+and every review blocked only on new findings. Dependents can then run. A
+failed gate or a repeated blocking finding keeps the normal retry and block
+behavior. `TASKS.md` marks the task as `landed over review` and lists the
+unresolved blockers and their evidence. Follow-up carries blocking findings
+from every attempt with their original severity. Autopilot counts those
+findings at any `fix_severity`, subject to its round, stall and cost limits.
+
+### Provider failures
+
+Kalfa recognizes provider failures from Claude and Codex CLI diagnostics.
+Authentication failures, invalid credentials and a missing CLI stop the run
+immediately. Transient errors such as rate or usage limits, overload, HTTP
+429 or 5xx responses, and network failures retry the same call within the
+same task attempt. The waits are 1, 2, 5 and 10 minutes, then 15 minutes
+between retries. A recognized future reset time takes precedence within the
+same wait budget. `policy.provider_wait_minutes` defaults to `180` per
+invocation, starting at its first transient failure. Set it to `0` to stop
+on the first transient failure.
+
+Waiting costs nothing. Any cost the failed call reports counts toward spend
+and reduces the invocation's remaining budget. If that budget is exhausted,
+Kalfa stops immediately with `provider unavailable`, even when time remains
+in the wait window. The same stop applies when the wait runs out or the
+error is fatal. Provider failures consume neither a task attempt nor a block
+and contribute nothing to `abort_after_consecutive_blocks`. Paused tasks
+stay pending for resume. In parallel runs, already issued calls may finish.
+
+Kalfa prints and journals `provider_wait` and `provider_unavailable` events.
+The stop reason is `provider unavailable: <provider>: <first line of the message>`.
+`kalfa status` shows the reason and the run's resume command. The run exits
+with code `1` and sends a `failed` notification if configured for that event.
 
 ### Cost ceilings and estimates
 
@@ -1639,10 +1762,15 @@ moved, would be cheaper and less honest. This happens on resume whatever
   the pid, `stop` would end that unrelated process tree. `status` and lock
   acquisition trust the pid the same way. `stop` names the pid only after it acts,
   so when the run died long ago, read `.kalfa/run.lock` first (ADR 0005).
-- **`followup` groups findings coarsely.** One task per two-segment source area
-  means a large crate or directory becomes one large task: on tohum, 13 of 22
-  findings landed in a single task. Split it by hand in `kalfa.plan.json` before
-  running when a task carries more than a handful of findings.
+- **Follow-up tasks are sized by finding count.** The split keeps all findings
+  for the same primary file together, even if that file alone exceeds the
+  target. Reopened findings share one final **Challenges to earlier decisions**
+  task outside the split. Shared file references can still serialize tasks,
+  and a small batch can still take more work than a task budget allows.
+- **Autopilot leaves a stack of local branches.** Review and merge the final
+  branch yourself. If eligible findings keep coming, the chain can stop on
+  `stalled` or `max_rounds` with work still open. `converged` describes the
+  configured severity threshold, and lower-severity findings can remain.
 - **The panel's only access control is its token.** There are no accounts and
   no TLS. Anyone who has the URL `kalfa panel` printed — from terminal
   scrollback, shell history, a shared screen — and can reach 127.0.0.1 on this

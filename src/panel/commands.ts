@@ -22,9 +22,12 @@ export interface CatalogOption {
   readonly help: string;
   /** Setting it makes the whole invocation dangerous (needs `confirm: true`). */
   readonly dangerous?: boolean;
-  /** `number` only: inclusive bounds; numbers are integers. */
+  /** `number` only: inclusive bounds; integers unless fractions are enabled. */
   readonly min?: number;
   readonly max?: number;
+  readonly fractional?: boolean;
+  /** Option ids that cannot be supplied together with this option. */
+  readonly conflicts?: readonly string[];
   /** `enum` only: the accepted values. */
   readonly choices?: readonly string[];
 }
@@ -211,6 +214,37 @@ export const CATALOG: readonly CatalogCommand[] = [
     ],
   },
   {
+    id: 'auto',
+    description: 'Run the plan and follow up on review findings until the chain stops',
+    mutating: true,
+    dangerous: true,
+    options: [
+      CONFIG,
+      { ...PLAN_FILE, help: 'initial plan file (default: kalfa.plan.json)' },
+      {
+        id: 'resume', flag: '--resume', kind: 'boolean', default: false,
+        conflicts: ['plan', 'maxRounds', 'fixSeverity', 'maxCost'],
+        help: 'continue the most recent unfinished chain using its saved plan and limits',
+      },
+      {
+        id: 'maxRounds', flag: '--max-rounds', kind: 'number', min: 0, max: Number.MAX_SAFE_INTEGER,
+        help: 'maximum follow-up rounds after the initial run',
+      },
+      {
+        id: 'fixSeverity', flag: '--fix-severity', kind: 'enum', choices: ['blocker', 'major', 'minor'],
+        help: 'lowest finding severity to follow up',
+      },
+      {
+        id: 'maxCost', flag: '--max-cost', kind: 'number', min: 0, fractional: true,
+        help: 'whole-chain cost ceiling in USD',
+      },
+      {
+        id: 'verbose', flag: '--verbose', kind: 'boolean', default: false,
+        help: 'print every command, tool call and gate line as it happens',
+      },
+    ],
+  },
+  {
     id: 'status',
     description: 'Where the current run got to',
     mutating: false,
@@ -265,6 +299,11 @@ export const EXCLUDED: readonly Exclusion[] = [
   },
   {
     command: 'run',
+    flag: '--jsonl',
+    reason: 'the panel has its own live view built on the journal; prose output is what the console shows',
+  },
+  {
+    command: 'auto',
     flag: '--jsonl',
     reason: 'the panel has its own live view built on the journal; prose output is what the console shows',
   },
@@ -327,6 +366,14 @@ export function buildArgv(commandId: string, values: unknown = {}): string[] {
     const value = values[option.id];
     if (absent(value)) continue;
     const what = `${command.id} ${option.flag}`;
+    if (value !== false) {
+      for (const id of option.conflicts ?? []) {
+        if (!absent(values[id]) && values[id] !== false) {
+          const other = command.options.find((candidate) => candidate.id === id);
+          throw new ArgvError('invalid_value', `${what} cannot be used with ${other?.flag ?? id}`);
+        }
+      }
+    }
     switch (option.kind) {
       case 'boolean':
         if (typeof value !== 'boolean') throw new ArgvError('invalid_value', `${what} must be true or false`);
@@ -336,8 +383,8 @@ export function buildArgv(commandId: string, values: unknown = {}): string[] {
         argv.push(option.flag, checkString(what, value));
         break;
       case 'number': {
-        if (typeof value !== 'number' || !Number.isInteger(value)) {
-          throw new ArgvError('invalid_value', `${what} must be a whole number`);
+        if (typeof value !== 'number' || !(option.fractional ? Number.isFinite(value) : Number.isInteger(value))) {
+          throw new ArgvError('invalid_value', `${what} must be ${option.fractional ? 'a finite number' : 'a whole number'}`);
         }
         if ((option.min !== undefined && value < option.min) || (option.max !== undefined && value > option.max)) {
           throw new ArgvError(
@@ -378,7 +425,7 @@ export function buildArgv(commandId: string, values: unknown = {}): string[] {
 }
 
 /**
- * Whether running this needs `confirm: true`: `stop`, `run` without
+ * Whether running this needs `confirm: true`: `auto`, `stop`, `run` without
  * `--dry-run`, and anything with a dangerous option (`--force`, `--new`) set.
  * Call it on values `buildArgv` has accepted.
  */

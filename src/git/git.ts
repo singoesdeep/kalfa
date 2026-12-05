@@ -259,6 +259,17 @@ export function commitAll(cwd: string, message: string): string | undefined {
   return headSha(cwd);
 }
 
+/** Commit the named generated files without sweeping in other work. */
+export function commitFiles(cwd: string, files: string[], message: string): string {
+  git(['add', '--force', '--', ...files], cwd);
+  git([...NO_HOOKS, 'commit', '--only', '-m', message, '--', ...files], cwd);
+  return headSha(cwd);
+}
+
+export function commitSubject(cwd: string, rev: string): string {
+  return git(['show', '-s', '--format=%s', rev, '--'], cwd);
+}
+
 /**
  * Park abandoned work so the next task starts from a known-good tree.
  * Returns the stash ref for the report; the work is fully recoverable.
@@ -456,7 +467,11 @@ export function restoreFromHead(cwd: string, path: string): void {
 
 /** A file's content as HEAD has it. */
 export function showHead(cwd: string, path: string): string {
-  return git(['show', `HEAD:${path.replace(/\\/g, '/')}`], cwd);
+  return showHeadAt(cwd, 'HEAD', path);
+}
+
+export function showHeadAt(cwd: string, rev: string, path: string): string {
+  return git(['show', `${rev}:${path.replace(/\\/g, '/')}`], cwd);
 }
 
 /**

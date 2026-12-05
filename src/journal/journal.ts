@@ -1,5 +1,6 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkedTreePath } from '../git/tree-path.js';
 import { ensureStateDir } from '../state/dir.js';
 import { Redactor } from '../state/redact.js';
 import type { Phase } from '../types.js';
@@ -36,6 +37,7 @@ export class Journal {
     private readonly runId: string,
     stateDir = '.kalfa',
     private readonly redactor = new Redactor(),
+    private readonly onEvent?: (event: JournalEvent) => void,
   ) {
     this.journalPath = join(ensureStateDir(cwd, stateDir), 'journal.jsonl');
   }
@@ -58,6 +60,7 @@ export class Journal {
     // being matched, so the patterns still hit.
     const line = this.redactor.redact(JSON.stringify(event)).text;
     appendFileSync(this.journalPath, `${line}\n`, 'utf8');
+    this.onEvent?.(JSON.parse(line) as JournalEvent);
   }
 
   /** Read back this run's events, for `kalfa report`. */
@@ -105,14 +108,8 @@ export class Journal {
    * a replan decided right below the block that caused it.
    */
   appendBlocked(markdown: string, dir: string = this.cwd): void {
-    const path = join(dir, 'BLOCKED.md');
-    if (!existsSync(path)) {
-      writeFileSync(
-        path,
-        ['# Blocked', '', 'Tasks Kalfa would not finish on its own. These need you.', ''].join('\n'),
-        'utf8',
-      );
-    }
-    appendFileSync(path, this.redactor.redact(markdown).text, 'utf8');
+    const path = checkedTreePath(dir, 'BLOCKED.md');
+    const heading = existsSync(path) ? '' : '# Blocked\n\nTasks Kalfa would not finish on its own. These need you.\n';
+    appendFileSync(path, heading + this.redactor.redact(markdown).text, 'utf8');
   }
 }

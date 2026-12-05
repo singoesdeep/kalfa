@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_PRICING, type AgentConfig, type PriceConfig } from '../config/schema.js';
 import type { AgentRun, CostQuality, ToolEvent } from '../types.js';
 import { killTree, STDIO_DRAIN_MS } from '../process/kill-tree.js';
+import { classifyProviderFailure, codexProviderFailure, missingProviderCli, type ProviderFailure } from './provider-failure.js';
 
 /**
  * Both agents are driven as subprocesses rather than through an SDK.
@@ -556,6 +557,7 @@ export function codexMessageFromJsonl(stdout: string): string | undefined {
 }
 
 export interface ClaudeResult {
+  providerFailure?: ProviderFailure;
   text: string;
   costUsd: number;
   sessionId?: string;
@@ -593,10 +595,15 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
       total_cost_usd?: number;
       session_id?: string;
       is_error?: boolean;
+      terminal_reason?: string;
+      errors?: unknown[];
       subtype?: string;
     };
     if (!isResultObject(parsed)) throw new Error('not a result object');
     const subtype = parsed.subtype ?? 'success';
+    const providerFailure = parsed.is_error === true
+      ? classifyProviderFailure(parsed.result, ...(Array.isArray(parsed.errors) ? parsed.errors : []), parsed.terminal_reason)
+      : undefined;
     const structured =
       parsed.structured_output !== undefined && parsed.structured_output !== null
         ? JSON.stringify(parsed.structured_output)
@@ -607,6 +614,7 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
       ...(parsed.session_id ? { sessionId: parsed.session_id } : {}),
       subtype,
       aborted: parsed.is_error === true || subtype !== 'success',
+      ...(providerFailure ? { providerFailure } : {}),
       ...(subtype === 'error_max_budget_usd' ? { budgetExceeded: true } : {}),
     };
   } catch {
@@ -752,9 +760,20 @@ export class AgentInvoker {
 
   async invoke(prompt: string, opts: InvokeOptions): Promise<AgentRun> {
     const started = Date.now();
-    return this.agent.provider === 'claude'
-      ? this.invokeClaude(prompt, opts, started)
-      : this.invokeCodex(prompt, opts, started);
+    try {
+      return await (this.agent.provider === 'claude'
+        ? this.invokeClaude(prompt, opts, started)
+        : this.invokeCodex(prompt, opts, started));
+    } catch (error) {
+      const spawnError = error as NodeJS.ErrnoException & { path?: string };
+      if (spawnError.code !== 'ENOENT' || spawnError.path !== this.provider || !existsSync(opts.cwd)) throw error;
+      const providerFailure = missingProviderCli(spawnError.message);
+      if (!providerFailure) throw error;
+      return {
+        text: '', ok: false, costUsd: 0, costKnown: true, durationMs: Date.now() - started,
+        toolEventsSupported: false, error: spawnError.message, providerFailure,
+      };
+    }
   }
 
   private async invokeClaude(
@@ -802,6 +821,10 @@ export class AgentInvoker {
       const ok = res.code === 0 && !res.timedOut && !parsed.aborted;
       // No result object: the CLI never reported a cost, so 0 is not a cost.
       const costKnown = parsed.subtype !== 'unparseable';
+      // On Windows a missing executable is reported by cmd.exe on stderr.
+      const shellFailure = !costKnown && res.code !== 0 ? missingProviderCli(res.stderr) : undefined;
+      const providerFailure = opts.signal?.aborted || parsed.budgetExceeded
+        ? undefined : parsed.providerFailure ?? shellFailure;
 
       const error = res.timedOut
         ? `timed out after ${this.agent.timeout_ms}ms`
@@ -812,6 +835,7 @@ export class AgentInvoker {
       return {
         text: parsed.text,
         ok,
+        ...(providerFailure ? { providerFailure } : {}),
         costUsd: parsed.costUsd,
         costQuality: costKnown ? 'reported' : 'unknown',
         costKnown,
@@ -822,7 +846,7 @@ export class AgentInvoker {
         ...(res.pid !== undefined ? { pid: res.pid } : {}),
         ...(res.lastOutputAt ? { lastOutputAt: res.lastOutputAt } : {}),
         ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
-        ...(ok ? {} : { error }),
+        ...(ok ? {} : { error: providerFailure?.message ?? error }),
       };
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });
@@ -909,11 +933,14 @@ export class AgentInvoker {
         budgetKill,
       });
       const { text, ok, lingered } = outcome;
+      const providerFailure = opts.signal?.aborted || outcome.budgetExceeded
+        ? undefined : codexProviderFailure(res.stdout, res.stderr);
       const estimated = estimate();
       const costQuality: CostQuality = estimated !== undefined ? 'estimated' : 'unknown';
       return {
         text,
-        ok,
+        ok: ok && !providerFailure,
+        ...(providerFailure ? { providerFailure } : {}),
         // An estimate from token counts and a price table, labelled as such
         // everywhere it is shown. With no usage reported, or no price for the
         // model, it is 0 and unknown — a floor, never a guess.
@@ -934,7 +961,7 @@ export class AgentInvoker {
         // killed every time is costing the whole timeout on every task, and
         // that is a thing to go and fix rather than to absorb quietly.
         ...(outcome.note ? { note: outcome.note } : {}),
-        ...(outcome.error ? { error: outcome.error } : {}),
+        ...(providerFailure ? { error: providerFailure.message } : outcome.error ? { error: outcome.error } : {}),
       };
     } finally {
       rmSync(dir, { recursive: true, force: true });

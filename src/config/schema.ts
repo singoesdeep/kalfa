@@ -112,6 +112,8 @@ export const GateSchema = z
   })
   .strict();
 
+export const DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK = 6;
+
 export const PolicySchema = z
   .object({
     /** Attempts per task, including the first. */
@@ -120,6 +122,7 @@ export const PolicySchema = z
     review: z.boolean().default(true),
     /** Findings at or above this severity force another attempt. */
     blocking_severity: z.enum(['blocker', 'major', 'minor']).default('major'),
+    on_review_churn: z.enum(['block', 'land']).default('block'),
     /**
      * Re-ask the reviewer once before a blocking finding costs the work.
      *
@@ -156,6 +159,7 @@ export const PolicySchema = z
     stash_failed_work: z.boolean().default(true),
     /** Stop the whole run after this many consecutive blocked tasks. */
     abort_after_consecutive_blocks: z.number().int().min(1).default(3),
+    provider_wait_minutes: z.number().finite().min(0).default(180),
     /**
      * Ceiling for the entire run.
      *
@@ -201,6 +205,8 @@ export const PolicySchema = z
      * and prints the open findings as residual risk (SPEC W5).
      */
     max_followup_rounds: z.number().int().min(1).default(3),
+    /** Findings per follow-up task, except when one file alone exceeds this limit. */
+    followup_max_findings_per_task: z.number().int().min(1).default(DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK),
     /**
      * Ceiling for one task, across all its attempts and reviews. A task that
      * reaches it is blocked and stashed; the run carries on with the next one.
@@ -404,6 +410,17 @@ export function applyReviewerDefaults(raw: unknown): unknown {
   };
 }
 
+export const AutopilotSchema = z
+  .object({
+    fix_severity: z.enum(['blocker', 'major', 'minor']).default('major'),
+    max_rounds: z.number().int().nonnegative().default(6),
+    stall_rounds: z.number().int().positive().default(2),
+    max_cost_usd: z.number().finite().nonnegative().nullable().default(null),
+  })
+  .strict();
+
+export type AutopilotConfig = z.infer<typeof AutopilotSchema>;
+
 export const ConfigSchema = z
   .object({
     agents: z
@@ -427,6 +444,7 @@ export const ConfigSchema = z
       .strict(),
     gates: z.array(GateSchema).default([]),
     policy: PolicySchema.default({}),
+    autopilot: AutopilotSchema.default({}),
     observability: ObservabilitySchema.default({}),
     notify: NotifySchema.default({}),
     isolation: IsolationSchema.default({}),

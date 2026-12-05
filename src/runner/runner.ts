@@ -1,6 +1,8 @@
 import { existsSync, rmdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import type { KalfaConfig } from '../config/schema.js';
 import {
+  checkLanePath,
   cutLane,
   discardLane,
   interruptedBranchFor,
@@ -19,6 +21,7 @@ import type { Plan, Task } from '../plan/schema.js';
 import { topoOrder } from '../plan/schema.js';
 import { loadRevision, replanAfterBlock, replanAgent } from '../plan/replan.js';
 import { AgentInvoker } from '../agents/provider.js';
+import { ProviderPaused, ProviderWait, type ProviderClock, type ProviderEvent } from './provider-wait.js';
 import {
   blockingFailures,
   gatesForTask,
@@ -39,11 +42,13 @@ import {
 } from '../prompts/contract.js';
 import { Journal } from '../journal/journal.js';
 import { StateStore } from '../state/store.js';
+import { Redactor } from '../state/redact.js';
 import { ancestorCost } from '../state/chain.js';
-import type { ArtifactStore } from '../state/artifacts.js';
+import { ArtifactStore, safe } from '../state/artifacts.js';
 import { writeBoard } from '../board/board.js';
 import { adrInstructions, nextAdrNumber, readAdrs, refreshAdrIndex, type AdrRenumbering } from '../adr/adr.js';
 import * as git from '../git/git.js';
+import { checkedTreePath } from '../git/tree-path.js';
 import type {
   AgentRun,
   AttemptRecord,
@@ -53,6 +58,7 @@ import type {
   ReplanChange,
   ReviewFinding,
   ReviewResult,
+  TaskRecord,
   TaskStatus,
   ToolEvent,
 } from '../types.js';
@@ -94,6 +100,8 @@ export interface RunnerOptions {
   onEvent?: (event: RunnerEvent) => void;
   /** Injection seam for tests. Defaults to the real subprocess invoker. */
   makeInvoker?: (role: 'builder' | 'reviewer') => AgentInvoker;
+  /** Clock used only for provider retry deadlines and sleeps. */
+  providerClock?: ProviderClock;
   /**
    * Injection seam for the replanner (src/plan/replan.ts). Defaults to a
    * read-only planner subprocess - unless `makeInvoker` is injected, in which
@@ -111,6 +119,7 @@ export interface RunnerOptions {
  * terminal, `.kalfa/journal.jsonl`, and through it `kalfa status --watch`.
  */
 export type RunnerEvent =
+  | ProviderEvent
   | { type: 'run_start'; total: number; branch?: string; runDir?: string; workDir?: string; parallel?: number }
   /**
    * One `isolation.setup` command, before it runs (no `ok`) and after. With a
@@ -271,6 +280,8 @@ export type RunnerEvent =
 export interface TaskContext {
   /** Where this task's builder, gates, reviewer and diff run. */
   dir: string;
+  /** Baseline for parking unfinished serial work on a provider stop. */
+  attemptHead?: string;
   /** Carried out of the attempt loop so a blocked task can explain itself. */
   lastFeedback: Feedback[];
   lastReport: string;
@@ -354,6 +365,7 @@ export class SetupError extends Error {
  * a dependency that never landed, a cost ceiling, repeated blocks.
  */
 export class Runner {
+  private readonly providerWait: ProviderWait;
   private readonly builder: AgentInvoker;
   private readonly reviewer?: AgentInvoker;
   /**
@@ -380,6 +392,11 @@ export class Runner {
   constructor(private readonly opts: RunnerOptions) {
     this.plan = opts.plan;
     this.workDir = opts.workDir ?? opts.cwd;
+    this.providerWait = new ProviderWait(opts.config.policy.provider_wait_minutes, (event) => {
+      const { type, ...fields } = event;
+      opts.journal.event(type, fields);
+      this.emit(event);
+    }, new Redactor(opts.config.observability.redact_patterns), opts.providerClock, opts.signal);
     const make =
       opts.makeInvoker ??
       ((role: 'builder' | 'reviewer') => {
@@ -394,6 +411,16 @@ export class Runner {
 
   private emit(event: RunnerEvent): void {
     this.opts.onEvent?.(event);
+  }
+
+  private providerInvoker(agent: AgentInvoker, taskId: string) {
+    return this.providerWait.wrap(agent, taskId, (run) => {
+      this.noteCost(costQualityOf(run));
+      this.opts.store.addTaskCost(taskId, run.costUsd);
+      const grants = this.lanes?.grants;
+      const grant = grants?.get(taskId);
+      if (grant !== undefined) grants?.set(taskId, Math.max(0, grant - run.costUsd));
+    });
   }
 
   /**
@@ -545,6 +572,7 @@ export class Runner {
     second?: boolean;
     /** What this review may spend; undefined when no ceiling is set. */
     maxBudgetUsd?: number;
+    spentUsd: number;
   }): Promise<ReviewResult> {
     const { task, attempt, gateCommands, callout, evidence, changedFiles } = opts;
     const second = opts.second ?? false;
@@ -566,7 +594,7 @@ export class Runner {
 
     const reviewerSystemPrompt = this.reviewerSystemPrompt();
     const result = await reviewTask({
-      reviewer,
+      reviewer: this.providerInvoker(reviewer, task.id),
       task,
       cwd: opts.ctx.dir,
       gateCommands,
@@ -610,6 +638,11 @@ export class Runner {
           (stream === 'stdout' ? stdout : stderr)?.write(chunk);
         },
       },
+    }).catch((error: unknown) => {
+      stdout?.close();
+      stderr?.close();
+      if (error instanceof ProviderPaused) this.opts.store.addTaskCost(task.id, opts.spentUsd);
+      throw error;
     });
 
     // Sinks create their file on first write, as the builder's do, so a
@@ -728,7 +761,7 @@ export class Runner {
     let toolCalls = 0;
 
     try {
-      const run = await this.builder.invoke(prompt, {
+      const run = await this.providerInvoker(this.builder, taskId).invoke(prompt, {
         cwd: ctx.dir,
         systemPrompt: this.systemPrompt('builder'),
         // Mechanical, not a request: these hold even under bypassPermissions.
@@ -800,6 +833,7 @@ export class Runner {
       // the run continues to treat it as a failed attempt rather than dying.
       stdout?.close();
       stderr?.close();
+      tools?.close();
       const message = (err as Error).message;
       this.commandEnd({
         type: 'command_end',
@@ -810,6 +844,7 @@ export class Runner {
         ok: false,
         durationMs: Date.now() - started,
       });
+      if (err instanceof ProviderPaused) throw err;
       return {
         text: '',
         ok: false,
@@ -932,7 +967,16 @@ export class Runner {
       ...(parallel > 1 ? { parallel } : {}),
     });
 
-    const stoppedEarly = this.lanes ? await this.runLanes() : await this.runInOrder(tasks);
+    const stop = this.lanes ? await this.runLanes() : await this.runInOrder(tasks);
+    // A signal during the final task can arrive after the scheduler's last
+    // stop check. Persist the interruption so its caller can resume this run.
+    const stoppedEarly =
+      this.providerWait.reason ?? (this.opts.signal?.aborted ? 'aborted by user' : stop);
+    if (this.providerWait.reason) {
+      for (const task of this.plan.tasks) {
+        if (!store.run.tasks[task.id]) store.setStatus(task.id, 'pending');
+      }
+    }
 
     const counts = store.counts();
     const costUsd = store.totalCostUsd();
@@ -1013,6 +1057,7 @@ export class Runner {
       this.emit({ type: 'task_start', task, index, total: tasks.length });
       const ctx = newTaskContext(this.workDir);
       const status = await this.runTask(task, ctx);
+      if (status === 'pending') return this.providerWait.reason ?? 'aborted by user';
 
       // Checked here, not only at the top of the loop: a ceiling hit on the
       // last task would otherwise never be reported, and the consecutive-block
@@ -1033,6 +1078,9 @@ export class Runner {
         if (await this.replan(task, handled, ctx.blockDetail)) {
           tasks = topoOrder(this.plan);
           index = -1;
+        }
+        if (this.providerWait.reason || this.opts.signal?.aborted) {
+          return this.providerWait.reason ?? 'aborted by user';
         }
       }
     }
@@ -1264,9 +1312,11 @@ export class Runner {
       store,
       journal,
       ...(this.opts.signal ? { signal: this.opts.signal } : {}),
-      planner: () =>
-        this.opts.makePlanner?.() ??
-        (this.opts.makeInvoker ? undefined : new AgentInvoker(replanAgent(config))),
+      planner: () => {
+        const planner = this.opts.makePlanner?.() ??
+          (this.opts.makeInvoker ? undefined : new AgentInvoker(replanAgent(config)));
+        return planner && this.providerInvoker(planner, task.id);
+      },
       trigger: task,
       reason: store.task(task.id).reason ?? 'blocked',
       ...(blockDetail ? { detail: blockDetail } : {}),
@@ -1459,6 +1509,7 @@ export class Runner {
     for (const record of Object.values(store.run.tasks)) {
       if (!record.worktree || record.status === 'done') continue;
       const worktree = record.worktree;
+      checkLanePath(this.workDir, worktree);
       let parkedBranch: string | undefined;
       if (existsSync(worktree)) {
         try {
@@ -1514,11 +1565,13 @@ export class Runner {
     let started = 0;
 
     for (;;) {
+      stoppedEarly ??= this.providerWait.reason;
       if (!stoppedEarly && this.opts.signal?.aborted) stoppedEarly = 'aborted by user';
 
-      if (!stoppedEarly) {
+      if (!stoppedEarly && !this.providerWait.isWaiting) {
         const order = topoOrder(this.plan);
         for (const task of order) {
+          if (this.providerWait.reason || this.providerWait.isWaiting) break;
           if (inFlight.size >= lanes.parallel) break;
           if (handled.has(task.id)) continue;
 
@@ -1580,7 +1633,7 @@ export class Runner {
         stoppedEarly ??= done.ctx.costStop.reason;
         continue;
       }
-      if (stoppedEarly) continue;
+      if (stoppedEarly || this.providerWait.reason) continue;
 
       if (done.status === 'done') {
         consecutiveBlocks = 0;
@@ -1736,6 +1789,7 @@ export class Runner {
     adrsBefore: number,
     evidence: string[],
     record: (outcome: AttemptRecord['outcome'], extra?: Partial<AttemptRecord>) => void,
+    landedOverReview?: TaskRecord['landedOverReview'],
   ): Promise<{ landed: true } | { landed: false; feedback: Feedback[] }> {
     const lanes = this.lanes!;
     const lane = ctx.lane!;
@@ -1840,16 +1894,18 @@ export class Runner {
         }
       }
 
-      record('passed');
+      const outcome = landedOverReview ? 'review_failed' : 'passed';
+      record(outcome);
       this.recordDecision(task.id, attempt, {
-        outcome: 'passed',
+        outcome,
         next: 'commit',
+        ...(landedOverReview ? { blocking: ctx.reviewRounds.at(-1)! } : {}),
         evidence,
         ...(renumbered.length > 0 ? { adrsRenumbered: renumbered } : {}),
       });
       if (carried.blockedNote) journal.appendBlocked(carried.blockedNote, this.workDir);
       refreshAdrIndex(this.workDir);
-      store.setStatus(task.id, 'done', { adrsWritten, ...(commit ? { commit } : {}) });
+      this.markTaskDone(task.id, { adrsWritten, ...(commit ? { commit } : {}) }, landedOverReview);
       store.unset(task.id, 'worktree');
       this.refreshBoard(true);
       const artifactsDir = this.artifactsDir(task.id, attempt);
@@ -1966,6 +2022,23 @@ export class Runner {
   }
 
   private async runTask(task: Task, ctx: TaskContext): Promise<TaskStatus> {
+    try {
+      return await this.runTaskAttempts(task, ctx);
+    } catch (error) {
+      if (!(error instanceof ProviderPaused)) throw error;
+      const { config, journal, store, runId } = this.opts;
+      let stashRef: string | undefined;
+      if (!ctx.lane && config.policy.commit_per_task) {
+        if (ctx.attemptHead && git.headSha(ctx.dir) !== ctx.attemptHead) git.softResetTo(ctx.dir, ctx.attemptHead);
+        stashRef = git.stashAll(ctx.dir, `kalfa ${runId} paused ${task.id}`);
+      }
+      store.setStatus(task.id, 'pending', stashRef ? { stashRef } : {});
+      journal.event('task_interrupted', { taskId: task.id, worktree: ctx.lane?.worktree, stashRef });
+      return 'pending';
+    }
+  }
+
+  private async runTaskAttempts(task: Task, ctx: TaskContext): Promise<TaskStatus> {
     const { config, store, journal } = this.opts;
     const gates = gatesForTask(config.gates, task.gates);
     const gateCommands = gates.map((g) => g.run);
@@ -1999,8 +2072,11 @@ export class Runner {
     // Every attempt's failure, not just the last, so a worker can recognise
     // when it is going round in circles.
     const prior: PriorAttempt[] = [];
+    let allGatesPassed = true;
+    const reviewsWithoutArtifacts: Array<{ attempt: number; findings: ReviewFinding[] }> = [];
 
     for (let attempt = 1; attempt <= config.policy.max_attempts; attempt += 1) {
+      this.providerWait.check();
       if (this.opts.signal?.aborted) break;
       // A grant from the previous attempt is in the store by now.
       this.lanes?.grants.delete(task.id);
@@ -2027,6 +2103,7 @@ export class Runner {
 
       const attemptStart = Date.now();
       const headBefore = git.headSha(cwd);
+      ctx.attemptHead = headBefore;
       const artifactsDir = this.artifactsDir(task.id, attempt);
       const evidence: string[] = [];
       ctx.previousEvidence = ctx.lastEvidence;
@@ -2256,6 +2333,7 @@ export class Runner {
       });
 
       const failed = blockingFailures(gateResults, gates);
+      allGatesPassed &&= gateResults.every((gate) => gate.ok || gate.skipped);
       if (failed.length > 0) {
         record('gate_failed', { gates: gateResults });
         feedback = ctx.lastFeedback = failed.map((g) => ({
@@ -2301,6 +2379,7 @@ export class Runner {
         touchedProtected.length > 0 ? protectedPathsCallout(touchedProtected) : undefined;
 
       let passed: Partial<AttemptRecord>;
+      let landedOverReview: TaskRecord['landedOverReview'];
       if (wantsReview && this.reviewer) {
         // The builder's spend this attempt is real but not yet in the store.
         const reviewAllowance = this.budget(task.id, run.costUsd);
@@ -2327,6 +2406,7 @@ export class Runner {
           callout,
           evidence,
           changedFiles: pendingFiles,
+          spentUsd: run.costUsd,
           ...(reviewAllowance.remaining !== undefined ? { maxBudgetUsd: reviewAllowance.remaining } : {}),
         });
         if (review.budgetExceeded) {
@@ -2417,6 +2497,7 @@ export class Runner {
             evidence,
             changedFiles: pendingFiles,
             second: true,
+            spentUsd: run.costUsd + reviewCostUsd,
             ...(secondAllowance.remaining !== undefined ? { maxBudgetUsd: secondAllowance.remaining } : {}),
           });
           this.noteCost(costQualityOf(second));
@@ -2455,41 +2536,45 @@ export class Runner {
           }
         }
 
-        if (blocking.length > 0) {
-          store.addAttempt(task.id, {
-            attempt,
-            agentCostUsd: run.costUsd,
-            reviewCostUsd,
-            durationMs: Date.now() - attemptStart,
-            gates: gateResults,
-            reviewFindings: review.findings.length,
-            blockingFindings: blocking.length,
-            outcome: 'review_failed',
-            ...(artifactsDir ? { artifactsDir } : {}),
-          });
-          ctx.reviewRounds.push(blocking);
-          feedback = ctx.lastFeedback = [
-            {
-              kind: 'review',
-              source: this.reviewer.label,
-              detail: formatFindings(blocking),
-            },
-          ];
-          this.recordDecision(task.id, attempt, {
-            outcome: 'review_failed',
-            next: attempt < config.policy.max_attempts ? 'retry' : 'block',
-            reason: formatFindings(blocking),
-            blocking,
-            evidence,
-          });
-          continue;
-        }
-
         passed = {
           gates: gateResults,
           reviewCostUsd,
           reviewFindings: review.findings.length,
+          blockingFindings: blocking.length,
         };
+        if (blocking.length > 0) {
+          ctx.reviewRounds.push(blocking);
+          if (config.policy.on_review_churn === 'land') {
+            if (!review.findingsPath) reviewsWithoutArtifacts.push({ attempt, findings: review.findings });
+            if (lastChance && allGatesPassed && !ctx.costStop && !this.opts.signal?.aborted &&
+                ctx.reviewRounds.length === attempt) {
+              const churn = detectNonConvergence(ctx.reviewRounds);
+              if (churn) {
+                this.providerWait.check();
+                this.recordNonConvergence(task.id, churn);
+                landedOverReview = this.reviewLanding(task.id, churn, ctx.reviewRounds, reviewsWithoutArtifacts);
+              }
+            }
+          }
+          if (!landedOverReview) {
+            record('review_failed', passed);
+            feedback = ctx.lastFeedback = [
+              {
+                kind: 'review',
+                source: this.reviewer.label,
+                detail: formatFindings(blocking),
+              },
+            ];
+            this.recordDecision(task.id, attempt, {
+              outcome: 'review_failed',
+              next: lastChance ? 'block' : 'retry',
+              reason: formatFindings(blocking),
+              blocking,
+              evidence,
+            });
+            continue;
+          }
+        }
       } else {
         passed = { gates: gateResults };
       }
@@ -2498,19 +2583,30 @@ export class Runner {
         // Landing is part of the attempt: a conflict with work that landed
         // meanwhile, or gates that fail on the combination, is a failed
         // attempt like any other — fed back, and retried from the new tip.
-        const landing = await this.laneLand(task, attempt, ctx, adrsBefore, evidence, (outcome, extra) =>
-          record(outcome, { ...passed, ...extra }),
+        const landing = await this.laneLand(
+          task, attempt, ctx, adrsBefore, evidence,
+          (outcome, extra) => record(outcome, { ...passed, ...extra }),
+          landedOverReview,
         );
         if (landing.landed) return 'done';
         feedback = ctx.lastFeedback = landing.feedback;
+        // A conflict or failed combined-tree gate is now the final failure.
+        if (landedOverReview) ctx.reviewRounds = [];
         continue;
       }
 
-      record('passed', passed);
-      this.recordDecision(task.id, attempt, { outcome: 'passed', next: 'commit', evidence });
-      return this.completeTask(task, attempt, adrsBefore, ctx);
+      const outcome = landedOverReview ? 'review_failed' : 'passed';
+      record(outcome, passed);
+      this.recordDecision(task.id, attempt, {
+        outcome,
+        next: 'commit',
+        ...(landedOverReview ? { blocking: ctx.reviewRounds.at(-1)! } : {}),
+        evidence,
+      });
+      return this.completeTask(task, attempt, adrsBefore, ctx, landedOverReview);
     }
 
+    this.providerWait.check();
     // Interrupted, in a lane: left running, with its worktree, for a resume
     // to discard and restart. Blocking it would park half a builder's work as
     // if it had failed on its merits, and spend a replan on it.
@@ -2525,14 +2621,7 @@ export class Runner {
     if (!ctx.costStop && ctx.reviewRounds.length === config.policy.max_attempts) {
       ctx.nonConvergence = detectNonConvergence(ctx.reviewRounds);
     }
-    if (ctx.nonConvergence) {
-      journal.event('review_not_converging', {
-        taskId: task.id,
-        attempts: ctx.nonConvergence.attempts,
-        blockingPerAttempt: ctx.nonConvergence.blockingPerAttempt,
-        blockingSeverity: config.policy.blocking_severity,
-      });
-    }
+    if (ctx.nonConvergence) this.recordNonConvergence(task.id, ctx.nonConvergence);
 
     return this.blockTask(
       task,
@@ -2546,6 +2635,52 @@ export class Runner {
       adrsBefore,
       ctx,
     );
+  }
+
+  private recordNonConvergence(taskId: string, churn: NonConvergence): void {
+    this.opts.journal.event('review_not_converging', {
+      taskId,
+      attempts: churn.attempts,
+      blockingPerAttempt: churn.blockingPerAttempt,
+      blockingSeverity: this.opts.config.policy.blocking_severity,
+    });
+  }
+
+  private reviewLanding(
+    taskId: string,
+    churn: NonConvergence,
+    rounds: ReviewFinding[][],
+    reviewsWithoutArtifacts: Array<{ attempt: number; findings: ReviewFinding[] }>,
+  ): NonNullable<TaskRecord['landedOverReview']> {
+    const { cwd, runId, journal, config } = this.opts;
+    const redactor = new Redactor(config.observability.redact_patterns);
+    // Keep the parsed reviews required by followup even with general artifacts off.
+    const artifacts = this.opts.artifacts ??
+      new ArtifactStore(cwd, runId, redactor, relative(cwd, dirname(journal.path)));
+    const evidenceDir = join(artifacts.dir, 'artifacts', safe(taskId));
+    for (const { attempt, findings } of reviewsWithoutArtifacts) {
+      checkedTreePath(cwd, join(evidenceDir, String(attempt), 'review.findings.json'));
+      artifacts.writeJson(taskId, attempt, 'review.findings.json', { findings });
+    }
+    return {
+      attempts: churn.attempts,
+      blockingSeverity: config.policy.blocking_severity,
+      findings: rounds.flatMap((round) => round.map((finding) =>
+        redactor.redact(formatFindings([{ ...finding, suggestion: '' }])).text.replace(/\s+/g, ' '))),
+      evidenceDir: artifacts.rel(evidenceDir),
+    };
+  }
+
+  private markTaskDone(
+    taskId: string,
+    extra: Partial<TaskRecord>,
+    landedOverReview?: TaskRecord['landedOverReview'],
+  ): void {
+    this.opts.store.setStatus(taskId, 'done', { ...extra, ...(landedOverReview ? { landedOverReview } : {}) });
+    if (landedOverReview) {
+      const { attempts, findings } = landedOverReview;
+      this.opts.journal.event('task_landed_over_review', { taskId, attempts, findings });
+    }
   }
 
   /** The commit message a passed task lands with. */
@@ -2562,14 +2697,20 @@ export class Runner {
       .trim();
   }
 
-  private completeTask(task: Task, attempt: number, adrsBefore: number, ctx: TaskContext): TaskStatus {
-    const { config, store, journal } = this.opts;
+  private completeTask(
+    task: Task,
+    attempt: number,
+    adrsBefore: number,
+    ctx: TaskContext,
+    landedOverReview?: TaskRecord['landedOverReview'],
+  ): TaskStatus {
+    const { config, journal } = this.opts;
     const cwd = ctx.dir;
     const adrsWritten = Math.max(0, readAdrs(cwd).length - adrsBefore);
     const artifactsDir = this.artifactsDir(task.id, attempt);
 
     if (!config.policy.commit_per_task) {
-      store.setStatus(task.id, 'done', { adrsWritten });
+      this.markTaskDone(task.id, { adrsWritten }, landedOverReview);
       this.refreshBoard();
       journal.event('task_done', { taskId: task.id, attempt, artifactsDir });
       this.emit({
@@ -2584,7 +2725,7 @@ export class Runner {
     this.phase(task.id, attempt, 'commit');
 
     const commit = git.commitAll(cwd, this.commitMessage(task, attempt));
-    store.setStatus(task.id, 'done', { adrsWritten, ...(commit ? { commit } : {}) });
+    this.markTaskDone(task.id, { adrsWritten, ...(commit ? { commit } : {}) }, landedOverReview);
     this.refreshBoard();
     journal.event('task_done', { taskId: task.id, attempt, commit, artifactsDir });
     this.emit({

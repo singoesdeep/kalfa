@@ -120,7 +120,7 @@ export function formatFindings(findings: ReviewFinding[]): string {
 }
 
 export interface ReviewOptions {
-  reviewer: AgentInvoker;
+  reviewer: Pick<AgentInvoker, 'invoke' | 'label'>;
   task: Task;
   cwd: string;
   gateCommands: string[];

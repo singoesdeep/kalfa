@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadPlan } from '../src/config/load.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildProgram } from '../src/cli/program.js';
+import { loadConfig, loadPlan } from '../src/config/load.js';
 import { PolicySchema } from '../src/config/schema.js';
 import {
   buildFollowupPlan,
@@ -840,5 +841,108 @@ describe('W5: the cap from kalfa.yaml', () => {
     const { code, out } = run({ maxFollowupRounds: maxFollowupRoundsFor(dir) });
     expect(code).toBe(1);
     expect(out).toContain('round 2, past policy.max_followup_rounds (1)');
+  });
+});
+
+describe('A1: follow-up task sizes', () => {
+  const config = (policy = ''): void =>
+    write('kalfa.yaml', `agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n${policy}`);
+
+  it('packs 30 findings across nine files in path order and keeps an oversized file together', () => {
+    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((name) => `src/panel/${name}.ts`);
+    const counts = [2, 4, 3, 8, 2, 3, 1, 4, 3];
+    const findings = files.flatMap((file, index) =>
+      Array.from({ length: counts[index]! }, (_, finding) => ({
+        severity: 'major',
+        file,
+        // A text reference to b.ts creates a dependency between the first two parts.
+        summary: index === 2 ? `Finding ${finding}, also touches ${files[1]}` : `Finding ${finding}`,
+      })),
+    ).reverse();
+    write(`${attempt('T1', 2)}/review.findings.json`, { findings });
+
+    expect(run().code).toBe(0);
+    const { plan } = loadPlan(dir, 'kalfa.plan.json');
+    const parts = plan.tasks.filter((task) => task.title.startsWith('Review findings in src/panel'));
+    expect(parts.map((task) => [task.id, task.title, task.files, task.deps])).toEqual([
+      ['F1.2', 'Review findings in src/panel (part 1 of 6, 6)', files.slice(0, 2), []],
+      ['F1.3', 'Review findings in src/panel (part 2 of 6, 3)', files.slice(1, 3), ['F1.2']],
+      ['F1.4', 'Review findings in src/panel (part 3 of 6, 8)', files.slice(3, 4), []],
+      ['F1.5', 'Review findings in src/panel (part 4 of 6, 6)', files.slice(4, 7), []],
+      ['F1.6', 'Review findings in src/panel (part 5 of 6, 4)', files.slice(7, 8), []],
+      ['F1.7', 'Review findings in src/panel (part 6 of 6, 3)', files.slice(8), []],
+    ]);
+
+    const idsByPart = parts.map((task) =>
+      [...task.details.matchAll(/^- \[([^\]]+)\]/gm)].map((match) => match[1]),
+    );
+    expect(idsByPart.map((ids) => ids.length)).toEqual([6, 3, 8, 6, 4, 3]);
+    const ledger = readLedger(dir).findings.filter((entry) => entry.task === 'T1');
+    expect(idsByPart.flat().sort()).toEqual(ledger.map((entry) => entry.id).sort());
+    for (const file of files) {
+      const ids = ledger.filter((entry) => entry.file === file).map((entry) => entry.id);
+      expect(idsByPart.filter((part) => ids.some((id) => part.includes(id)))).toHaveLength(1);
+    }
+  });
+
+  it('keeps the existing title at the limit and chunks fileless findings before Challenges', () => {
+    const entry = (id: string, file?: string): LedgerEntry => ({
+      id, round: 1, runId: RUN, task: 'T1', severity: 'major', ...(file ? { file } : {}), message: 'x', status: 'open',
+    });
+    const plan = buildFollowupPlan(RUN, 1, [
+      entry('a', 'src/panel/a.ts'),
+      entry('b', 'src/panel/b.ts'),
+      entry('without-file-1'),
+      entry('without-file-2'),
+      entry('without-file-3'),
+      { ...entry('challenge-1', 'src/panel/a.ts'), reopens: 'old-1' },
+      { ...entry('challenge-2', 'src/panel/a.ts'), reopens: 'old-2' },
+      { ...entry('challenge-3', 'src/panel/a.ts'), reopens: 'old-3' },
+    ], [], 2)!;
+    expect(plan.tasks.map((task) => task.title)).toEqual([
+      'Review findings in src/panel (2)',
+      'Review findings in findings without a file (part 1 of 2, 2)',
+      'Review findings in findings without a file (part 2 of 2, 1)',
+      CHALLENGES_TITLE,
+    ]);
+    expect(plan.tasks[1]!.details).toContain('[without-file-1]');
+    expect(plan.tasks[1]!.details).toContain('[without-file-2]');
+    expect(plan.tasks[2]!.details).toContain('[without-file-3]');
+    expect(plan.tasks[3]!.deps).toEqual(['F1.1']);
+    expect(plan.tasks[3]!.details).toContain('[challenge-3]');
+  });
+
+  it('defaults an existing config to 6 and rejects values below one or fractional values', () => {
+    config();
+    expect(loadConfig(dir).config.policy.followup_max_findings_per_task).toBe(6);
+    for (const value of [0, 1.5]) {
+      config(`  followup_max_findings_per_task: ${value}\n`);
+      expect(() => loadConfig(dir)).toThrow(/policy\.followup_max_findings_per_task/);
+    }
+  });
+
+  it('uses the configured limit when invoked through the followup command', () => {
+    config('  followup_max_findings_per_task: 1\n');
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const exitCode = process.exitCode;
+    try {
+      buildProgram().parse(['followup', '--force'], { from: 'user' });
+      expect(process.exitCode).toBe(0);
+      const { plan } = loadPlan(dir, 'kalfa.plan.json');
+      expect(plan.tasks.map((task) => task.title)).toEqual([
+        'Review findings in src/cli (1)',
+        'Review findings in src/runner (part 1 of 2, 1)',
+        'Review findings in src/runner (part 2 of 2, 1)',
+        'Review findings in findings without a file (1)',
+      ]);
+      expect(stdout.mock.calls.map(([chunk]) => chunk).join('')).toContain(
+        '  F1.2: Review findings in src/runner (part 1 of 2, 1) (after F1.1)',
+      );
+    } finally {
+      cwd.mockRestore();
+      stdout.mockRestore();
+      process.exitCode = exitCode;
+    }
   });
 });

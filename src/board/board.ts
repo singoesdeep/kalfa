@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { checkedTreePath } from '../git/tree-path.js';
 import { topoOrder, type Plan, type Task } from '../plan/schema.js';
 import { describeChange } from '../plan/replan.js';
 import type { RunRecord, TaskRecord, TaskStatus } from '../types.js';
@@ -196,13 +196,30 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
     const record = run.tasks[task.id];
     const status = record?.status ?? 'pending';
     const revision = retiredBy(run, task.id);
+    const landed = record?.landedOverReview;
     lines.push(
       `| ${i + 1} | \`[${MARKER[status]}]\` ${task.id}: ${task.title} ` +
-        `| ${LABEL[status]}${revision !== undefined && !plan.tasks.some((t) => t.id === task.id) ? `, replanned (rev ${revision})` : ''} ` +
+        `| ${LABEL[status]}${landed ? `, landed over review (${landed.findings.length} blocking)` : ''}${revision !== undefined && !plan.tasks.some((t) => t.id === task.id) ? `, replanned (rev ${revision})` : ''} ` +
         `| ${record?.attempts.length ?? 0} ` +
         `| ${record?.commit ? `\`${record.commit.slice(0, 8)}\`` : '—'} ` +
         `| ${record ? usd(record.costUsd) : '—'} |`,
     );
+  }
+
+  const landedTasks = ordered.filter((task) => run.tasks[task.id]?.landedOverReview);
+  if (landedTasks.length > 0) {
+    lines.push('', '## Landed over review', '');
+    for (const task of landedTasks) {
+      const { findings, evidenceDir } = run.tasks[task.id]!.landedOverReview!;
+      lines.push(
+        `### ${task.id}: ${task.title}`,
+        '',
+        `${findings.length} unresolved blocking finding(s). Evidence in \`${evidenceDir}/\` under the original checkout.`,
+        '',
+        ...findings.map((finding) => `- ${finding}`),
+        '',
+      );
+    }
   }
 
   // The plan the run finished on is not the plan it started with. Said up
@@ -380,7 +397,12 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
               `- This run was replanned: a resume follows \`${run.activePlan.path}\`, not \`kalfa.plan.json\`. To change the plan by hand, start a new run`
             : `- Fix the plan first if a task blocked because it was wrong, not because it was hard`,
         ]
-      : [`- Nothing outstanding. Review the diff: \`git log --oneline\`, \`docs/adr/\`.`]),
+      : landedTasks.length > 0
+        ? []
+        : [`- Nothing outstanding. Review the diff: \`git log --oneline\`, \`docs/adr/\`.`]),
+    ...(landedTasks.length > 0
+      ? [`- Run \`kalfa followup --run-id ${run.runId}\` to plan work on the unresolved review findings.`]
+      : []),
     ``,
   );
 
@@ -388,7 +410,7 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
 }
 
 export function writeBoard(cwd: string, plan: Plan, run: RunRecord): void {
-  writeFileSync(join(cwd, 'TASKS.md'), renderBoard(plan, run), 'utf8');
+  writeFileSync(checkedTreePath(cwd, 'TASKS.md'), renderBoard(plan, run), 'utf8');
 }
 
 /**
@@ -415,7 +437,9 @@ export function renderBoardPlain(plan: Plan, run: RunRecord, opts: { interrupted
     const revision = retired.includes(task) ? retiredBy(run, task.id) : undefined;
     const replanned = revision !== undefined ? `  [replanned, rev ${revision}]` : '';
     const parked = status === 'blocked' && record?.blockedBranch ? `  [work on ${record.blockedBranch}]` : '';
-    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${label(status).padEnd(8)}${commit}${attempts}${tests}${replanned}${parked}  ${task.title}`;
+    const landed = record?.landedOverReview;
+    const churn = landed ? `  [landed over review, ${landed.findings.length} blocking]` : '';
+    return `  [${MARKER[status]}] ${task.id.padEnd(width)}  ${label(status).padEnd(8)}${commit}${attempts}${tests}${replanned}${parked}${churn}  ${task.title}`;
   });
   // Every running task, with where it is running: with parallel lanes there
   // can be several, each in a worktree of its own.

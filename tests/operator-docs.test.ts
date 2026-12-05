@@ -102,9 +102,10 @@ describe.each([
 });
 
 describe('README', () => {
-  it('lists stop and followup in the command table', () => {
+  it('lists stop, followup and auto in the command table', () => {
     expect(README).toMatch(/^\| `kalfa stop` \|/m);
     expect(README).toMatch(/^\| `kalfa followup \[--run-id <id>\] \[--force\]` \|/m);
+    expect(README).toMatch(/^\| `kalfa auto` \|/m);
   });
 
   it('shows both new policy keys in the configuration example', () => {
@@ -534,7 +535,7 @@ describe('P6: the panel is documented', () => {
     for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
   });
 
-  it('says the panel has no file editor, only writes run logs itself, and that commands keep their file effects', () => {
+  it('says the panel has no file editor, documents both detached log paths, and explains command file effects', () => {
     const section = flat(readmeSection('The panel'));
     // The old wording claimed nothing the panel does touches any file, which
     // is false for commands it starts: `init --force` is in the catalog.
@@ -543,9 +544,10 @@ describe('P6: the panel is documented', () => {
     expect(findCommand('init')?.options.some((o) => o.id === 'force')).toBe(true);
     expect(findCommand('plan')?.options.some((o) => o.id === 'out')).toBe(true);
     expect(section).toContain('The panel has no file editor');
-    expect(section).toContain('The panel server itself writes only run logs, under `.kalfa/panel/`.');
-    expect(JOBS_TS).toContain("join(this.ctx.cwd, this.ctx.stateDir, 'panel')");
-    expect(JOBS_TS).toContain('`run-${stamp}.log`');
+    expect(section).toContain('The panel server itself writes only detached job logs, under `.kalfa/panel/`.');
+    // The job API tests verify the actual paths and writes for both commands.
+    expect(section).toContain('`.kalfa/panel/run-<timestamp>.log`');
+    expect(section).toContain('`.kalfa/panel/auto-<timestamp>.log`');
     expect(section).toContain('A command started from the panel keeps its normal file effects');
     expect(section).toContain('`init --force` overwrites the configuration and plan files');
   });

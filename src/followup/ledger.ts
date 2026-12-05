@@ -37,6 +37,8 @@ export const LedgerEntrySchema = z
     message: z.string(),
     suggestion: z.string().optional(),
     status: FindingStatusSchema,
+    /** The finding blocked an attempt of a task that landed over review. */
+    landedOverReview: z.literal(true).optional(),
     /** For `fixed`: the regression test, e.g. `tests/foo.test.ts > rejects x`. */
     test: z.string().optional(),
     /** For `rejected`: the ADR number, e.g. `0007`. */

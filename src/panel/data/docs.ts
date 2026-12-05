@@ -1,10 +1,10 @@
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ADR_DIR, parseAdr, type AdrEntry } from '../../adr/adr.js';
 import { REVIEW_DIR } from '../../followup/followup.js';
 import type { RunRecord } from '../../types.js';
 import { isProblem, type Field } from './field.js';
-import { confine, isDir, notFound, readTextCapped, type TextFile } from './paths.js';
+import { confineExact, isDir, notFound, readTextCapped, type TextFile } from './paths.js';
 
 /**
  * The operator documents the panel may serve, and nothing else.
@@ -41,15 +41,7 @@ const REVIEW_POSIX = REVIEW_DIR.split(/[\\/]/).join('/');
  * is listed under. A symlink is refused even when it points inside the root:
  * `docs/review/x.md -> ../../.env` would otherwise serve `.env`.
  */
-function locate(base: string, path: string): string | undefined {
-  const file = confine(base, path);
-  if (!file) return undefined;
-  try {
-    return file === join(realpathSync(base), ...path.split('/')) ? file : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const locate = confineExact;
 
 function add(out: DocEntry[], base: string, entry: Omit<DocEntry, 'size'>): void {
   const file = locate(base, entry.path);

@@ -78,19 +78,19 @@ describe('the command catalog', () => {
     expect(catalogGaps(program).sort()).toEqual(['command shiny has no catalog entry', 'validate --strict has no catalog entry']);
   });
 
-  it('excludes exactly status --watch, status --interval, run --jsonl and panel, each with a reason', () => {
+  it('accounts for every deliberate panel exclusion with a reason', () => {
     expect(EXCLUDED.map((e) => `${e.command}${e.flag ? ` ${e.flag}` : ''}`).sort()).toEqual(
-      ['panel', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
+      ['auto --jsonl', 'panel', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
     );
     for (const e of EXCLUDED) expect(e.reason.length).toBeGreaterThan(10);
   });
 
   it('lists the commands the spec names, and marks the mutating ones', () => {
     expect(CATALOG.map((c) => c.id).sort()).toEqual(
-      ['contract', 'doctor', 'followup', 'init', 'plan', 'run', 'spec', 'status', 'stop', 'validate'].sort(),
+      ['auto', 'contract', 'doctor', 'followup', 'init', 'plan', 'run', 'spec', 'status', 'stop', 'validate'].sort(),
     );
     expect(CATALOG.filter((c) => c.mutating).map((c) => c.id).sort()).toEqual(
-      ['followup', 'init', 'plan', 'run', 'spec'].sort(),
+      ['auto', 'followup', 'init', 'plan', 'run', 'spec'].sort(),
     );
     const run = findCommand('run')!;
     expect(run.options.map((o) => o.flag)).toEqual(
@@ -111,7 +111,7 @@ describe('buildArgv', () => {
     expect((caught as ArgvError).code).toBe(code);
   };
 
-  it('rejects an unknown command', () => {
+  it('rejects unknown and excluded commands', () => {
     rejects('rm', {}, 'unknown_command');
     rejects('panel', {}, 'unknown_command');
   });
@@ -119,6 +119,7 @@ describe('buildArgv', () => {
   it('rejects an unknown option, including an excluded one', () => {
     rejects('validate', { yolo: true }, 'unknown_option');
     rejects('run', { jsonl: true }, 'unknown_option');
+    rejects('auto', { jsonl: true }, 'unknown_option');
     rejects('status', { watch: true }, 'unknown_option');
   });
 
@@ -134,6 +135,17 @@ describe('buildArgv', () => {
   it('rejects numbers out of range', () => {
     rejects('spec', { goal: 'g', questions: 0 }, 'invalid_value');
     rejects('plan', { questions: 1000 }, 'invalid_value');
+  });
+
+  it('accepts fractional autopilot cost and enforces the CLI resume conflicts', () => {
+    expect(buildArgv('auto', { maxRounds: 0, fixSeverity: 'minor', maxCost: 1.25 })).toEqual([
+      'auto', '--max-rounds', '0', '--fix-severity', 'minor', '--max-cost', '1.25',
+    ]);
+    for (const maxCost of [-1, Infinity, NaN, '1.25']) rejects('auto', { maxCost }, 'invalid_value');
+    for (const maxRounds of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) rejects('auto', { maxRounds }, 'invalid_value');
+    for (const options of [{ plan: 'plan.json' }, { maxRounds: 0 }, { fixSeverity: 'minor' }, { maxCost: 0 }]) {
+      rejects('auto', { resume: true, ...options }, 'invalid_value');
+    }
   });
 
   it("rejects a string value starting with '-', so a value can never become a flag", () => {
@@ -166,6 +178,8 @@ describe('buildArgv', () => {
     expect(isDangerous('run', { dryRun: true, force: true })).toBe(true);
     expect(isDangerous('run', { dryRun: true, new: true })).toBe(true);
     expect(isDangerous('stop', {})).toBe(true);
+    expect(isDangerous('auto', {})).toBe(true);
+    expect(isDangerous('auto', { resume: true })).toBe(true);
     expect(isDangerous('init', { force: true })).toBe(true);
     expect(isDangerous('followup', { force: true })).toBe(true);
     expect(isDangerous('init', {})).toBe(false);
@@ -203,8 +217,16 @@ describe('buildArgv against the real commander program (parse only)', () => {
   }
 
   for (const command of CATALOG) {
-    it(`${command.id}: accepted with every option, and with none`, async () => {
-      const cases = [everything(command), command.argument?.required ? { goal: 'g' } : {}];
+    it(`${command.id}: accepted with every compatible option, and with none`, async () => {
+      const all = everything(command);
+      const cases = [all, command.argument?.required ? { goal: 'g' } : {}];
+      for (const option of command.options) {
+        if (!option.conflicts?.length) continue;
+        const compatible = { ...all };
+        for (const id of option.conflicts) delete compatible[id];
+        cases.push(compatible);
+        delete all[option.id];
+      }
       for (const values of cases) {
         const { program, calls } = parseOnly();
         await program.parseAsync(buildArgv(command.id, values), { from: 'user' });
@@ -219,7 +241,8 @@ describe('buildArgv against the real commander program (parse only)', () => {
           const key = o.flag
             .replace(/^--(no-)?/, '')
             .replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
-          const expected = o.flag.startsWith('--no-') ? false : o.kind === 'boolean' ? true : String(given);
+          const expected = o.flag.startsWith('--no-') ? false : o.kind === 'boolean' ? true
+            : command.id === 'auto' && o.kind === 'number' ? given : String(given);
           expect(call.opts[key], `${command.id} ${o.flag}`).toBe(expected);
         }
       }

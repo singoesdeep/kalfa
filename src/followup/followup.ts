@@ -2,8 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, resolve } from 'node:path';
 import { applyAdrRenumbering, type AdrRenumbering } from '../adr/adr.js';
 import { findConfigPath, loadConfig } from '../config/load.js';
+import { DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK, SEVERITY_RANK } from '../config/schema.js';
 import { PlanSchema, type Plan, type Task } from '../plan/schema.js';
+import { safe } from '../state/artifacts.js';
 import { STATE_DIR } from '../state/dir.js';
+import { readAncestorState } from '../state/chain.js';
 import { readRunRecord } from '../state/store.js';
 import {
   LEDGER_FILE,
@@ -13,6 +16,7 @@ import {
   REOPEN_LINE_WINDOW,
   roundFor,
   writeLedger,
+  type Ledger,
   type LedgerEntry,
 } from './ledger.js';
 
@@ -43,20 +47,38 @@ export interface FollowupOptions {
   /** Overwrite an existing `kalfa.plan.json`. */
   force?: boolean;
   stateDir?: string;
+  /** Checkout that owns the run state and artifacts. Defaults to cwd. */
+  stateCwd?: string;
+  /** Explicit round when a caller tracks rounds independently of the ledger. */
+  round?: number;
+  /** Select the open entries to plan. The default is this run's open findings. */
+  selectOpen?: (entry: LedgerEntry) => boolean;
   /** `policy.max_followup_rounds`: the last round followup will plan. Default 3. */
   maxFollowupRounds?: number;
+  /** `policy.followup_max_findings_per_task`: the target size for area tasks. Default 6. */
+  maxFindingsPerTask?: number;
   write: (text: string) => void;
 }
 
 export const DEFAULT_MAX_FOLLOWUP_ROUNDS = 3;
 
 /**
- * `policy.max_followup_rounds` from the repository's config. followup works
- * without a config, so none means the default; an invalid one throws.
+ * The repository's follow-up settings. Without a config file, use the
+ * defaults. An invalid config throws.
  */
+export function followupPolicyFor(
+  cwd: string,
+  configPath?: string,
+): { maxFollowupRounds: number; maxFindingsPerTask: number } {
+  const policy = existsSync(findConfigPath(cwd, configPath)) ? loadConfig(cwd, configPath).config.policy : undefined;
+  return {
+    maxFollowupRounds: policy?.max_followup_rounds ?? DEFAULT_MAX_FOLLOWUP_ROUNDS,
+    maxFindingsPerTask: policy?.followup_max_findings_per_task ?? DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK,
+  };
+}
+
 export function maxFollowupRoundsFor(cwd: string, configPath?: string): number {
-  if (!existsSync(findConfigPath(cwd, configPath))) return DEFAULT_MAX_FOLLOWUP_ROUNDS;
-  return loadConfig(cwd, configPath).config.policy.max_followup_rounds;
+  return followupPolicyFor(cwd, configPath).maxFollowupRounds;
 }
 
 /** The title of the final plan task that holds reopened findings (SPEC W5). */
@@ -78,9 +100,9 @@ export interface RunFindings {
   /** Every task id the run left evidence for. */
   tasks: string[];
   /** Ledger entries without a round, in task then finding order. */
-  findings: Array<
-    Pick<LedgerEntry, 'id' | 'runId' | 'task' | 'severity' | 'file' | 'line' | 'message' | 'suggestion' | 'status'>
-  >;
+  findings: Array<Pick<LedgerEntry,
+    'id' | 'runId' | 'task' | 'severity' | 'file' | 'line' | 'message' | 'suggestion' | 'status' | 'landedOverReview'
+  >>;
 }
 
 const runsDir = (cwd: string, stateDir: string): string => join(cwd, stateDir, 'runs');
@@ -184,7 +206,7 @@ export function renumberMapFor(
 }
 
 /**
- * Read the findings of each task's last reviewed attempt.
+ * Read each task's latest review, plus earlier blockers if it landed over review.
  *
  * Findings git refuted (`check.status: "unsupported"`) are dropped: the
  * reviewer claimed a change the diff does not contain. The `<n>` in each id
@@ -196,43 +218,55 @@ export function renumberMapFor(
  */
 export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR): RunFindings {
   const artifacts = join(runsDir(cwd, stateDir), runId, 'artifacts');
-  const tasks = isDir(artifacts)
+  const current = readRunRecord(cwd, stateDir);
+  const record = current?.runId === runId ? current : readAncestorState(cwd, runId, stateDir);
+  const artifactTasks = isDir(artifacts)
     ? readdirSync(artifacts)
         .filter((name) => isDir(join(artifacts, name)))
-        .sort()
     : [];
+  const landings = new Map(Object.values(record?.tasks ?? {})
+    .filter((task) => task.status === 'done' && task.landedOverReview)
+    .map((task) => [safe(task.id), task.landedOverReview!]));
+  const tasks = [...new Set([...artifactTasks, ...landings.keys()])].sort();
 
   const findings: RunFindings['findings'] = [];
   for (const task of tasks) {
     const taskDir = join(artifacts, task);
-    const attempt = attemptsOf(taskDir).find((a) => existsSync(join(taskDir, String(a), 'review.findings.json')));
-    if (attempt === undefined) continue;
+    const landed = landings.get(task);
+    const latest = landed?.attempts ??
+      attemptsOf(taskDir).find((a) => existsSync(join(taskDir, String(a), 'review.findings.json')));
+    if (latest === undefined) continue;
 
-    const stored = readReviewFindings(join(taskDir, String(attempt), 'review.findings.json'), stateDir, runId, task, attempt);
-
-    const map = renumberMapFor(cwd, runId, task, attempt, stateDir);
-    const rewrite = (text: string): string => (map.length > 0 ? applyAdrRenumbering(text, map) : text);
-
-    (stored.findings as StoredFinding[]).forEach((finding, index) => {
-      if (!finding || typeof finding !== 'object') return;
-      if (finding.check?.status === 'unsupported') return;
-      const severity = SEVERITIES.includes(finding.severity as Severity) ? (finding.severity as Severity) : 'major';
-      const file = typeof finding.file === 'string' && finding.file.trim() ? normalizePath(finding.file) : undefined;
-      const line = typeof finding.line === 'number' && Number.isInteger(finding.line) ? finding.line : undefined;
-      const suggestion =
-        typeof finding.suggestion === 'string' && finding.suggestion.trim() ? rewrite(finding.suggestion) : undefined;
-      findings.push({
-        id: `${runId}:${task}:${index + 1}`,
-        runId,
-        task,
-        severity,
-        ...(file ? { file } : {}),
-        ...(line !== undefined ? { line } : {}),
-        message: rewrite(typeof finding.summary === 'string' ? finding.summary : ''),
-        ...(suggestion ? { suggestion } : {}),
-        status: 'open',
+    const attempts = landed ? Array.from({ length: latest }, (_, index) => index + 1) : [latest];
+    for (const attempt of attempts) {
+      const stored = readReviewFindings(join(taskDir, String(attempt), 'review.findings.json'), stateDir, runId, task, attempt);
+      const map = renumberMapFor(cwd, runId, task, attempt, stateDir);
+      const rewrite = (text: string): string => (map.length > 0 ? applyAdrRenumbering(text, map) : text);
+      (stored.findings as StoredFinding[]).forEach((finding, index) => {
+        if (!finding || typeof finding !== 'object') return;
+        if (finding.check?.status === 'unsupported') return;
+        const severity = SEVERITIES.includes(finding.severity as Severity) ? (finding.severity as Severity) : 'major';
+        const blocking = landed && SEVERITY_RANK[severity] >= SEVERITY_RANK[landed.blockingSeverity];
+        if (attempt !== latest && !blocking) return;
+        const file = typeof finding.file === 'string' && finding.file.trim() ? normalizePath(finding.file) : undefined;
+        const line = typeof finding.line === 'number' && Number.isInteger(finding.line) ? finding.line : undefined;
+        const suggestion =
+          typeof finding.suggestion === 'string' && finding.suggestion.trim() ? rewrite(finding.suggestion) : undefined;
+        const position = attempt === latest ? String(index + 1) : `a${attempt}:${index + 1}`;
+        findings.push({
+          id: `${runId}:${task}:${position}`,
+          runId,
+          task,
+          severity,
+          ...(file ? { file } : {}),
+          ...(line !== undefined ? { line } : {}),
+          message: rewrite(typeof finding.summary === 'string' ? finding.summary : ''),
+          ...(suggestion ? { suggestion } : {}),
+          status: 'open',
+          ...(blocking ? { landedOverReview: true } : {}),
+        });
       });
-    });
+    }
   }
   return { runId, tasks, findings };
 }
@@ -320,16 +354,48 @@ function findingLine(f: LedgerEntry): string {
   return `- [${f.id}] ${f.severity}${where}: ${f.message}${f.suggestion ? `\n  suggestion: ${f.suggestion}` : ''}`;
 }
 
+function splitArea(findings: LedgerEntry[], limit: number): LedgerEntry[][] {
+  if (findings.length <= limit) return [findings];
+
+  const byFile = new Map<string, LedgerEntry[]>();
+  const fileless: LedgerEntry[][] = [];
+  for (const finding of findings) {
+    if (!finding.file) {
+      fileless.push([finding]);
+      continue;
+    }
+    const file = normalizePath(finding.file);
+    const bucket = byFile.get(file);
+    if (bucket) bucket.push(finding);
+    else byFile.set(file, [finding]);
+  }
+
+  // Fileless findings form their own area and retain ledger order.
+  const buckets = byFile.size > 0 ? [...byFile.keys()].sort().map((file) => byFile.get(file)!) : fileless;
+  const parts: LedgerEntry[][] = [];
+  let part: LedgerEntry[] = [];
+  for (const bucket of buckets) {
+    if (part.length > 0 && part.length + bucket.length > limit) {
+      parts.push(part);
+      part = [];
+    }
+    part = part.concat(bucket);
+  }
+  parts.push(part);
+  return parts;
+}
+
 /**
- * The follow-up plan: one task per top-level source area, in area order,
- * findings without a file last. A task depends on each earlier task that
- * lists one of its files. Returns undefined when there is nothing open.
+ * The follow-up plan in area order, with large areas split by file and
+ * fileless findings after the source areas. A task depends on the latest
+ * earlier task listing each of its files. Returns undefined when nothing is open.
  */
 export function buildFollowupPlan(
   runId: string,
   round: number,
   open: ReadonlyArray<LedgerEntry>,
   ledger: ReadonlyArray<LedgerEntry> = [],
+  maxFindingsPerTask = DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK,
 ): Plan | undefined {
   if (open.length === 0) return undefined;
 
@@ -360,15 +426,22 @@ export function buildFollowupPlan(
     for (const file of files) lastWith.set(file, id);
     return { files, deps };
   };
-  const tasks: Task[] = areas.map((area, i) => {
-    const findings = groups.get(area)!;
+  const taskParts = areas.flatMap((area) => {
+    const parts = splitArea(groups.get(area)!, maxFindingsPerTask);
+    const label = area === '(no file)' ? 'findings without a file' : area === '.' ? 'the repository root' : area;
+    return parts.map((findings, index) => ({
+      findings,
+      label,
+      part: parts.length > 1 ? `part ${index + 1} of ${parts.length}, ` : '',
+    }));
+  });
+  const tasks: Task[] = taskParts.map(({ findings, label, part }, i) => {
     const id = `F${round}.${i + 1}`;
     const { files, deps } = filesAndDeps(id, findings);
 
-    const label = area === '(no file)' ? 'findings without a file' : area === '.' ? 'the repository root' : area;
     return {
       id,
-      title: `Review findings in ${label} (${findings.length})`,
+      title: `Review findings in ${label} (${part}${findings.length})`,
       details: [
         `Follow up ${findings.length} open review finding(s) from run ${runId} (round ${round}) in ${label}. ` +
           `Each is recorded in ${LEDGER_FILE} under its id.`,
@@ -436,7 +509,7 @@ export function buildFollowupPlan(
   });
 }
 
-function severityCounts(findings: ReadonlyArray<LedgerEntry>): Record<Severity, number> {
+export function severityCounts(findings: ReadonlyArray<LedgerEntry>): Record<Severity, number> {
   const counts: Record<Severity, number> = { blocker: 0, major: 0, minor: 0 };
   for (const f of findings) counts[f.severity] += 1;
   return counts;
@@ -569,9 +642,22 @@ function trendLine(
   return `trend: ${renderTrend(roundTrend(cwd, stateDir, ledger, { runId, round }))}`;
 }
 
+/** Preview the ledger with the latest findings included, without writing it. */
+export function mergeRunFindings(ledger: Ledger, collected: RunFindings, round: number) {
+  // Tag a challenge only when the entry is first added (ADR 0008).
+  return mergeIntoLedger(
+    ledger,
+    collected.findings.map((f) => {
+      const earlier = reopenedEntry(ledger, f);
+      return { ...f, round, ...(earlier ? { reopens: earlier.id } : {}) };
+    }),
+  );
+}
+
 /** Run `kalfa followup`. Returns the exit code. */
 export function followup(opts: FollowupOptions): number {
   const { cwd, write } = opts;
+  const stateCwd = opts.stateCwd ?? cwd;
   const stateDir = opts.stateDir ?? STATE_DIR;
   const failWith = (message: string): number => {
     write(`kalfa: ${message}\n`);
@@ -580,12 +666,12 @@ export function followup(opts: FollowupOptions): number {
 
   let runId: string | undefined;
   try {
-    runId = opts.runId ?? defaultRunId(cwd, stateDir);
+    runId = opts.runId ?? defaultRunId(stateCwd, stateDir);
   } catch (err) {
     return failWith((err as Error).message);
   }
   if (!runId) return failWith('no run to follow up — nothing has run in this repository');
-  if (!isDir(join(runsDir(cwd, stateDir), runId))) {
+  if (!isDir(join(runsDir(stateCwd, stateDir), runId))) {
     return failWith(`no run ${runId}: ${stateDir}/runs/${runId} does not exist`);
   }
 
@@ -593,7 +679,7 @@ export function followup(opts: FollowupOptions): number {
   // it as "no findings" would publish an incomplete list and plan.
   let collected: RunFindings;
   try {
-    collected = readRunFindings(cwd, runId, stateDir);
+    collected = readRunFindings(stateCwd, runId, stateDir);
   } catch (err) {
     return failWith((err as Error).message);
   }
@@ -605,16 +691,8 @@ export function followup(opts: FollowupOptions): number {
     return failWith((err as Error).message);
   }
 
-  const round = roundFor(ledger, runId, parentOf(cwd, runId, stateDir));
-  // A new finding that lands on a rejected one is tagged once, when it is
-  // added; entries already in the ledger are never retagged (ADR 0008).
-  const { ledger: merged, added } = mergeIntoLedger(
-    ledger,
-    collected.findings.map((f) => {
-      const earlier = reopenedEntry(ledger, f);
-      return { ...f, round, ...(earlier ? { reopens: earlier.id } : {}) };
-    }),
-  );
+  const round = opts.round ?? roundFor(ledger, runId, parentOf(stateCwd, runId, stateDir));
+  const { ledger: merged, added } = mergeRunFindings(ledger, collected, round);
 
   // SPEC W5 round cap. Checked before the plan-file test, which a follow-up
   // round nearly always trips (its parent is found through that plan), and
@@ -629,7 +707,7 @@ export function followup(opts: FollowupOptions): number {
       `residual risk: ${residual.length} open finding(s) (${countsLine(severityCounts(residual))})`,
       ...residual.map(findingLine),
       '',
-      trendLine(cwd, stateDir, merged.findings, runId, round),
+      trendLine(stateCwd, stateDir, merged.findings, runId, round),
     ];
     write(`${lines.join('\n')}\n`);
     return 1;
@@ -651,11 +729,15 @@ export function followup(opts: FollowupOptions): number {
   writeFileSync(docPath, renderFindingsDoc(runId, round, open), 'utf8');
   const docRel = `docs/review/findings-${runId}.md`;
 
-  const plan = buildFollowupPlan(runId, round, open, merged.findings);
+  const { selectOpen } = opts;
+  const planned = selectOpen
+    ? merged.findings.filter((f) => f.status === 'open' && selectOpen(f))
+    : open;
+  const plan = buildFollowupPlan(runId, round, planned, merged.findings, opts.maxFindingsPerTask);
   // `kalfa run` refuses to start fresh over an unfinished run in state.
   let unfinished = false;
   try {
-    const record = readRunRecord(cwd, stateDir);
+    const record = readRunRecord(stateCwd, stateDir);
     unfinished = Boolean(record && !record.finishedAt);
   } catch {
     // Unreadable state: `kalfa run` will say so itself.
@@ -666,7 +748,7 @@ export function followup(opts: FollowupOptions): number {
   const out: string[] = [
     `run ${runId}, round ${round}: ${fromRun.length} finding(s) in the ledger, ${added.length} new.`,
     `open: ${open.length} (${countsLine(severityCounts(open))})`,
-    trendLine(cwd, stateDir, merged.findings, runId, round),
+    trendLine(stateCwd, stateDir, merged.findings, runId, round),
     '',
     `wrote ${LEDGER_FILE}`,
     `wrote ${docRel}`,

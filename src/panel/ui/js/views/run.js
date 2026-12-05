@@ -110,7 +110,7 @@ export function render({ api, store, navigate }) {
     );
   }
 
-  function header(m) {
+  function header(m, autopilot) {
     const run = m.run;
     const live = m.state === 'live';
     elapsedNode = h('span', { class: 'num' }, formatElapsed(run.startedAt, Date.now(), run.finishedAt));
@@ -139,6 +139,12 @@ export function render({ api, store, navigate }) {
           ],
           { strip: true },
         ),
+        autopilot ? h(
+          'p', { class: 'muted' },
+          'Autopilot ', h('span', { class: 'mono' }, autopilot.chainId), ` · round ${autopilot.round}`,
+          autopilot.latestEvent ? ` · ${autopilot.latestEvent.description ?? autopilot.latestEvent.event.type}` : null,
+          autopilot.hasReport ? [' · ', h('a', { href: documentHash('auto', autopilot.chainId) }, 'Read report')] : null,
+        ) : null,
       ),
       actions(m),
     );
@@ -337,13 +343,14 @@ export function render({ api, store, navigate }) {
     }
     // Everything drawn: the whole model, the selection, the journal problem and the evidence the links name.
     const flags = (state.events ?? []).filter((e) => e?.event?.type === 'protected_paths_touched').map((e) => e.seq);
-    const key = JSON.stringify([model, selected, state.journalProblem, flags, (state.docs ?? []).filter((d) => d?.kind === 'blocked')]);
+    const autopilot = state.overview?.autopilot;
+    const key = JSON.stringify([model, autopilot, selected, state.journalProblem, flags, (state.docs ?? []).filter((d) => d?.kind === 'blocked')]);
     if (key !== lastKey || !feedList || feedRun !== model.run.runId) {
       lastKey = key;
       const keepFeed = feedList && feedRun === model.run.runId ? feedList.closest('section') : null;
       mount(
         el,
-        header(model),
+        header(model, autopilot),
         actionNote,
         model.planProblem ? notice(`The plan could not be read: ${model.planProblem}`, 'error') : null,
         state.journalProblem ? notice(state.journalProblem) : null,

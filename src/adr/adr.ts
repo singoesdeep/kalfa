@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkedTreePath } from '../git/tree-path.js';
 
 /**
  * Architecture Decision Records.
@@ -118,9 +119,10 @@ export function renderAdrIndex(entries: AdrEntry[]): string {
 
 /** Rescan the directory and rewrite the index. Safe to call repeatedly. */
 export function refreshAdrIndex(cwd: string): AdrEntry[] {
+  const path = checkedTreePath(cwd, join(ADR_DIR, 'README.md'));
   ensureAdrDir(cwd);
   const entries = readAdrs(cwd);
-  writeFileSync(join(cwd, ADR_DIR, 'README.md'), renderAdrIndex(entries), 'utf8');
+  writeFileSync(checkedTreePath(cwd, path), renderAdrIndex(entries), 'utf8');
   return entries;
 }
 

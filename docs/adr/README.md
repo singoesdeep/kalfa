@@ -56,6 +56,21 @@ this index before starting work; open only the records that bear on it.
 | [0046](./0046-run-view-evidence-links-use-recorded-attempt-numbers.md) | Run-view evidence links use the attempt numbers the runner recorded, with the block report as the fallback | accepted | F1.7 |
 | [0047](./0047-standalone-options-belong-to-kalfa-panel-in-its-lead-and-paragraphs-naming-it.md) | A standalone option in the README belongs to `kalfa panel` in the panel section's lead and in any paragraph or list item that names `kalfa panel` | accepted | F1.4 |
 | [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | accepted | F1.8 |
+| [0049](./0049-split-fileless-follow-up-findings-in-ledger-order.md) | Split fileless follow-up findings in ledger order | accepted | A1 |
+| [0050](./0050-retry-provider-errors-within-the-current-invocation.md) | Retry provider errors within the current invocation | accepted | A0 |
+| [0051](./0051-checkpoint-autopilot-interruptions-for-resume.md) | Checkpoint autopilot interruptions for resume | accepted | A2 |
+| [0052](./0052-plan-open-findings-at-the-chain-threshold.md) | Plan open findings at the chain threshold | accepted | A2 |
+| [0053](./0053-require-isolated-commits-and-review-evidence-for-autopilot.md) | Require isolated commits and review evidence for autopilot | accepted | A2 |
+| [0054](./0054-resolve-worktree-paths-through-existing-ancestors.md) | Resolve worktree paths through existing ancestors | accepted | A2 |
+| [0055](./0055-confine-generated-writes-at-their-destination.md) | Confine generated writes at their destination | accepted | A2 |
+| [0056](./0056-carry-landed-review-blockers-by-attempt.md) | Carry landed review blockers by attempt | accepted | A6 |
+| [0057](./0057-keep-saved-autopilot-settings-on-resume.md) | Keep saved autopilot settings on resume | accepted | A3 |
+| [0058](./0058-request-autopilot-stop-through-the-run-lock.md) | Request autopilot stop through the run lock | accepted | A3 |
+| [0059](./0059-report-autopilot-status-for-the-current-run.md) | Report autopilot status for the current run | accepted | A3 |
+| [0060](./0060-exclude-autopilot-from-the-panel-until-a4.md) | Exclude autopilot from the panel until A4 | superseded by 0062 | A3 |
+| [0061](./0061-show-current-autopilot-chain-in-overview.md) | Show the displayed run's autopilot chain in the overview | accepted | A4 |
+| [0062](./0062-describe-autopilot-option-constraints-in-the-catalog.md) | Describe autopilot option constraints in the catalog | accepted | A4 |
+| [0063](./0063-verify-detached-log-paths-through-the-job-api.md) | Verify detached log paths through the job API | accepted | A4 |
 
 ## Superseding a decision
 

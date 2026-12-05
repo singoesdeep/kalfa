@@ -11,7 +11,7 @@ import {
   PlanGenerationError,
   type Answer,
 } from '../plan/generate.js';
-import { ensureStateDir, repoRelative } from '../state/dir.js';
+import { ensureStateDir } from '../state/dir.js';
 import {
   WorkspaceError,
   detectSetup,
@@ -28,13 +28,13 @@ import { Redactor } from '../state/redact.js';
 import { acquireLock, LockError } from '../state/lock.js';
 import { createRenderer } from './render.js';
 import { notify, type NotifyEvent, type NotifyPayload } from './notify.js';
+import { PROVIDER_UNAVAILABLE_PREFIX } from '../agents/provider-failure.js';
 import { watchRun } from './watch.js';
 import { showStatus } from './status.js';
 import { stopRun, systemTreeKill } from '../runner/stop.js';
 import { freshRunNote } from './run-note.js';
-import { followup, maxFollowupRoundsFor } from '../followup/followup.js';
+import { followup, followupPolicyFor } from '../followup/followup.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
-import { costCaveat, costLabel } from '../board/board.js';
 import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
 import { renderReport } from '../doctor/render.js';
 import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
@@ -45,12 +45,14 @@ import type { RunRecord } from '../types.js';
 import { Journal } from '../journal/journal.js';
 import { topoOrder } from '../plan/schema.js';
 import { analyseDeps, formatDepWarnings } from '../plan/deps.js';
-import { formatWaves, tasksRootFor } from '../runner/lanes.js';
+import { formatWaves } from '../runner/lanes.js';
 import { AUTONOMY_CONTRACT } from '../prompts/contract.js';
 import { codexOnPath, writeStarterFiles } from '../config/init.js';
 import * as git from '../git/git.js';
 import { VERSION } from '../version.js';
 import { DEFAULT_PANEL_PORT, runPanelCommand } from '../panel/command.js';
+import { addAutoCommand } from './auto.js';
+import { writeRunStart, writeRunTotals } from './run-prose.js';
 
 /**
  * The commander program, built without parsing anything: `main.ts` is the
@@ -170,6 +172,12 @@ export function buildProgram(): Command {
           }\n`,
         );
 
+        const auto = config.autopilot;
+        const autoCost = auto.max_cost_usd ?? config.policy.max_chain_cost_usd;
+        process.stdout.write(
+          `  autopilot fix_severity=${auto.fix_severity} max_rounds=${auto.max_rounds} ` +
+            `stall_rounds=${auto.stall_rounds} max_cost_usd=${autoCost ?? 'null'}\n`,
+        );
         process.stdout.write(`\nplan    ${planPath}\n`);
         process.stdout.write(`  goal      ${plan.goal}\n`);
         process.stdout.write(`  tasks     ${plan.tasks.length}, execution order:\n`);
@@ -294,9 +302,9 @@ export function buildProgram(): Command {
     .action((opts: { runId?: string; force?: boolean }) => {
       // Reads .kalfa/ and writes three files. Calls no agents and spends nothing.
       const cwd = process.cwd();
-      let maxFollowupRounds: number;
+      let policy: ReturnType<typeof followupPolicyFor>;
       try {
-        maxFollowupRounds = maxFollowupRoundsFor(cwd);
+        policy = followupPolicyFor(cwd);
       } catch (err) {
         process.stderr.write(`kalfa: ${(err as Error).message}\n`);
         process.exitCode = 1;
@@ -306,14 +314,14 @@ export function buildProgram(): Command {
         cwd,
         ...(opts.runId ? { runId: opts.runId } : {}),
         force: Boolean(opts.force),
-        maxFollowupRounds,
+        ...policy,
         write: (text) => void (text.startsWith('kalfa: ') ? process.stderr : process.stdout).write(text),
       });
     });
 
   program
     .command('stop')
-    .description('End the running kalfa process and its descendants; the run stays resumable')
+    .description('Stop the running build or autopilot chain and leave it resumable')
     .action(async () => {
       process.exitCode = await stopRun({
         cwd: process.cwd(),
@@ -708,22 +716,7 @@ export function buildProgram(): Command {
 
       const startedAt = Date.now();
       if (!opts.jsonl) {
-        process.stdout.write(`kalfa run ${runId}\n${plan.goal}\n`);
-        if (workspace.mode === 'worktree') {
-          process.stdout.write(
-            `worktree ${workspace.workDir} (${workspace.action}) on ${workspace.branch} — ` +
-              `your checkout is not touched\n`,
-          );
-          if (config.policy.parallel > 1) {
-            process.stdout.write(
-              `parallel up to ${config.policy.parallel} tasks — each in a worktree under ${tasksRootFor(workspace.workDir)}` +
-                `${config.isolation.setup.length > 0 ? `, set up with ${config.isolation.setup.join(' && ')}` : ''}\n`,
-            );
-          }
-        }
-        process.stdout.write(
-          `events in ${repoRelative(cwd, journal.path)} · follow with: kalfa status --watch\n\n`,
-        );
+        writeRunStart((text) => void process.stdout.write(text), { cwd, runId, plan, config, journal }, workspace);
       }
 
       const render = createRenderer({
@@ -801,6 +794,7 @@ export function buildProgram(): Command {
         release();
       }
       const { counts } = summary;
+      const providerUnavailable = summary.stoppedEarly?.startsWith(PROVIDER_UNAVAILABLE_PREFIX);
 
       // `running` after the run has ended means interrupted in a parallel lane:
       // unfinished, and restarted by a resume — not a clean finish.
@@ -812,19 +806,11 @@ export function buildProgram(): Command {
         ? (text: string): void => void process.stderr.write(text)
         : (text: string): void => void process.stdout.write(text);
 
-      out(
-        `\n${counts.done} done, ${counts.blocked} blocked, ${counts.skipped} skipped` +
-          (counts.running > 0 ? `, ${counts.running} interrupted (a resume restarts them)` : '') +
-          `  ·  ${costLabel(summary.costUsd, store.run, usd)}` +
-          `  ·  ${seconds(Date.now() - startedAt)}\n`,
-      );
-      const caveat = costCaveat(store.run);
-      if (caveat) out(`${caveat}
-`);
+      writeRunTotals(out, summary, store.run, startedAt);
       // keep: false removes the directory, never the branch, and only here —
       // after a run that ended on its own. A crashed run keeps its worktree so
       // it can be resumed.
-      if (workspace.mode === 'worktree' && !config.isolation.keep) {
+      if (workspace.mode === 'worktree' && !config.isolation.keep && !providerUnavailable) {
         const warning = removeRunWorktree(cwd, workspace.workDir);
         if (warning) out(`kalfa: ${warning}\n`);
         else worktreeRemoved = true;
@@ -835,17 +821,19 @@ export function buildProgram(): Command {
       } else if (summary.branch) {
         out(`branch ${summary.branch}\n`);
       }
-      if (summary.stoppedEarly) out(`stopped early: ${summary.stoppedEarly}\n`);
+      if (summary.stoppedEarly && !providerUnavailable) out(`stopped early: ${summary.stoppedEarly}\n`);
       if (needsYou) out(`read ${inWork('BLOCKED.md')} for what needs you\n`);
       out(`read ${inWork('docs/adr/README.md')} for what it decided instead of asking\n`);
       if (artifacts) out(`every attempt's full evidence is in ${artifacts.rel(artifacts.dir)}/artifacts/\n`);
-      if (needsYou) {
+      if (providerUnavailable || needsYou) {
         out(`resume with: kalfa run --run-id ${runId}\n`);
-        process.exitCode = 2;
+        process.exitCode = providerUnavailable ? 1 : 2;
       }
 
-      await announce(needsYou ? 'blocked' : 'completed');
+      await announce(providerUnavailable ? 'failed' : needsYou ? 'blocked' : 'completed');
     });
+
+  addAutoCommand(program);
 
   program
     .command('panel')
@@ -892,7 +880,6 @@ function readRunOrFail(cwd: string): RunRecord | undefined {
   }
 }
 
-const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 const usd = (n: number): string => `$${n.toFixed(4)}`;
 
 /**
