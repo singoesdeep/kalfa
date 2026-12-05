@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261205-222731` · branch `kalfa/20261205-222731` · started 2026-12-05T19:27:31.572Z
 **Status:** in progress
 
-1/6 done · 1 running · 4 pending · ~$0.3447
+2/6 done · 1 running · 3 pending · ~$1.4113
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -18,9 +18,9 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` A0: Provider failures pause or stop the run instead of blocking tasks | running | 0 | — | $0.0000 |
+| 1 | `[x]` A0: Provider failures pause or stop the run instead of blocking tasks | done | 1 | `8c932172` | $1.0666 |
 | 2 | `[x]` A1: Split large follow-up areas into tasks of at most followup_max_findings_per_task findings | done | 1 | `9ee8ef33` | $0.3447 |
-| 3 | `[ ]` A2: Autopilot engine in src/auto: the run, follow-up, next-run loop with stop rules, chain state, resume and report | pending | 0 | — | — |
+| 3 | `[~]` A2: Autopilot engine in src/auto: the run, follow-up, next-run loop with stop rules, chain state, resume and report | running | 0 | — | $0.0000 |
 | 4 | `[ ]` A3: The `kalfa auto` command, status integration and README command row | pending | 0 | — | — |
 | 5 | `[ ]` A4: Panel: run the autopilot from the command catalog and show the chain in the Run view | pending | 0 | — | — |
 | 6 | `[ ]` A5: Document the autopilot and provider-failure handling | pending | 0 | — | — |
@@ -30,6 +30,12 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 These tasks changed files that are supposed to be judging the work.
 That is sometimes right and sometimes how a bad change gets through.
 Read these diffs first.
+
+### A0: Provider failures pause or stop the run instead of blocking tasks
+
+- `tests/provider-unavailable.test.ts`
+
+`git show 8c932172`
 
 ### A1: Split large follow-up areas into tasks of at most followup_max_findings_per_task findings
 

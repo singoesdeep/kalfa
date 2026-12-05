@@ -57,6 +57,7 @@ this index before starting work; open only the records that bear on it.
 | [0047](./0047-standalone-options-belong-to-kalfa-panel-in-its-lead-and-paragraphs-naming-it.md) | A standalone option in the README belongs to `kalfa panel` in the panel section's lead and in any paragraph or list item that names `kalfa panel` | accepted | F1.4 |
 | [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | accepted | F1.8 |
 | [0049](./0049-split-fileless-follow-up-findings-in-ledger-order.md) | Split fileless follow-up findings in ledger order | accepted | A1 |
+| [0050](./0050-retry-provider-errors-within-the-current-invocation.md) | Retry provider errors within the current invocation | accepted | A0 |
 
 ## Superseding a decision
 
