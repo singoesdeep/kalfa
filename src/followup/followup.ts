@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { applyAdrRenumbering, type AdrRenumbering } from '../adr/adr.js';
 import { findConfigPath, loadConfig } from '../config/load.js';
 import { DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK, SEVERITY_RANK } from '../config/schema.js';
@@ -306,6 +306,10 @@ function normalizePath(path: string): string {
   return path.trim().replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
+function canonicalPlanPath(path: string): string {
+  return posix.normalize(normalizePath(path));
+}
+
 /** The parent of a run, when the plan it ran (or its state) names one. */
 function parentOf(cwd: string, runId: string, stateDir: string): string | undefined {
   let record;
@@ -326,7 +330,7 @@ function parentOf(cwd: string, runId: string, stateDir: string): string | undefi
 /** `src/runner/lanes.ts` -> `src/runner`; a root file -> `.`; no file -> `(no file)`. */
 export function sourceArea(file: string | undefined): string {
   if (!file) return '(no file)';
-  const dirs = normalizePath(file).split('/').slice(0, -1).filter(Boolean);
+  const dirs = canonicalPlanPath(file).split('/').slice(0, -1).filter(Boolean);
   return dirs.length === 0 ? '.' : dirs.slice(0, 2).join('/');
 }
 
@@ -337,7 +341,7 @@ const PATH_IN_TEXT = /(?<![\w/:.@-])((?:[\w.-]+\/)+[\w.-]*[\w-]\.[A-Za-z0-9]+)(?
 const ADR_RECORD = /(?:^|\/)adr\/\d{4}-[^/]+\.md$/i;
 
 function mentionedPaths(text: string): string[] {
-  return [...text.matchAll(PATH_IN_TEXT)].map((m) => normalizePath(m[1]!)).filter((p) => !ADR_RECORD.test(p));
+  return [...text.matchAll(PATH_IN_TEXT)].map((m) => canonicalPlanPath(m[1]!)).filter((p) => !ADR_RECORD.test(p));
 }
 
 const STANDING_INSTRUCTIONS = [
@@ -364,14 +368,14 @@ function splitArea(findings: LedgerEntry[], limit: number): LedgerEntry[][] {
       fileless.push([finding]);
       continue;
     }
-    const file = normalizePath(finding.file);
+    const file = canonicalPlanPath(finding.file);
     const bucket = byFile.get(file);
     if (bucket) bucket.push(finding);
     else byFile.set(file, [finding]);
   }
 
   // Fileless findings form their own area and retain ledger order.
-  const buckets = byFile.size > 0 ? [...byFile.keys()].sort().map((file) => byFile.get(file)!) : fileless;
+  const buckets = [...byFile.keys()].sort().map((file) => byFile.get(file)!).concat(fileless);
   const parts: LedgerEntry[][] = [];
   let part: LedgerEntry[] = [];
   for (const bucket of buckets) {
@@ -402,22 +406,21 @@ export function buildFollowupPlan(
   // Reopened findings challenge a decision, not an area: they get their own
   // final task (SPEC W5) and stay out of the area tasks.
   const reopened = open.filter((f) => f.reopens);
-  const groups = new Map<string, LedgerEntry[]>();
+  const groups = new Map<string | undefined, LedgerEntry[]>();
   for (const f of open) {
     if (f.reopens) continue;
-    const area = sourceArea(f.file);
+    const area = f.file ? sourceArea(f.file) : undefined;
     groups.set(area, [...(groups.get(area) ?? []), f]);
   }
-  const areas = [...groups.keys()].sort((a, b) =>
-    a === '(no file)' ? 1 : b === '(no file)' ? -1 : a < b ? -1 : a > b ? 1 : 0,
-  );
+  // Default sort puts the undefined fileless key after every directory name.
+  const areas = [...groups.keys()].sort();
 
   const lastWith = new Map<string, string>();
   const filesAndDeps = (id: string, findings: ReadonlyArray<LedgerEntry>): { files: string[]; deps: string[] } => {
     const files = [
       ...new Set(
         findings.flatMap((f) => [
-          ...(f.file ? [f.file] : []),
+          ...(f.file ? [canonicalPlanPath(f.file)] : []),
           ...mentionedPaths(`${f.message}\n${f.suggestion ?? ''}`),
         ]),
       ),
@@ -428,7 +431,7 @@ export function buildFollowupPlan(
   };
   const taskParts = areas.flatMap((area) => {
     const parts = splitArea(groups.get(area)!, maxFindingsPerTask);
-    const label = area === '(no file)' ? 'findings without a file' : area === '.' ? 'the repository root' : area;
+    const label = area === undefined ? 'findings without a file' : area === '.' ? 'the repository root' : area;
     return parts.map((findings, index) => ({
       findings,
       label,

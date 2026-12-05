@@ -1179,7 +1179,8 @@
       "line": 353,
       "message": "The bucket selection `byFile.size > 0 ? ... : fileless` can silently omit open findings from the plan. A finding for `(no file)/a.ts` and a finding with no file both get the area key `(no file)`. With a limit of 1, the mixed area enters `splitArea`, which keeps the file bucket and drops the fileless finding.",
       "suggestion": "Use a separate key or collection for fileless findings. Add a follow-up test that verifies both finding IDs appear in the generated tasks when a real directory is named `(no file)`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > plans every finding when a source directory is named (no file)"
     },
     {
       "id": "20261205-222731:A1:2",
@@ -1191,7 +1192,8 @@
       "line": 346,
       "message": "The new per-file buckets can split findings for the same file into independent tasks. At a limit of 1, `src/panel/a.ts` and `src/panel/./a.ts` land in the same area but different buckets because `normalizePath` leaves the interior `./` intact. The dependency lookup also treats those spellings as different files.",
       "suggestion": "Use the same canonical repository path for area grouping, file buckets, and dependency lookup. Cover both spellings in a test through `followup` and assert that they produce one oversized task.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > keeps alternate spellings of a file in one oversized task and chains mentions"
     },
     {
       "id": "20261205-222731:A2:1",

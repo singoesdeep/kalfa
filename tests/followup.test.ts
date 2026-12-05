@@ -132,7 +132,7 @@ function buildFixture(): void {
 }
 
 /** Runs `followup` with `--force` unless told otherwise: the fixture has a plan file in place. */
-function run(opts: { runId?: string; force?: boolean; maxFollowupRounds?: number } = {}): { code: number; out: string } {
+function run(opts: { runId?: string; force?: boolean; maxFollowupRounds?: number; maxFindingsPerTask?: number } = {}): { code: number; out: string } {
   let out = '';
   const code = followup({ cwd: dir, force: true, ...opts, write: (text) => void (out += text) });
   return { code, out };
@@ -910,6 +910,49 @@ describe('A1: follow-up task sizes', () => {
     expect(plan.tasks[2]!.details).toContain('[without-file-3]');
     expect(plan.tasks[3]!.deps).toEqual(['F1.1']);
     expect(plan.tasks[3]!.details).toContain('[challenge-3]');
+  });
+
+  it('plans every finding when a source directory is named (no file)', () => {
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'Finding in a directory', file: '(no file)/a.ts' },
+        { severity: 'major', summary: 'Finding without a file' },
+      ],
+    });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const { plan } = loadPlan(dir, 'kalfa.plan.json');
+    const idsByTask = plan.tasks.map((task) =>
+      [...task.details.matchAll(/^- \[([^\]]+)\]/gm)].map((match) => match[1]),
+    );
+    expect(idsByTask).toEqual([[`${RUN}:T1:1`], [`${RUN}:T2:1`], [`${RUN}:T1:2`], [`${RUN}:T3:1`]]);
+    expect(plan.tasks[0]!.files).toEqual(['(no file)/a.ts']);
+    expect(plan.tasks[2]!.files).toEqual([]);
+  });
+
+  it('keeps alternate spellings of a file in one oversized task and chains mentions', () => {
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'First panel finding', file: 'src/panel/a.ts' },
+        { severity: 'major', summary: 'Second panel finding', file: 'src/panel/./a.ts' },
+      ],
+    });
+    write(`${attempt('T2', 10)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'Also touches src/panel/./a.ts', file: 'src/cli/main.ts' },
+      ],
+    });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const { plan } = loadPlan(dir, 'kalfa.plan.json');
+    const [mention, panel] = plan.tasks;
+    expect(plan.tasks).toHaveLength(3);
+    expect(mention!.files).toEqual(['src/cli/main.ts', 'src/panel/a.ts']);
+    expect(panel!.title).toBe('Review findings in src/panel (2)');
+    expect(panel!.details).toContain(`[${RUN}:T1:1]`);
+    expect(panel!.details).toContain(`[${RUN}:T1:2]`);
+    expect(panel!.files).toEqual(['src/panel/a.ts']);
+    expect(panel!.deps).toEqual([mention!.id]);
   });
 
   it('defaults an existing config to 6 and rejects values below one or fractional values', () => {
