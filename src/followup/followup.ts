@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, resolve } from 'node:path';
 import { applyAdrRenumbering, type AdrRenumbering } from '../adr/adr.js';
 import { findConfigPath, loadConfig } from '../config/load.js';
+import { DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK } from '../config/schema.js';
 import { PlanSchema, type Plan, type Task } from '../plan/schema.js';
 import { STATE_DIR } from '../state/dir.js';
 import { readRunRecord } from '../state/store.js';
@@ -45,18 +46,30 @@ export interface FollowupOptions {
   stateDir?: string;
   /** `policy.max_followup_rounds`: the last round followup will plan. Default 3. */
   maxFollowupRounds?: number;
+  /** `policy.followup_max_findings_per_task`: the target size for area tasks. Default 6. */
+  maxFindingsPerTask?: number;
   write: (text: string) => void;
 }
 
 export const DEFAULT_MAX_FOLLOWUP_ROUNDS = 3;
 
 /**
- * `policy.max_followup_rounds` from the repository's config. followup works
- * without a config, so none means the default; an invalid one throws.
+ * The repository's follow-up settings. Without a config file, use the
+ * defaults. An invalid config throws.
  */
+export function followupPolicyFor(
+  cwd: string,
+  configPath?: string,
+): { maxFollowupRounds: number; maxFindingsPerTask: number } {
+  const policy = existsSync(findConfigPath(cwd, configPath)) ? loadConfig(cwd, configPath).config.policy : undefined;
+  return {
+    maxFollowupRounds: policy?.max_followup_rounds ?? DEFAULT_MAX_FOLLOWUP_ROUNDS,
+    maxFindingsPerTask: policy?.followup_max_findings_per_task ?? DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK,
+  };
+}
+
 export function maxFollowupRoundsFor(cwd: string, configPath?: string): number {
-  if (!existsSync(findConfigPath(cwd, configPath))) return DEFAULT_MAX_FOLLOWUP_ROUNDS;
-  return loadConfig(cwd, configPath).config.policy.max_followup_rounds;
+  return followupPolicyFor(cwd, configPath).maxFollowupRounds;
 }
 
 /** The title of the final plan task that holds reopened findings (SPEC W5). */
@@ -320,16 +333,48 @@ function findingLine(f: LedgerEntry): string {
   return `- [${f.id}] ${f.severity}${where}: ${f.message}${f.suggestion ? `\n  suggestion: ${f.suggestion}` : ''}`;
 }
 
+function splitArea(findings: LedgerEntry[], limit: number): LedgerEntry[][] {
+  if (findings.length <= limit) return [findings];
+
+  const byFile = new Map<string, LedgerEntry[]>();
+  const fileless: LedgerEntry[][] = [];
+  for (const finding of findings) {
+    if (!finding.file) {
+      fileless.push([finding]);
+      continue;
+    }
+    const file = normalizePath(finding.file);
+    const bucket = byFile.get(file);
+    if (bucket) bucket.push(finding);
+    else byFile.set(file, [finding]);
+  }
+
+  // Fileless findings form their own area and retain ledger order.
+  const buckets = byFile.size > 0 ? [...byFile.keys()].sort().map((file) => byFile.get(file)!) : fileless;
+  const parts: LedgerEntry[][] = [];
+  let part: LedgerEntry[] = [];
+  for (const bucket of buckets) {
+    if (part.length > 0 && part.length + bucket.length > limit) {
+      parts.push(part);
+      part = [];
+    }
+    part = part.concat(bucket);
+  }
+  parts.push(part);
+  return parts;
+}
+
 /**
- * The follow-up plan: one task per top-level source area, in area order,
- * findings without a file last. A task depends on each earlier task that
- * lists one of its files. Returns undefined when there is nothing open.
+ * The follow-up plan in area order, with large areas split by file and
+ * fileless findings after the source areas. A task depends on the latest
+ * earlier task listing each of its files. Returns undefined when nothing is open.
  */
 export function buildFollowupPlan(
   runId: string,
   round: number,
   open: ReadonlyArray<LedgerEntry>,
   ledger: ReadonlyArray<LedgerEntry> = [],
+  maxFindingsPerTask = DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK,
 ): Plan | undefined {
   if (open.length === 0) return undefined;
 
@@ -360,15 +405,22 @@ export function buildFollowupPlan(
     for (const file of files) lastWith.set(file, id);
     return { files, deps };
   };
-  const tasks: Task[] = areas.map((area, i) => {
-    const findings = groups.get(area)!;
+  const taskParts = areas.flatMap((area) => {
+    const parts = splitArea(groups.get(area)!, maxFindingsPerTask);
+    const label = area === '(no file)' ? 'findings without a file' : area === '.' ? 'the repository root' : area;
+    return parts.map((findings, index) => ({
+      findings,
+      label,
+      part: parts.length > 1 ? `part ${index + 1} of ${parts.length}, ` : '',
+    }));
+  });
+  const tasks: Task[] = taskParts.map(({ findings, label, part }, i) => {
     const id = `F${round}.${i + 1}`;
     const { files, deps } = filesAndDeps(id, findings);
 
-    const label = area === '(no file)' ? 'findings without a file' : area === '.' ? 'the repository root' : area;
     return {
       id,
-      title: `Review findings in ${label} (${findings.length})`,
+      title: `Review findings in ${label} (${part}${findings.length})`,
       details: [
         `Follow up ${findings.length} open review finding(s) from run ${runId} (round ${round}) in ${label}. ` +
           `Each is recorded in ${LEDGER_FILE} under its id.`,
@@ -651,7 +703,7 @@ export function followup(opts: FollowupOptions): number {
   writeFileSync(docPath, renderFindingsDoc(runId, round, open), 'utf8');
   const docRel = `docs/review/findings-${runId}.md`;
 
-  const plan = buildFollowupPlan(runId, round, open, merged.findings);
+  const plan = buildFollowupPlan(runId, round, open, merged.findings, opts.maxFindingsPerTask);
   // `kalfa run` refuses to start fresh over an unfinished run in state.
   let unfinished = false;
   try {

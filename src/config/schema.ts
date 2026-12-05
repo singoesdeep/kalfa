@@ -112,6 +112,8 @@ export const GateSchema = z
   })
   .strict();
 
+export const DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK = 6;
+
 export const PolicySchema = z
   .object({
     /** Attempts per task, including the first. */
@@ -201,6 +203,8 @@ export const PolicySchema = z
      * and prints the open findings as residual risk (SPEC W5).
      */
     max_followup_rounds: z.number().int().min(1).default(3),
+    /** Findings per follow-up task, except when one file alone exceeds this limit. */
+    followup_max_findings_per_task: z.number().int().min(1).default(DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK),
     /**
      * Ceiling for one task, across all its attempts and reviews. A task that
      * reaches it is blocked and stashed; the run carries on with the next one.
