@@ -27,7 +27,7 @@ function declarationValues(css: string): Array<{ property: string; value: string
   const out: Array<{ property: string; value: string }> = [];
   const body = stripCssComments(css);
   // Declarations live between `{` or `;` and the next `;` or `}`.
-  const re = /[{;]\s*([-a-zA-Z]+)\s*:\s*([^;{}]+)(?=[;}])/g;
+  const re = /[{;]\s*((?:[-_a-zA-Z0-9\u0080-\uFFFF]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^\r\n\f]))+)\s*:\s*([^;{}]+)(?=[;}])/g;
   for (const m of body.matchAll(re)) out.push({ property: m[1]!, value: m[2]!.trim() });
   return out;
 }
@@ -208,6 +208,13 @@ describe('panel UI: CSS', () => {
     ]) {
       expect(colourViolations(css), css).toEqual([]);
     }
+  });
+
+  it('checks colour fallbacks in custom properties with digits in their names', () => {
+    expect(colourViolations('a{--local-2: var(--color-text, rebeccapurple)}')).toEqual([
+      '--local-2: var(--color-text, rebeccapurple) (rebeccapurple)',
+    ]);
+    expect(colourViolations('a{--local_2: var(--color-text)}')).toEqual([]);
   });
 
   it('no pixel literal outside tokens.css except hairlines', () => {

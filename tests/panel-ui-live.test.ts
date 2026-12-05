@@ -187,6 +187,20 @@ describe('Run view live feed (P4:1)', () => {
     await tick();
     expect(feedTexts(view.el)).toEqual(['one', 'two', 'three', 'four', 'five', 'six']);
 
+    // This time, a stream event beyond a gap is already rendered when the reconnect starts.
+    api.streams[0]!.handlers['journal']!(ev(9, 'A', 'a-nine'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['one', 'two', 'three', 'four', 'five', 'six', 'a-nine']);
+    const requestCount = journal.length;
+    api.streams[0]!.handlers['open']!(null);
+    await tick();
+    expect(journal).toHaveLength(requestCount + 1);
+    const afterStreamGap = journal[requestCount]!;
+    expect(afterStreamGap.after).toBe('6');
+    afterStreamGap.d.resolve({ events: [ev(7, 'A', 'a-seven'), ev(8, 'A', 'a-eight'), ev(9, 'A', 'a-nine')] });
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['one', 'two', 'three', 'four', 'five', 'six', 'a-seven', 'a-eight', 'a-nine']);
+
     // A run switch: the stream is reopened for the new run, and the old run's events stay out.
     overview = runOverview('B');
     store.refresh();
