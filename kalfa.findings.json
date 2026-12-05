@@ -880,7 +880,8 @@
       "line": 31,
       "message": "The overlap guard compares path strings, so a symlink or Windows junction can hide a shared directory. If `alias` points to `real`, passing `alias/ui` as the source and `real` as the destination bypasses the guard. The recursive removal then deletes the source assets before the copy runs.",
       "suggestion": "Keep the lexical check and also compare filesystem-resolved paths before removal. For a destination that does not exist, resolve its nearest existing ancestor and append the remaining components. Add a CLI regression test using a directory symlink or junction and assert that the source files survive.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses overlap through a directory alias ($source -> $destination)"
     },
     {
       "id": "20261205-001619:F1.3:1",

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -277,6 +277,28 @@ describe('scripts/copy-panel-assets.mjs', () => {
     expect(stderr).toContain('overlaps source');
     expect(readFileSync(join(src, 'index.html'), 'utf8')).toBe('<!doctype html>');
     expect(readFileSync(join(src, 'css', 'a.css'), 'utf8')).toBe('body{}');
+  });
+
+  it.each([
+    { source: ['alias', 'ui'], destination: ['real'] },
+    { source: ['real', 'ui'], destination: ['alias', 'ui', 'missing', 'nested'] },
+  ])('refuses overlap through a directory alias ($source -> $destination)', ({ source, destination }) => {
+    const base = temp('kalfa-panel-assets-alias-');
+    const real = join(base, 'real');
+    const src = join(real, 'ui');
+    mkdirSync(src, { recursive: true });
+    const asset = join(src, 'index.html');
+    writeFileSync(asset, '<!doctype html>', 'utf8');
+    symlinkSync(real, join(base, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+
+    const result = spawnSync(process.execPath, [
+      join(ROOT, 'scripts', 'copy-panel-assets.mjs'), join(base, ...source), join(base, ...destination),
+    ], { encoding: 'utf8' });
+
+    expect(readFileSync(asset, 'utf8')).toBe('<!doctype html>');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('overlaps source');
+    expect(existsSync(join(src, 'missing'))).toBe(false);
   });
 
   it('is part of npm run build', () => {
