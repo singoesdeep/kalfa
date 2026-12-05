@@ -72,3 +72,7 @@ ABANDONED WORK: committed to branch kalfa/20261205-
 ## A4: Panel: run the autopilot from the command catalog and show the chain in the Run view
 - **When:** 2026-12-05T20:18:30.348Z
 - **Reason:** dependencies not satisfied: A3
+
+## A5: Document the autopilot and provider-failure handling
+- **When:** 2026-12-05T20:18:30.551Z
+- **Reason:** dependencies not satisfied: A3
