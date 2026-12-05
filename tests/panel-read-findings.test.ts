@@ -71,6 +71,39 @@ function stream(port: number, path: string): Promise<{ res: IncomingMessage; wai
 }
 
 describe('artifact allow-list follows the artifact writers (20261204-171053:P2:1, P2:8)', () => {
+  it('lists and serves only lane setup log paths inside an attempt', async () => {
+    const { cwd } = fabricate();
+    const store = new ArtifactStore(cwd, RUN_ID, undefined, '.kalfa');
+    const attempt = 'artifacts/R2/1/setup';
+    const allowed = ['setup-1.stdout.log', 'setup-12.stderr.log'];
+    const stray = ['notes.stdout.log', 'nested/setup-1.stdout.log', 'setup-0.stderr.log', 'setup-01.stdout.log'];
+    for (const name of allowed) {
+      const sink = store.sink('R2', 1, `setup/${name}`);
+      sink.write(`${name}\n`);
+      sink.close();
+    }
+    for (const name of stray) put(cwd, `.kalfa/runs/${RUN_ID}/${attempt}/${name}`, 'stray\n');
+    const p = await panel(cwd);
+
+    const detail = await p.get(`/api/runs/${RUN_ID}`);
+    expect(detail.status).toBe(200);
+    const task = detail.body.tasks.find((t: { id: string }) => t.id === 'R2');
+    const listed = task.attempts[0].files.map((f: { path: string }) => f.path);
+    expect.soft(listed.filter((path: string) => path.startsWith(`${attempt}/`)).sort()).toEqual(
+      allowed.map((name) => `${attempt}/${name}`).sort(),
+    );
+
+    for (const name of [...allowed, ...stray]) {
+      const res = await p.get(`/api/runs/${RUN_ID}/artifact?path=${encodeURIComponent(`${attempt}/${name}`)}`);
+      if (allowed.includes(name)) {
+        expect(res.status, name).toBe(200);
+        expect(res.body.text, name).toBe(`${name}\n`);
+      } else {
+        expect.soft(res.status, name).toBe(404);
+      }
+    }
+  });
+
   it('neither lists nor serves a stray file inside an attempt that no writer produces', async () => {
     const { cwd } = fabricate();
     const store = new ArtifactStore(cwd, RUN_ID, undefined, '.kalfa');
@@ -289,6 +322,17 @@ describe('ADR enumeration survives a docs/adr that is not a directory (20261204-
 });
 
 describe('journal run filter checks every named run against the run directories (20261204-171053:P2:7)', () => {
+  it('rejects an explicit empty runId on journal history and stream', async () => {
+    const { cwd } = fabricate();
+    const p = await panel(cwd);
+    const token = encodeURIComponent(p.server.token);
+    const history = await p.get('/api/journal?runId=');
+    const client = await stream(p.port, `/api/journal/stream?token=${token}&runId=`);
+    client.close();
+
+    expect([history.status, client.res.statusCode]).toEqual([404, 404]);
+  });
+
   it('404s an explicit runId whose run directory is gone, even when it is the current run, and still defaults to it', async () => {
     const { cwd } = fabricate();
     rmSync(join(cwd, '.kalfa', 'runs', RUN_ID), { recursive: true, force: true });

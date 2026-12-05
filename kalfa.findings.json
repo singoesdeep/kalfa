@@ -930,7 +930,8 @@
       "line": 195,
       "message": "The artifact allow-list still admits stray files under an attempt’s `setup` directory. The `folder === 'setup'` branch accepts arbitrary basenames and nested paths, while the lane setup writer emits only `setup/setup-<positive integer>.{stdout,stderr}.log`. Both run detail and direct download use the broader rule.",
       "suggestion": "Give attempt setup logs their own exact path rule. Add HTTP assertions that a writer-produced setup log is served and an arbitrary or nested setup log is omitted and returns 404.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > lists and serves only lane setup log paths inside an attempt"
     },
     {
       "id": "20261205-001619:F1.5:2",
@@ -967,7 +968,8 @@
       "line": 63,
       "message": "An explicit `?runId=` still bypasses directory validation because `value === ''` is treated as omission. History falls back to the current run, and the stream opens without a filter. An empty value cannot name a run directory.",
       "suggestion": "Use the default only when `URLSearchParams.get()` returns `null`. Pass an empty string to `requireRunId()` and assert 404 on both endpoints.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > rejects an explicit empty runId on journal history and stream"
     },
     {
       "id": "20261205-001619:F1.5:5",
@@ -991,7 +993,8 @@
       "line": 252,
       "message": "The backlog limit is checked only before a live output write. If the last chunk of a burst pushes the queue over the limit and the job goes quiet, the paused client stays connected. Keep-alive writes bypass the check and can continue growing the queue for the lifetime of the job.",
       "suggestion": "Check the backlog immediately after each live output write and apply the same bound to keep-alive writes. Add a paused-client regression that stops producing output as soon as the backlog crosses the limit and verifies that the stream disconnects while the job is still running.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > disconnects a paused job stream when the last output chunk crosses the backlog limit"
     },
     {
       "id": "20261205-001619:F1.7:1",
