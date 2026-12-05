@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
 **Status:** in progress
 
-8/19 done · 1 running · 10 pending · ~$5.2989
+9/19 done · 1 running · 9 pending · ~$5.9652
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -26,8 +26,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 6 | `[x]` P1.6: Review findings of run 20261205-001619 in src/panel (part 2 of 3, 6) | done | 1 | `66cfdd9c` | $1.0065 |
 | 7 | `[x]` P1.7: Review findings of run 20261205-001619 in src/panel (part 3 of 3, 2) | done | 1 | `f5649a91` | $1.0032 |
 | 8 | `[x]` P1.8: Review findings of run 20261205-001619 in src/state (1) | done | 1 | `28a3b55d` | $0.6487 |
-| 9 | `[~]` P1.9: Review findings of run 20261205-001619 in tests (5) | running | 0 | — | $0.0000 |
-| 10 | `[ ]` E1.1: Review findings of run 20261205-222731 in src/agents (3) | pending | 0 | — | — |
+| 9 | `[x]` P1.9: Review findings of run 20261205-001619 in tests (5) | done | 1 | `dee61b2b` | $0.6662 |
+| 10 | `[~]` E1.1: Review findings of run 20261205-222731 in src/agents (3) | running | 0 | — | $0.0000 |
 | 11 | `[ ]` E1.2: Review findings of run 20261205-222731 in src/auto (4) | pending | 0 | — | — |
 | 12 | `[ ]` E1.3: Review findings of run 20261205-222731 in src/followup (2) | pending | 0 | — | — |
 | 13 | `[ ]` E1.4: Review findings of run 20261205-222731 in src/runner (2) | pending | 0 | — | — |
@@ -94,6 +94,21 @@ Read these diffs first.
 - `tests/panel-read-findings.test.ts`
 
 `git show 28a3b55d`
+
+### P1.9: Review findings of run 20261205-001619 in tests (5)
+
+- `tests/operator-docs.test.ts`
+- `tests/panel-docs-adr-read.test.ts`
+- `tests/panel-ui-live.test.ts`
+- `tests/panel-ui-static.test.ts`
+
+`git show dee61b2b`
+
+### E1.1: Review findings of run 20261205-222731 in src/agents (3)
+
+- `tests/provider-unavailable.test.ts`
+
+(not committed — the work is in the stash)
 
 
 ## Next
