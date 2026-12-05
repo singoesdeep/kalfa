@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
 **Status:** in progress
 
-1/19 done · 1 running · 17 pending · ~$0.3986
+2/19 done · 1 running · 16 pending · ~$0.9470
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -18,9 +18,9 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` P1.1: Review findings of run 20261205-001619 in the repository root (1) | running | 0 | — | $0.0000 |
+| 1 | `[x]` P1.1: Review findings of run 20261205-001619 in the repository root (1) | done | 1 | `35ad08dc` | $0.5484 |
 | 2 | `[x]` P1.2: Review findings of run 20261205-001619 in docs/adr (1) | done | 1 | `a271d0a0` | $0.3986 |
-| 3 | `[ ]` P1.3: Review findings of run 20261205-001619 in scripts (1) | pending | 0 | — | — |
+| 3 | `[~]` P1.3: Review findings of run 20261205-001619 in scripts (1) | running | 0 | — | $0.0000 |
 | 4 | `[ ]` P1.4: Review findings of run 20261205-001619 in src/cli (1) | pending | 0 | — | — |
 | 5 | `[ ]` P1.5: Review findings of run 20261205-001619 in src/panel (part 1 of 3, 3) | pending | 0 | — | — |
 | 6 | `[ ]` P1.6: Review findings of run 20261205-001619 in src/panel (part 2 of 3, 6) | pending | 0 | — | — |
@@ -44,19 +44,17 @@ These tasks changed files that are supposed to be judging the work.
 That is sometimes right and sometimes how a bad change gets through.
 Read these diffs first.
 
+### P1.1: Review findings of run 20261205-001619 in the repository root (1)
+
+- `tests/panel-data.test.ts`
+
+`git show 35ad08dc`
+
 ### P1.2: Review findings of run 20261205-001619 in docs/adr (1)
 
 - `tests/panel-security.test.ts`
 
 `git show a271d0a0`
-
-
-## No decisions were recorded
-
-1 task(s) completed and none produced a decision record.
-That is the right outcome if the spec left nothing open. If it did leave
-something open, the assumption was made anyway and is now only visible in
-the diff.
 
 
 ## Next
