@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { checkedTreePath } from '../git/tree-path.js';
 import { topoOrder, type Plan, type Task } from '../plan/schema.js';
 import { describeChange } from '../plan/replan.js';
 import type { RunRecord, TaskRecord, TaskStatus } from '../types.js';
@@ -388,7 +388,7 @@ export function renderBoard(plan: Plan, run: RunRecord): string {
 }
 
 export function writeBoard(cwd: string, plan: Plan, run: RunRecord): void {
-  writeFileSync(join(cwd, 'TASKS.md'), renderBoard(plan, run), 'utf8');
+  writeFileSync(checkedTreePath(cwd, 'TASKS.md'), renderBoard(plan, run), 'utf8');
 }
 
 /**

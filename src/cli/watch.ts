@@ -4,7 +4,8 @@ import type { Plan } from '../plan/schema.js';
 import type { JournalEvent } from '../journal/journal.js';
 import { readRunRecord } from '../state/store.js';
 import { StateError, remedyFor } from '../state/schema.js';
-import { isRunLive } from '../state/lock.js';
+import { isRunLive, readLock } from '../state/lock.js';
+import { readChains } from '../auto/state.js';
 import { costLabel, renderBoardPlain } from '../board/board.js';
 import { PHASE_LABEL, type Phase, type RunRecord } from '../types.js';
 
@@ -81,6 +82,19 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
   }
 
   const runId = initial.runId;
+  const chain = readChains(opts.cwd, stateDir).find((candidate) => candidate.runs.some((round) => round.runId === runId));
+  const chainRuns = new Set(chain?.runs.map((round) => round.runId));
+  let autoEnd: unknown;
+  const matches = (event: JournalEvent): boolean => {
+    if (!chain) return event.runId === runId;
+    if (event.chainId === chain.chainId) {
+      if (event.type === 'auto_round') chainRuns.add(event.runId);
+      if (event.type === 'auto_end') autoEnd = event.reason;
+      return true;
+    }
+    return chainRuns.has(event.runId);
+  };
+  const liveOptions = { stateDir, ...(opts.isAlive ? { isAlive: opts.isAlive } : {}) };
   const journalPath = join(opts.cwd, stateDir, 'journal.jsonl');
   const reader = new JournalTail(journalPath);
   const printer = new TransitionPrinter(write, opts, runId);
@@ -89,7 +103,7 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
   // attach to a running build is to find out where it got to, and half of that
   // answer is already in the file.
   for (const event of reader.read()) {
-    if (event.runId === runId) printer.catchUp(event);
+    if (matches(event)) printer.catchUp(event);
   }
   printer.endCatchUp(initial);
 
@@ -97,7 +111,7 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
     if (opts.signal?.aborted) return WATCH_EXIT.nothingToWatch;
 
     for (const event of reader.read()) {
-      if (event.runId === runId) printer.live(event);
+      if (matches(event)) printer.live(event);
     }
 
     // The run owns this file and is rewriting it underneath us. A read that
@@ -109,13 +123,30 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
     } catch (err) {
       if (!(err instanceof StateError)) throw err;
     }
+    if (chain) {
+      if (autoEnd && autoEnd !== 'interrupted') {
+        return autoEnd === 'converged' || autoEnd === 'max_rounds' || autoEnd === 'cost' || autoEnd === 'stalled'
+          ? WATCH_EXIT.clean : WATCH_EXIT.needsYou;
+      }
+      const lock = readLock(opts.cwd, stateDir);
+      if (lock?.command === 'kalfa auto' && !chainRuns.has(lock.runId)) {
+        const latest = readChains(opts.cwd, stateDir).find((candidate) => candidate.chainId === chain.chainId);
+        for (const round of latest?.runs ?? []) chainRuns.add(round.runId);
+      }
+      if (!lock || !chainRuns.has(lock.runId) || !isRunLive(opts.cwd, lock.runId, liveOptions)) {
+        if (!opts.json) write(`autopilot ${chain.chainId} is no longer running. Resume with: kalfa auto --resume\n`);
+        return WATCH_EXIT.died;
+      }
+      await sleep(pollMs);
+      continue;
+    }
     if (printer.sawRunEnd || record.finishedAt) {
       return report(write, opts, record);
     }
     // A run that is neither finished nor holding its lock is gone: killed,
     // crashed, or the machine rebooted under it. Waiting forever for an event
     // that will never arrive is the one failure mode a watcher must not have.
-    if (!isRunLive(opts.cwd, runId, { stateDir, ...(opts.isAlive ? { isAlive: opts.isAlive } : {}) })) {
+    if (!isRunLive(opts.cwd, runId, liveOptions)) {
       write(`\nrun ${runId} is no longer running and never finished.\n`);
       write(`resume it with: kalfa run --run-id ${runId}\n`);
       return WATCH_EXIT.died;
@@ -273,7 +304,8 @@ class TransitionPrinter {
       this.write(`${this.caughtUp.length} events so far, ${done}/${total || '?'} tasks done\n`);
       // The tail of the backlog, so an operator attaching mid-run sees where
       // it actually is rather than only what happens next.
-      for (const event of this.caughtUp.slice(-5)) {
+      for (const [index, event] of this.caughtUp.entries()) {
+        if (index < this.caughtUp.length - 5 && !event.type.startsWith('auto_')) continue;
         const line = describe(event);
         if (line) this.write(`  ${line}\n`);
       }
@@ -313,6 +345,14 @@ export function describe(event: JournalEvent): string | undefined {
   };
 
   switch (event.type) {
+    case 'auto_start':
+      return `autopilot ${field('chainId')} started`;
+    case 'auto_round':
+      return `autopilot ${field('chainId')} round ${String(event['round'])} · run ${event.runId} on ${field('branch')}`;
+    case 'auto_followup':
+      return `autopilot ${field('chainId')} planned ${String(event['tasksPlanned'])} follow-up task(s) for ${event.runId}`;
+    case 'auto_end':
+      return `autopilot ${field('chainId')} ended · ${field('reason')}`;
     case 'run_start':
       return (
         `run started — ${String(event['total'] ?? '?')} tasks${event['branch'] ? ` on ${String(event['branch'])}` : ''}` +

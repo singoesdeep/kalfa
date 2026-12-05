@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { ADR_DIR, applyAdrRenumbering, readAdrs, type AdrRenumbering } from '../adr/adr.js';
 import { topoOrder, type Plan } from '../plan/schema.js';
 import * as git from '../git/git.js';
+import { checkedTreePath } from '../git/tree-path.js';
 
 /**
  * Parallel lanes: the machinery that lets `policy.parallel` tasks run at once.
@@ -143,7 +144,7 @@ export function interruptedBranchFor(runBranch: string, taskId: string): string 
  * file held open by a dying process — never blocks the next one.
  */
 export function cutLane(host: LaneHost, taskId: string, cut: number): LaneState {
-  const worktree = join(host.tasksRoot, `${taskId}-${cut}`);
+  const worktree = checkedTreePath(dirname(host.runDir), join(host.tasksRoot, `${taskId}-${cut}`), 'directory');
   const branch = laneBranch(host.runBranch, taskId);
   if (existsSync(worktree)) removeDir(host.runDir, worktree);
   git.pruneWorktrees(host.runDir);
@@ -163,12 +164,18 @@ export function cutLane(host: LaneHost, taskId: string, cut: number): LaneState 
 
 /** Remove a lane's worktree and scratch branch. Its work is elsewhere by now, or deliberately discarded. */
 export function discardLane(host: LaneHost | { runDir: string }, lane: Pick<LaneState, 'worktree' | 'branch'>): void {
+  checkLanePath(host.runDir, lane.worktree);
   removeDir(host.runDir, lane.worktree);
   try {
     git.deleteBranch(host.runDir, lane.branch);
   } catch {
     // Never created, or already gone.
   }
+}
+
+export function checkLanePath(runDir: string, worktree: string): void {
+  const root = checkedTreePath(dirname(runDir), tasksRootFor(runDir), 'directory');
+  checkedTreePath(root, worktree, 'directory');
 }
 
 function removeDir(runDir: string, path: string): void {
@@ -276,7 +283,7 @@ const ADR_NAME = /^(\d{4})-(.+)\.md$/;
  * filename, heading, and the lane's own references to the old numbers.
  */
 export function renumberAdrs(laneDir: string, runDir: string): AdrRenumbering[] {
-  const dir = join(laneDir, ADR_DIR);
+  const dir = checkedTreePath(laneDir, ADR_DIR, 'directory');
   if (!existsSync(dir)) return [];
   const added = readdirSync(dir)
     .filter((name) => ADR_NAME.test(name) && !git.inHead(laneDir, join(ADR_DIR, name)))
@@ -299,18 +306,20 @@ export function renumberAdrs(laneDir: string, runDir: string): AdrRenumbering[] 
   const plan = added.map((name) => {
     const [, num, slug] = ADR_NAME.exec(name)!;
     const to = pad(next++);
-    return { name, from: num!, to, slug: slug!, content: readFileSync(join(dir, name), 'utf8') };
+    const source = checkedTreePath(laneDir, join(dir, name));
+    const output = checkedTreePath(laneDir, join(dir, `${to}-${slug}.md`));
+    return { source, output, from: num!, to, slug: slug!, content: readFileSync(source, 'utf8') };
   });
   // One pass over every four-digit number, through a map: replacing number by
   // number would chain (0001 -> 0002, then that 0002 -> 0003).
   const map = new Map(plan.map((p) => [p.from, p.to]));
   // A two-step rename: 0007 -> 0009 while 0008 -> 0010 must not overwrite.
-  for (const entry of plan) unlinkSync(join(dir, entry.name));
+  for (const entry of plan) unlinkSync(checkedTreePath(laneDir, entry.source));
   for (const entry of plan) {
     // Only the lane's own new records are rewritten, and only their numbers
     // in the padded form a record is referred to by.
     const content = entry.content.replace(/\b\d{4}\b/g, (n) => map.get(n) ?? n);
-    writeFileSync(join(dir, `${entry.to}-${entry.slug}.md`), content, 'utf8');
+    writeFileSync(checkedTreePath(laneDir, entry.output), content, 'utf8');
   }
   return plan.map((p) => ({ from: `${p.from}-${p.slug}.md`, to: `${p.to}-${p.slug}.md` }));
 }
@@ -360,7 +369,7 @@ export function rewriteAdrReferences(laneDir: string, base: string, renumbered: 
     const after = applyAdrRenumbering(before, renumbered);
     if (after !== before) {
       try {
-        writeFileSync(path, after, 'utf8');
+        writeFileSync(checkedTreePath(laneDir, rel), after, 'utf8');
       } catch (err) {
         throw new Error(`rewriting ADR references: cannot write ${rel}: ${(err as Error).message}`, { cause: err });
       }

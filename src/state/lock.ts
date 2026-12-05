@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, linkSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureStateDir } from './dir.js';
 
@@ -148,7 +148,9 @@ export interface AcquireOptions {
  * Returns a release function. Release is idempotent and never throws: a
  * failure to clean up must not mask the run's own outcome.
  */
-export function acquireLock(cwd: string, opts: AcquireOptions): () => void {
+export function acquireLock(cwd: string, opts: AcquireOptions): (() => void) & {
+  setRunId(runId: string): void;
+} {
   const stateDir = opts.stateDir ?? '.kalfa';
   const alive = opts.isAlive ?? isProcessAlive;
   ensureStateDir(cwd, stateDir);
@@ -177,7 +179,7 @@ export function acquireLock(cwd: string, opts: AcquireOptions): () => void {
   }
 
   let released = false;
-  return () => {
+  const release = () => {
     if (released) return;
     released = true;
     try {
@@ -189,6 +191,21 @@ export function acquireLock(cwd: string, opts: AcquireOptions): () => void {
       // A stale lock is recoverable; throwing here is not worth it.
     }
   };
+  return Object.assign(release, {
+    setRunId(runId: string): void {
+      const current = readLock(cwd, stateDir);
+      if (released || current?.pid !== info.pid || current.startedAt !== info.startedAt) {
+        throw new Error('the run lock is no longer held by this invocation');
+      }
+      const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+      try {
+        writeFileSync(temp, JSON.stringify({ ...info, runId }), { flag: 'wx' });
+        renameSync(temp, path);
+      } finally {
+        removeTempFile(temp);
+      }
+    },
+  });
 }
 
 /**

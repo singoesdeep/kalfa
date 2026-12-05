@@ -19,8 +19,8 @@ import type { TaskStatus } from '../types.js';
 
 export type NotifyEvent = 'completed' | 'blocked' | 'failed';
 
-export interface NotifyPayload {
-  event: NotifyEvent;
+export interface NotifyPayload<Events = NotifyEvent> {
+  event: Events;
   runId: string;
   branch?: string;
   goal?: string;
@@ -51,13 +51,13 @@ export interface NotifyPayload {
  * The returned string is a warning worth printing; undefined means it either
  * did not apply or worked.
  */
-export async function notify(
+export async function notify<T extends NotifyPayload<NotifyEvent | 'auto_end'>>(
   config: NotifyConfig,
-  payload: NotifyPayload,
+  payload: T,
   cwd: string,
 ): Promise<string | undefined> {
   if (!config.command) return undefined;
-  if (!config.on.includes(payload.event)) return undefined;
+  if (payload.event !== 'auto_end' && !config.on.includes(payload.event)) return undefined;
 
   const body = JSON.stringify(payload, null, 2);
 

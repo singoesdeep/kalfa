@@ -409,6 +409,17 @@ export function applyReviewerDefaults(raw: unknown): unknown {
   };
 }
 
+export const AutopilotSchema = z
+  .object({
+    fix_severity: z.enum(['blocker', 'major', 'minor']).default('major'),
+    max_rounds: z.number().int().nonnegative().default(6),
+    stall_rounds: z.number().int().positive().default(2),
+    max_cost_usd: z.number().finite().nonnegative().nullable().default(null),
+  })
+  .strict();
+
+export type AutopilotConfig = z.infer<typeof AutopilotSchema>;
+
 export const ConfigSchema = z
   .object({
     agents: z
@@ -432,6 +443,7 @@ export const ConfigSchema = z
       .strict(),
     gates: z.array(GateSchema).default([]),
     policy: PolicySchema.default({}),
+    autopilot: AutopilotSchema.default({}),
     observability: ObservabilitySchema.default({}),
     notify: NotifySchema.default({}),
     isolation: IsolationSchema.default({}),

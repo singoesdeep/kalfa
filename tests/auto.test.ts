@@ -1,0 +1,447 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AgentInvoker, InvokeOptions } from '../src/agents/provider.js';
+import { runAutopilot, type AutoSummary, type AutopilotOptions } from '../src/auto/index.js';
+import { readChains } from '../src/auto/state.js';
+import { loadConfig } from '../src/config/load.js';
+import { ConfigSchema } from '../src/config/schema.js';
+import { followup } from '../src/followup/followup.js';
+import { readLedger, writeLedger } from '../src/followup/ledger.js';
+import { Journal } from '../src/journal/journal.js';
+import { Runner, type RunnerOptions } from '../src/runner/runner.js';
+import { readRunRecord } from '../src/state/store.js';
+import type { AgentRun, ReviewFinding } from '../src/types.js';
+import { showStatus } from '../src/cli/status.js';
+import { watchRun } from '../src/cli/watch.js';
+
+let root: string;
+let cwd: string;
+let head: string;
+let baseBranch: string;
+
+const git = (...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const read = (file: string): string => readFileSync(file, 'utf8');
+const report = (result: AutoSummary): string => read(result.reportPath);
+const chain = () => readChains(cwd)[0]!;
+const major: ReviewFinding = { severity: 'major', summary: 'Handle the initial finding', file: 'tests/seed.test.ts', line: 1 };
+const minor: ReviewFinding = { severity: 'minor', summary: 'Polish the name', file: 'src/ui/widget.ts', line: 2 };
+
+function writePlan(...tasks: string[]): void {
+  writeFileSync(join(cwd, 'kalfa.plan.json'), JSON.stringify({
+    version: 1, goal: 'Build the seed', tasks: tasks.map((id) => ({ id, title: `Build ${id}` })),
+  }));
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'kalfa-auto-test-'));
+  cwd = join(root, 'repo');
+  mkdirSync(cwd);
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'core.autocrlf', 'false');
+  writeFileSync(join(cwd, 'seed.txt'), 'seed\n');
+  writePlan('T1');
+  git('add', '.');
+  git('commit', '-qm', 'seed');
+  head = git('rev-parse', 'HEAD');
+  baseBranch = git('branch', '--show-current');
+});
+
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function stub(invoke: (prompt: string, opts: InvokeOptions) => AgentRun): AgentInvoker {
+  return { provider: 'claude', label: 'stub', invoke: async (prompt: string, opts: InvokeOptions) => invoke(prompt, opts) } as AgentInvoker;
+}
+
+const agentResult = (text: string, costUsd = 0.01): AgentRun => ({
+  text, costUsd, ok: true, costKnown: true, durationMs: 1, toolEventsSupported: false,
+});
+
+function options(
+  reviews: (options: RunnerOptions) => ReviewFinding[] = (run) => run.plan.parentRunId ? [] : [major],
+  overrides: { autopilot?: object; policy?: object; notify?: object; isolation?: object } = {},
+  shouldFix = true,
+): AutopilotOptions {
+  const config = ConfigSchema.parse({
+    ...overrides, agents: { builder: { provider: 'claude' }, reviewer: { provider: 'claude' } },
+    isolation: { mode: 'worktree', ...overrides.isolation },
+    policy: { review: true, blocking_severity: 'blocker', ...overrides.policy },
+  });
+  let built = 0;
+  return {
+    cwd, config, write: () => undefined,
+    run: async (run) => new Runner({
+      ...run,
+      makeInvoker: (role) => role === 'reviewer'
+        ? stub(() => agentResult(JSON.stringify({ findings: reviews(run) }), 0))
+        : stub((prompt, invocation) => {
+          const file = join(invocation.cwd, 'tests', 'seed.test.ts');
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, `// build ${++built}\n`);
+          const ledger = readLedger(invocation.cwd);
+          const fixes = shouldFix ? ledger.findings.filter((entry) => entry.status === 'open' && prompt.includes(entry.id)) : [];
+          for (const entry of fixes) {
+            entry.status = 'fixed';
+            entry.test = 'tests/seed.test.ts';
+          }
+          if (fixes.length) writeLedger(invocation.cwd, ledger);
+          return agentResult('done');
+        }),
+    }).run(),
+  };
+}
+
+describe('autopilot', () => {
+  it('loads the documented defaults from a config without autopilot', () => {
+    writeFileSync(join(cwd, 'kalfa.yaml'), 'agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n');
+    expect(loadConfig(cwd).config.autopilot).toEqual({
+      fix_severity: 'major', max_rounds: 6, stall_rounds: 2, max_cost_usd: null,
+    });
+  });
+
+  it('refuses an isolation directory redirected inside the checkout before starting a chain', async () => {
+    const alias = join(root, 'isolated');
+    const missing = 'new-worktrees';
+    symlinkSync(cwd, alias, 'junction');
+    const before = git('status', '--porcelain');
+
+    await expect(runAutopilot(options(() => [], { isolation: { dir: join(alias, missing) } })))
+      .rejects.toThrow('autopilot requires an isolation.dir outside the user checkout');
+
+    expect(existsSync(join(cwd, missing))).toBe(false);
+    expect(git('branch', '--list', 'kalfa/*')).toBe('');
+    expect(git('status', '--porcelain')).toBe(before);
+  });
+
+  it('checks the destination again before creating a worktree', async () => {
+    const alias = join(root, 'isolated');
+    const missing = 'new-worktrees';
+    const opts = options(() => [], { isolation: { dir: join(alias, missing) } });
+    const result = await runAutopilot({
+      ...opts,
+      write: (line) => {
+        if (line.startsWith('round 0 ')) symlinkSync(cwd, alias, 'junction');
+      },
+    });
+
+    expect(result).toMatchObject({ reason: 'interrupted', detail: 'autopilot requires a worktree outside the user checkout' });
+    expect(existsSync(join(cwd, missing))).toBe(false);
+    expect(git('branch', '--list', 'kalfa/*')).toBe('');
+    expect(git('status', '--porcelain')).toBe('');
+  });
+
+  it.each(['TASKS.md', 'BLOCKED.md', 'docs/adr'] as const)(
+    'refuses a linked bookkeeping path introduced after startup at %s',
+    async (path) => {
+      const target = join(cwd, path === 'docs/adr' ? 'README.md' : path);
+      writeFileSync(target, 'user content\n');
+      const before = git('status', '--porcelain');
+      const result = await runAutopilot({
+        ...options(() => [{ ...major, severity: 'blocker' }], {
+          policy: { max_attempts: 1, stash_failed_work: false },
+        }),
+        onEvent: (event) => {
+          if (event.type !== 'run_start') return;
+          const output = join(event.workDir!, path);
+          rmSync(output, { recursive: path === 'docs/adr', force: true });
+          if (path === 'docs/adr') symlinkSync(cwd, output, 'junction');
+          else linkSync(target, output);
+        },
+      });
+
+      expect(read(target)).toBe('user content\n');
+      expect(git('status', '--porcelain')).toBe(before);
+      expect(git('rev-parse', 'HEAD')).toBe(head);
+      expect(git('branch', '--show-current')).toBe(baseBranch);
+      expect(result.reason).toBe('interrupted');
+      expect(result.detail).toContain('generated path');
+      expect(report(result)).toMatch(/^# interrupted/);
+    },
+  );
+
+  it('refuses a parallel lane directory redirected into the checkout', async () => {
+    const result = await runAutopilot({
+      ...options(() => [], { policy: { parallel: 2 } }),
+      onEvent: (event) => {
+        if (event.type === 'run_start') symlinkSync(cwd, `${event.workDir}.tasks`, 'junction');
+      },
+    });
+
+    expect(result.reason).toBe('interrupted');
+    expect(result.detail).toMatch(/symbolic link/);
+    expect(git('status', '--porcelain')).toBe('');
+    expect(git('branch', '--list', 'kalfa/*--*')).toBe('');
+  });
+
+  it.each([false, true])('commits replans inside the active worktree (follow-up round: %s)', async (followupRound) => {
+    const externalPlan = join(root, 'external-plan.json');
+    const original = read(join(cwd, 'kalfa.plan.json'));
+    writeFileSync(externalPlan, original);
+    const opts = options(() => [major], { policy: { max_attempts: 1 } });
+    const result = await runAutopilot({
+      ...opts,
+      planPath: followupRound ? 'kalfa.plan.json' : externalPlan,
+      run: (run) => {
+        if (Boolean(run.plan.parentRunId) !== followupRound) return opts.run!(run);
+        const blocked = run.plan.tasks[0]!.id;
+        let built = false;
+        return new Runner({
+          ...run,
+          makeInvoker: (role) => role === 'reviewer'
+            ? stub(() => agentResult('{"findings":[]}'))
+            : stub((_prompt, invocation) => {
+              if (!built) {
+                built = true;
+                return { ...agentResult('could not finish'), ok: false };
+              }
+              writeFileSync(join(invocation.cwd, 'revised.txt'), 'implemented\n');
+              if (followupRound) {
+                const ledger = readLedger(invocation.cwd);
+                for (const entry of ledger.findings) {
+                  entry.status = 'fixed';
+                  entry.test = 'tests/seed.test.ts';
+                }
+                writeLedger(invocation.cwd, ledger);
+              }
+              return agentResult('done');
+            }),
+          makePlanner: () => stub(() => agentResult(JSON.stringify({
+            tasks: [{ id: 'Replacement', title: 'Complete the revised task' }],
+            changes: [{ kind: 'rewrite', task: blocked, into: ['Replacement'], why: 'smaller scope' }],
+          }))),
+        }).run();
+      },
+    });
+
+    const round = chain().runs.at(-1)!;
+    const filename = followupRound ? 'kalfa.plan.json' : 'external-plan.json';
+    const revised = JSON.parse(git('show', `${round.branch}:${filename}`));
+    expect(revised.tasks.map((task: { id: string }) => task.id)).toEqual(['Replacement']);
+    expect(readRunRecord(cwd)?.tasks.Replacement?.status).toBe('done');
+    expect(read(join(cwd, 'kalfa.plan.json'))).toBe(original);
+    expect(read(externalPlan)).toBe(original);
+    expect(git('status', '--porcelain')).toBe('');
+    expect(result.rounds).toBe(followupRound ? 1 : 0);
+  });
+
+  it('stacks two real run branches, reports the work, and leaves the user checkout alone', async () => {
+    const inbox = join(root, 'inbox.jsonl');
+    const hook = join(root, 'notify.cjs');
+    writeFileSync(hook, `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(inbox)}, JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8'))) + '\\n');`);
+    const opts = options(undefined, { notify: { command: `node "${hook}"` }, isolation: { keep: false } });
+    writeFileSync(join(cwd, 'seed.txt'), 'user edit\n');
+    writeFileSync(join(cwd, 'local.txt'), 'untracked user file\n');
+    const before = git('status', '--porcelain');
+    const result = await runAutopilot(opts);
+    const [first, second] = chain().runs;
+    expect(result.reason).toBe('converged');
+    expect(result.rounds).toBe(1);
+    expect(report(result).split('\n')[0]).toMatch(/^# converged/);
+    expect(report(result)).toContain('tests/seed.test.ts');
+    expect(report(result)).toContain(`git diff ${head}...${second!.branch}`);
+    expect(git('log', '-1', '--format=%s', first!.branch)).toBe(`kalfa: follow up review findings of run ${first!.runId}`);
+    expect(git('rev-parse', first!.branch)).toBe(second!.startPoint);
+    expect(git('merge-base', first!.branch, second!.branch)).toBe(second!.startPoint);
+    expect(git('diff-tree', '--no-commit-id', '--name-only', '-r', first!.branch).split('\n')).toEqual([
+      `docs/review/findings-${first!.runId}.md`, 'kalfa.findings.json', 'kalfa.plan.json',
+    ]);
+    expect(readRunRecord(cwd)?.parentRunId).toBe(first!.runId);
+    expect(second!.fixed).toBe(1);
+    expect(existsSync(first!.worktree)).toBe(false);
+    expect(existsSync(second!.worktree)).toBe(false);
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(git('branch', '--show-current')).toBe(baseBranch);
+    expect(git('status', '--porcelain')).toBe(before);
+    expect(read(join(cwd, 'seed.txt'))).toBe('user edit\n');
+    const deliveries = read(inbox).trim().split('\n').map((line) => JSON.parse(line));
+    expect(deliveries.map((event) => event.event)).toEqual(['completed', 'completed', 'auto_end']);
+    expect(deliveries.at(-1)).toMatchObject({ chainId: result.chainId, reason: 'converged', finalBranch: second!.branch });
+    const journal = new Journal(cwd, result.chainId).read().filter((event) => event.type.startsWith('auto_'));
+    expect(journal.map((event) => event.type)).toEqual(['auto_start', 'auto_round', 'auto_followup', 'auto_round', 'auto_end']);
+    expect(journal[2]).toMatchObject({ open: { major: 1, minor: 0, blocker: 0 }, tasksPlanned: 1 });
+    let status = '';
+    expect(showStatus({ cwd, json: false, planPath: 'kalfa.plan.json', write: (text) => { status += text; } })).toBe(0);
+    expect(status).toContain('ended · converged');
+    let watched = '';
+    expect(await watchRun({ cwd, tty: false, json: false, write: (text) => { watched += text; } })).toBe(0);
+    expect(watched).toContain('ended · converged');
+    await expect(runAutopilot({ ...opts, resume: true })).rejects.toThrow(/already ended.*converged/);
+  });
+
+  it('reports sub-threshold findings without starting another run', async () => {
+    const result = await runAutopilot(options(() => [minor]));
+    expect(result).toMatchObject({ reason: 'converged', rounds: 0 });
+    expect(chain().residual).toEqual([expect.objectContaining({ severity: 'minor' })]);
+    expect(report(result)).toContain('src/ui/widget.ts:2 · Polish the name');
+  });
+
+  it('splits a large area with A1 and keeps sub-threshold findings out of the follow-up plan', async () => {
+    const findings = Array.from({ length: 8 }, (_, index): ReviewFinding => ({
+      severity: 'major', summary: `Finding ${index}`, file: `src/ui/file${index}.ts`, line: 1,
+    }));
+    const result = await runAutopilot(options((run) => run.plan.parentRunId ? [] : [...findings, minor], {
+      policy: { followup_max_findings_per_task: 3 },
+    }));
+    const plan = JSON.parse(git('show', `${chain().runs[0]!.branch}:kalfa.plan.json`));
+    expect(result.reason).toBe('converged');
+    expect(plan.tasks.map((task: { files: string[] }) => task.files.length)).toEqual([3, 3, 2]);
+    expect(JSON.stringify(plan)).not.toContain(minor.summary);
+    expect(report(result)).toContain(minor.summary);
+  });
+
+  it.each([
+    ['max_rounds', { max_rounds: 1, stall_rounds: 1, max_cost_usd: 0.02 }, 1],
+    ['stalled', { stall_rounds: 1 }, 1],
+    ['cost', { max_cost_usd: 0.01 }, 0],
+  ] as const)('ends with %s and a report', async (reason, autopilot, rounds) => {
+    const result = await runAutopilot(options(() => [major], { autopilot }, false));
+    expect(result).toMatchObject({ reason, rounds });
+    expect(chain().endReason).toBe(reason);
+    expect(report(result)).toContain(major.summary);
+  });
+
+  it('uses the autopilot round cap even after the standalone followup cap', async () => {
+    const result = await runAutopilot(options(
+      (run) => run.plan.tasks[0]?.id.startsWith('F2.') ? [] : [major],
+      { policy: { max_followup_rounds: 1 } },
+    ));
+    expect(result).toMatchObject({ reason: 'converged', rounds: 2 });
+  });
+
+  it('reports an early stop by the real runner before inspecting convergence', async () => {
+    const result = await runAutopilot(options(() => [], { policy: { max_run_cost_usd: 0.01 } }));
+    expect(result.reason).toBe('run_stopped');
+    expect(report(result)).toMatch(/^# run stopped early/);
+  });
+
+  it('carries blocked tasks into the report and still follows up their findings', async () => {
+    const result = await runAutopilot(options(
+      (run) => run.plan.parentRunId ? [] : [{ ...major, severity: 'blocker' }],
+      { policy: { max_attempts: 1, abort_after_consecutive_blocks: 2 } },
+    ));
+    expect(result).toMatchObject({ reason: 'converged', rounds: 1 });
+    expect(chain().runs[0]!.blocked).toEqual([expect.objectContaining({ taskId: 'T1', parked: expect.any(String) })]);
+    expect(report(result)).toContain('## Blocked tasks');
+    expect(report(result)).toContain(chain().runs[0]!.blocked[0]!.parked);
+  });
+
+  it('classifies a provider-unavailable runner result', async () => {
+    const opts = options();
+    const result = await runAutopilot({
+      ...opts,
+      run: async (run) => {
+        const result = await opts.run!(run);
+        return { ...result, stoppedEarly: 'provider unavailable: claude: login expired' };
+      },
+    });
+    expect(result.reason).toBe('provider_unavailable');
+    expect(report(result)).toContain('login expired');
+  });
+
+  it('reports a follow-up refusal without creating a child branch', async () => {
+    const result = await runAutopilot({
+      ...options(), followup: ({ write }) => { write('follow-up refused\n'); return 1; },
+    });
+    expect(result.reason).toBe('followup_failed');
+    expect(chain().runs).toHaveLength(1);
+    expect(report(result)).toContain('follow-up refused');
+  });
+
+  it('resumes after output was written but before the follow-up commit', async () => {
+    const controller = new AbortController();
+    const opts = options();
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      followup: (args) => {
+        const code = followup(args);
+        controller.abort();
+        return code;
+      },
+    });
+    const first = chain().runs[0]!;
+    expect(paused.reason).toBe('interrupted');
+    expect(report(paused)).toMatch(/^# interrupted/);
+    expect(chain().phase).toBe('followup');
+    expect(existsSync(join(first.worktree, 'kalfa.plan.json'))).toBe(true);
+    expect(git('log', '-1', '--format=%s', first.branch)).not.toContain('follow up review');
+    const resumed = await runAutopilot({
+      ...opts, resume: true,
+      run: (run) => {
+        expect(run.plan.parentRunId).toBe(first.runId);
+        return opts.run!(run);
+      },
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 1 });
+    expect(git('log', '-1', '--format=%s', first.branch)).toBe(`kalfa: follow up review findings of run ${first.runId}`);
+  });
+
+  it('uses the completed run when interruption precedes the follow-up checkpoint', async () => {
+    const controller = new AbortController();
+    const opts = options();
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'run_end') controller.abort();
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    expect(chain().phase).toBe('run');
+    expect(readRunRecord(cwd)?.finishedAt).toBeTruthy();
+    const resumed = await runAutopilot({
+      ...opts, resume: true,
+      run: (run) => {
+        expect(run.plan.parentRunId).toBe(paused.chainId);
+        return opts.run!(run);
+      },
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 1 });
+  });
+
+  it('resumes the interrupted run in place and preserves its completed task', async () => {
+    writePlan('T1', 'T2');
+    const controller = new AbortController();
+    const opts = options(() => []);
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    const first = readRunRecord(cwd)!;
+    expect(paused.reason).toBe('interrupted');
+    expect(first.tasks.T1?.status).toBe('done');
+    expect(first.tasks.T2?.status).not.toBe('done');
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    const finished = readRunRecord(cwd)!;
+    expect(resumed).toMatchObject({ reason: 'converged', rounds: 0, chainId: paused.chainId });
+    expect(finished.runId).toBe(first.runId);
+    expect(finished.tasks.T1?.commit).toBe(first.tasks.T1?.commit);
+    expect(finished.tasks.T2?.status).toBe('done');
+    expect(finished.stoppedEarly).toBeUndefined();
+  });
+
+  it('resumes a run interrupted during its final task even when that task blocks on abort', async () => {
+    const controller = new AbortController();
+    const opts = options(() => [], { policy: { max_attempts: 1 } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      run: (run) => new Runner({
+        ...run,
+        makeInvoker: () => stub(() => {
+          controller.abort();
+          return { ...agentResult('aborted'), ok: false };
+        }),
+      }).run(),
+    });
+    expect(paused.reason).toBe('interrupted');
+    expect(readRunRecord(cwd)?.stoppedEarly).toBe('aborted by user');
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 0 });
+    expect(readRunRecord(cwd)?.tasks.T1?.status).toBe('done');
+  });
+});

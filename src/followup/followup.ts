@@ -14,6 +14,7 @@ import {
   REOPEN_LINE_WINDOW,
   roundFor,
   writeLedger,
+  type Ledger,
   type LedgerEntry,
 } from './ledger.js';
 
@@ -44,6 +45,12 @@ export interface FollowupOptions {
   /** Overwrite an existing `kalfa.plan.json`. */
   force?: boolean;
   stateDir?: string;
+  /** Checkout that owns the run state and artifacts. Defaults to cwd. */
+  stateCwd?: string;
+  /** Explicit round when a caller tracks rounds independently of the ledger. */
+  round?: number;
+  /** Select the open entries to plan. The default is this run's open findings. */
+  selectOpen?: (entry: LedgerEntry) => boolean;
   /** `policy.max_followup_rounds`: the last round followup will plan. Default 3. */
   maxFollowupRounds?: number;
   /** `policy.followup_max_findings_per_task`: the target size for area tasks. Default 6. */
@@ -488,7 +495,7 @@ export function buildFollowupPlan(
   });
 }
 
-function severityCounts(findings: ReadonlyArray<LedgerEntry>): Record<Severity, number> {
+export function severityCounts(findings: ReadonlyArray<LedgerEntry>): Record<Severity, number> {
   const counts: Record<Severity, number> = { blocker: 0, major: 0, minor: 0 };
   for (const f of findings) counts[f.severity] += 1;
   return counts;
@@ -621,9 +628,22 @@ function trendLine(
   return `trend: ${renderTrend(roundTrend(cwd, stateDir, ledger, { runId, round }))}`;
 }
 
+/** Preview the ledger with the latest findings included, without writing it. */
+export function mergeRunFindings(ledger: Ledger, collected: RunFindings, round: number) {
+  // Tag a challenge only when the entry is first added (ADR 0008).
+  return mergeIntoLedger(
+    ledger,
+    collected.findings.map((f) => {
+      const earlier = reopenedEntry(ledger, f);
+      return { ...f, round, ...(earlier ? { reopens: earlier.id } : {}) };
+    }),
+  );
+}
+
 /** Run `kalfa followup`. Returns the exit code. */
 export function followup(opts: FollowupOptions): number {
   const { cwd, write } = opts;
+  const stateCwd = opts.stateCwd ?? cwd;
   const stateDir = opts.stateDir ?? STATE_DIR;
   const failWith = (message: string): number => {
     write(`kalfa: ${message}\n`);
@@ -632,12 +652,12 @@ export function followup(opts: FollowupOptions): number {
 
   let runId: string | undefined;
   try {
-    runId = opts.runId ?? defaultRunId(cwd, stateDir);
+    runId = opts.runId ?? defaultRunId(stateCwd, stateDir);
   } catch (err) {
     return failWith((err as Error).message);
   }
   if (!runId) return failWith('no run to follow up — nothing has run in this repository');
-  if (!isDir(join(runsDir(cwd, stateDir), runId))) {
+  if (!isDir(join(runsDir(stateCwd, stateDir), runId))) {
     return failWith(`no run ${runId}: ${stateDir}/runs/${runId} does not exist`);
   }
 
@@ -645,7 +665,7 @@ export function followup(opts: FollowupOptions): number {
   // it as "no findings" would publish an incomplete list and plan.
   let collected: RunFindings;
   try {
-    collected = readRunFindings(cwd, runId, stateDir);
+    collected = readRunFindings(stateCwd, runId, stateDir);
   } catch (err) {
     return failWith((err as Error).message);
   }
@@ -657,16 +677,8 @@ export function followup(opts: FollowupOptions): number {
     return failWith((err as Error).message);
   }
 
-  const round = roundFor(ledger, runId, parentOf(cwd, runId, stateDir));
-  // A new finding that lands on a rejected one is tagged once, when it is
-  // added; entries already in the ledger are never retagged (ADR 0008).
-  const { ledger: merged, added } = mergeIntoLedger(
-    ledger,
-    collected.findings.map((f) => {
-      const earlier = reopenedEntry(ledger, f);
-      return { ...f, round, ...(earlier ? { reopens: earlier.id } : {}) };
-    }),
-  );
+  const round = opts.round ?? roundFor(ledger, runId, parentOf(stateCwd, runId, stateDir));
+  const { ledger: merged, added } = mergeRunFindings(ledger, collected, round);
 
   // SPEC W5 round cap. Checked before the plan-file test, which a follow-up
   // round nearly always trips (its parent is found through that plan), and
@@ -681,7 +693,7 @@ export function followup(opts: FollowupOptions): number {
       `residual risk: ${residual.length} open finding(s) (${countsLine(severityCounts(residual))})`,
       ...residual.map(findingLine),
       '',
-      trendLine(cwd, stateDir, merged.findings, runId, round),
+      trendLine(stateCwd, stateDir, merged.findings, runId, round),
     ];
     write(`${lines.join('\n')}\n`);
     return 1;
@@ -703,11 +715,15 @@ export function followup(opts: FollowupOptions): number {
   writeFileSync(docPath, renderFindingsDoc(runId, round, open), 'utf8');
   const docRel = `docs/review/findings-${runId}.md`;
 
-  const plan = buildFollowupPlan(runId, round, open, merged.findings, opts.maxFindingsPerTask);
+  const { selectOpen } = opts;
+  const planned = selectOpen
+    ? merged.findings.filter((f) => f.status === 'open' && selectOpen(f))
+    : open;
+  const plan = buildFollowupPlan(runId, round, planned, merged.findings, opts.maxFindingsPerTask);
   // `kalfa run` refuses to start fresh over an unfinished run in state.
   let unfinished = false;
   try {
-    const record = readRunRecord(cwd, stateDir);
+    const record = readRunRecord(stateCwd, stateDir);
     unfinished = Boolean(record && !record.finishedAt);
   } catch {
     // Unreadable state: `kalfa run` will say so itself.
@@ -718,7 +734,7 @@ export function followup(opts: FollowupOptions): number {
   const out: string[] = [
     `run ${runId}, round ${round}: ${fromRun.length} finding(s) in the ledger, ${added.length} new.`,
     `open: ${open.length} (${countsLine(severityCounts(open))})`,
-    trendLine(cwd, stateDir, merged.findings, runId, round),
+    trendLine(stateCwd, stateDir, merged.findings, runId, round),
     '',
     `wrote ${LEDGER_FILE}`,
     `wrote ${docRel}`,
