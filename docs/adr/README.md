@@ -74,6 +74,8 @@ this index before starting work; open only the records that bear on it.
 | [0064](./0064-disable-optional-git-locks-in-doctor.md) | Disable optional Git locks for Doctor's status check | accepted | P1.1 |
 | [0065](./0065-resolve-panel-asset-paths-before-removal.md) | Resolve panel asset paths before removal | accepted | P1.3 |
 | [0066](./0066-retain-observed-journal-resets-across-failed-reads.md) | Retain observed journal resets across failed reads | accepted | P1.4 |
+| [0067](./0067-match-attempt-setup-logs-to-lane-writer.md) | Match attempt setup log paths to the lane writer | accepted | P1.5 |
+| [0068](./0068-enforce-job-stream-backlog-after-writes.md) | Enforce the job stream backlog limit after live writes | accepted | P1.5 |
 
 ## Superseding a decision
 
