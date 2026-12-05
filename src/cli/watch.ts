@@ -212,6 +212,7 @@ export interface JournalTailRead {
 export class JournalTail {
   private offset = 0;
   private partial = '';
+  private resetPending = false;
 
   constructor(private readonly path: string) {}
 
@@ -233,28 +234,31 @@ export class JournalTail {
     } catch {
       return out;
     }
-    if (size < this.offset) {
-      this.offset = 0;
-      this.partial = '';
-      out.reset = true;
-    }
-    if (size === this.offset) return out;
+    // Keep an observed shrink across failed polls, even if the file grows
+    // past the old offset before it can be read again.
+    if (size < this.offset) this.resetPending = true;
+    out.reset = this.resetPending;
+    let offset = out.reset ? 0 : this.offset;
+    let partial = out.reset ? '' : this.partial;
+    if (size === offset && !out.reset) return out;
 
-    const length = size - this.offset;
-    const buffer = Buffer.allocUnsafe(length);
-    const fd = openSync(this.path, 'r');
-    try {
-      const bytes = readSync(fd, buffer, 0, length, this.offset);
-      this.offset += bytes;
-      this.partial += buffer.subarray(0, bytes).toString('utf8');
-    } finally {
-      closeSync(fd);
+    const length = size - offset;
+    if (length > 0) {
+      const buffer = Buffer.allocUnsafe(length);
+      const fd = openSync(this.path, 'r');
+      try {
+        const bytes = readSync(fd, buffer, 0, length, offset);
+        offset += bytes;
+        partial += buffer.subarray(0, bytes).toString('utf8');
+      } finally {
+        closeSync(fd);
+      }
     }
 
-    const lines = this.partial.split('\n');
+    const lines = partial.split('\n');
     // A run appending as we read leaves the last line half-written; hold it
     // back rather than dropping the event it will become.
-    this.partial = lines.pop() ?? '';
+    const trailing = lines.pop() ?? '';
 
     for (const line of lines) {
       if (!line.trim()) continue;
@@ -264,6 +268,9 @@ export class JournalTail {
         out.malformed += 1;
       }
     }
+    this.offset = offset;
+    this.partial = trailing;
+    this.resetPending = false;
     return out;
   }
 }

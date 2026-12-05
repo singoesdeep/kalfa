@@ -1,9 +1,25 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { ArtifactStore } from '../src/state/artifacts.js';
 import { cleanup, fabricate, panel, put, temp, PLAN, RUN_ID } from './panel-repo.js';
+
+const journalOpenFailure = vi.hoisted(() => ({ path: '', count: 0 }));
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...fs,
+    openSync: (...args: Parameters<typeof fs.openSync>) => {
+      if (journalOpenFailure.path && args[0] === journalOpenFailure.path) {
+        journalOpenFailure.path = '';
+        journalOpenFailure.count += 1;
+        throw Object.assign(new Error('journal disappeared before open'), { code: 'ENOENT' });
+      }
+      return fs.openSync(...args);
+    },
+  };
+});
 
 /**
  * Regression tests for the review findings of run 20261204-171053 against the
@@ -230,6 +246,29 @@ describe('the journal stream renumbers when the journal shrinks (20261204-171053
     expect(history.events[0].seq).toBe(1);
     expect(got.slice(got.indexOf('id: '))).toMatch(/^id: 1\nevent: journal\n/);
     client.close();
+  });
+
+  it('sends ids matching history after the first poll of a shrunken journal fails to open it', async () => {
+    const { cwd, journal } = fabricate();
+    const p = await panel(cwd, { pollMs: 20 });
+    const client = await stream(p.port, `/api/journal/stream?token=${encodeURIComponent(p.server.token)}`);
+    try {
+      await client.waitFor(/: open/);
+
+      writeFileSync(journal, line({ at: '2026-12-02T00:00:00.000Z', runId: RUN_ID, type: 'task_blocked', taskId: 'R1', attempt: 3, reason: 'after failed poll' }));
+      journalOpenFailure.path = journal;
+      const got = await client.waitFor(/after failed poll/);
+
+      expect(journalOpenFailure.count).toBe(1);
+      const history = (await p.get('/api/journal')).body;
+      expect(history.events).toHaveLength(1);
+      expect(history.events[0].seq).toBe(1);
+      expect(got.slice(got.indexOf('id: '))).toMatch(/^id: 1\nevent: journal\n/);
+    } finally {
+      journalOpenFailure.path = '';
+      journalOpenFailure.count = 0;
+      client.close();
+    }
   });
 });
 

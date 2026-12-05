@@ -942,7 +942,8 @@
       "line": 197,
       "message": "A failed read can lose the journal reset. `readDetailed()` clears `this.offset` and sets `out.reset = true` before opening the shrunken file. If the file disappears between stat and open, the poll catches the error without receiving the reset. The next successful poll reads from byte zero with the old SSE counter, so its IDs diverge from history again.",
       "suggestion": "Keep the reset pending across a failed read, or commit the offset and partial-line changes only when the read result can be returned. Add a stream regression that recovers from one failed poll after detecting a shrink.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > the journal stream renumbers when the journal shrinks (20261204-171053:P2:5) > sends ids matching history after the first poll of a shrunken journal fails to open it"
     },
     {
       "id": "20261205-001619:F1.5:3",
