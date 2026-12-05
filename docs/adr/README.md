@@ -64,6 +64,10 @@ this index before starting work; open only the records that bear on it.
 | [0054](./0054-resolve-worktree-paths-through-existing-ancestors.md) | Resolve worktree paths through existing ancestors | accepted | A2 |
 | [0055](./0055-confine-generated-writes-at-their-destination.md) | Confine generated writes at their destination | accepted | A2 |
 | [0056](./0056-carry-landed-review-blockers-by-attempt.md) | Carry landed review blockers by attempt | accepted | A6 |
+| [0057](./0057-keep-saved-autopilot-settings-on-resume.md) | Keep saved autopilot settings on resume | accepted | A3 |
+| [0058](./0058-request-autopilot-stop-through-the-run-lock.md) | Request autopilot stop through the run lock | accepted | A3 |
+| [0059](./0059-report-autopilot-status-for-the-current-run.md) | Report autopilot status for the current run | accepted | A3 |
+| [0060](./0060-exclude-autopilot-from-the-panel-until-a4.md) | Exclude autopilot from the panel until A4 | accepted | A3 |
 
 ## Superseding a decision
 
