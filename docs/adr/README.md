@@ -48,7 +48,7 @@ this index before starting work; open only the records that bear on it.
 | [0038](./0038-query-token-is-accepted-only-on-the-method-selected-stream-route.md) | Accept `?token=` only when the route the request's method selects is a stream | accepted | F1.3 |
 | [0039](./0039-node-pre-handler-answers-go-through-the-panel-admission-checks.md) | Missing-Host and unsupported-Expect requests go through the panel's own checks, Host and Origin first | accepted | F1.3 |
 | [0040](./0040-panel-serves-writer-named-run-files-and-counts-every-bad-journal-line.md) | The panel serves only run files named as Kalfa's writers name them, and counts every bad journal line | accepted | F1.5 |
-| [0041](./0041-overview-confines-the-active-revision-and-reports-a-malformed-lock.md) | The overview reads the active revision only from its run directory, and reports a malformed lock as a problem | accepted | F1.5 |
+| [0041](./0041-overview-confines-the-active-revision-and-reports-a-malformed-lock.md) | The overview reads the active revision only from its run directory, and reports a malformed lock as a problem | superseded by 0071 | F1.5 |
 | [0042](./0042-journal-run-filter-takes-only-run-directories-and-the-stream-renumbers-on-a-shrink.md) | A named journal run id must be a run directory, and the stream renumbers when the journal shrinks | accepted | F1.5 |
 | [0043](./0043-disconnect-a-job-stream-client-that-falls-too-far-behind.md) | Disconnect a job stream client once more than 8 MB of its live output is unsent | accepted | F1.6 |
 | [0044](./0044-job-starts-are-refused-with-503-once-panel-shutdown-begins.md) | Refuse job starts with 503 `shutting_down` once panel shutdown begins | accepted | F1.6 |
@@ -79,6 +79,7 @@ this index before starting work; open only the records that bear on it.
 | [0069](./0069-scope-history-gates-to-attempt-executions.md) | Scope History gate results to the latest execution of each attempt | accepted | P1.6 |
 | [0070](./0070-fall-back-to-the-current-run-journal.md) | Fall back to the current-run journal when the named run is unavailable | accepted | P1.6 |
 | [0071](./0071-merge-journal-backfill-in-rendered-order.md) | Merge journal backfill in rendered sequence order | accepted | P1.7 |
+| [0072](./0072-validate-required-fields-in-the-strict-lock-reader.md) | Validate required fields in the strict lock reader | accepted | P1.8 |
 
 ## Superseding a decision
 
