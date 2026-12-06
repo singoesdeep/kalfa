@@ -57,9 +57,12 @@ export class Journal {
     // Redacting the serialized line rather than each field is both simpler and
     // more complete: it cannot miss a secret nested three objects deep in a
     // gate result. JSON escaping does not change the shape of the credentials
-    // being matched, so the patterns still hit.
-    const line = this.redactor.redact(JSON.stringify(event)).text;
-    appendFileSync(this.journalPath, `${line}\n`, 'utf8');
+    // being matched, so the patterns still hit. A configured pattern may also
+    // match JSON syntax (`"max_rounds":6`), so the redacted line is kept valid
+    // JSON: see `redactEvent` and ADR 0083.
+    const line = redactEvent(event, (text) => this.redactor.redact(text).text);
+    appendFileSync(this.journalPath, `${line}
+`, 'utf8');
     this.onEvent?.(JSON.parse(line) as JournalEvent);
   }
 
@@ -112,4 +115,66 @@ export class Journal {
     const heading = existsSync(path) ? '' : '# Blocked\n\nTasks Kalfa would not finish on its own. These need you.\n';
     appendFileSync(path, heading + this.redactor.redact(markdown).text, 'utf8');
   }
+}
+
+const REDACTED = '[redacted]';
+
+/**
+ * Serialize and redact an event so the result is always one valid JSON line.
+ *
+ * The serialized line is redacted whole first, as before. Only when that
+ * breaks JSON syntax — a pattern matched quotes, a colon or a brace — does
+ * redaction go finer: each value, then each `"key":value` pair, is redacted in
+ * its own serialized form, and a pair whose match still crosses syntax keeps
+ * its key with the value replaced by `[redacted]`. A match spanning several
+ * fields leaves only the event's envelope, each part redacted on its own.
+ */
+export function redactEvent(event: JournalEvent, redact: (text: string) => string): string {
+  const whole = redact(JSON.stringify(event));
+  if (parses(whole)) return whole;
+  const finer = JSON.stringify(redactJson(event, redact));
+  const line = redact(finer);
+  if (parses(line)) return line;
+  const envelope: Record<string, unknown> = { redacted: 'event' };
+  for (const key of ['at', 'runId', 'type', 'taskId', 'attempt', 'phase'] as const) {
+    if (event[key] !== undefined) envelope[key] = redactJson(event[key], redact);
+  }
+  return JSON.stringify(envelope);
+}
+
+function parses(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function redactJson(value: unknown, redact: (text: string) => string): unknown {
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) return value;
+  const redacted = redact(serialized);
+  if (redacted === serialized) return value;
+  if (parses(redacted)) return JSON.parse(redacted);
+  if (typeof value === 'string') {
+    const raw = redact(value);
+    return raw === value ? REDACTED : raw;
+  }
+  if (Array.isArray(value)) return value.map((item) => redactJson(item, redact));
+  if (value === null || typeof value !== 'object') return REDACTED;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    const inner = redactJson(item, redact);
+    const pair = `{${JSON.stringify(key)}:${JSON.stringify(inner)}}`;
+    const redactedPair = redact(pair);
+    if (redactedPair === pair) {
+      out[key] = inner;
+    } else if (parses(redactedPair)) {
+      Object.assign(out, JSON.parse(redactedPair));
+    } else {
+      out[String(redactJson(key, redact))] = REDACTED;
+    }
+  }
+  return out;
 }

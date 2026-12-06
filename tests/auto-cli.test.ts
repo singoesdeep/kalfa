@@ -141,6 +141,23 @@ it('persists CLI overrides and keeps prose off JSONL stdout', async () => {
   expect(output.stderr()).toContain('already ended (max_rounds)');
 });
 
+it('keeps the chain journal valid when a redaction pattern matches a whole serialized field', async () => {
+  const output = capture();
+  writeFileSync(join(cwd, 'kalfa.yaml'), stringify({
+    ...config(), observability: { redact_patterns: ['"max_rounds":\\d+'] },
+  }));
+  fakeAgents([]);
+  expect(await cli('auto')).toBe(0);
+  expect(output.stderr()).not.toContain('kalfa: ');
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe('converged');
+  const events = new Journal(cwd, chain!.chainId).read();
+  const start = events.find((event) => event.type === 'auto_start');
+  expect(start).toMatchObject({ chainId: chain!.chainId, settings: { max_rounds: '[redacted]' } });
+  expect(JSON.stringify(start)).not.toMatch(/"max_rounds":\d/);
+  expect(events).toContainEqual(expect.objectContaining({ type: 'auto_end', reason: 'converged' }));
+});
+
 it('reports a provider failure through auto and status watch', async () => {
   capture();
   const message = 'Failed to authenticate: expired login';

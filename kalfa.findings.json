@@ -1283,7 +1283,8 @@
       "line": 63,
       "message": "A valid redaction pattern can now abort `kalfa auto` before the first round, even in prose mode. For example, a pattern matching the complete `\"max_rounds\":6` fragment replaces it with bare `[redacted]`. The new `JSON.parse(line)` then throws while emitting `auto_start`, leaving a saved chain without an interruption report. Previously the journal append did not throw on that redacted line.",
       "suggestion": "Apply redaction in a way that preserves JSON syntax before delivering structured events. Add a CLI test with a redaction pattern that matches a complete serialized field.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > keeps the chain journal valid when a redaction pattern matches a whole serialized field"
     },
     {
       "id": "20261205-232222:A3:3",
