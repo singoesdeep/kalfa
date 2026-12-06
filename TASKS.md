@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
 **Status:** in progress
 
-11/19 done · 1 running · 7 pending · ~$7.0217
+11/19 done · 8 pending · ~$7.8887
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -28,9 +28,9 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 8 | `[x]` P1.8: Review findings of run 20261205-001619 in src/state (1) | done | 1 | `28a3b55d` | $0.6487 |
 | 9 | `[x]` P1.9: Review findings of run 20261205-001619 in tests (5) | done | 1 | `dee61b2b` | $0.6662 |
 | 10 | `[x]` E1.1: Review findings of run 20261205-222731 in src/agents (3) | done | 1 | `299bebbd` | $0.6210 |
-| 11 | `[~]` E1.2: Review findings of run 20261205-222731 in src/auto (4) | running | 0 | — | $0.0000 |
+| 11 | `[ ]` E1.2: Review findings of run 20261205-222731 in src/auto (4) | pending | 1 | — | $0.8671 |
 | 12 | `[x]` E1.3: Review findings of run 20261205-222731 in src/followup (2) | done | 1 | `953d9472` | $0.4354 |
-| 13 | `[ ]` E1.4: Review findings of run 20261205-222731 in src/runner (2) | pending | 0 | — | — |
+| 13 | `[ ]` E1.4: Review findings of run 20261205-222731 in src/runner (2) | pending | 0 | — | $0.0000 |
 | 14 | `[ ]` C2.1: Review findings of run 20261205-232222 in the repository root (3) | pending | 0 | — | — |
 | 15 | `[ ]` C2.2: Review findings of run 20261205-232222 in src/cli (2) | pending | 0 | — | — |
 | 16 | `[ ]` C2.3: Review findings of run 20261205-232222 in src/followup (2) | pending | 0 | — | — |
