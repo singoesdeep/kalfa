@@ -2663,11 +2663,17 @@ export class Runner {
     const { cwd, runId, journal, config } = this.opts;
     const redactor = new Redactor(config.observability.redact_patterns);
     // Keep the parsed reviews required by followup even with general artifacts off.
-    const artifacts = this.opts.artifacts ??
-      new ArtifactStore(cwd, runId, redactor, relative(cwd, dirname(journal.path)));
-    const evidenceDir = join(artifacts.dir, 'artifacts', safe(taskId));
-    for (const { attempt, findings } of reviewsWithoutArtifacts) {
+    // The fallback store creates its run directory when constructed, so its
+    // destinations are checked first: a linked `.kalfa/runs` must not get one.
+    let artifacts = this.opts.artifacts;
+    const runDirectory = artifacts?.dir ?? join(cwd, relative(cwd, dirname(journal.path)), 'runs', runId);
+    const evidenceDir = join(runDirectory, 'artifacts', safe(taskId));
+    checkedTreePath(cwd, evidenceDir, 'directory');
+    for (const { attempt } of reviewsWithoutArtifacts) {
       checkedTreePath(cwd, join(evidenceDir, String(attempt), 'review.findings.json'));
+    }
+    artifacts ??= new ArtifactStore(cwd, runId, redactor, relative(cwd, dirname(journal.path)));
+    for (const { attempt, findings } of reviewsWithoutArtifacts) {
       artifacts.writeJson(taskId, attempt, 'review.findings.json', { findings });
     }
     return {

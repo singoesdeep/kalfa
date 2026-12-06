@@ -1271,7 +1271,8 @@
       "line": 287,
       "message": "`kalfa stop` reports success without confirming that autopilot recorded an interruption. Autopilot saves its terminal result and then awaits the `auto_end` notification while still holding the lock. A stop request during that notification returns 0 and prints `kalfa auto --resume`, even though the chain may have converged and will refuse to resume. The same success branch runs if checkpoint persistence throws and `finally` releases the lock.",
       "suggestion": "Require an interruption acknowledgement tied to the lock owner before reporting success. Add CLI coverage for a stop during terminal notification and for a failed checkpoint write.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > does not report a stop as an interruption when autopilot ends during its terminal notification; tests/auto-cli.test.ts > does not report a stop as an interruption when the interruption checkpoint cannot be written"
     },
     {
       "id": "20261205-232222:A3:2",
@@ -1387,7 +1388,8 @@
       "line": 2712,
       "message": "A sequential run with `commit_per_task: false` can mark a churned task done, journal it as landed, and start its dependents while the work remains uncommitted. A6 requires the last attempt to be committed on the run branch.",
       "suggestion": "Require `commit_per_task: true` when `on_review_churn` is `land`, or commit landed-over-review tasks explicitly.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/runner.test.ts > runner: a review that does not converge > refuses to land over review when tasks are not committed"
     },
     {
       "id": "20261205-232222:A6:2",
@@ -1425,7 +1427,8 @@
       "line": 2659,
       "message": "When general artifact capture is disabled, the fallback `ArtifactStore` constructor creates the run directory before `checkedTreePath` runs. If `.kalfa/runs` points outside the checkout, the constructor can create a directory there before the path is rejected.",
       "suggestion": "Validate the fallback run directory and evidence destinations before constructing the store or creating directories.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/runner.test.ts > runner: a review that does not converge > creates no run directory through a linked .kalfa/runs when general artifacts are disabled"
     }
   ]
 }

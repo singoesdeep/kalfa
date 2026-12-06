@@ -1205,7 +1205,10 @@ tests or other protected paths. If `notify.command` is set, Kalfa sends an
 notifications.
 
 `kalfa status` shows the chain, current round and phase. Use Ctrl-C or
-`kalfa stop` to checkpoint an interruption. If the process is killed before
+`kalfa stop` to checkpoint an interruption. `kalfa stop` exits 0 only once
+autopilot confirms it saved that checkpoint; if the chain ends on its own
+first, or the checkpoint cannot be written, it exits 1 without a resume
+hint. If the process is killed before
 it can write a report, the next resume uses the last saved checkpoint in
 `.kalfa/auto/<chainId>.json`. `kalfa auto --resume` continues the latest
 unfinished chain using its saved plan and limits. It resumes the interrupted

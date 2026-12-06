@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { AUTO_STOP_POLL_MS, requestAutoStop } from '../auto/stop.js';
+import { AUTO_STOP_POLL_MS, requestAutoStop, takeAutoStopAck } from '../auto/stop.js';
 import { Journal } from '../journal/journal.js';
 import { isProcessAlive, readLock } from '../state/lock.js';
 import { readRunRecord } from '../state/store.js';
@@ -285,8 +285,18 @@ export async function stopRun(opts: StopOptions): Promise<number> {
       await sleep(AUTO_STOP_POLL_MS);
       const current = readLock(cwd, stateDir);
       if (current?.pid !== lock.pid || current.startedAt !== lock.startedAt) {
-        write(`stopped autopilot (pid ${lock.pid})\nresume with: ${resume}\n`);
-        return 0;
+        // A released lock alone is not a stop: the chain may have ended on its
+        // own, or failed to save its checkpoint, and then cannot be resumed.
+        if (takeAutoStopAck(cwd, stateDir, lock)) {
+          write(`stopped autopilot (pid ${lock.pid})\nresume with: ${resume}\n`);
+          return 0;
+        }
+        write(
+          `autopilot (pid ${lock.pid}) released its lock without recording an interruption: ` +
+            'the chain may have ended, or its checkpoint could not be saved\n' +
+            'see: kalfa status\n',
+        );
+        return 1;
       }
       if (!isAlive(lock.pid)) {
         write(`autopilot exited before releasing its lock\nresume with: ${resume}\n`);

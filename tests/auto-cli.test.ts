@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -224,6 +224,78 @@ it('stops through the CLI, records an interruption and resumes the same chain', 
   expect(readChains(cwd)).toEqual([expect.objectContaining({
     chainId: chain!.chainId, endReason: 'max_rounds', settings: expect.objectContaining({ max_rounds: 0 }),
   })]);
+});
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 400 && !condition(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  expect(condition()).toBe(true);
+}
+
+const stopRequested = (): boolean => readdirSync(join(cwd, '.kalfa')).some((name) => name.startsWith('auto-stop-'));
+
+it('does not report a stop as an interruption when autopilot ends during its terminal notification', async () => {
+  const output = capture();
+  const release = join(root, 'release');
+  const hook = join(root, 'hook.cjs');
+  writeFileSync(hook, [
+    "const { existsSync } = require('node:fs');",
+    "if (process.env.KALFA_EVENT === 'auto_end') {",
+    `  const timer = setInterval(() => { if (existsSync(${JSON.stringify(release)})) clearInterval(timer); }, 20);`,
+    '}',
+  ].join('\n'));
+  writeFileSync(join(cwd, 'kalfa.yaml'), stringify({
+    ...config(), notify: { command: `node "${hook}"`, on: [], timeout_ms: 20000 },
+  }));
+  git('commit', '-qam', 'notify hook');
+  fakeAgents([]);
+  let autoCode: typeof process.exitCode;
+  const running = cli('auto', '--max-rounds', '3').then((code) => { autoCode = code; });
+  try {
+    await until(() => readChains(cwd)[0]?.endReason === 'converged');
+    const before = output.stdout().length;
+    const stopping = cli('stop');
+    await until(stopRequested);
+    writeFileSync(release, '');
+    await running;
+    expect(await stopping).toBe(1);
+    expect(autoCode).toBe(0);
+    const stopOutput = output.stdout().slice(before);
+    expect(stopOutput).toContain('released its lock without recording an interruption');
+    expect(stopOutput).not.toContain('resume with: kalfa auto --resume');
+    expect(readChains(cwd)[0]).toMatchObject({ endReason: 'converged' });
+  } finally {
+    writeFileSync(release, '');
+    await running.catch(() => undefined);
+  }
+});
+
+it('does not report a stop as an interruption when the interruption checkpoint cannot be written', async () => {
+  const output = capture();
+  let agentStarted!: () => void;
+  const started = new Promise<void>((resolve) => { agentStarted = resolve; });
+  vi.spyOn(AgentInvoker.prototype, 'invoke').mockImplementation(async (_, opts) => {
+    if (!opts.signal?.aborted) {
+      await new Promise<void>((resolve) => {
+        opts.signal!.addEventListener('abort', () => resolve(), { once: true });
+        agentStarted();
+      });
+    }
+    return { ...success, ok: false, costUsd: 0, text: 'interrupted' };
+  });
+  // The failed checkpoint write ends `kalfa auto` itself with an error.
+  const running = cli('auto', '--max-rounds', '0').catch(() => undefined);
+  await Promise.race([started, running]);
+  const [chain] = readChains(cwd);
+  const report = join(cwd, '.kalfa', 'auto', chain!.chainId, 'REPORT.md');
+  rmSync(report, { force: true });
+  mkdirSync(report, { recursive: true });
+  const before = output.stdout().length;
+  expect(await cli('stop')).toBe(1);
+  await running;
+  const stopOutput = output.stdout().slice(before);
+  expect(stopOutput).toContain('released its lock without recording an interruption');
+  expect(stopOutput).not.toContain('resume with: kalfa auto --resume');
+  expect(readChains(cwd)[0]?.lastStop).toBeUndefined();
 });
 
 it('adds status metadata only when the latest run belongs to a chain', async () => {

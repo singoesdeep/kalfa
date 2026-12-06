@@ -164,6 +164,13 @@ Read these diffs first.
 
 `git show 89ecc851`
 
+### C2.6: Review findings of run 20261205-232222 in src/runner (3)
+
+- `tests/auto-cli.test.ts`
+- `tests/runner.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

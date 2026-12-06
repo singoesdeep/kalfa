@@ -234,6 +234,9 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
   }
   const release = acquireLock(cwd, { runId: makeRunId(), command: 'kalfa auto' });
   const stopRequest = watchAutoStop(cwd, STATE_DIR, release.info, opts.signal);
+  // Whether the latest end() saved a resumable interruption. A resume ends an
+  // inherited interruption and then continues, so only the last end counts.
+  let interruptionSaved = false;
   try {
     const previous = readRunRecord(cwd);
     let chain: ChainState;
@@ -285,6 +288,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       if (warning) write(`kalfa: ${warning}\n`);
     };
     const end = async (reason: EndReason, detail?: string): Promise<AutoSummary> => {
+      interruptionSaved = false;
       const final = chain.runs.findLast((run) => git.branchExists(cwd, run.branch));
       const reportPath = join(autoDir(cwd), chain.chainId, 'REPORT.md');
       const result: AutoSummary = {
@@ -302,6 +306,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       }
       writeReport(cwd, chain, result);
       save();
+      interruptionSaved = reason === 'interrupted';
       const last = chain.runs.at(-1)!;
       const endJournal = new Journal(cwd, last.runId, STATE_DIR, redactor, opts.onChainEvent);
       const { chainId, rounds, costUsd, finalBranch } = result;
@@ -439,7 +444,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     stopRequest.check();
     return await end(stopRequest.signal.aborted ? 'interrupted' : stop.reason, stop.detail);
   } finally {
-    stopRequest.close();
+    stopRequest.close(interruptionSaved);
     release();
   }
 }
