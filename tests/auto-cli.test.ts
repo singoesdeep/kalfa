@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -227,4 +227,50 @@ it('adds status metadata only when the latest run belongs to a chain', async () 
   let standalone = '';
   expect(showStatus({ cwd, json: true, planPath: 'kalfa.plan.json', write: (line) => { standalone += line; } })).toBe(0);
   expect(JSON.parse(standalone)).not.toHaveProperty('autopilot');
+});
+
+it('resumes a stopped follow-up round with kalfa run from the plan recovered as the README says', async () => {
+  capture();
+  writeFileSync(join(cwd, 'kalfa.yaml'), stringify({ ...config(), isolation: { mode: 'worktree', keep: false } }));
+  git('commit', '-qam', 'remove finished worktrees');
+  let builds = 0;
+  const message = 'Failed to authenticate: expired login';
+  vi.spyOn(AgentInvoker.prototype, 'invoke').mockImplementation(async function (this: AgentInvoker, _, opts) {
+    if (this.label.endsWith(':reviewer-stub')) {
+      return { ...success, costUsd: 0, text: JSON.stringify({ findings: builds === 1 ? [major] : [] }) };
+    }
+    if (++builds === 2) return { ...success, text: message, ok: false, costUsd: 0, providerFailure: { kind: 'fatal', message } };
+    writeFileSync(join(opts.cwd, 'work.txt'), `build ${builds}\n`);
+    return success;
+  });
+  expect(await cli('auto')).toBe(1);
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe('provider_unavailable');
+  const round = chain!.runs[1]!;
+  expect(round.parentRunId).toBe(chain!.chainId);
+  // With isolation.keep: false the clean worktree is gone, plan and all.
+  expect(existsSync(round.worktree)).toBe(false);
+  vi.spyOn(process, 'exit').mockImplementation((code) => { throw new Error(`exit ${code}`); });
+  await expect(cli('run', '--run-id', round.runId, '--plan', join(round.worktree, 'kalfa.plan.json')))
+    .rejects.toThrow('exit 1');
+
+  // The documented recovery: the round's starting commit holds its plan.
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  expect(readme).toContain('git show <baseCommit>:kalfa.plan.json > .kalfa/round-plan.json');
+  expect(readme).toContain('kalfa run --run-id <id> --plan .kalfa/round-plan.json');
+  let status = '';
+  expect(showStatus({ cwd, json: true, planPath: 'kalfa.plan.json', write: (line) => { status += line; } })).toBe(0);
+  const { runId, baseCommit } = JSON.parse(status) as { runId: string; baseCommit: string };
+  expect(runId).toBe(round.runId);
+  expect(baseCommit).toBe(round.startPoint);
+  writeFileSync(join(cwd, '.kalfa', 'round-plan.json'), git('show', `${baseCommit}:kalfa.plan.json`));
+
+  process.exitCode = undefined;
+  expect(await cli('run', '--run-id', runId, '--plan', '.kalfa/round-plan.json')).not.toBe(1);
+  const resumed = JSON.parse(readFileSync(join(cwd, '.kalfa', 'state.json'), 'utf8')) as {
+    runId: string; finishedAt?: string; tasks: Record<string, { status: string }>;
+  };
+  expect(resumed.runId).toBe(round.runId);
+  expect(resumed.finishedAt).toBeDefined();
+  expect(Object.values(resumed.tasks).map((task) => task.status)).toEqual(['done']);
 });

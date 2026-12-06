@@ -1024,8 +1024,13 @@ writes three files:
    attempts. Findings git refuted are left out (the reviewer claimed a change
    the diff does not contain). ADR numbers in their text are rewritten with
    that task's renumber map, so a finding cites the record as it landed. Each
-   entry has a stable id `<runId>:<task>:<n>`, plus `round`, `runId`, `task`,
-   `severity`, `file`, `line`, `message`, an optional `suggestion`, and `status: "open"`. The
+   entry has a stable id. A finding from the task's last reviewed attempt is
+   `<runId>:<task>:<n>`, where `<n>` is its position in that review. A blocker
+   carried forward from an earlier attempt of a task landed over review is
+   `<runId>:<task>:a<attempt>:<n>`, where `<attempt>` is that attempt's number
+   and `<n>` its position in that attempt's review. Each entry also has `round`,
+   `runId`, `task`, `severity`, `file`, `line`, `message`, an optional
+   `suggestion`, and `status: "open"`. The
    ledger is append-only by id: an entry already in it is never touched, so
    re-running `followup` for the same run changes nothing. A handled finding
    is `fixed` with a `test` naming the regression test, or `rejected` with an
@@ -1204,7 +1209,21 @@ run or continues a pending follow-up, then returns to the loop. A terminal
 outcome such as `provider_unavailable` ends the chain. After restoring the
 provider, use the `kalfa run --run-id <id>` command shown by `kalfa status`
 to resume that round on its own. Pass `--plan <path>` if the round used a plan
-other than `kalfa.plan.json` in your checkout, as follow-up rounds do.
+other than `kalfa.plan.json` in your checkout. Round 0 uses the plan `kalfa
+auto` started with. A follow-up round uses the `kalfa.plan.json` committed at
+its starting commit. Do not point `--plan` at the round's worktree: with
+`isolation.keep: false` the chain's end can remove a clean worktree, and
+`kalfa run` reads the plan before it recreates the worktree. Copy the plan out
+of the starting commit instead. `kalfa status --json` shows it as
+`baseCommit`:
+
+```sh
+git show <baseCommit>:kalfa.plan.json > .kalfa/round-plan.json
+kalfa run --run-id <id> --plan .kalfa/round-plan.json
+```
+
+Run the redirect in a POSIX shell or `cmd`. Windows PowerShell 5.1 writes
+`>` output as UTF-16, which Kalfa cannot parse as JSON.
 
 ## The autonomy contract
 

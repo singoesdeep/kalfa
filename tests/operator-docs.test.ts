@@ -9,7 +9,7 @@ import { parse as parseYaml } from 'yaml';
 import { AGENT_SKILL, EXAMPLE_CONFIG, EXAMPLE_PLAN } from '../src/config/templates.js';
 import { ConfigSchema } from '../src/config/schema.js';
 import { LEDGER_FILE, REOPEN_LINE_WINDOW } from '../src/followup/ledger.js';
-import { CHALLENGES_TITLE, DEFAULT_MAX_FOLLOWUP_ROUNDS, PLAN_FILE } from '../src/followup/followup.js';
+import { CHALLENGES_TITLE, DEFAULT_MAX_FOLLOWUP_ROUNDS, PLAN_FILE, readRunFindings } from '../src/followup/followup.js';
 import { DEFAULT_GRACE_MS } from '../src/runner/stop.js';
 import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runner/lanes.js';
 import { buildProgram } from '../src/cli/program.js';
@@ -102,6 +102,48 @@ describe.each([
     expect(text).toMatch(new RegExp(`max_followup_rounds\`?\\s+\\(default \`?${DEFAULT_MAX_FOLLOWUP_ROUNDS}\`?\\)`));
     expect(text).toContain('residual risk');
     expect(text).toContain('max_chain_cost_usd');
+  });
+});
+
+describe('README: ledger ids', () => {
+  it('documents the id format of every entry readRunFindings produces, including earlier-attempt blockers', () => {
+    const run = '20261201-120000';
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-ledger-ids-'));
+    try {
+      const write = (rel: string, value: unknown): void => {
+        mkdirSync(join(dir, rel, '..'), { recursive: true });
+        writeFileSync(join(dir, rel), JSON.stringify(value));
+      };
+      write('.kalfa/state.json', {
+        schemaVersion: 2, runId: run, startedAt: '2026-12-01T12:00:00.000Z', finishedAt: '2026-12-01T13:00:00.000Z',
+        planPath: 'kalfa.plan.json', replans: [],
+        tasks: {
+          T1: {
+            id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+            landedOverReview: { attempts: 2, blockingSeverity: 'major', findings: [], evidenceDir: `.kalfa/runs/${run}/artifacts/T1` },
+          },
+        },
+      });
+      write(`.kalfa/runs/${run}/artifacts/T1/1/review.findings.json`, {
+        findings: [{ severity: 'blocker', summary: 'blocker from the first attempt' }],
+      });
+      write(`.kalfa/runs/${run}/artifacts/T1/2/review.findings.json`, {
+        findings: [{ severity: 'minor', summary: 'finding from the last attempt' }],
+      });
+
+      const ids = readRunFindings(dir, run).findings.map((finding) => finding.id);
+      expect(ids.sort()).toEqual([`${run}:T1:1`, `${run}:T1:a1:1`]);
+
+      const text = README.replace(/\s+/g, ' ');
+      expect(text).toContain("A finding from the task's last reviewed attempt is `<runId>:<task>:<n>`");
+      expect(text).toContain('carried forward from an earlier attempt of a task landed over review is `<runId>:<task>:a<attempt>:<n>`');
+      const fill = (format: string, attempt: number): string => format
+        .replace('<runId>', run).replace('<task>', 'T1').replace('<attempt>', String(attempt)).replace('<n>', '1');
+      expect(fill('<runId>:<task>:<n>', 2)).toBe(`${run}:T1:1`);
+      expect(fill('<runId>:<task>:a<attempt>:<n>', 1)).toBe(`${run}:T1:a1:1`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

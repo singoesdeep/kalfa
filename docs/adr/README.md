@@ -86,6 +86,7 @@ this index before starting work; open only the records that bear on it.
 | [0076](./0076-restore-archived-autopilot-runs-on-resume.md) | Restore archived autopilot runs on resume | accepted | E1.2 |
 | [0077](./0077-apply-stop-rules-with-unreadable-review-evidence.md) | Apply stop rules that can be established with unreadable review evidence | accepted | E1.2 |
 | [0078](./0078-reconcile-autopilot-round-starts-with-the-journal.md) | Reconcile autopilot round starts with the journal | accepted | E1.2 |
+| [0079](./0079-keep-followup-failed-after-the-chain-limits.md) | Keep `followup_failed` after the chain limits in the stop table | accepted | C2.1 |
 
 ## Superseding a decision
 

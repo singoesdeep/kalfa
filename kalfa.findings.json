@@ -1343,7 +1343,8 @@
       "line": 1163,
       "message": "The stop table puts all `followup_failed` cases after convergence and the configured limits. Autopilot reads the ledger and review artifacts before evaluating those rules. For example, an unreadable review produces `followup_failed` with exit code 1 even when `max_rounds` is 0.",
       "suggestion": "Show findings and ledger read failures after the runner stop reasons and before `converged`. Keep follow-up preparation and commit failures after the limit checks.",
-      "status": "open"
+      "status": "rejected",
+      "adr": "0079"
     },
     {
       "id": "20261205-232222:A5:2",
@@ -1355,7 +1356,8 @@
       "line": 1205,
       "message": "The provider-recovery instructions say to pass `--plan <path>` for a follow-up round but omit where to recover that plan. With `isolation.keep: false`, autopilot can remove the clean worktree when it ends with `provider_unavailable`. The standalone `kalfa run` reads the supplied plan before it recreates the worktree, so pointing it at the old worktree path fails.",
       "suggestion": "Explain how to recover `kalfa.plan.json` from the stopped round’s starting commit into a readable file and pass that file to `kalfa run --run-id <id> --plan <path>`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > resumes a stopped follow-up round with kalfa run from the plan recovered as the README says"
     },
     {
       "id": "20261205-232222:A5:3",
@@ -1367,7 +1369,8 @@
       "line": 1026,
       "message": "The ledger description gives every entry the ID format `<runId>:<task>:<n>`, but the earlier-attempt blockers described in the same paragraph use `<runId>:<task>:a<attempt>:<n>`.",
       "suggestion": "Document both stable ID formats and indicate which applies to findings from earlier attempts.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > README: ledger ids > documents the id format of every entry readRunFindings produces, including earlier-attempt blockers"
     },
     {
       "id": "20261205-232222:A6:1",

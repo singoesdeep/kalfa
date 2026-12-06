@@ -132,6 +132,13 @@ Read these diffs first.
 
 `git show f6c0aa8d`
 
+### C2.1: Review findings of run 20261205-232222 in the repository root (3)
+
+- `tests/auto-cli.test.ts`
+- `tests/operator-docs.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
