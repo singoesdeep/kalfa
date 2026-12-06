@@ -157,6 +157,13 @@ Read these diffs first.
 
 `git show 8b994dc4`
 
+### C2.5: Review findings of run 20261205-232222 in src/panel (2)
+
+- `tests/panel-data.test.ts`
+- `tests/panel-ui-live.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

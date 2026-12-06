@@ -510,3 +510,62 @@ describe('Commands view (P4:6, P4:7)', () => {
     expect(jobLink(el)).toBe(link);
   }, 10_000);
 });
+
+describe('Commands view number fields', () => {
+  it('refuses a Max Cost the browser could not parse instead of running without it', async () => {
+    const catalog = {
+      commands: [{
+        id: 'auto', description: 'Autopilot', dangerous: true,
+        options: [{ id: 'maxCost', flag: '--max-cost', kind: 'number', min: 0, fractional: true, help: 'ceiling' }],
+      }],
+    };
+    const posts: Any[] = [];
+    const api = {
+      ...scriptedApi((path) => {
+        if (path === '/api/commands') return catalog;
+        if (path === '/api/jobs') return { jobs: [] };
+        throw new Error(path);
+      }),
+      post: async (path: string, payload: Any) => {
+        posts.push({ path, payload });
+        return { job: { id: '9', argv: ['auto'], status: 'running', startedAt: new Date().toISOString() } };
+      },
+    };
+    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['auto'], navigate: () => {} });
+    cleanups.push(() => v.destroy());
+    const el = v.el as StubElement;
+    body.append(el);
+    await tick();
+
+    const submitAndConfirm = async () => {
+      // Not awaited: a dangerous submit waits for the dialog closed below.
+      const submitted = el.querySelector('form.command-fields')!.dispatch('submit');
+      await tick();
+      // Confirm any dialog the submit opened, as an operator would.
+      for (const dialog of body.querySelectorAll('dialog')) {
+        dialog.returnValue = 'confirm';
+        await dialog.dispatch('close');
+      }
+      await submitted;
+      await tick();
+    };
+
+    // What a browser exposes for `1e` typed into <input type="number">.
+    const input = el.querySelector('[name="maxCost"]')! as StubElement & { validity: Any };
+    input.value = '';
+    input.validity = { badInput: true };
+    await input.dispatch('input');
+    await submitAndConfirm();
+
+    expect(posts).toEqual([]);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+
+    // The same field, completed, runs with the amount.
+    input.value = '1.5';
+    input.validity = { badInput: false };
+    await input.dispatch('input');
+    await submitAndConfirm();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].payload).toMatchObject({ command: 'auto', values: { maxCost: 1.5 }, confirm: true });
+  });
+});

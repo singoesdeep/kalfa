@@ -91,6 +91,7 @@ this index before starting work; open only the records that bear on it.
 | [0081](./0081-record-each-findings-attempt-and-qualify-colliding-ids.md) | Record each finding's attempt in the ledger and qualify ids that another attempt already holds | accepted | C2.3 |
 | [0082](./0082-read-the-named-runs-archive-when-current-state-is-unreadable.md) | Read the named run's archive when the current state cannot be read | accepted | C2.3 |
 | [0083](./0083-keep-redacted-journal-lines-valid-json.md) | Keep redacted journal lines valid JSON by redacting finer when a pattern crosses JSON syntax | accepted | C2.4 |
+| [0084](./0084-index-autopilot-events-from-a-journal-tail.md) | Index the latest autopilot event per chain from a journal tail kept across overview polls | accepted | C2.5 |
 
 ## Superseding a decision
 

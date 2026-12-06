@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AUTONOMY_CONTRACT } from '../src/prompts/contract.js';
 import { cleanup, fabricate, gitRepo, panel, put, temp, PARENT_ID, RUN_ID, CONFIG } from './panel-repo.js';
@@ -122,6 +122,42 @@ describe('autopilot read API', () => {
     expect(report.status).toBe(200);
     expect(report.body).toEqual({ text: '# Converged\n', size: 12, truncated: false });
     expect((await p.get('/api/overview')).body.autopilot.hasReport).toBe(true);
+  });
+
+  it('reads only what was appended to the journal on each overview poll, and starts over when it is truncated', async () => {
+    const { cwd, journal } = fabricate();
+    checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const line = (e: Record<string, unknown>) => JSON.stringify({ at: '2026-12-02T10:00:00Z', ...e }) + '\n';
+    const history = Array.from({ length: 2000 }, (_, i) => line({ type: 'note', runId: RUN_ID, n: i })).join('');
+    const first = { type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 1 };
+    appendFileSync(journal, history + line(first));
+    const p = await panel(cwd);
+    // Four fabricated events, the history, then the auto event.
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 2005, event: first });
+
+    const next = { type: 'auto_end', chainId: PARENT_ID, runId: RUN_ID, reason: 'converged' };
+    appendFileSync(journal, line(next));
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const body = (await p.get('/api/overview')).body;
+      expect(body.autopilot.latestEvent).toMatchObject({ seq: 2006, event: next });
+      // State, lock, checkpoint and response parsing: a handful, never the 2006 journal lines again.
+      expect(parse.mock.calls.length).toBeLessThan(100);
+    } finally {
+      parse.mockRestore();
+    }
+
+    // Truncated and rewritten: the index starts over with the new contents.
+    const rewritten = { type: 'auto_start', chainId: PARENT_ID, runId: PARENT_ID };
+    writeFileSync(journal, line(rewritten));
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 1, event: rewritten });
+
+    // Replaced by a longer file renamed over it: no shrink to see, a different file.
+    const replacement = { type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 3 };
+    const sibling = `${journal}.new`;
+    writeFileSync(sibling, line({ type: 'note', runId: RUN_ID }).repeat(3) + line(replacement));
+    renameSync(sibling, journal);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 4, event: replacement });
   });
 
   it('refuses traversal, a report without a checkpoint and a mismatched checkpoint', async () => {

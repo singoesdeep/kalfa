@@ -1322,7 +1322,8 @@
       "line": 143,
       "message": "The Max Cost field can silently drop an invalid amount. When a number input contains an incomplete value such as `1e`, the browser exposes an empty `.value` and sets `validity.badInput`. The form disables native validation and treats that empty string as an omitted option, so confirming can start autopilot with the configured ceiling or with no ceiling.",
       "suggestion": "Preserve the entered text for numeric fields or check `validity.badInput` before confirmation. Add a form-level regression test that verifies an incomplete Max Cost value prevents the job request.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view number fields > refuses a Max Cost the browser could not parse instead of running without it"
     },
     {
       "id": "20261205-232222:A4:2",
@@ -1334,7 +1335,8 @@
       "line": 72,
       "message": "Every overview poll for an autopilot run synchronously rereads, parses, and formats the entire repository journal to return one event. The panel polls every three seconds, including after the chain ends. As journal history grows, this blocks the server from handling other requests and delivering live events during each scan.",
       "suggestion": "Reuse a journal tail across polls and retain the latest valid autopilot event per chain. Reset the index when the journal is truncated or replaced.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > reads only what was appended to the journal on each overview poll, and starts over when it is truncated"
     },
     {
       "id": "20261205-232222:A5:1",

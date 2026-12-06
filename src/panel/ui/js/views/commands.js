@@ -112,6 +112,17 @@ export function render({ api, store, segments, navigate }) {
 
     const update = () => {
       const { values, errors } = collectValues(form, raw);
+      // A number input holding text it cannot parse (`1e`, `-`) reports an
+      // empty `.value` and sets `validity.badInput`. The form has native
+      // validation off, so the empty string would read as an omitted option
+      // and the command would run without it: refuse it here instead.
+      for (const f of form.fields) {
+        if (f.kind !== 'number') continue;
+        const input = formEl.querySelector(`[name="${f.id}"]`);
+        if (!input?.validity?.badInput) continue;
+        delete values[f.id];
+        errors[f.id] ??= f.fractional ? 'a finite number' : 'a whole number';
+      }
       line.textContent = commandLine(form, values);
       const danger = isDangerous(form, values);
       clear(run);
