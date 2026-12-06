@@ -7,12 +7,15 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-153903` · branch `kalfa/20261206-153903` · started 2026-12-06T12:39:03.602Z
 **Status:** in progress
 
-0/9 done · 1 running · 8 pending · $0.0000
+1/9 done · 1 running · 7 pending · ~$0.6286
+
+> Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
+> and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` F1.1: Review findings in scripts (1) | running | 0 | — | $0.0000 |
-| 2 | `[ ]` F1.2: Review findings in src/agents (1) | pending | 0 | — | — |
+| 1 | `[x]` F1.1: Review findings in scripts (1) | done | 1 | `609c55c7` | $0.6286 |
+| 2 | `[~]` F1.2: Review findings in src/agents (1) | running | 0 | — | $0.0000 |
 | 3 | `[ ]` F1.3: Review findings in src/auto (2) | pending | 0 | — | — |
 | 4 | `[ ]` F1.4: Review findings in src/cli (1) | pending | 0 | — | — |
 | 5 | `[ ]` F1.5: Review findings in src/followup (3) | pending | 0 | — | — |
@@ -31,7 +34,7 @@ Read these diffs first.
 
 - `tests/panel-server.test.ts`
 
-(not committed — the work is in the stash)
+`git show 609c55c7`
 
 
 ## Next
