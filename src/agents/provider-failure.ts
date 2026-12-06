@@ -53,7 +53,24 @@ export function codexProviderFailure(stdout: string, stderr: string): ProviderFa
       // Only error events carry provider diagnostics. Agent messages can quote them.
     }
   }
-  return classifyProviderFailure(...errors, stderr);
+  // Same order as classifyProviderFailure: pattern first, then JSONL events before stderr.
+  for (const { kind, pattern } of PROVIDER_FAILURE_PATTERNS) {
+    const event = errors.find((message) => pattern.test(message));
+    if (event !== undefined) return { kind, message: event };
+    if (pattern.test(stderr)) return { kind, message: fromMatchingLine(stderr, pattern) };
+  }
+  return undefined;
+}
+
+/**
+ * stderr interleaves unrelated output (e.g. `Reconnecting...`) with the
+ * diagnostic. Start at the first line the pattern matches and keep the lines
+ * after it, which carry reset hints. A match that spans lines keeps the stream.
+ */
+function fromMatchingLine(stderr: string, pattern: RegExp): string {
+  const lines = stderr.trim().split(/\r\n|\n|\r/);
+  const index = lines.findIndex((line) => pattern.test(line));
+  return index < 0 ? stderr : lines.slice(index).join('\n');
 }
 
 const MINUTE = 60_000;

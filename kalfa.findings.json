@@ -1548,7 +1548,8 @@
       "line": 56,
       "message": "Passing the entire Codex stderr stream as one candidate can still report an unrelated stop reason. With a rate-limit event on stdout and `Reconnecting...\\nInvalid API key` on stderr, the runner correctly stops without sleeping, but reports `Reconnecting...` because it displays the first line of the selected candidate.",
       "suggestion": "Select the matching diagnostic within stderr while preserving any associated reset details. Extend the mixed-output regression to put an unrelated line before the fatal error and keep the exact stop-reason assertion.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > reports the fatal stderr line, not an unrelated line before it, when JSONL has a rate limit; keeps the reset hint that follows a matching Codex stderr line"
     },
     {
       "id": "20261206-001551:E1.2:1",

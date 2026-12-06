@@ -261,6 +261,28 @@ it('stops without sleeping when Codex stderr has a fatal error and JSONL has a r
   expect(summary.stoppedEarly).toBe('provider unavailable: codex: Invalid API key');
 });
 
+it('reports the fatal stderr line, not an unrelated line before it, when JSONL has a rate limit', async () => {
+  const { runner } = codexFailureHarness(2, ['Rate limit reached'], 'Reconnecting...\nInvalid API key');
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([]);
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: Invalid API key');
+});
+
+it('keeps the reset hint that follows a matching Codex stderr line', async () => {
+  const { runner, journal } = codexFailureHarness(
+    3, ['Reconnecting...'], 'Reconnecting...\nUsage limit reached.\nResets at 2026-12-05T16:04:00Z.',
+  );
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([3 * minute]);
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: Usage limit reached.');
+  expect(journal.read().filter((event) => event.type === 'provider_wait'))
+    .toMatchObject([{ message: 'Usage limit reached.', waitMs: 3 * minute }]);
+});
+
 it('schedules a zone-less Codex ISO reset in the runner local zone', async () => {
   vi.stubEnv('TZ', 'America/Los_Angeles');
   const { runner, journal } = codexFailureHarness(4, ['Usage limit reached. Resets at 2026-12-05T08:04:00']);

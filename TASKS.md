@@ -36,6 +36,12 @@ Read these diffs first.
 
 `git show 609c55c7`
 
+### F1.2: Review findings in src/agents (1)
+
+- `tests/provider-unavailable.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
