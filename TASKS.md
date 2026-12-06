@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
 **Status:** in progress
 
-13/19 done · 1 running · 5 pending · ~$11.5731+
+14/19 done · 1 running · 4 pending · ~$15.7938+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -34,8 +34,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 11 | `[x]` E1.2: Review findings of run 20261205-222731 in src/auto (4) | done | 3 | `18e03855` | $2.9456 |
 | 12 | `[x]` E1.3: Review findings of run 20261205-222731 in src/followup (2) | done | 1 | `953d9472` | $0.4354 |
 | 13 | `[x]` E1.4: Review findings of run 20261205-222731 in src/runner (2) | done | 1 | `f6c0aa8d` | $1.6058 |
-| 14 | `[~]` C2.1: Review findings of run 20261205-232222 in the repository root (3) | running | 0 | — | $0.0000 |
-| 15 | `[ ]` C2.2: Review findings of run 20261205-232222 in src/cli (2) | pending | 0 | — | — |
+| 14 | `[x]` C2.1: Review findings of run 20261205-232222 in the repository root (3) | done | 1 | `2329528d` | $4.2207 |
+| 15 | `[~]` C2.2: Review findings of run 20261205-232222 in src/cli (2) | running | 0 | — | $0.0000 |
 | 16 | `[ ]` C2.3: Review findings of run 20261205-232222 in src/followup (2) | pending | 0 | — | — |
 | 17 | `[ ]` C2.4: Review findings of run 20261205-232222 in src/journal (1) | pending | 0 | — | — |
 | 18 | `[ ]` C2.5: Review findings of run 20261205-232222 in src/panel (2) | pending | 0 | — | — |
@@ -137,7 +137,7 @@ Read these diffs first.
 - `tests/auto-cli.test.ts`
 - `tests/operator-docs.test.ts`
 
-(not committed — the work is in the stash)
+`git show 2329528d`
 
 
 ## Next
