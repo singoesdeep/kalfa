@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
 **Status:** in progress
 
-11/19 done · 1 blocked · 7 pending · ~$7.8887+
+11/19 done · 1 running · 7 pending · ~$7.8887+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -31,7 +31,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 8 | `[x]` P1.8: Review findings of run 20261205-001619 in src/state (1) | done | 1 | `28a3b55d` | $0.6487 |
 | 9 | `[x]` P1.9: Review findings of run 20261205-001619 in tests (5) | done | 1 | `dee61b2b` | $0.6662 |
 | 10 | `[x]` E1.1: Review findings of run 20261205-222731 in src/agents (3) | done | 1 | `299bebbd` | $0.6210 |
-| 11 | `[!]` E1.2: Review findings of run 20261205-222731 in src/auto (4) | blocked | 2 | — | $0.8671 |
+| 11 | `[~]` E1.2: Review findings of run 20261205-222731 in src/auto (4) | running | 2 | — | $0.8671 |
 | 12 | `[x]` E1.3: Review findings of run 20261205-222731 in src/followup (2) | done | 1 | `953d9472` | $0.4354 |
 | 13 | `[ ]` E1.4: Review findings of run 20261205-222731 in src/runner (2) | pending | 0 | — | $0.0000 |
 | 14 | `[ ]` C2.1: Review findings of run 20261205-232222 in the repository root (3) | pending | 0 | — | — |
@@ -118,17 +118,6 @@ Read these diffs first.
 - `tests/followup.test.ts`
 
 `git show 953d9472`
-
-
-## Needs you
-
-### E1.2: Review findings of run 20261205-222731 in src/auto (4)
-
-- **Status:** blocked
-- **Reason:** no attempt passed verification in 3 attempts
-- **Last attempt:** the worker did not complete
-- **Decisions recorded:** 3 — its own account of why, inside the stash below
-- **Abandoned work:** parked in stash `41a87871` — `git stash list` to find it, `git stash apply` to bring it back
 
 
 ## Next
