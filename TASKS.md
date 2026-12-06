@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Follow up the open review findings of runs 20261205-001619 (panel round 2), 20261205-222731 and 20261205-232222 (the autopilot), as recorded in kalfa.findings.json.
 
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
-**Status:** in progress
+**Finished:** 2026-12-06T12:39:02.144Z
 
-18/19 done · 1 running · ~$27.1021+
+19/19 done · ~$31.8379+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -39,7 +39,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 16 | `[x]` C2.3: Review findings of run 20261205-232222 in src/followup (2) | done | 1 | `303cec6b` | $4.3629 |
 | 17 | `[x]` C2.4: Review findings of run 20261205-232222 in src/journal (1) | done | 1 | `8b994dc4` | $1.0982 |
 | 18 | `[x]` C2.5: Review findings of run 20261205-232222 in src/panel (2) | done | 1 | `89ecc851` | $3.0746 |
-| 19 | `[~]` C2.6: Review findings of run 20261205-232222 in src/runner (3) | running | 0 | — | $0.0000 |
+| 19 | `[x]` C2.6: Review findings of run 20261205-232222 in src/runner (3) | done | 1 | `8e9c3174` | $4.7358 |
 
 ## Tests and checks were modified
 
@@ -169,7 +169,7 @@ Read these diffs first.
 - `tests/auto-cli.test.ts`
 - `tests/runner.test.ts`
 
-(not committed — the work is in the stash)
+`git show 8e9c3174`
 
 
 ## Next
