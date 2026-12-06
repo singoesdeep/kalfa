@@ -58,7 +58,7 @@ this index before starting work; open only the records that bear on it.
 | [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | superseded by 0067 | F1.8 |
 | [0049](./0049-split-fileless-follow-up-findings-in-ledger-order.md) | Split fileless follow-up findings in ledger order | accepted | A1 |
 | [0050](./0050-retry-provider-errors-within-the-current-invocation.md) | Retry provider errors within the current invocation | accepted | A0 |
-| [0051](./0051-checkpoint-autopilot-interruptions-for-resume.md) | Checkpoint autopilot interruptions for resume | accepted | A2 |
+| [0051](./0051-checkpoint-autopilot-interruptions-for-resume.md) | Checkpoint autopilot interruptions for resume | superseded by 0076 | A2 |
 | [0052](./0052-plan-open-findings-at-the-chain-threshold.md) | Plan open findings at the chain threshold | accepted | A2 |
 | [0053](./0053-require-isolated-commits-and-review-evidence-for-autopilot.md) | Require isolated commits and review evidence for autopilot | accepted | A2 |
 | [0054](./0054-resolve-worktree-paths-through-existing-ancestors.md) | Resolve worktree paths through existing ancestors | accepted | A2 |
@@ -83,6 +83,9 @@ this index before starting work; open only the records that bear on it.
 | [0073](./0073-model-file-symlinks-on-windows-without-link-privilege.md) | Model the file symlink in the ADR HTTP test when Windows denies creation | accepted | P1.9 |
 | [0074](./0074-use-the-matching-provider-diagnostic.md) | Use the matching provider diagnostic for waits and stop reasons | accepted | E1.1 |
 | [0075](./0075-canonicalize-repository-paths-in-follow-up-plans.md) | Canonicalize repository paths in follow-up plans | accepted | E1.3 |
+| [0076](./0076-restore-archived-autopilot-runs-on-resume.md) | Restore archived autopilot runs on resume | accepted | E1.2 |
+| [0077](./0077-apply-stop-rules-with-unreadable-review-evidence.md) | Apply stop rules that can be established with unreadable review evidence | accepted | E1.2 |
+| [0078](./0078-reconcile-autopilot-round-starts-with-the-journal.md) | Reconcile autopilot round starts with the journal | accepted | E1.2 |
 
 ## Superseding a decision
 

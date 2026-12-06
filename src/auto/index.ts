@@ -119,11 +119,11 @@ function collectFindings(
   round.openAtThreshold = chain.residual.filter(selected).length;
 }
 
-function chainLimit(chain: ChainState, index: number): EndReason | undefined {
-  if (chain.runs[index]!.openAtThreshold === 0) return 'converged';
+function chainLimit(chain: ChainState, index: number, findingsKnown: boolean): EndReason | undefined {
+  if (findingsKnown && chain.runs[index]!.openAtThreshold === 0) return 'converged';
   if (index >= chain.settings.max_rounds) return 'max_rounds';
   const threshold = chain.settings.stall_rounds;
-  if (index >= threshold && chain.runs.slice(-threshold).every(
+  if (findingsKnown && index >= threshold && chain.runs.slice(-threshold).every(
     (run, offset) => run.openAtThreshold >= chain.runs[index - threshold + offset]!.openAtThreshold,
   )) return 'stalled';
   if (chain.settings.max_cost_usd !== null && totalCost(chain) >= chain.settings.max_cost_usd) return 'cost';
@@ -142,7 +142,7 @@ async function executeRound(
   const plan = index === 0
     ? loadPlan(cwd, planPath).plan
     : PlanSchema.parse(JSON.parse(git.showHeadAt(cwd, round.startPoint, PLAN_FILE)));
-  const store = new StateStore(cwd, round.runId, planPath);
+  const store = new StateStore(cwd, round.runId, planPath, STATE_DIR, { restoreArchived: true });
   const artifacts = new ArtifactStore(cwd, round.runId, redactor);
   const setup = workspace.action !== 'reused' || !store.run.setupCompletedAt ? config.isolation.setup : [];
   const baseBranch = chain.runs[index - 1]?.branch ?? chain.baseBranch;
@@ -338,25 +338,27 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
         release.setRunId(round.runId);
         stopRequest.check();
         if (stopRequest.signal.aborted) return { reason: 'interrupted' };
+        if (round.status === 'pending') {
+          round.status = 'running';
+          delete chain.lastStop;
+          save();
+        }
+        const events = roundJournal.read();
+        if (!events.some((event) => event.type === 'auto_round' &&
+            event.chainId === chain.chainId && event.runId === round.runId)) {
+          roundJournal.event('auto_round', {
+            chainId: chain.chainId, round: index, runId: round.runId, branch: round.branch,
+            parentRunId: round.parentRunId,
+          });
+        }
         if (chain.phase === 'run') {
           let summary: RunSummary | undefined;
           let record = readRunRecord(cwd);
-          const current = record?.runId === round.runId;
-          if (!current) record = readAncestorState(cwd, round.runId);
+          if (record?.runId !== round.runId) record = readAncestorState(cwd, round.runId);
           const runEnded = record?.finishedAt && !interrupted(record.stoppedEarly) &&
-            roundJournal.read().some((event) => event.runId === round.runId && event.type === 'run_end' &&
+            events.some((event) => event.runId === round.runId && event.type === 'run_end' &&
               event.at >= record!.finishedAt!);
           if (!runEnded) {
-            if (record && !current) throw new Error(`unfinished run ${round.runId} is no longer the current run`);
-            if (round.status === 'pending') {
-              round.status = 'running';
-              delete chain.lastStop;
-              save();
-              roundJournal.event('auto_round', {
-                chainId: chain.chainId, round: index, runId: round.runId, branch: round.branch,
-                parentRunId: round.parentRunId,
-              });
-            }
             write(`round ${index} · run ${round.runId} · from ${chain.runs[index - 1]?.branch ?? chain.baseCommit}\n`);
             try {
               summary = await executeRound({ ...opts, write, signal: stopRequest.signal }, cwd, chain, round, index, redactor);
@@ -382,16 +384,25 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
             : /^provider unavailable:/i.test(stopped ?? '') ? 'provider_unavailable'
             : stopped ? 'run_stopped' : undefined;
           round.status = stopReason === 'interrupted' ? 'interrupted' : stopReason ? 'stopped' : 'finished';
+          let evidenceError: string | undefined;
           try {
             // A finished worktree may have been removed before recovery.
             if (!existsSync(round.worktree) && git.branchExists(cwd, round.branch)) runWorktree(cwd, round);
             collectFindings(cwd, chain, round, index, selected);
           } catch (err) {
-            return { reason: stopReason ?? 'followup_failed', detail: stopped ?? errorMessage(err) };
+            evidenceError = errorMessage(err);
           }
-          if (stopReason) return { reason: stopReason, ...(stopped ? { detail: stopped } : {}) };
-          const limit = chainLimit(chain, index);
-          if (limit) return { reason: limit };
+          if (stopReason) {
+            const detail = stopped ?? evidenceError;
+            return { reason: stopReason, ...(detail !== undefined ? { detail } : {}) };
+          }
+          const limit = chainLimit(chain, index, evidenceError === undefined);
+          if (limit || evidenceError !== undefined) {
+            return {
+              reason: limit ?? 'followup_failed',
+              ...(evidenceError !== undefined ? { detail: evidenceError } : {}),
+            };
+          }
           round.followupBase = git.revParse(cwd, `refs/heads/${round.branch}`);
           chain.phase = 'followup';
           delete chain.lastStop;

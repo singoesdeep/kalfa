@@ -113,6 +113,12 @@ Read these diffs first.
 
 `git show 299bebbd`
 
+### E1.2: Review findings of run 20261205-222731 in src/auto (4)
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 ### E1.3: Review findings of run 20261205-222731 in src/followup (2)
 
 - `tests/followup.test.ts`

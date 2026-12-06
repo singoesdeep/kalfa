@@ -27,6 +27,7 @@ export class StateStore {
     runId: string,
     planPath: string,
     private readonly stateDir = '.kalfa',
+    options: { restoreArchived?: boolean } = {},
   ) {
     this.dir = ensureStateDir(cwd, stateDir);
     this.path = join(this.dir, 'state.json');
@@ -43,8 +44,13 @@ export class StateStore {
       }
       return;
     }
+    const archivePath = join(this.dir, 'runs', runId, 'state.json');
+    const archived = options.restoreArchived ? readStateFile(archivePath) : undefined;
+    if (archived && archived.record.runId !== runId) {
+      throw new Error(`${archivePath} belongs to run ${archived.record.runId}, expected ${runId}`);
+    }
     if (existing) {
-      // A new run is about to replace another run's state. Keep that run's
+      // Another run is about to replace the current run's state. Keep its
       // record where its run directory is, so a follow-up chain can still add
       // up what it spent (SPEC W6, ADR 0014).
       const keep = join(this.dir, 'runs', existing.record.runId);
@@ -52,7 +58,7 @@ export class StateStore {
       copyFileSync(this.path, join(keep, 'state.json'));
     }
 
-    this.record = {
+    this.record = archived?.record ?? {
       schemaVersion: STATE_SCHEMA_VERSION,
       runId,
       startedAt: new Date().toISOString(),

@@ -1217,7 +1217,8 @@
       "line": 342,
       "message": "A later run can strand a resumable chain. `if (record && !current) throw new Error(...)` refuses to resume an interrupted round once its state has been archived. This can happen after an orderly abort because the runner sets `finishedAt`, which allows a new run to replace the current state. Repeating autopilot resume then returns the same interruption without advancing.",
       "suggestion": "Restore the archived run under the lock before resuming it, preserving completed tasks and attempt history. Test interrupting a chain, completing a separate run, then resuming the interrupted chain.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > resumes an archived interrupted round after a separate run finishes"
     },
     {
       "id": "20261205-222731:A2:3",
@@ -1229,7 +1230,8 @@
       "line": 381,
       "message": "An evidence read error preempts the configured stop rules. `return { reason: stopReason ?? 'followup_failed', ... }` runs before `chainLimit`. With `max_rounds: 0`, for example, a malformed review artifact changes the outcome to `followup_failed` even though the round cap already prevents any follow-up.",
       "suggestion": "Retain the evidence error while evaluating stop conditions that can still be established, and report it when it determines the outcome.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > reports max_rounds when review evidence is unreadable"
     },
     {
       "id": "20261205-222731:A2:4",
@@ -1241,7 +1243,8 @@
       "line": 346,
       "message": "A crash between saving the `running` checkpoint and appending `auto_round` permanently drops that round's journal event. Resume sees `running`, skips the `pending` branch that emits the event, and can complete the chain with no `auto_round` for that run.",
       "suggestion": "Reconcile the round checkpoint with the journal on resume and emit the event if it is missing, following the existing `auto_followup` recovery pattern.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > reconciles an unjournaled running round on resume"
     },
     {
       "id": "20261205-222731:A2:5",
@@ -1253,7 +1256,8 @@
       "line": 52,
       "message": "The chain state and report writer follows linked parent directories. `mkdirSync(dirname(path), { recursive: true });` and the subsequent writes can create or replace files elsewhere in the user's checkout if `.kalfa/auto` or the report directory points there.",
       "suggestion": "Validate the state and report destinations against the checkout before creating directories or writing temporary files. Add a test with a linked `.kalfa/auto` directory.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > refuses to write chain state through a linked directory"
     },
     {
       "id": "20261205-232222:A3:1",

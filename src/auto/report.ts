@@ -65,5 +65,5 @@ export function writeReport(cwd: string, chain: ChainState, result: AutoSummary)
     `- Round ${round} / ${task.taskId} — ${task.paths.join(', ')}`,
   ));
   lines.push(...(protectedTasks.length ? protectedTasks : ['None.']), '');
-  writeAtomic(join(autoDir(cwd), chain.chainId, 'REPORT.md'), lines.join('\n'));
+  writeAtomic(cwd, join(autoDir(cwd), chain.chainId, 'REPORT.md'), lines.join('\n'));
 }

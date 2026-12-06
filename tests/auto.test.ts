@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInvoker, InvokeOptions } from '../src/agents/provider.js';
 import { runAutopilot, type AutoSummary, type AutopilotOptions } from '../src/auto/index.js';
 import { readChains } from '../src/auto/state.js';
@@ -494,5 +494,111 @@ describe('autopilot', () => {
     const resumed = await runAutopilot({ ...opts, resume: true });
     expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 0 });
     expect(readRunRecord(cwd)?.tasks.T1?.status).toBe('done');
+  });
+
+  it('resumes an archived interrupted round after a separate run finishes', async () => {
+    writePlan('T1', 'T2');
+    const controller = new AbortController();
+    const opts = options(() => []);
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    const first = readRunRecord(cwd)!;
+    expect(paused.reason).toBe('interrupted');
+    expect(first).toMatchObject({ finishedAt: expect.any(String), stoppedEarly: 'aborted by user' });
+    expect(first.tasks.T1?.status).toBe('done');
+    expect(first.tasks.T1?.attempts).toHaveLength(1);
+    expect(first.tasks.T2?.status).not.toBe('done');
+    const firstState = read(join(cwd, '.kalfa', 'state.json'));
+
+    const separate = await runAutopilot(options(() => []));
+    const separateRecord = readRunRecord(cwd)!;
+    const separateState = read(join(cwd, '.kalfa', 'state.json'));
+    expect(separate).toMatchObject({ reason: 'converged', chainId: separateRecord.runId });
+    expect(separateRecord.runId).not.toBe(first.runId);
+    expect(read(join(cwd, '.kalfa', 'runs', first.runId, 'state.json'))).toBe(firstState);
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    const finished = readRunRecord(cwd)!;
+    expect(resumed).toMatchObject({ reason: 'converged', chainId: paused.chainId, costUsd: 0.02 });
+    expect(finished.runId).toBe(first.runId);
+    expect(finished.tasks.T1).toEqual(first.tasks.T1);
+    expect(finished.tasks.T2?.status).toBe('done');
+    expect(read(join(cwd, '.kalfa', 'runs', separateRecord.runId, 'state.json'))).toBe(separateState);
+  });
+
+  it.each([
+    ['max_rounds', { max_rounds: 0, max_cost_usd: 0.01 }],
+    ['cost', { max_cost_usd: 0.01 }],
+    ['followup_failed', {}],
+  ] as const)('reports %s when review evidence is unreadable', async (reason, autopilot) => {
+    const opts = options(() => [major], { autopilot });
+    const result = await runAutopilot({
+      ...opts,
+      run: async (run) => {
+        const summary = await opts.run!(run);
+        writeFileSync(join(run.artifacts.attemptDir('T1', 1), 'review.findings.json'), '{');
+        return summary;
+      },
+    });
+    expect(result).toMatchObject({ reason, rounds: 0 });
+    expect(report(result)).toContain('review.findings.json is not valid JSON');
+    expect(chain().runs).toHaveLength(1);
+  });
+
+  it('reconciles an unjournaled running round on resume', async () => {
+    const opts = options(() => []);
+    const append = Journal.prototype.event;
+    const journalEvents = vi.spyOn(Journal.prototype, 'event').mockImplementation(function (this: Journal, type, fields) {
+      if (type === 'auto_round') throw new Error('injected failure before appending auto_round');
+      append.call(this, type, fields);
+    });
+    let paused: AutoSummary;
+    try {
+      paused = await runAutopilot(opts);
+    } finally {
+      journalEvents.mockRestore();
+    }
+
+    expect(paused).toMatchObject({ reason: 'interrupted', detail: 'injected failure before appending auto_round' });
+    expect(chain().runs[0]?.status).toBe('running');
+    const journal = new Journal(cwd, paused.chainId);
+    expect(journal.read().some((event) => event.type === 'auto_round')).toBe(false);
+
+    const aborted = await runAutopilot({
+      ...opts, resume: true, onRoundStart: () => { throw new Error('interrupted again'); },
+    });
+    expect(aborted.reason).toBe('interrupted');
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed).toMatchObject({ reason: 'converged', chainId: paused.chainId });
+    const events = journal.read();
+    expect(events.filter((event) => event.type === 'auto_round')).toEqual([expect.objectContaining({
+      chainId: paused.chainId, runId: paused.chainId, round: 0, branch: chain().runs[0]?.branch,
+    })]);
+    expect(events.findIndex((event) => event.type === 'auto_round'))
+      .toBeLessThan(events.findIndex((event) => event.type === 'run_start'));
+  });
+
+  it.each(['chain state', 'report'] as const)('refuses to write %s through a linked directory', async (destination) => {
+    const target = join(cwd, 'user-files');
+    mkdirSync(target);
+    writeFileSync(join(target, 'REPORT.md'), 'user content\n');
+    const auto = join(cwd, '.kalfa', 'auto');
+    if (destination === 'chain state') {
+      mkdirSync(dirname(auto));
+      symlinkSync(target, auto, 'junction');
+    }
+
+    await expect(runAutopilot({
+      ...options(() => []),
+      onRoundStart: ({ runId }) => {
+        if (destination === 'report') symlinkSync(target, join(auto, runId), 'junction');
+      },
+    })).rejects.toThrow('generated path contains a symbolic link');
+    expect(readdirSync(target)).toEqual(['REPORT.md']);
+    expect(read(join(target, 'REPORT.md'))).toBe('user content\n');
   });
 });
