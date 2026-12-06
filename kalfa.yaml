@@ -5,29 +5,27 @@
 # misunderstanding produced the bug.
 
 agents:
-  # The claude CLI's login expired on 2026-12-05 and cannot be renewed
-  # unattended, so the builder is codex until someone runs `claude auth login`.
-  # To switch back, restore the claude builder below.
-  #
-  # Inside codex's Windows sandbox the builder can run `npm run typecheck` but
-  # not vitest (the sandbox denies reading the worktree's parent directories),
-  # so the test gate is where the suite runs. TEMP is writable for scratch work.
   builder:
-    provider: codex
-    sandbox: workspace-write
-    add_dirs: ['C:\Users\singo\AppData\Local\Temp']
+    provider: claude
+    model: opus
+    # bypassPermissions, not acceptEdits: acceptEdits auto-approves edits but
+    # NOT Bash, so an unattended builder stops and asks before it can run your
+    # tests — and reports success while leaving the work unverified.
+    # policy.deny_commands below still holds under bypassPermissions.
+    permission_mode: bypassPermissions
+    max_turns: 120
     timeout_ms: 2700000       # 45 min per attempt
 
-  # builder (claude):
-  #   provider: claude
-  #   model: opus
-  #   # bypassPermissions, not acceptEdits: acceptEdits auto-approves edits but
-  #   # NOT Bash, so an unattended builder stops and asks before it can run your
-  #   # tests — and reports success while leaving the work unverified.
-  #   # policy.deny_commands below still holds under bypassPermissions.
-  #   permission_mode: bypassPermissions
-  #   max_turns: 120
-  #   timeout_ms: 2700000       # 45 min per attempt
+  # If the claude CLI's login expires (it did on 2026-12-05), a codex builder
+  # keeps things going:
+  #   builder:
+  #     provider: codex
+  #     sandbox: workspace-write
+  #     add_dirs: ['C:\Users\singo\AppData\Local\Temp']
+  #     timeout_ms: 2700000
+  # Inside codex's Windows sandbox it can run `npm run typecheck` but not
+  # vitest (the sandbox denies reading the worktree's parent directories), so
+  # only the test gate runs the suite.
 
   reviewer:
     provider: codex
