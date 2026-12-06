@@ -274,3 +274,43 @@ it('resumes a stopped follow-up round with kalfa run from the plan recovered as 
   expect(resumed.finishedAt).toBeDefined();
   expect(Object.values(resumed.tasks).map((task) => task.status)).toEqual(['done']);
 });
+
+it('gives the run preflight warnings on stderr in JSONL mode', async () => {
+  const output = capture();
+  mkdirSync(join(cwd, 'docs'));
+  writeFileSync(join(cwd, 'docs', 'SPEC.md'), '# Spec\n');
+  writeFileSync(join(cwd, 'package-lock.json'), '{}\n');
+  git('add', '.');
+  git('commit', '-qm', 'spec and lockfile');
+  writeFileSync(join(cwd, 'docs', 'SPEC.md'), '# Spec\n\nAn edit the agents never see.\n');
+  fakeAgents([]);
+  expect(await cli('auto', '--jsonl')).toBe(0);
+  const stderr = output.stderr();
+  expect(stderr).toContain('warning: uncommitted changes in your checkout are NOT part of this run');
+  expect(stderr).toContain('The agents will not see docs/SPEC.md.');
+  expect(stderr).toContain('warning: isolation.setup is empty, but this project has a lockfile.');
+  expect(stderr).toContain('setup: ["npm ci"]');
+  expect(stderr.indexOf('isolation.setup is empty')).toBe(stderr.lastIndexOf('isolation.setup is empty'));
+  for (const line of output.stdout().trim().split('\n')) expect(() => JSON.parse(line)).not.toThrow();
+  expect(output.stdout()).not.toContain('warning:');
+});
+
+it('points a stopped round at the branch once autopilot removes its worktree', async () => {
+  const output = capture();
+  writeFileSync(join(cwd, 'kalfa.yaml'), stringify({ ...config(), isolation: { mode: 'worktree', keep: false } }));
+  git('commit', '-qam', 'remove finished worktrees');
+  const message = 'Failed to authenticate: expired login';
+  vi.spyOn(AgentInvoker.prototype, 'invoke').mockResolvedValue({
+    ...success, text: message, ok: false, costUsd: 0, providerFailure: { kind: 'fatal', message },
+  });
+  expect(await cli('auto')).toBe(1);
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe('provider_unavailable');
+  const round = chain!.runs[0]!;
+  expect(existsSync(round.worktree)).toBe(false);
+  const stdout = output.stdout();
+  expect(stdout).toContain(`read git show ${round.branch}:docs/adr/README.md for what it decided instead of asking`);
+  const reads = stdout.split('\n').filter((line) => line.startsWith('read '));
+  expect(reads.length).toBeGreaterThan(0);
+  for (const line of reads) expect(line).toMatch(new RegExp(`^read git show ${round.branch}:`));
+});

@@ -1295,7 +1295,8 @@
       "line": 80,
       "message": "`kalfa auto` omits the worktree preflight warnings that A3 requires it to share with `kalfa run`. An operator can start an unattended chain with uncommitted `docs/SPEC.md` changes and get no warning that the agents see only the committed copy. The command also omits the missing-setup warning for a checkout with a dependency lockfile.",
       "suggestion": "Reuse the ordinary run's dirty-checkout and setup warning logic, and send those warnings to stderr in JSONL mode.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > gives the run preflight warnings on stderr in JSONL mode"
     },
     {
       "id": "20261205-232222:A3:4",
@@ -1307,7 +1308,8 @@
       "line": 96,
       "message": "The round summary can direct operators to files that autopilot then removes. With `isolation.keep: false`, a terminal `run_stopped` or `provider_unavailable` result has `summary.stoppedEarly`, so the CLI prints worktree paths for `BLOCKED.md` and the ADR index. The engine subsequently removes the final worktree for either result if it is clean.",
       "suggestion": "Render evidence locations after cleanup is decided, or use committed branch references for files that may outlive the worktree.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > points a stopped round at the branch once autopilot removes its worktree"
     },
     {
       "id": "20261205-232222:A4:1",

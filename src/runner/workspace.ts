@@ -272,3 +272,25 @@ export function detectSetup(dir: string): string[] {
   }
   return [];
 }
+
+/**
+ * The trap worktree isolation sets for an existing config: a bare checkout
+ * with no installed dependencies, and gates that fail on every attempt of
+ * every task for a reason that has nothing to do with the work.
+ */
+export function setupWarning(setup: readonly string[], workDir: string): string | undefined {
+  const suggested = detectSetup(workDir);
+  if (setup.length > 0 || suggested.length === 0) return undefined;
+  return (
+    `warning: isolation.setup is empty, but this project has a lockfile. The worktree is a
+` +
+    `bare checkout with no installed dependencies, so gates that need them will fail on
+` +
+    `every attempt. Add to kalfa.yaml:
+` +
+    `  isolation:
+    setup: ["${suggested[0]}"]
+
+`
+  );
+}

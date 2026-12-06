@@ -1,11 +1,12 @@
 import { InvalidArgumentError, Option, type Command } from 'commander';
 import { join } from 'node:path';
 import { PROVIDER_UNAVAILABLE_PREFIX } from '../agents/provider-failure.js';
-import { runAutopilot, type EndReason } from '../auto/index.js';
+import { interruptedStop, runAutopilot, type EndReason } from '../auto/index.js';
 import { loadConfig } from '../config/load.js';
 import type { AutopilotConfig } from '../config/schema.js';
+import * as git from '../git/git.js';
 import { Runner } from '../runner/runner.js';
-import { reviewHints } from '../runner/workspace.js';
+import { reviewHints, setupWarning, uncommittedChanges, uncommittedWarning } from '../runner/workspace.js';
 import { createRenderer } from './render.js';
 import { writeRunStart, writeRunTotals } from './run-prose.js';
 import { describe } from './watch.js';
@@ -77,6 +78,13 @@ export function addAutoCommand(program: Command): void {
         if (opts.maxRounds !== undefined) settings.max_rounds = opts.maxRounds;
         if (opts.fixSeverity !== undefined) settings.fix_severity = opts.fixSeverity;
         if (opts.maxCost !== undefined) settings.max_cost_usd = opts.maxCost;
+        // The same preflight warnings `kalfa run` gives: every round's worktree
+        // starts from a commit, so uncommitted edits here never reach the agents.
+        if (config.isolation.mode === 'worktree' && git.isRepo(cwd) && git.hasCommits(cwd)) {
+          const changes = uncommittedChanges(cwd);
+          if (changes.length > 0) write(uncommittedWarning(changes));
+        }
+        let setupWarned = false;
         const result = await runAutopilot({
           cwd, config, settings, resume: Boolean(opts.resume),
           ...(opts.plan ? { planPath: opts.plan } : {}),
@@ -87,13 +95,24 @@ export function addAutoCommand(program: Command): void {
             if (opts.jsonl) process.stdout.write(`${JSON.stringify(event)}\n`);
             if (event.type === 'auto_end') write(`${describe(event)}\n`);
           },
-          ...(!opts.jsonl ? { onRoundStart: (run, workspace) => writeRunStart(write, run, workspace) } : {}),
+          onRoundStart: (run, workspace) => {
+            const missingSetup = setupWarned ? undefined : setupWarning(config.isolation.setup, workspace.workDir);
+            if (missingSetup) {
+              setupWarned = true;
+              write(missingSetup);
+            }
+            if (!opts.jsonl) writeRunStart(write, run, workspace);
+          },
           run: async (run) => {
             const startedAt = Date.now();
             const summary = await new Runner(run).run();
             writeRunTotals(write, summary, run.store.run, startedAt);
             for (const line of reviewHints(run.store.run)) write(`${line}\n`);
-            const inWork = (path: string): string => config.isolation.keep || summary.stoppedEarly
+            // With keep: false autopilot removes every clean worktree except an
+            // interrupted round's, the last one included when a stop ends the
+            // chain; past that point its files are only on the branch.
+            const kept = config.isolation.keep || run.signal?.aborted || interruptedStop(summary.stoppedEarly);
+            const inWork = (path: string): string => kept
               ? join(run.workDir ?? cwd, path) : `git show ${run.config.policy.branch}:${path}`;
             if (summary.stoppedEarly && !summary.stoppedEarly.startsWith(PROVIDER_UNAVAILABLE_PREFIX)) {
               write(`stopped early: ${summary.stoppedEarly}\n`);

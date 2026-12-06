@@ -42,7 +42,8 @@ export interface AutopilotOptions {
   followup?: typeof followup;
 }
 
-const interrupted = (reason?: string): boolean => /^(aborted by user|interrupted)\b/i.test(reason ?? '');
+/** A run stop that autopilot records as an interruption; its worktree is kept for resume. */
+export const interruptedStop = (reason?: string): boolean => /^(aborted by user|interrupted)\b/i.test(reason ?? '');
 const filesFor = (runId: string): string[] => [LEDGER_FILE, `docs/review/findings-${runId}.md`, PLAN_FILE];
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err);
 
@@ -355,7 +356,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
           let summary: RunSummary | undefined;
           let record = readRunRecord(cwd);
           if (record?.runId !== round.runId) record = readAncestorState(cwd, round.runId);
-          const runEnded = record?.finishedAt && !interrupted(record.stoppedEarly) &&
+          const runEnded = record?.finishedAt && !interruptedStop(record.stoppedEarly) &&
             events.some((event) => event.runId === round.runId && event.type === 'run_end' &&
               event.at >= record!.finishedAt!);
           if (!runEnded) {
@@ -380,7 +381,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
           captureTasks(round, record?.runId === round.runId ? record : undefined, summary);
           const stopped = summary?.stoppedEarly ?? record?.stoppedEarly;
           stopRequest.check();
-          const stopReason = stopRequest.signal.aborted || interrupted(stopped) ? 'interrupted'
+          const stopReason = stopRequest.signal.aborted || interruptedStop(stopped) ? 'interrupted'
             : /^provider unavailable:/i.test(stopped ?? '') ? 'provider_unavailable'
             : stopped ? 'run_stopped' : undefined;
           round.status = stopReason === 'interrupted' ? 'interrupted' : stopReason ? 'stopped' : 'finished';

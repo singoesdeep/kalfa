@@ -139,6 +139,12 @@ Read these diffs first.
 
 `git show 2329528d`
 
+### C2.2: Review findings of run 20261205-232222 in src/cli (2)
+
+- `tests/auto-cli.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
