@@ -2436,6 +2436,14 @@ export class Runner {
         });
 
         if (review.error) {
+          // Another lane stopped the run for an unavailable provider while
+          // this review was in flight. The task pauses for the resume like
+          // every other lane does, with this attempt's spend kept, instead of
+          // being blocked on an error that came after the stop.
+          if (this.providerWait.reason) {
+            store.addTaskCost(task.id, run.costUsd + review.costUsd);
+            this.providerWait.check();
+          }
           // A reviewer that cannot run must not be a silent pass. It is also
           // not the builder's fault, so it does not consume a retry as a code
           // failure — it is surfaced and the task is blocked.

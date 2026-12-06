@@ -1128,7 +1128,8 @@
       "line": 2444,
       "message": "A parallel task can be marked blocked after the provider has stopped the run. If one lane emits `provider_unavailable` while another lane is reviewing, a later ordinary review error in the second lane still reaches `return this.blockTask(...)`. That task records a failed attempt and discards its lane instead of remaining pending for resume.",
       "suggestion": "Check for the provider stop before recording a review failure or blocking the task. Preserve the spend and route the task through the existing pause cleanup. Test with two lanes and release the second lane's review error after the first lane stops the run.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > pauses a lane whose review fails after another lane stopped the run"
     },
     {
       "id": "20261205-222731:A0:2",
@@ -1205,7 +1206,8 @@
       "line": 268,
       "message": "Parallel autopilot can delete a file in the user's checkout during lane cleanup. `restoreBookkeeping` calls `else if (existsSync(path)) unlinkSync(path);` before the new path checks in `renumberAdrs` run. If the ADR index is untracked in the lane and `docs/adr` redirects into the user's checkout, that unlink removes the user's README.",
       "suggestion": "Validate every bookkeeping path before reading, restoring, or unlinking it. Add a regression test that exercises lane landing and verifies the user's file survives.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/parallel.test.ts > parallel: blocked work and bookkeeping > never removes a file through a linked ADR directory when a lane lands"
     },
     {
       "id": "20261205-222731:A2:2",

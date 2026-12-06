@@ -114,8 +114,13 @@ function fakeProvider(provider: 'claude' | 'codex', body: string): void {
 }
 
 const success = { text: 'done', ok: true, costUsd: 0, costKnown: true, durationMs: 1, toolEventsSupported: false };
-function worker(build: (opts: InvokeOptions) => AgentRun, provider = 'claude'): AgentInvoker {
-  return { provider, label: provider, invoke: async (_: string, opts: InvokeOptions) => build(opts) } as AgentInvoker;
+function worker(
+  build: (opts: InvokeOptions, prompt: string) => AgentRun | Promise<AgentRun>,
+  provider = 'claude',
+): AgentInvoker {
+  return {
+    provider, label: provider, invoke: async (prompt: string, opts: InvokeOptions) => build(opts, prompt),
+  } as AgentInvoker;
 }
 function providerError(message: string): AgentRun {
   const providerFailure = classifyProviderFailure(message);
@@ -328,6 +333,48 @@ it('stops parallel dispatch and leaves paused lanes pending for a resume', async
     }),
   });
   expect((await resumed.runner.run()).counts.done).toBe(3);
+});
+
+it('pauses a lane whose review fails after another lane stopped the run', async () => {
+  const parallel = ConfigSchema.parse({
+    agents: { builder: { provider: 'claude' }, reviewer: { provider: 'codex' } },
+    gates: [],
+    policy: { review: true, parallel: 2, max_attempts: 1, abort_after_consecutive_blocks: 1 },
+  });
+  const independent = PlanSchema.parse({
+    version: 1, goal: 'Build in lanes', tasks: ['T1', 'T2'].map((id) => ({ id, title: id })),
+  });
+  const workDir = join(ensureStateDir(repo), 'worktree');
+  git(['worktree', 'add', '-b', 'kalfa/provider-test', workDir, 'HEAD']);
+  let reviewStarted!: () => void;
+  const reviewing = new Promise<void>((resolve) => (reviewStarted = resolve));
+  let providerStopped!: () => void;
+  const stopped = new Promise<void>((resolve) => (providerStopped = resolve));
+  const { runner, store } = harness({
+    config: parallel, plan: independent, workDir,
+    onEvent: (event) => { if (event.type === 'provider_unavailable') providerStopped(); },
+    makeInvoker: (role) => role === 'builder'
+      ? worker(async (opts, prompt) => {
+        if (/# Task T1:/.test(prompt)) {
+          await reviewing;
+          return providerError(oauth);
+        }
+        writeFileSync(join(opts.cwd, 'T2.txt'), 'done');
+        return { ...success, costUsd: 0.1 };
+      })
+      : worker(async () => {
+        reviewStarted();
+        await stopped;
+        return { ...success, ok: false, costUsd: 0.05, error: 'reviewer crashed' };
+      }, 'codex'),
+  });
+  const summary = await runner.run();
+  expect(summary.stoppedEarly).toMatch(/^provider unavailable: claude:/);
+  expect(summary.counts).toMatchObject({ pending: 2, blocked: 0 });
+  expect(store.task('T2')).toMatchObject({ status: 'pending', attempts: [] });
+  expect(store.task('T2').costUsd).toBeCloseTo(0.15);
+  expect(store.task('T2').worktree).toBeTruthy();
+  expect(store.task('T2').blockedBranch).toBeUndefined();
 });
 
 it('loads and resumes the interrupted state fixture without rebuilding completed work', async () => {

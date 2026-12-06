@@ -125,6 +125,13 @@ Read these diffs first.
 
 `git show 953d9472`
 
+### E1.4: Review findings of run 20261205-222731 in src/runner (2)
+
+- `tests/parallel.test.ts`
+- `tests/provider-unavailable.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
