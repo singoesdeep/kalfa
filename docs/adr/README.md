@@ -94,6 +94,7 @@ this index before starting work; open only the records that bear on it.
 | [0084](./0084-index-autopilot-events-from-a-journal-tail.md) | Index the latest autopilot event per chain from a journal tail kept across overview polls | accepted | C2.5 |
 | [0085](./0085-acknowledge-autopilot-stops-from-the-lock-owner.md) | Acknowledge autopilot stops from the lock owner before `kalfa stop` reports success | accepted | C2.6 |
 | [0086](./0086-require-commit-per-task-to-land-over-review.md) | Require `commit_per_task: true` when `on_review_churn` is `land` | accepted | C2.6 |
+| [0087](./0087-refuse-destinations-holding-links-on-the-source-path.md) | Refuse a panel asset destination that holds a link on the way to the source | accepted | F1.1 |
 
 ## Superseding a decision
 

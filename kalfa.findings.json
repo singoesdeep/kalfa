@@ -1584,7 +1584,8 @@
       "line": 52,
       "message": "The guard can still delete a link needed to reach the source. If `alias` points to `real` and `real/ui` points to a separate `assets` directory, copying from `alias/ui` to `real` passes both overlap checks. Cleanup removes `real/ui`, so the subsequent copy fails after deleting the destination tree.",
       "suggestion": "Before cleanup, check whether the destination contains a link traversed to reach the source. Add a CLI regression case that verifies the source remains accessible and the destination is preserved.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses a destination that holds a link traversed to reach the source, keeping both intact"
     },
     {
       "id": "20261206-001551:P1.5:1",

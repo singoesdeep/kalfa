@@ -301,6 +301,28 @@ describe('scripts/copy-panel-assets.mjs', () => {
     expect(existsSync(join(src, 'missing'))).toBe(false);
   });
 
+  it('refuses a destination that holds a link traversed to reach the source, keeping both intact', () => {
+    const base = temp('kalfa-panel-assets-traversed-');
+    const kind = process.platform === 'win32' ? 'junction' : 'dir';
+    const real = join(base, 'real');
+    const assets = join(base, 'assets');
+    mkdirSync(real, { recursive: true });
+    mkdirSync(assets, { recursive: true });
+    writeFileSync(join(assets, 'index.html'), '<!doctype html>', 'utf8');
+    writeFileSync(join(real, 'keep.txt'), 'keep', 'utf8');
+    symlinkSync(assets, join(real, 'ui'), kind);
+    symlinkSync(real, join(base, 'alias'), kind);
+
+    const result = spawnSync(process.execPath, [
+      join(ROOT, 'scripts', 'copy-panel-assets.mjs'), join(base, 'alias', 'ui'), real,
+    ], { encoding: 'utf8' });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('overlaps source');
+    expect(readFileSync(join(base, 'alias', 'ui', 'index.html'), 'utf8')).toBe('<!doctype html>');
+    expect(readFileSync(join(real, 'keep.txt'), 'utf8')).toBe('keep');
+  });
+
   it('is part of npm run build', () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     expect(pkg.scripts.build).toBe('tsc -p tsconfig.json && node scripts/copy-panel-assets.mjs');
