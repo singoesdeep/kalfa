@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
 **Status:** in progress
 
-17/19 done · 1 running · 1 pending · ~$24.0275+
+18/19 done · 1 running · ~$27.1021+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -38,8 +38,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 15 | `[x]` C2.2: Review findings of run 20261205-232222 in src/cli (2) | done | 1 | `f914ecb3` | $2.7725 |
 | 16 | `[x]` C2.3: Review findings of run 20261205-232222 in src/followup (2) | done | 1 | `303cec6b` | $4.3629 |
 | 17 | `[x]` C2.4: Review findings of run 20261205-232222 in src/journal (1) | done | 1 | `8b994dc4` | $1.0982 |
-| 18 | `[~]` C2.5: Review findings of run 20261205-232222 in src/panel (2) | running | 0 | — | $0.0000 |
-| 19 | `[ ]` C2.6: Review findings of run 20261205-232222 in src/runner (3) | pending | 0 | — | — |
+| 18 | `[x]` C2.5: Review findings of run 20261205-232222 in src/panel (2) | done | 1 | `89ecc851` | $3.0746 |
+| 19 | `[~]` C2.6: Review findings of run 20261205-232222 in src/runner (3) | running | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -162,10 +162,9 @@ Read these diffs first.
 - `tests/panel-data.test.ts`
 - `tests/panel-ui-live.test.ts`
 
-(not committed — the work is in the stash)
+`git show 89ecc851`
 
 
 ## Next
 
-- `kalfa run --run-id 20261206-001551` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
