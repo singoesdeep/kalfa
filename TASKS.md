@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Follow up the open review findings of runs 20261205-001619 (panel round 2), 20261205-222731 and 20261205-232222 (the autopilot), as recorded in kalfa.findings.json.
 
 **Run:** `20261206-001551` · branch `kalfa/20261206-001551` · started 2026-12-05T21:15:51.427Z
-**Status:** in progress
+**Finished:** 2026-12-06T10:54:00.146Z
 
 11/19 done · 1 blocked · 7 pending · ~$7.8887+
 
