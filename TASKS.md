@@ -145,6 +145,12 @@ Read these diffs first.
 
 `git show f914ecb3`
 
+### C2.3: Review findings of run 20261205-232222 in src/followup (2)
+
+- `tests/followup.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

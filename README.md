@@ -1028,8 +1028,12 @@ writes three files:
    `<runId>:<task>:<n>`, where `<n>` is its position in that review. A blocker
    carried forward from an earlier attempt of a task landed over review is
    `<runId>:<task>:a<attempt>:<n>`, where `<attempt>` is that attempt's number
-   and `<n>` its position in that attempt's review. Each entry also has `round`,
-   `runId`, `task`, `severity`, `file`, `line`, `message`, an optional
+   and `<n>` its position in that attempt's review. If `followup` ran before
+   the run finished and an entry from another attempt already holds a
+   finding's `<runId>:<task>:<n>`, that finding gets the attempt-qualified id
+   instead, so a later attempt never loses its findings to an earlier one.
+   Each entry also has `round`,
+   `runId`, `task`, `attempt` (the reviewed attempt it came from), `severity`, `file`, `line`, `message`, an optional
    `suggestion`, and `status: "open"`. The
    ledger is append-only by id: an entry already in it is never touched, so
    re-running `followup` for the same run changes nothing. A handled finding

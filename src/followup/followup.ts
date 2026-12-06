@@ -101,8 +101,9 @@ export interface RunFindings {
   tasks: string[];
   /** Ledger entries without a round, in task then finding order. */
   findings: Array<Pick<LedgerEntry,
-    'id' | 'runId' | 'task' | 'severity' | 'file' | 'line' | 'message' | 'suggestion' | 'status' | 'landedOverReview'
-  >>;
+    'id' | 'runId' | 'task' | 'attempt' | 'severity' | 'file' | 'line' | 'message' | 'suggestion' | 'status' |
+    'landedOverReview'
+  > & { attempt: number }>;
 }
 
 const runsDir = (cwd: string, stateDir: string): string => join(cwd, stateDir, 'runs');
@@ -218,8 +219,18 @@ export function renumberMapFor(
  */
 export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR): RunFindings {
   const artifacts = join(runsDir(cwd, stateDir), runId, 'artifacts');
-  const current = readRunRecord(cwd, stateDir);
+  // The current state matters only when it is this run. When it cannot be
+  // read, the run's own archived copy still can; only when neither answers is
+  // the current state's error the reason to stop (ADR 0082).
+  let current: ReturnType<typeof readRunRecord>;
+  let currentError: unknown;
+  try {
+    current = readRunRecord(cwd, stateDir);
+  } catch (err) {
+    currentError = err;
+  }
   const record = current?.runId === runId ? current : readAncestorState(cwd, runId, stateDir);
+  if (!record && currentError !== undefined) throw currentError;
   const artifactTasks = isDir(artifacts)
     ? readdirSync(artifacts)
         .filter((name) => isDir(join(artifacts, name)))
@@ -257,6 +268,7 @@ export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR
           id: `${runId}:${task}:${position}`,
           runId,
           task,
+          attempt,
           severity,
           ...(file ? { file } : {}),
           ...(line !== undefined ? { line } : {}),
@@ -645,12 +657,68 @@ function trendLine(
   return `trend: ${renderTrend(roundTrend(cwd, stateDir, ledger, { runId, round }))}`;
 }
 
+/**
+ * The attempt segment, if any, and the position of `<run>:<task>:<n>` or
+ * `<run>:<task>:a<attempt>:<n>`. Parsed after the entry's own run and task,
+ * so a task id such as `a2` is never read as an attempt.
+ */
+function idTail(entry: Pick<LedgerEntry, 'id' | 'runId' | 'task'>): { attempt?: number; position: string } | undefined {
+  const prefix = `${entry.runId}:${entry.task}:`;
+  if (!entry.id.startsWith(prefix)) return undefined;
+  const match = /^(?:a(\d+):)?(\d+)$/.exec(entry.id.slice(prefix.length));
+  if (!match) return undefined;
+  return { ...(match[1] !== undefined ? { attempt: Number(match[1]) } : {}), position: match[2]! };
+}
+
+/**
+ * Give each collected finding the id the ledger already knows it by, or one
+ * that cannot collide with an entry from another attempt (ADR 0081).
+ *
+ * Unqualified ids name positions in the latest reviewed attempt, and the
+ * latest attempt moves while a run is unfinished. An entry records the
+ * attempt it came from, so a finding whose attempt and position are already
+ * in the ledger keeps that entry's id, and a finding whose unqualified id
+ * belongs to an entry from another attempt is qualified with its own attempt.
+ * An entry with no recorded attempt and no attempt segment predates this
+ * rule and is taken to be the same finding, as before.
+ */
+function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['findings'] {
+  const attemptOf = (entry: LedgerEntry): number | undefined => {
+    if (typeof entry.attempt === 'number') return entry.attempt;
+    return idTail(entry)?.attempt;
+  };
+  const slot = (task: string, attempt: number, position: string): string => [task, attempt, position].join('\u0000');
+  const byId = new Map<string, LedgerEntry>();
+  const bySlot = new Map<string, string>();
+  for (const entry of ledger.findings) {
+    byId.set(entry.id, entry);
+    if (entry.runId !== collected.runId) continue;
+    const attempt = attemptOf(entry);
+    const position = idTail(entry)?.position;
+    if (attempt === undefined || position === undefined) continue;
+    const key = slot(entry.task, attempt, position);
+    if (!bySlot.has(key)) bySlot.set(key, entry.id);
+  }
+  return collected.findings.map((f) => {
+    const position = idTail(f)?.position;
+    if (position === undefined) return f;
+    const known = bySlot.get(slot(f.task, f.attempt, position));
+    if (known !== undefined) return { ...f, id: known };
+    const owner = byId.get(f.id);
+    const ownerAttempt = owner ? attemptOf(owner) : undefined;
+    if (ownerAttempt !== undefined && ownerAttempt !== f.attempt) {
+      return { ...f, id: `${collected.runId}:${f.task}:a${f.attempt}:${position}` };
+    }
+    return f;
+  });
+}
+
 /** Preview the ledger with the latest findings included, without writing it. */
 export function mergeRunFindings(ledger: Ledger, collected: RunFindings, round: number) {
   // Tag a challenge only when the entry is first added (ADR 0008).
   return mergeIntoLedger(
     ledger,
-    collected.findings.map((f) => {
+    reconcileIds(ledger, collected).map((f) => {
       const earlier = reopenedEntry(ledger, f);
       return { ...f, round, ...(earlier ? { reopens: earlier.id } : {}) };
     }),

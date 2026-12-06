@@ -88,6 +88,8 @@ this index before starting work; open only the records that bear on it.
 | [0078](./0078-reconcile-autopilot-round-starts-with-the-journal.md) | Reconcile autopilot round starts with the journal | accepted | E1.2 |
 | [0079](./0079-keep-followup-failed-after-the-chain-limits.md) | Keep `followup_failed` after the chain limits in the stop table | accepted | C2.1 |
 | [0080](./0080-predict-autopilot-worktree-cleanup-in-round-summaries.md) | Predict autopilot's worktree cleanup when printing a round's evidence locations | accepted | C2.2 |
+| [0081](./0081-record-each-findings-attempt-and-qualify-colliding-ids.md) | Record each finding's attempt in the ledger and qualify ids that another attempt already holds | accepted | C2.3 |
+| [0082](./0082-read-the-named-runs-archive-when-current-state-is-unreadable.md) | Read the named run's archive when the current state cannot be read | accepted | C2.3 |
 
 ## Superseding a decision
 

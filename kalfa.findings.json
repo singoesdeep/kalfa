@@ -1396,7 +1396,8 @@
       "line": 255,
       "message": "Reusing the latest review's positional IDs can drop final-attempt blockers. If follow-up runs after attempt 1 and again after the task lands on attempt 3, attempt 1's first finding already owns `<runId>:<task>:1`. The append-only merge then discards attempt 3's first finding and adds attempt 1's finding again under its historical ID.",
       "suggestion": "Make the IDs written during an unfinished run compatible with the final landing, or reconcile existing entries by attempt and position while preserving their disposition.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: ids across a run that was followed up before it finished > keeps the final attempt's first finding when an earlier follow-up recorded attempt 1 under the same position"
     },
     {
       "id": "20261205-232222:A6:3",
@@ -1408,7 +1409,8 @@
       "line": 221,
       "message": "Explicit follow-up for an archived run now fails when the unrelated current `state.json` is malformed or has an unsupported version. `readRunRecord` throws before the requested run's archive can be read, even when that archive and all review artifacts are intact.",
       "suggestion": "Read the requested run's archived state independently of the current state so a valid archive remains usable.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: an archived run with an unreadable current state > follows up the named run from its archive when state.json is malformed"
     },
     {
       "id": "20261205-232222:A6:4",
