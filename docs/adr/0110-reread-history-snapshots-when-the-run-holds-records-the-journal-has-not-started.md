@@ -1,6 +1,6 @@
 # 0110. Reread History's journal and run while the run holds more records for a settled attempt than the journal shows ended executions of it
 
-- **Status:** accepted
+- **Status:** superseded by 0114
 - **Task:** F3.5
 - **Reversal cost:** trivial
 

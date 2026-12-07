@@ -2062,7 +2062,8 @@
       "line": 37,
       "message": "History caches a mixed snapshot when the first journal read shows an unsettled execution. If the runner stops after journalling failed gates but before saving the record, and a resume saves a Passed record for the same attempt between History's two reads, the `s.settled` condition skips validation. The view then shows the new Passed outcome alongside the old execution's failed gates.",
       "suggestion": "Recheck the journal when an unsettled execution has more records than the ended executions account for. Add a History regression with failed gates in the first journal response and a successful rerun saved before the run response.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > shows the record alone when the first journal read shows the stopped execution open and a rerun saves its record before the run read (20261207-072609:F3.5:1); shows the record alone when the stopped execution journalled failed landing gates and a rerun saves a Passed record before the run read (20261207-072609:F3.5:1)"
     },
     {
       "id": "20261207-072609:F3.5:2",
@@ -2074,7 +2075,8 @@
       "line": 156,
       "message": "History still renders a pair it has detected as inconsistent if the journal reread fails or the retry limit is reached. Those branches only disable caching, so `return { run, events: (journal ?? []).map((e) => e.event) }` can still show the newer Passed record with the older execution's landing failure on the current draw.",
       "suggestion": "When retries cannot resolve a detected mismatch, omit the stale journal results for the affected attempt and leave the snapshot uncached. Add a regression where the journal reread fails after the run response contains the newer record.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > omits the stale journal results for an attempt when the journal reread fails after a newer record (20261207-072609:F3.5:2)"
     }
   ]
 }

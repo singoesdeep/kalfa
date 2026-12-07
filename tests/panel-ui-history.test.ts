@@ -462,6 +462,148 @@ describe('History gate results (P5:2)', () => {
     expect(gateItems(after).some(([, , text]) => text.includes('exit 3'))).toBe(false);
   });
 
+  it('shows the record alone when the first journal read shows the stopped execution open and a rerun saves its record before the run read (20261207-072609:F3.5:1)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const base = task.attempts[0];
+    // The runner stopped after journalling failed gates, before it saved a record.
+    task.attempts = [];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+      event('gates_done', { results: [{ name: 'unit', ok: false, exitCode: 1 }] }));
+    const server = await panel(cwd);
+    // After History's first journal read, a resume reruns attempt 1: it
+    // saves a Passed record, then journals the completion, before the run read.
+    const urls: string[] = [];
+    let queue: Promise<unknown> = Promise.resolve();
+    const serve = async (url: string) => {
+      const body = (await server.get(url)).body;
+      if (!url.includes('/artifact')) urls.push(url);
+      if (urls.length === 1 && url.startsWith('/api/journal')) {
+        appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+          event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }));
+        task.attempts.push({ ...base, attempt: 1, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] });
+        put(cwd, path, JSON.stringify(state));
+        appendFileSync(journal, event('task_done', { commit: 'def' }));
+      }
+      return body;
+    };
+    const viewApi = {
+      ...api,
+      get: (url: string) => {
+        const next = queue.then(() => serve(url));
+        queue = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const el = await history([RUN_ID, 'R2', '1', 'gates'], viewApi);
+    expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
+    const gates = gateItems(el).map(([name, status]) => [name, status]);
+    expect(gates).toContainEqual(['unit', 'passed']);
+    // Not the stopped execution's failed gate beside the rerun's outcome.
+    expect(gates).not.toContainEqual(['unit', 'failed']);
+  });
+
+  it('shows the record alone when the stopped execution journalled failed landing gates and a rerun saves a Passed record before the run read (20261207-072609:F3.5:1)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const base = task.attempts[0];
+    // Stopped while its landing gates failed, before it saved a record.
+    task.attempts = [];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+      event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }) +
+      event('landing_gates', { results: [{ name: 'combined', ok: false, exitCode: 1 }] }));
+    const server = await panel(cwd);
+    const urls: string[] = [];
+    let queue: Promise<unknown> = Promise.resolve();
+    const serve = async (url: string) => {
+      const body = (await server.get(url)).body;
+      if (!url.includes('/artifact')) urls.push(url);
+      if (urls.length === 1 && url.startsWith('/api/journal')) {
+        appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+          event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }));
+        task.attempts.push({ ...base, attempt: 1, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] });
+        put(cwd, path, JSON.stringify(state));
+        appendFileSync(journal, event('task_done', { commit: 'def' }));
+      }
+      return body;
+    };
+    const viewApi = {
+      ...api,
+      get: (url: string) => {
+        const next = queue.then(() => serve(url));
+        queue = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const el = await history([RUN_ID, 'R2', '1', 'landing-gates'], viewApi);
+    expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
+    // Not the stopped execution's landing failure beside the rerun's outcome.
+    expect(el.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+    expect(gateItems(el).map(([name, status]) => [name, status])).not.toContainEqual(['combined', 'failed']);
+  });
+
+  it('omits the stale journal results for an attempt when the journal reread fails after a newer record (20261207-072609:F3.5:2)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const combined = { name: 'combined', ok: false, exitCode: 1 };
+    const old = { ...task.attempts[0], attempt: 1, outcome: 'gate_failed', landing: 'reverted', gates: [{ ...combined, exitCode: 3, durationMs: 20 }] };
+    task.attempts = [old];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    // Only the earlier execution, which ended at landing, is in the journal.
+    appendFileSync(journal, event('task_worktree') + event('attempt_start') +
+      event('landing_gates', { results: [combined] }) + event('landing_reverted', { with: ['R1'] }));
+    const server = await panel(cwd);
+    // A rerun saves a Passed record between the two reads; then the journal
+    // cannot be read again.
+    let journalReads = 0;
+    let queue: Promise<unknown> = Promise.resolve();
+    const serve = async (url: string) => {
+      if (url.startsWith('/api/journal')) {
+        journalReads += 1;
+        if (journalReads > 1) throw Object.assign(new Error('HTTP 500'), { status: 500 });
+      }
+      const body = (await server.get(url)).body;
+      if (journalReads === 1 && url.startsWith('/api/journal')) {
+        appendFileSync(journal, event('task_worktree') + event('attempt_start'));
+        task.attempts.push({ ...old, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] });
+        put(cwd, path, JSON.stringify(state));
+        appendFileSync(journal, event('task_done', { commit: 'def' }));
+      }
+      return body;
+    };
+    const viewApi = {
+      ...api,
+      get: (url: string) => {
+        const next = queue.then(() => serve(url));
+        queue = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const el = await history([RUN_ID, 'R2', '1', 'gates'], viewApi);
+    expect(journalReads).toBe(2);
+    expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
+    // Not the earlier execution's landing failure beside the newer outcome.
+    expect(el.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+    expect(gateItems(el).map(([name, status]) => [name, status])).toContainEqual(['unit', 'passed']);
+  });
+
   it('shows pathless task setup results on the recorded attempt with no artifacts', async () => {
     const setup = await history([RUN_ID, 'R5', '5', 'setup']);
     expect(gateItems(setup).map(([name, status]) => [name, status])).toEqual([['setup-1', 'passed']]);
