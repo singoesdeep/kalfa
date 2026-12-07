@@ -343,6 +343,125 @@ describe('History gate results (P5:2)', () => {
     expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
   });
 
+  it('rereads both when the resumed execution starts and saves its record between the two reads (20261207-055613:F2.7:1)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const combined = { name: 'combined', ok: false, exitCode: 1 };
+    const old = { ...task.attempts[0], attempt: 1, outcome: 'gate_failed', landing: 'reverted', gates: [{ ...combined, exitCode: 3, durationMs: 20 }] };
+    task.attempts = [old];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    // Only the earlier execution, which ended at landing, is in the journal.
+    appendFileSync(journal, event('task_worktree') + event('attempt_start') +
+      event('landing_gates', { results: [combined] }) + event('landing_reverted', { with: ['R1'] }));
+    const server = await panel(cwd);
+    // After History's first journal read, the attempt is rerun: it starts,
+    // saves its record, and journals its completion, all before the run read.
+    const urls: string[] = [];
+    let queue: Promise<unknown> = Promise.resolve();
+    const serve = async (url: string) => {
+      const body = (await server.get(url)).body;
+      if (!url.includes('/artifact')) urls.push(url);
+      if (urls.length === 1 && url.startsWith('/api/journal')) {
+        appendFileSync(journal, event('task_worktree') + event('attempt_start'));
+        task.attempts.push({ ...old, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] });
+        put(cwd, path, JSON.stringify(state));
+        appendFileSync(journal, event('task_done', { commit: 'def' }));
+      }
+      return body;
+    };
+    const viewApi = {
+      ...api,
+      get: (url: string) => {
+        const next = queue.then(() => serve(url));
+        queue = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const el = await history([RUN_ID, 'R2', '1', 'gates'], viewApi);
+    expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
+    expect(el.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+    expect(gateItems(el).map(([name, status]) => [name, status])).toContainEqual(['unit', 'passed']);
+    // The run was read again after a journal that holds the rerun.
+    expect(urls.filter((u) => u.startsWith('/api/journal')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('rereads both when an earlier execution of the attempt was interrupted before it saved a record (20261207-055613:F2.7:1)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const combined = { name: 'combined', ok: false, exitCode: 1 };
+    const old = { ...task.attempts[0], attempt: 1, outcome: 'gate_failed', landing: 'reverted', gates: [{ ...combined, exitCode: 3, durationMs: 20 }] };
+    task.attempts = [old];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    // An execution killed before its record, then one that ended at landing.
+    appendFileSync(journal, event('task_worktree') + event('attempt_start') +
+      event('task_worktree') + event('attempt_start') +
+      event('landing_gates', { results: [combined] }) + event('landing_reverted', { with: ['R1'] }));
+    const server = await panel(cwd);
+    let reads = 0;
+    let queue: Promise<unknown> = Promise.resolve();
+    const serve = async (url: string) => {
+      const body = (await server.get(url)).body;
+      if (url.includes('/artifact')) return body;
+      reads += 1;
+      if (reads === 1) {
+        appendFileSync(journal, event('task_worktree') + event('attempt_start'));
+        task.attempts.push({ ...old, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] });
+        put(cwd, path, JSON.stringify(state));
+        appendFileSync(journal, event('task_done', { commit: 'def' }));
+      }
+      return body;
+    };
+    const viewApi = {
+      ...api,
+      get: (url: string) => {
+        const next = queue.then(() => serve(url));
+        queue = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const el = await history([RUN_ID, 'R2', '1', 'gates'], viewApi);
+    expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
+    expect(el.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+    expect(gateItems(el).map(([name, status]) => [name, status])).toContainEqual(['unit', 'passed']);
+  });
+
+  it('keeps an interrupted execution unsettled when a serial resume is blocked before its first builder start (20261207-055613:F2.7:2)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    // The first execution's record; its result differs from the journal's, to show which one History uses.
+    task.attempts = [{ ...task.attempts[0], attempt: 1, outcome: 'gate_failed', gates: [{ name: 'unit', ok: false, exitCode: 3, output: '', durationMs: 20 }] }];
+    put(cwd, path, JSON.stringify(state));
+    const line = (type: string, extra = {}) => JSON.stringify({ at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', type, ...extra }) + '\n';
+    const route = [RUN_ID, 'R2', '1', 'gates'];
+    // Serial: no worktree events. The first execution ended blocked after its builder ran.
+    appendFileSync(journal, line('task_start', { title: 'R2' }) + line('attempt_start', { attempt: 1 }) +
+      line('gates_done', { attempt: 1, results: [{ name: 'unit', ok: false, exitCode: 1 }] }) + line('task_blocked', { attempt: 1, reason: 'gates' }));
+    const server = await panel(cwd);
+    const viewApi = { ...api, get: async (url: string) => (await server.get(url)).body };
+    const before = await history(route, viewApi);
+    expect(gateItems(before).find(([name]) => name === 'unit')?.[2]).toContain('exit 3');
+
+    // Resumed: attempt 1 starts again and is interrupted before it writes a record.
+    appendFileSync(journal, line('task_start', { title: 'R2' }) + line('attempt_start', { attempt: 1 }) + line('task_interrupted'));
+    // Resumed again: the budget stops the task before attempt 1 starts.
+    appendFileSync(journal, line('task_start', { title: 'R2' }) + line('task_blocked', { attempt: 1, reason: 'budget' }));
+    const after = await history(route, viewApi);
+    expect(gateItems(after).map(([name]) => name)).not.toContain('unit');
+    expect(gateItems(after).some(([, , text]) => text.includes('exit 3'))).toBe(false);
+  });
+
   it('shows pathless task setup results on the recorded attempt with no artifacts', async () => {
     const setup = await history([RUN_ID, 'R5', '5', 'setup']);
     expect(gateItems(setup).map(([name, status]) => [name, status])).toEqual([['setup-1', 'passed']]);

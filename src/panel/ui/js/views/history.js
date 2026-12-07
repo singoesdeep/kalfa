@@ -8,7 +8,7 @@
 import { h, mount } from '../dom.js';
 import { badge, kv, table, disclosure, emptyState, errorState, loadingState, notice } from '../components.js';
 import { isProblem, routeSegments } from '../lib/board.js';
-import { attemptEntries, attemptGateResults, attemptRelative, artifactKind, runSetupResults } from '../lib/artifacts.js';
+import { attemptEntries, attemptGateResults, attemptRelative, attemptSettlement, artifactKind, runSetupResults } from '../lib/artifacts.js';
 import { formatBytes, formatCost, formatDuration, formatElapsed, formatTime, plural, shortSha } from '../lib/format.js';
 import { attemptHash, routeHash } from '../lib/routes.js';
 import { decisionView, diffView, findingsView, gatesView, markdownView, plainText, toolsView, truncatedNotice } from '../viewers.js';
@@ -17,6 +17,37 @@ const OUTCOME = { passed: 'Passed', gate_failed: 'Gates failed', review_failed: 
 const OUTCOME_STATUS = { passed: 'done', gate_failed: 'failed', review_failed: 'failed', agent_failed: 'failed' };
 const KIND_LABEL = { diff: 'Diff', markdown: 'Report', tools: 'Tool calls', findings: 'Review findings', decision: 'Decision', gate: 'Gate output', text: 'Text' };
 const COUNT_ORDER = ['done', 'running', 'blocked', 'skipped', 'pending'];
+/** How many times History rereads the journal and the run before it shows a pair that does not agree. */
+const SNAPSHOT_ROUNDS = 3;
+
+/**
+ * Whether the run holds a record the journal cannot account for: for some
+ * attempt whose latest execution the journal shows ended, more records than
+ * executions it shows ended. Each ended execution saved its record first, so
+ * the extra one is from an execution that started after the journal was read
+ * (ADR 0110). An attempt the journal shows still running, or not at all, is
+ * not compared: its record is not applied either way.
+ */
+function newerRecords(run, events) {
+  for (const t of run?.tasks ?? []) {
+    const records = new Map();
+    for (const a of t.record?.attempts ?? []) records.set(Number(a.attempt), (records.get(Number(a.attempt)) ?? 0) + 1);
+    for (const [attempt, n] of records) {
+      const s = attemptSettlement(events, t.id, attempt);
+      if (s.executed && s.settled && n > s.ended) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether two journal reads returned the same events: same count, same last one. */
+function sameJournal(a, b) {
+  if (a.length !== b.length) return false;
+  if (a.length === 0) return true;
+  const x = a[a.length - 1];
+  const y = b[b.length - 1];
+  return x.seq === y.seq && JSON.stringify(x.event) === JSON.stringify(y.event);
+}
 
 export function render({ api, store, segments, navigate }) {
   const el = h('div', { class: 'view view--history' });
@@ -83,25 +114,46 @@ export function render({ api, store, segments, navigate }) {
    * carries (ADR 0048), read as one snapshot: the journal first, then the run.
    * The runner saves an attempt's record before it journals how the attempt
    * ended, so a run read after the journal holds every record the journal's
-   * events vouch for (ADR 0104). A journal that cannot be read leaves the
-   * attempt record as the only source, and is not kept: the next draw reads
-   * both again rather than pair a newer journal with this run.
+   * events vouch for (ADR 0104). An execution can also start and save its
+   * record between the two reads; the run then holds more records for an
+   * attempt than the journal shows ended executions of it while the journal
+   * shows the latest one ended, and both are read again
+   * until they agree or the journal stops changing (ADR 0110). A journal
+   * that cannot be read leaves the attempt record as the only source, and is
+   * not kept: the next draw reads both again rather than pair a newer
+   * journal with this run. Nor is a pair that never agreed.
    */
   function loadSnapshot(runId) {
     if (!snapshots.has(runId)) {
-      const snapshot = (async () => {
-        let events;
-        let journalOk = true;
+      const readJournal = async () => {
         try {
           const res = await api.get(`/api/journal?runId=${encodeURIComponent(runId)}`);
-          events = (res.events ?? []).map((e) => e.event);
+          return res.events ?? [];
         } catch {
-          events = [];
-          journalOk = false;
+          return null;
         }
-        const run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
-        if (!journalOk && snapshots.get(runId) === snapshot) snapshots.delete(runId);
-        return { run, events };
+      };
+      const snapshot = (async () => {
+        let journal = await readJournal();
+        let run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
+        let keep = journal !== null;
+        for (let round = 0; keep && newerRecords(run, journal.map((e) => e.event)); round += 1) {
+          if (round === SNAPSHOT_ROUNDS) {
+            keep = false;
+            break;
+          }
+          const again = await readJournal();
+          if (again === null) {
+            keep = false;
+            break;
+          }
+          // An unchanged journal cannot explain the records: keep the pair as read.
+          if (sameJournal(journal, again)) break;
+          journal = again;
+          run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
+        }
+        if (!keep && snapshots.get(runId) === snapshot) snapshots.delete(runId);
+        return { run, events: (journal ?? []).map((e) => e.event) };
       })();
       snapshots.set(runId, snapshot);
     }

@@ -148,9 +148,33 @@ const SETTLED = new Set(['task_done', 'task_landed', 'task_landed_over_review', 
  * (ADR 0095). A record from an earlier execution is not the running one's.
  * A boundary for a lower attempt number before the latest execution ended
  * means the task was restarted (resume starts again at attempt 1) and that
- * execution was interrupted: nothing after it settles it (ADR 0103).
+ * execution was interrupted: nothing after it settles it (ADR 0103). So
+ * does `task_start` before it ended, and `task_blocked` settles an execution
+ * only when its builder started after the task's latest `task_start` (ADR 0111).
  */
 export function attemptGateResults(events, taskId, attempt, record) {
+  const { out, executed, settled } = walkAttempt(events, taskId, attempt);
+  const recorded = namedGateResults(record?.gates);
+  if (recorded.length > 0 && (!executed || settled)) {
+    const folder = record.landing === 'reverted' ? 'landing-gates' : 'gates';
+    out[folder] = recorded;
+  }
+  return out;
+}
+
+/**
+ * How the journal shows one attempt's executions ending, by the rules
+ * `attemptGateResults` applies: `executed` when it shows any, `settled` when
+ * the latest one ended, and `ended`, how many of them ended. The runner saves
+ * an execution's record before it journals the end, so the run holds at
+ * least `ended` records for the attempt (ADR 0110).
+ */
+export function attemptSettlement(events, taskId, attempt) {
+  const { executed, settled, ended } = walkAttempt(events, taskId, attempt);
+  return { executed, settled, ended };
+}
+
+function walkAttempt(events, taskId, attempt) {
   const n = Number(attempt);
   const out = {};
   const setup = new Map();
@@ -162,8 +186,17 @@ export function attemptGateResults(events, taskId, attempt, record) {
   let settled = false;
   // Whether the task restarted before the latest execution ended.
   let abandoned = false;
+  // How many executions of this attempt the journal shows ending.
+  let ended = 0;
   for (const e of events ?? []) {
     if (!e || e.taskId !== taskId) continue;
+    if (e.type === 'task_start') {
+      // A new execution of the task: an execution it finds unended was
+      // interrupted, and its builder start does not carry over (ADR 0111).
+      if (executed && !settled) abandoned = true;
+      started = false;
+      continue;
+    }
     if (e.type === 'task_worktree') worktreeAttempt = Number(e.attempt);
     if (Number(e.attempt) === n) {
       if (e.type === 'task_worktree' || e.type === 'attempt_start') {
@@ -185,6 +218,7 @@ export function attemptGateResults(events, taskId, attempt, record) {
     const later = boundary && Number(e.attempt) > n;
     if (executed && !settled && boundary && Number(e.attempt) < n) abandoned = true;
     if (executed && !abandoned && (SETTLED.has(e.type) || later || (e.type === 'task_blocked' && started))) {
+      if (!settled) ended += 1;
       settled = true;
     }
     if (e.type === 'setup_finished') {
@@ -196,12 +230,7 @@ export function attemptGateResults(events, taskId, attempt, record) {
     }
   }
   if (setup.size > 0) out.setup = [...setup.values()];
-  const recorded = namedGateResults(record?.gates);
-  if (recorded.length > 0 && (!executed || settled)) {
-    const folder = record.landing === 'reverted' ? 'landing-gates' : 'gates';
-    out[folder] = recorded;
-  }
-  return out;
+  return { out, executed, settled, ended };
 }
 
 /** The run-level setup's results (`setup_finished` events with no task), one per command, the last of each. */

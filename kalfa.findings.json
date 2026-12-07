@@ -1983,7 +1983,8 @@
       "line": 102,
       "message": "Reading the journal first still allows History to combine two executions of the same attempt. If the journal read captures a settled landing failure and the same attempt is rerun successfully before the run read, History shows the newer Passed record alongside the older landing failure. The regression test starts after the resumed attempt's boundary is already visible, so it misses this race.",
       "suggestion": "Recheck the journal after reading the run and retry if it advanced, or validate both responses against a shared execution identifier. Add a History regression in which the resumed attempt starts and saves its record between the two reads.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > rereads both when the resumed execution starts and saves its record between the two reads (20261207-055613:F2.7:1); tests/panel-ui-history.test.ts > History gate results (P5:2) > rereads both when an earlier execution of the attempt was interrupted before it saved a record (20261207-055613:F2.7:1)"
     },
     {
       "id": "20261207-055613:F2.7:2",
@@ -1995,7 +1996,8 @@
       "line": 187,
       "message": "A serial resume can still restore stale gates if it reaches the task's budget limit before starting attempt 1. The runner journals task_start and then task_blocked without a task_worktree or attempt_start event. The previous interrupted attempt's started flag remains true, so the new task_blocked event settles it and exposes its older persisted gates.",
       "suggestion": "Use task_start to end the previous task execution's eligibility for settlement. Accept task_blocked as settlement only when the builder started in that same task execution. Add a History regression for a resume blocked before its first builder start.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps an interrupted execution unsettled when a serial resume is blocked before its first builder start (20261207-055613:F2.7:2)"
     }
   ]
 }

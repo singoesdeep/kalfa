@@ -1,6 +1,6 @@
 # 0104. Read the run's journal before its state in History, and cache the pair as one snapshot
 
-- **Status:** accepted
+- **Status:** superseded by 0110
 - **Task:** F2.7
 - **Reversal cost:** trivial
 
