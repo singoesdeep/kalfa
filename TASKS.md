@@ -31,6 +31,12 @@ Read these diffs first.
 
 `git show 9757ef02`
 
+### F5.2: Review findings in src/followup (1)
+
+- `tests/followup.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

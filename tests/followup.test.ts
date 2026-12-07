@@ -1408,6 +1408,44 @@ describe('F4.2: a legacy /src/panel/a.ts entry when an earlier attempt reported 
   });
 });
 
+describe('F5.2: a legacy /src/panel/a.ts entry that two attempts match only through the legacy reading', () => {
+  it('gives the final .//src/panel/a.ts finding its own open id instead of the fixed entry id', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Panel leaks state', file: './/src/panel/a.ts', line: 7 }],
+    });
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Panel leaks state', file: './/src/panel/a.ts', line: 7 }],
+    });
+    // Written by a version that neither recorded attempts nor read .// correctly.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'blocker', file: '/src/panel/a.ts', line: 7,
+        message: 'Panel leaks state', status: 'fixed', test: 'tests/a.test.ts > a',
+      }],
+    });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 2, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    expect(run().code).toBe(0);
+
+    const ledger = readLedger(dir).findings;
+    expect(ledger[0]!.id).toBe(`${RUN}:T1:1`);
+    expect(ledger[0]!.status).toBe('fixed');
+    expect(ledger[0]!.test).toBe('tests/a.test.ts > a');
+    const final = ledger.find((f) => f.id === `${RUN}:T1:a2:1`);
+    expect(final).toMatchObject({ file: 'src/panel/a.ts', status: 'open' });
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks.flatMap((t) => t.details.match(/\[[^\]]+\]/g) ?? [])).toContain(`[${RUN}:T1:a2:1]`);
+  });
+});
+
 describe('F3.3: a task whose id is __proto__', () => {
   it('compares its legacy entry through the task\'s ADR renumber map instead of re-adding it as open', () => {
     rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });

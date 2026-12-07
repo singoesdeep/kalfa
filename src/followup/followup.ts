@@ -853,8 +853,10 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
     const owner = byId.get(f.id);
     if (!owner || owner.runId !== collected.runId) return f;
     const ownerAttempt = attemptOf(owner);
-    // A legacy owner no single attempt claims is this finding only if it reads as it.
-    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : readsAs(owner, position, f);
+    // A legacy owner no single attempt claims is this finding only if it
+    // matches it on the canonical path: the earlier collector's path reading
+    // identifies an owner only when it selects a single attempt (ADR 0116).
+    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : sameFinding(owner, f, collected, false);
     return same ? f : { ...f, id: `${collected.runId}:${f.task}:a${f.attempt}:${position}` };
   });
 }

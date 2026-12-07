@@ -123,6 +123,7 @@ this index before starting work; open only the records that bear on it.
 | [0113](./0113-consult-the-legacy-path-reading-only-when-no-canonical-path-match-exists.md) | Consult the earlier collector's path reading only when no finding at the position matches the canonical path | accepted | F4.2 |
 | [0114](./0114-show-an-attempt-history-cannot-reconcile-from-its-record-alone.md) | Show an attempt History cannot reconcile from its record alone, and detect a newer record on an open execution by its gate results | accepted | F4.3 |
 | [0115](./0115-give-the-snapshot-edit-for-whitespace-free-paths-with-cmd-metacharacters.md) | Give the snapshot-edit recovery for a whitespace-free Windows plan path holding a cmd.exe metacharacter | accepted | F5.1 |
+| [0116](./0116-keep-a-legacy-owner-id-only-on-a-canonical-match-when-no-attempt-claims-it.md) | Keep an unclaimed legacy owner's id only on a canonical path match | accepted | F5.2 |
 
 ## Superseding a decision
 
