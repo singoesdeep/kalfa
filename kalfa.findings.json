@@ -1544,7 +1544,8 @@
       "line": 272,
       "message": "The stale-lock branch still returns 0 and prints `kalfa auto --resume` for a dead autopilot owner without checking for an acknowledgement. If autopilot exits after saving a terminal result but leaves its lock behind, `kalfa stop` still suggests resuming a chain that has already ended.",
       "suggestion": "Handle stale autopilot locks separately from ordinary run locks. If the owner left no acknowledgement, report the stale lock and point to `kalfa status` without returning success or suggesting resume. Add coverage for a terminal chain with a stale autopilot lock.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/stop.test.ts > kalfa stop with a stale autopilot lock > does not suggest resuming a chain whose dead owner recorded no interruption"
     },
     {
       "id": "20261206-001551:E1.1:1",

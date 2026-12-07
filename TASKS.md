@@ -78,6 +78,12 @@ Read these diffs first.
 
 `git show 67e0b510`
 
+### F1.8: Review findings in src/runner (1)
+
+- `tests/stop.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

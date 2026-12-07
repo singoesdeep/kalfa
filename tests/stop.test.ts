@@ -16,9 +16,9 @@ import {
   type KillEffects,
   type TreeKill,
 } from '../src/runner/stop.js';
-import { watchAutoStop } from '../src/auto/stop.js';
+import { requestAutoStop, watchAutoStop } from '../src/auto/stop.js';
 import { ensureStateDir } from '../src/state/dir.js';
-import { acquireLock } from '../src/state/lock.js';
+import { acquireLock, type LockInfo } from '../src/state/lock.js';
 import { readRunRecord } from '../src/state/store.js';
 
 /**
@@ -281,6 +281,53 @@ describe('kalfa stop with a live run', () => {
     writeFileSync(statePath(), JSON.stringify(state), 'utf8');
     const { out } = await stop(fakeProcess());
     expect(out).toContain('0 task(s) interrupted\n');
+  });
+});
+
+describe('kalfa stop with a stale autopilot lock', () => {
+  const autoLock = (): LockInfo => {
+    const info: LockInfo = {
+      pid: PID,
+      runId: RUN_ID,
+      startedAt: '2026-12-01T12:28:08.421Z',
+      command: 'kalfa auto',
+    };
+    writeFileSync(lockPath(), JSON.stringify(info, null, 2));
+    return info;
+  };
+
+  it('does not suggest resuming a chain whose dead owner recorded no interruption', async () => {
+    // Autopilot saved a terminal result and died without releasing its lock:
+    // no stop was ever acknowledged, so there is nothing to resume.
+    autoLock();
+    const kills: number[] = [];
+    const { code, out } = await stop({
+      treeKill: { kill: async (pid) => void kills.push(pid) },
+      isAlive: () => false,
+    });
+    expect(code).toBe(1);
+    expect(out).toContain('stale lock');
+    expect(out).toContain(`pid ${PID}`);
+    expect(out).toContain('see: kalfa status');
+    expect(out).not.toContain('resume with');
+    expect(kills).toEqual([]);
+    expect(existsSync(lockPath())).toBe(true);
+    expect(journalEvents()).toEqual([]);
+  });
+
+  it('suggests resuming when the dead owner acknowledged a stop before leaving its lock', async () => {
+    const info = autoLock();
+    requestAutoStop(dir, '.kalfa', info, FIXED);
+    const watch = watchAutoStop(dir, '.kalfa', info);
+    watch.close(true);
+    const { code, out } = await stop({
+      treeKill: { kill: async () => { throw new Error('a dead owner is never tree-killed'); } },
+      isAlive: () => false,
+    });
+    expect(code).toBe(0);
+    expect(out).toContain('nothing is running');
+    expect(out).toContain('resume with: kalfa auto --resume');
+    expect(out).not.toContain('stale lock');
   });
 });
 

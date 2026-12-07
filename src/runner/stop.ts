@@ -270,6 +270,24 @@ export async function stopRun(opts: StopOptions): Promise<number> {
   }
   const resume = lock.command === 'kalfa auto' ? 'kalfa auto --resume' : `kalfa run --run-id ${lock.runId}`;
   if (!isAlive(lock.pid)) {
+    if (lock.command === 'kalfa auto') {
+      // A dead autopilot owner's lock says nothing about its chain: it may
+      // have saved a terminal result before dying. Only its acknowledgement
+      // proves a resumable interruption was saved (ADR 0085, 0096).
+      if (readAutoStopAck(cwd, stateDir, lock)) {
+        write(
+          `nothing is running: autopilot (pid ${lock.pid}) recorded an interruption but left its lock behind\n` +
+            `resume with: ${resume}\n`,
+        );
+        return 0;
+      }
+      write(
+        `stale lock: autopilot run ${lock.runId}'s lock names pid ${lock.pid}, which is not alive, ` +
+          'and it recorded no interruption: the chain may have ended, or its checkpoint may not have been saved\n' +
+          'see: kalfa status\n',
+      );
+      return 1;
+    }
     write(
       `nothing is running: run ${lock.runId}'s lock names pid ${lock.pid}, which is not alive\n` +
         `resume with: ${resume}\n`,

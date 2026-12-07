@@ -103,6 +103,7 @@ this index before starting work; open only the records that bear on it.
 | [0093](./0093-mask-values-the-whole-line-redaction-covered-before-redacting-finer.md) | Mask every value the whole-line redaction covered before redacting a journal event finer | accepted | F1.6 |
 | [0094](./0094-detect-in-place-journal-rewrites-by-a-checkpoint.md) | Detect journal rewrites in place by re-checking the last consumed bytes, and hold an unfinished line as bytes | accepted | F1.7 |
 | [0095](./0095-apply-attempt-record-gates-only-to-a-settled-execution.md) | Apply an attempt record's gate results only when the journal shows the latest execution ended | accepted | F1.7 |
+| [0096](./0096-require-an-acknowledgement-before-suggesting-resume-for-a-stale-autopilot-lock.md) | Require the owner's acknowledgement before `kalfa stop` suggests resuming over a stale autopilot lock | accepted | F1.8 |
 
 ## Superseding a decision
 
