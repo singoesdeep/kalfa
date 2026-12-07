@@ -769,6 +769,52 @@ describe('autopilot', () => {
     },
   );
 
+  /**
+   * Pauses a legacy chain whose current round zero started from `plans/custom.json`, then
+   * points the chain's recorded plan path at `fixed`, an absolute path that does not hold
+   * the inherited temporary directory, so its rendering does not depend on TMPDIR or TEMP.
+   */
+  const resumeWithRecordedPlanPath = async (fixed: string): Promise<{ detail: string | undefined; chainId: string; chainFile: string }> => {
+    const custom = join(cwd, 'plans', 'custom.json');
+    mkdirSync(dirname(custom), { recursive: true });
+    writePlan('T1', 'T2');
+    writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+    const opts = options(() => []);
+    const paused = await pauseAfterT1({ ...opts, planPath: 'plans/custom.json' });
+    stripChainPlan(paused.chainId);
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    expect(saved.planPath).toBe(custom);
+    writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed.reason).toBe('interrupted');
+    expect(resumed.detail).toContain(`has no saved copy of its initial plan, and ${fixed} `);
+    return { detail: resumed.detail, chainId: paused.chainId, chainFile };
+  };
+
+  // Each rendering is spelled out per platform rather than derived from a shell classification.
+  it.each([
+    { dir: 'build+cache', posix: 'bare', win32: 'quoted' },
+    { dir: 'build%cache', posix: 'bare', win32: 'snapshot' },
+    { dir: 'a@b,c=d', posix: 'bare', win32: 'quoted' },
+  ] as const)(
+    'renders the exact recovery for a plan path under a controlled parent named $dir',
+    async ({ dir, posix, win32 }) => {
+      const fixed = resolve(sep, 'kalfa-fixtures', dir, 'repo', 'plans', 'custom.json');
+      expect(fixed).not.toMatch(/[ \t'"$`!]/);
+      const { detail, chainId, chainFile } = await resumeWithRecordedPlanPath(fixed);
+      const form = process.platform === 'win32' ? win32 : posix;
+      if (form === 'snapshot') {
+        expect(detail).not.toContain('--plan');
+        expect(detail?.endsWith(`; put that plan in the "plan" field of ${chainFile}, then run kalfa auto --resume`)).toBe(true);
+        return;
+      }
+      const literal = form === 'bare' ? fixed : `"${fixed}"`;
+      expect(detail?.endsWith(`resume the run with kalfa run --run-id ${chainId} --plan ${literal}`)).toBe(true);
+    },
+  );
+
   it.each(['custom $HOME.json', 'custom %PATH%.json'])(
     'gives the snapshot edit for a current round zero whose plan path (%s) no Windows shell takes literally',
     async (name) => {
@@ -860,9 +906,17 @@ describe('autopilot', () => {
     const opts = options(() => []);
     const paused = await pauseAfterT1({ ...opts, planPath: 'my plans/custom plan.json' });
     stripChainPlan(paused.chainId);
+    // The recorded absolute path would hold the inherited temporary directory, which may
+    // hold a character (such as `%` on Windows) that rules out any command. Point it at a
+    // controlled, shell-safe parent so only the spaces under test decide the rendering.
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    expect(saved.planPath).toBe(custom);
+    const fixed = resolve(sep, 'kalfa-fixtures', 'my plans', 'custom plan.json');
+    writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
 
     const resumed = await runAutopilot({ ...opts, resume: true });
-    const quoted = process.platform === 'win32' ? `"${custom}"` : `'${custom}'`;
+    const quoted = process.platform === 'win32' ? `"${fixed}"` : `'${fixed}'`;
     expect(resumed.reason).toBe('interrupted');
     expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${quoted}`);
   });

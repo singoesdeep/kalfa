@@ -2192,7 +2192,8 @@
       "line": 833,
       "message": "The existing spaced-plan test still fails when the Windows temporary directory contains `%`. Its `toContain` assertion requires a `kalfa run ... --plan` command, but production returns snapshot recovery because the absolute plan path contains `%`.",
       "suggestion": "Put the spaced-plan test under a controlled shell-safe parent and retain its quoted-command assertion. Keep the percent-path fixture to check snapshot recovery.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > quotes a custom plan path containing spaces in the current round zero's resume command"
     },
     {
       "id": "20261207-091207:F5.4:2",
@@ -2204,7 +2205,8 @@
       "line": 764,
       "message": "The new POSIX regression cases can pass with the old assertion. `const moved = join(root, dir, 'repo')` retains the inherited temporary directory, so if `TMPDIR` contains a space, both the old and new assertions expect quotes in all three cases. The new helper also copies production's shell classification, so the fixtures do not independently specify the expected output.",
       "suggestion": "Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > renders the exact recovery for a plan path under a controlled parent named $dir"
     }
   ]
 }

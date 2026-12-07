@@ -36,6 +36,12 @@ Read these diffs first.
 
 `git show e021a614`
 
+### F6.3: Review findings in tests (2)
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
