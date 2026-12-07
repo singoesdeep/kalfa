@@ -1,9 +1,26 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { ArtifactStore } from '../src/state/artifacts.js';
+import { isProcessAlive } from '../src/state/lock.js';
 import { cleanup, fabricate, panel, put, temp, PLAN, RUN_ID } from './panel-repo.js';
+
+const journalOpenFailure = vi.hoisted(() => ({ path: '', count: 0 }));
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...fs,
+    openSync: (...args: Parameters<typeof fs.openSync>) => {
+      if (journalOpenFailure.path && args[0] === journalOpenFailure.path) {
+        journalOpenFailure.path = '';
+        journalOpenFailure.count += 1;
+        throw Object.assign(new Error('journal disappeared before open'), { code: 'ENOENT' });
+      }
+      return fs.openSync(...args);
+    },
+  };
+});
 
 /**
  * Regression tests for the review findings of run 20261204-171053 against the
@@ -55,6 +72,39 @@ function stream(port: number, path: string): Promise<{ res: IncomingMessage; wai
 }
 
 describe('artifact allow-list follows the artifact writers (20261204-171053:P2:1, P2:8)', () => {
+  it('lists and serves only lane setup log paths inside an attempt', async () => {
+    const { cwd } = fabricate();
+    const store = new ArtifactStore(cwd, RUN_ID, undefined, '.kalfa');
+    const attempt = 'artifacts/R2/1/setup';
+    const allowed = ['setup-1.stdout.log', 'setup-12.stderr.log'];
+    const stray = ['notes.stdout.log', 'nested/setup-1.stdout.log', 'setup-0.stderr.log', 'setup-01.stdout.log'];
+    for (const name of allowed) {
+      const sink = store.sink('R2', 1, `setup/${name}`);
+      sink.write(`${name}\n`);
+      sink.close();
+    }
+    for (const name of stray) put(cwd, `.kalfa/runs/${RUN_ID}/${attempt}/${name}`, 'stray\n');
+    const p = await panel(cwd);
+
+    const detail = await p.get(`/api/runs/${RUN_ID}`);
+    expect(detail.status).toBe(200);
+    const task = detail.body.tasks.find((t: { id: string }) => t.id === 'R2');
+    const listed = task.attempts[0].files.map((f: { path: string }) => f.path);
+    expect.soft(listed.filter((path: string) => path.startsWith(`${attempt}/`)).sort()).toEqual(
+      allowed.map((name) => `${attempt}/${name}`).sort(),
+    );
+
+    for (const name of [...allowed, ...stray]) {
+      const res = await p.get(`/api/runs/${RUN_ID}/artifact?path=${encodeURIComponent(`${attempt}/${name}`)}`);
+      if (allowed.includes(name)) {
+        expect(res.status, name).toBe(200);
+        expect(res.body.text, name).toBe(`${name}\n`);
+      } else {
+        expect.soft(res.status, name).toBe(404);
+      }
+    }
+  });
+
   it('neither lists nor serves a stray file inside an attempt that no writer produces', async () => {
     const { cwd } = fabricate();
     const store = new ArtifactStore(cwd, RUN_ID, undefined, '.kalfa');
@@ -199,6 +249,25 @@ describe('overview tells a malformed lock from an absent one (20261204-171053:P2
   });
 });
 
+describe('overview validates the lock shape (20261205-001619:F1.5:3)', () => {
+  it.each([
+    { name: 'a missing command', pid: process.pid, command: undefined, live: true },
+    { name: 'a non-string command', pid: process.pid, command: 42, live: true },
+    { name: 'a fractional pid', pid: 1.5, command: 'kalfa run', live: false },
+    { name: 'a zero pid', pid: 0, command: 'kalfa run', live: false },
+    { name: 'a negative pid', pid: -1, command: 'kalfa run', live: false },
+  ])('reports a lock with $name as a problem', async ({ pid, command, live }) => {
+    const { cwd } = fabricate();
+    put(cwd, '.kalfa/run.lock', JSON.stringify({ pid, runId: RUN_ID, startedAt: '2026-12-01T12:28:08.421Z', command }));
+    const p = await panel(cwd, { isAlive: isProcessAlive });
+
+    const overview = await p.get('/api/overview');
+    expect(overview.status).toBe(200);
+    expect(overview.body.lock).toEqual({ problem: 'the run lock exists but is not a valid lock' });
+    expect(overview.body.live).toBe(live);
+  });
+});
+
 describe('the journal reports lines that are not JSON (20261204-171053:P2:4)', () => {
   it('counts a malformed complete line as a problem, still returns the next event, and holds back an unfinished line', async () => {
     const { cwd, journal } = fabricate();
@@ -231,6 +300,29 @@ describe('the journal stream renumbers when the journal shrinks (20261204-171053
     expect(got.slice(got.indexOf('id: '))).toMatch(/^id: 1\nevent: journal\n/);
     client.close();
   });
+
+  it('sends ids matching history after the first poll of a shrunken journal fails to open it', async () => {
+    const { cwd, journal } = fabricate();
+    const p = await panel(cwd, { pollMs: 20 });
+    const client = await stream(p.port, `/api/journal/stream?token=${encodeURIComponent(p.server.token)}`);
+    try {
+      await client.waitFor(/: open/);
+
+      writeFileSync(journal, line({ at: '2026-12-02T00:00:00.000Z', runId: RUN_ID, type: 'task_blocked', taskId: 'R1', attempt: 3, reason: 'after failed poll' }));
+      journalOpenFailure.path = journal;
+      const got = await client.waitFor(/after failed poll/);
+
+      expect(journalOpenFailure.count).toBe(1);
+      const history = (await p.get('/api/journal')).body;
+      expect(history.events).toHaveLength(1);
+      expect(history.events[0].seq).toBe(1);
+      expect(got.slice(got.indexOf('id: '))).toMatch(/^id: 1\nevent: journal\n/);
+    } finally {
+      journalOpenFailure.path = '';
+      journalOpenFailure.count = 0;
+      client.close();
+    }
+  });
 });
 
 describe('ADR enumeration survives a docs/adr that is not a directory (20261204-171053:P2:6)', () => {
@@ -250,6 +342,17 @@ describe('ADR enumeration survives a docs/adr that is not a directory (20261204-
 });
 
 describe('journal run filter checks every named run against the run directories (20261204-171053:P2:7)', () => {
+  it('rejects an explicit empty runId on journal history and stream', async () => {
+    const { cwd } = fabricate();
+    const p = await panel(cwd);
+    const token = encodeURIComponent(p.server.token);
+    const history = await p.get('/api/journal?runId=');
+    const client = await stream(p.port, `/api/journal/stream?token=${token}&runId=`);
+    client.close();
+
+    expect([history.status, client.res.statusCode]).toEqual([404, 404]);
+  });
+
   it('404s an explicit runId whose run directory is gone, even when it is the current run, and still defaults to it', async () => {
     const { cwd } = fabricate();
     rmSync(join(cwd, '.kalfa', 'runs', RUN_ID), { recursive: true, force: true });

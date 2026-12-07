@@ -233,7 +233,6 @@ export class JobManager {
   /** SSE: replay the output so far, then follow, then an `exit` event. */
   stream(id: string, stream: SseStream): void {
     const job = this.require(id);
-    stream.keepAlive(KEEP_ALIVE_MS);
     // Snapshot and subscribe in one synchronous step, so no chunk falls between.
     if (job.droppedChunks > 0) {
       stream.send('truncated', { droppedChunks: job.droppedChunks, droppedBytes: job.droppedBytes });
@@ -244,16 +243,13 @@ export class JobManager {
       stream.close();
       return;
     }
-    // The replay is bounded by the job's own history; only live output counts.
+    // The replay is bounded by the job's history. Live output and keep-alives share a limit.
     const limit = stream.pendingBytes + MAX_SSE_PENDING_BYTES;
+    stream.keepAlive(KEEP_ALIVE_MS, limit);
     const listener = (e: JobEvent): void => {
       if (e.type === 'output') {
-        // A client this far behind would hold output the job has long dropped.
-        if (stream.pendingBytes > limit) {
-          stream.abort();
-          return;
-        }
         stream.send('output', e.chunk, e.chunk.seq);
+        if (stream.pendingBytes > limit) stream.abort();
       } else {
         stream.send('exit', view(job, false));
         stream.close();

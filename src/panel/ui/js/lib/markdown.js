@@ -132,47 +132,10 @@ function startsBlock(lines, i) {
   return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || ITEM.test(line) || isTableStart(lines, i);
 }
 
-/**
- * Lines of a paragraph, parsed as one inline run so emphasis, code and links
- * may span a soft line break: a soft break is a newline in text; two
- * trailing spaces or a backslash make a hard break. A hard break is carried
- * through the inline parse as a sentinel (a NUL, which the source cannot
- * hold: CommonMark replaces it with U+FFFD) and becomes a break node after.
- */
-const HARD = '\u0000';
-
 function paragraphInline(lines) {
-  let src = '';
-  lines.forEach((raw, n) => {
-    const last = n === lines.length - 1;
-    let line = raw.replace(/\u0000/g, '\uFFFD').replace(/^ {0,3}/, '');
-    let hard = false;
-    if (!last && / {2,}$/.test(line)) hard = true;
-    if (!last && /\\$/.test(line)) {
-      hard = true;
-      line = line.slice(0, -1);
-    }
-    line = line.replace(/[ \t]+$/, '');
-    src += line;
-    if (!last) src += hard ? HARD : '\n';
-  });
-  return hardBreaks(parseInline(src));
-}
-
-/** Turn the hard-break sentinel back into break nodes; inside a code span it is a space. */
-function hardBreaks(nodes) {
-  const out = [];
-  for (const n of nodes) {
-    if (n.type === 'text') {
-      n.value.split(HARD).forEach((part, i) => {
-        if (i > 0) out.push({ type: 'break' });
-        if (part) out.push({ type: 'text', value: part });
-      });
-    } else if (n.type === 'code') out.push({ ...n, value: n.value.split(HARD).join(' ') });
-    else if (n.children) out.push({ ...n, children: hardBreaks(n.children) });
-    else out.push(n);
-  }
-  return mergeText(out);
+  // Keep the source line endings until inline parsing has recognized code spans.
+  const src = lines.map((line) => line.replace(/\u0000/g, '\uFFFD').replace(/^ {0,3}/, '')).join('\n');
+  return parseInline(src.replace(/[ \t]+$/, ''));
 }
 
 function markerInfo(line) {
@@ -218,7 +181,7 @@ function parseList(lines, i, out) {
       }
       // A sibling item or another block ends this item; plain text continues it lazily.
       if (startsBlock(lines, i) || isBlank(body[body.length - 1])) break;
-      body.push(line.trim());
+      body.push(line.trimStart());
       i += 1;
     }
     if (blankInside) list.tight = false;
@@ -307,6 +270,13 @@ export function parseInline(src) {
   let i = 0;
   while (i < src.length) {
     const c = src[i];
+    if (c === '\\' && src[i + 1] === '\n') {
+      text = text.replace(/[ \t]+$/, '');
+      flush();
+      out.push({ type: 'break' });
+      i += 2;
+      continue;
+    }
     if (c === '\\' && i + 1 < src.length && PUNCT.test(src[i + 1])) {
       text += src[i + 1];
       i += 2;
@@ -325,6 +295,17 @@ export function parseInline(src) {
       }
       text += run;
       i += run.length;
+      continue;
+    }
+    if (c === ' ' || c === '\t') {
+      const spaces = src.slice(i).match(/^[ \t]+/)[0];
+      i += spaces.length;
+      if (src[i] !== '\n') text += spaces;
+      else if (spaces.endsWith('  ')) {
+        flush();
+        out.push({ type: 'break' });
+        i += 1;
+      }
       continue;
     }
     if (c === '[') {
@@ -407,7 +388,7 @@ function matchLink(src, i) {
   const label = src.slice(i + 1, j);
   // The destination: <...> or text with balanced parentheses, then an optional title.
   let k = j + 2;
-  while (isSpace(src[k])) k += 1;
+  k = skipLinkSpace(src, k);
   let href = '';
   if (src[k] === '<') {
     const close = src.indexOf('>', k);
@@ -420,6 +401,7 @@ function matchLink(src, i) {
     for (; k < src.length; k += 1) {
       const c = src[k];
       if (c === '\\') {
+        if (src[k + 1] === '\n' && parens === 0) break;
         k += 1;
         continue;
       }
@@ -431,28 +413,34 @@ function matchLink(src, i) {
     }
     href = src.slice(startK, k);
   }
-  while (isSpace(src[k])) k += 1;
+  k = skipLinkSpace(src, k);
   if (src[k] === '"' || src[k] === "'") {
     const close = src.indexOf(src[k], k + 1);
     if (close === -1) return null;
     k = close + 1;
-    while (isSpace(src[k])) k += 1;
+    k = skipLinkSpace(src, k);
   }
   if (src[k] !== ')') return null;
   return { label, href, end: k + 1 };
 }
 
-/** **strong**, __strong__, *em*, _em_ at `i`. Underscores do not open or close inside a word. */
-/** Whitespace for delimiters and link destinations: a paragraph's line breaks, the hard-break sentinel included. */
-const isSpace = (c) => c !== undefined && (c === HARD || /\s/.test(c));
+const isSpace = (c) => c !== undefined && /\s/.test(c);
 
+function skipLinkSpace(src, i) {
+  while (isSpace(src[i]) || (src[i] === '\\' && src[i + 1] === '\n')) {
+    i += src[i] === '\\' ? 2 : 1;
+  }
+  return i;
+}
+
+/** **strong**, __strong__, *em*, _em_ at `i`. Underscores do not open or close inside a word. */
 function matchEmphasis(src, i) {
   const c = src[i];
   const double = src[i + 1] === c;
   for (const strong of double ? [true, false] : [false]) {
     const delim = strong ? c + c : c;
     const after = src[i + delim.length];
-    if (after === undefined || isSpace(after)) continue;
+    if (after === undefined || isSpace(after) || (after === '\\' && src[i + delim.length + 1] === '\n')) continue;
     if (c === '_' && i > 0 && /[A-Za-z0-9]/.test(src[i - 1])) continue;
     let j = i + delim.length + 1;
     while (j <= src.length - delim.length) {

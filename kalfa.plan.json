@@ -1,84 +1,48 @@
 {
   "version": 1,
-  "goal": "Finish the autopilot: the `kalfa auto` command and status, the panel, the docs, and landing green work whose review never converges. The engine (src/auto/), provider-failure handling and follow-up splitting are already on this branch. Specified in docs/AUTOPILOT.md.",
+  "goal": "Follow up the 5 open review finding(s) of run 20261207-091207 (round 6).",
+  "parentRunId": "20261207-091207",
   "tasks": [
     {
-      "id": "A3",
-      "title": "The `kalfa auto` command, status integration and README command row",
-      "details": "Implement section A3 of docs/AUTOPILOT.md on top of the engine in src/auto/ (already on this branch: src/auto/index.ts, state.ts, report.ts; read them and their ADRs 0051-0055 first). Read the whole spec first, then docs/adr/README.md.\n\nAdd `kalfa auto` with -c, -p, --resume, --max-rounds, --fix-severity, --max-cost, -v, --jsonl; flags override the config for this chain and are recorded in chain state. Print the same prose as `kalfa run` plus a header line per round and the report path at the end. Exit 0 for converged, max_rounds, stalled, cost; 1 for followup_failed, provider_unavailable, run_stopped; 130 for interrupted. `kalfa status` shows one autopilot line when the latest run belongs to a chain, and `status --json` adds an `autopilot` object. `kalfa stop` ends the chain as interrupted. Add the README command table row and `kalfa auto --help` text. Describe auto_* and provider_* journal events in status --watch.\n\nIn this environment your sandbox can run `npm.cmd run typecheck` but cannot run vitest; write the tests carefully, the test gate runs them after you finish.",
+      "id": "F6.1",
+      "title": "Review findings in src/auto (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261207-091207 (round 6) in src/auto. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.1:1] major src/auto/index.ts:204: The Windows recovery command can still corrupt a valid plan path. JavaScript's `\\s` matches U+FEFF, so a filename containing U+FEFF and a caret takes the quoted-command branch. Windows PowerShell 5.1 passes that argument without quotes, and cmd.exe strips the caret.\n  suggestion: Use a conservative set of whitespace characters verified to preserve quotes through the batch shim. Add a Windows resume regression with U+FEFF and a caret in the filename and an absolute fixture path with no ordinary spaces.",
       "deps": [],
       "files": [
-        "src/cli/program.ts",
-        "src/cli/status.ts",
-        "src/cli/watch.ts",
-        "README.md"
+        "src/auto/index.ts"
       ],
       "acceptance": [
-        "`kalfa auto --help` lists every flag",
-        "exit codes match the spec for each end reason, tested through the CLI with stubbed agents",
-        "`kalfa status` prints the autopilot line for a run inside a chain and nothing extra otherwise",
-        "README's command table has a `kalfa auto` row and tests/operator-docs.test.ts still passes"
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
       ]
     },
     {
-      "id": "A6",
-      "title": "With policy.on_review_churn: land, a task whose gates passed every attempt and whose reviews never converged lands instead of blocking",
-      "details": "Implement section A6 of docs/AUTOPILOT.md. Read the whole spec first, then docs/adr/README.md, then the non-convergence path in src/review/convergence.ts and where src/runner/runner.ts blocks a task with `reviewer not converging` (search for that string), and completeTask next to it.\n\nAdd `policy.on_review_churn` (block | land, default block). With land, in exactly the non-convergence state, land the last attempt's work through the same path a passing task takes (commit on the run branch, in sequential and parallel lanes alike), mark the task done and record that it landed over review with its unresolved blocking findings; journal task_landed_over_review; add a \"Landed over review\" section to TASKS.md. Make sure `kalfa followup` and the autopilot (src/auto/) treat those blocking findings as open findings that force at least one more autopilot round regardless of fix_severity. Anything else still blocks as today. Set `on_review_churn: land` in this repository's kalfa.yaml. Keep runner.ts changes narrow.\n\nIn this environment your sandbox can run `npm.cmd run typecheck` but cannot run vitest; write the tests carefully, the test gate runs them after you finish and its output comes back to you on a retry.",
+      "id": "F6.2",
+      "title": "Review findings in src/panel (2)",
+      "details": "Follow up 2 open review finding(s) from run 20261207-091207 (round 6) in src/panel. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.3:1] major src/panel/ui/js/views/history.js:215: History can still show an older record’s failed gates in place of a resumed execution’s passing gates. If another attempt has two saved records and only one journalled end, `left.settled.length === 0` prevents accepting the resumed attempt even when each reread confirms it had no new start. Unrelated journal activity can exhaust the retries, at which point both attempts are marked stale.\n  suggestion: Reconcile each attempt independently so a confirmed open execution keeps its journal results while other attempts are retried. Add a regression with a persistent mismatch on a second task and unrelated events arriving between reads.\n- [20261207-091207:F5.3:2] major src/panel/ui/js/views/history.js:380: The F4.3:2 fix drops the earlier landing results from the journal, but History still shows the earlier landing check if it wrote a log. The runner reuses the same artifact directory when an attempt number repeats, and History builds a `landing-gates/` entry from the leftover files even when the reconciled execution skipped landing checks. The new regression exercises only a landing check that left no files.\n  suggestion: Keep earlier landing logs out of the rerun’s artifact list when the reconciled journal shows they belong to the interrupted execution. Extend the regression to leave a landing gate log on disk before the rerun.",
       "deps": [],
       "files": [
-        "src/runner/runner.ts",
-        "src/runner/lanes.ts",
-        "src/review/convergence.ts",
-        "src/config/schema.ts",
-        "src/board/board.ts",
-        "src/auto/index.ts",
-        "kalfa.yaml"
+        "src/panel/ui/js/views/history.js"
       ],
       "acceptance": [
-        "with land, a stubbed reviewer that blocks on a new finding every attempt while gates pass leaves the task done, its work committed on the run branch and its dependents run, in both sequential and parallel mode",
-        "the landed task's blocking findings appear as open in the follow-up ledger and make the autopilot continue",
-        "with block, behaviour is unchanged and existing tests pass",
-        "a repeated finding or a failed gate still blocks under land",
-        "a config without the key loads with block"
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
       ]
     },
     {
-      "id": "A4",
-      "title": "Panel: run the autopilot from the command catalog and show the chain in the Run view",
-      "details": "Implement section A4 of docs/AUTOPILOT.md. Read the whole spec first, docs/PANEL.md and docs/PANEL-DESIGN.md, then docs/adr/README.md.\n\nAdd `auto` to the command catalog like `run` (dangerous, confirmed, detached, logging to .kalfa/panel/auto-<ts>.log) with max rounds, fix severity, max cost and resume options. Add GET /api/auto (latest chain state) and GET /api/auto/:chainId/report with the same path confinement as every other file read. In the Run view, when the current run belongs to a chain, show the chain id, the round, the latest auto_* event and a link to the report. Follow the panel's existing rules: no innerHTML, no network, no new dependencies, design tokens only.\n\nIn this environment your sandbox can run `npm.cmd run typecheck` but cannot run vitest; write the tests carefully, the test gate runs them after you finish.",
-      "deps": [
-        "A3"
-      ],
+      "id": "F6.3",
+      "title": "Review findings in tests (2)",
+      "details": "Follow up 2 open review finding(s) from run 20261207-091207 (round 6) in tests. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.4:1] major tests/auto.test.ts:833: The existing spaced-plan test still fails when the Windows temporary directory contains `%`. Its `toContain` assertion requires a `kalfa run ... --plan` command, but production returns snapshot recovery because the absolute plan path contains `%`.\n  suggestion: Put the spaced-plan test under a controlled shell-safe parent and retain its quoted-command assertion. Keep the percent-path fixture to check snapshot recovery.\n- [20261207-091207:F5.4:2] major tests/auto.test.ts:764: The new POSIX regression cases can pass with the old assertion. `const moved = join(root, dir, 'repo')` retains the inherited temporary directory, so if `TMPDIR` contains a space, both the old and new assertions expect quotes in all three cases. The new helper also copies production's shell classification, so the fixtures do not independently specify the expected output.\n  suggestion: Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
+      "deps": [],
       "files": [
-        "src/panel/commands.ts",
-        "src/panel/data.ts",
-        "src/panel/ui/js/views/run.js",
-        "src/panel/ui/js/store.js"
+        "tests/auto.test.ts"
       ],
       "acceptance": [
-        "the catalog lists `auto` as dangerous and starting it without confirmation is refused",
-        "GET /api/auto returns the latest chain or null, and the report route refuses ids that are not chains",
-        "the Run view renders the chain line from a fixture, tested like the existing panel UI tests",
-        "tests/panel-ui-static.test.ts still passes"
-      ]
-    },
-    {
-      "id": "A5",
-      "title": "Document the autopilot and provider-failure handling",
-      "details": "Implement section A5 of docs/AUTOPILOT.md. Read the whole spec first, then the README sections it names, then docs/adr/README.md.\n\nAdd the README section \"Autopilot: leaving it overnight\" after \"Following up review findings\": what it does, the stop rules table, the report, resume, the config section, and what it will not do. Document policy.on_review_churn (section A6), provider_wait_minutes and the provider-failure behaviour near cost ceilings. Update Known limitations: replace the coarse-grouping item with what the split does and does not do; add the autopilot's limits. Describe only what the code does; tests/operator-docs.test.ts checks documented flags against the CLI.\n\nIn this environment your sandbox can run `npm.cmd run typecheck` but cannot run vitest; the test gate runs the suite after you finish.",
-      "deps": [
-        "A3",
-        "A6"
-      ],
-      "files": [
-        "README.md"
-      ],
-      "acceptance": [
-        "README has the autopilot section with the stop rules table matching the code's reasons",
-        "provider_wait_minutes and followup_max_findings_per_task are documented with their defaults",
-        "Known limitations no longer tells the reader to split follow-up tasks by hand",
-        "tests/operator-docs.test.ts passes",
-        "on_review_churn is documented with both values and its default"
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
       ]
     }
   ]

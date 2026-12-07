@@ -709,7 +709,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       // "commit or stash first" sends someone to fix a problem they do not
       // have — see the note on preflight in src/cli/main.ts.
       const lines = git
-        .statusEntries(cwd)
+        .statusEntries(cwd, { optionalLocks: false })
         .filter((entry) => !isStateEntry(entry))
         .map(git.formatStatusLine);
       if (lines.length === 0) {

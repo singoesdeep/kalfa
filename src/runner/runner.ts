@@ -2436,6 +2436,14 @@ export class Runner {
         });
 
         if (review.error) {
+          // Another lane stopped the run for an unavailable provider while
+          // this review was in flight. The task pauses for the resume like
+          // every other lane does, with this attempt's spend kept, instead of
+          // being blocked on an error that came after the stop.
+          if (this.providerWait.reason) {
+            store.addTaskCost(task.id, run.costUsd + review.costUsd);
+            this.providerWait.check();
+          }
           // A reviewer that cannot run must not be a silent pass. It is also
           // not the builder's fault, so it does not consume a retry as a code
           // failure — it is surfaced and the task is blocked.
@@ -2655,11 +2663,17 @@ export class Runner {
     const { cwd, runId, journal, config } = this.opts;
     const redactor = new Redactor(config.observability.redact_patterns);
     // Keep the parsed reviews required by followup even with general artifacts off.
-    const artifacts = this.opts.artifacts ??
-      new ArtifactStore(cwd, runId, redactor, relative(cwd, dirname(journal.path)));
-    const evidenceDir = join(artifacts.dir, 'artifacts', safe(taskId));
-    for (const { attempt, findings } of reviewsWithoutArtifacts) {
+    // The fallback store creates its run directory when constructed, so its
+    // destinations are checked first: a linked `.kalfa/runs` must not get one.
+    let artifacts = this.opts.artifacts;
+    const runDirectory = artifacts?.dir ?? join(cwd, relative(cwd, dirname(journal.path)), 'runs', runId);
+    const evidenceDir = join(runDirectory, 'artifacts', safe(taskId));
+    checkedTreePath(cwd, evidenceDir, 'directory');
+    for (const { attempt } of reviewsWithoutArtifacts) {
       checkedTreePath(cwd, join(evidenceDir, String(attempt), 'review.findings.json'));
+    }
+    artifacts ??= new ArtifactStore(cwd, runId, redactor, relative(cwd, dirname(journal.path)));
+    for (const { attempt, findings } of reviewsWithoutArtifacts) {
       artifacts.writeJson(taskId, attempt, 'review.findings.json', { findings });
     }
     return {

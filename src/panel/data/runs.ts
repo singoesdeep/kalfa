@@ -149,7 +149,8 @@ function kindOf(pathInAttempt: string): ArtifactKind {
  *     builder.{stdout.log,stderr.log,tools.jsonl,prompt.md,report.md}
  *     review[.second].{stdout.log,stderr.log,raw.txt,findings.json,request.json}
  *     diff.patch  diff.stat.txt  decision.json  landing.conflict.txt
- *     {gates,landing-gates,setup}/<name>.{stdout,stderr}.log
+ *     {gates,landing-gates}/.../<name>.{stdout,stderr}.log
+ *     setup/setup-<positive integer>.{stdout,stderr}.log
  *   setup/<name>.log                    `ArtifactStore.runSink`, redacted the same way
  *   plan.rev-<n>.json / plan.rev-<n>.md plan revisions and their rationale
  *
@@ -189,10 +190,13 @@ const ATTEMPT_FILE =
 function isAttemptFile(file: readonly string[]): boolean {
   if (file.length === 0 || file.some((s) => s.startsWith('.') || safe(s) !== s)) return false;
   if (file.length === 1) return ATTEMPT_FILE.test(file[0]!);
-  // gates/<name>.stdout.log; a gate name with a `/` in it nests, as the store writes it.
   const [folder, ...rest] = file;
+  if (folder === 'setup') {
+    return rest.length === 1 && /^setup-[1-9]\d*\.(?:stdout|stderr)\.log$/.test(rest[0]!);
+  }
+  // gates/<name>.stdout.log; a gate name with a `/` in it nests, as the store writes it.
   return (
-    (folder === 'gates' || folder === 'landing-gates' || folder === 'setup') &&
+    (folder === 'gates' || folder === 'landing-gates') &&
     /^.+\.(?:stdout|stderr)\.log$/.test(rest.at(-1) ?? '')
   );
 }

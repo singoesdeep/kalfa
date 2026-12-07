@@ -497,6 +497,17 @@ export const ConfigSchema = z
           'reaches the run branch as its own commit, rebased onto the others',
       });
     }
+    // Landing over review means the last attempt is committed on the run
+    // branch. Without a commit per task it would be marked done, and its
+    // dependents started, on work that exists only in the tree.
+    if (config.policy.on_review_churn === 'land' && !config.policy.commit_per_task) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          'policy.on_review_churn: land needs policy.commit_per_task: true — a task landed over review ' +
+          'reaches the run branch as its own commit',
+      });
+    }
     // A redaction pattern that does not compile silently protects nothing, and
     // the artifacts it was meant to scrub are written to disk anyway. Caught
     // here, where a config mistake is free to fix.

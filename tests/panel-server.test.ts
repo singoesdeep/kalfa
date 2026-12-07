@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -278,6 +278,109 @@ describe('scripts/copy-panel-assets.mjs', () => {
     expect(readFileSync(join(src, 'index.html'), 'utf8')).toBe('<!doctype html>');
     expect(readFileSync(join(src, 'css', 'a.css'), 'utf8')).toBe('body{}');
   });
+
+  it.each([
+    { source: ['alias', 'ui'], destination: ['real'] },
+    { source: ['real', 'ui'], destination: ['alias', 'ui', 'missing', 'nested'] },
+  ])('refuses overlap through a directory alias ($source -> $destination)', ({ source, destination }) => {
+    const base = temp('kalfa-panel-assets-alias-');
+    const real = join(base, 'real');
+    const src = join(real, 'ui');
+    mkdirSync(src, { recursive: true });
+    const asset = join(src, 'index.html');
+    writeFileSync(asset, '<!doctype html>', 'utf8');
+    symlinkSync(real, join(base, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+
+    const result = spawnSync(process.execPath, [
+      join(ROOT, 'scripts', 'copy-panel-assets.mjs'), join(base, ...source), join(base, ...destination),
+    ], { encoding: 'utf8' });
+
+    expect(readFileSync(asset, 'utf8')).toBe('<!doctype html>');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('overlaps source');
+    expect(existsSync(join(src, 'missing'))).toBe(false);
+  });
+
+  it('refuses a destination that holds a link traversed to reach the source, keeping both intact', () => {
+    const base = temp('kalfa-panel-assets-traversed-');
+    const kind = process.platform === 'win32' ? 'junction' : 'dir';
+    const real = join(base, 'real');
+    const assets = join(base, 'assets');
+    mkdirSync(real, { recursive: true });
+    mkdirSync(assets, { recursive: true });
+    writeFileSync(join(assets, 'index.html'), '<!doctype html>', 'utf8');
+    writeFileSync(join(real, 'keep.txt'), 'keep', 'utf8');
+    symlinkSync(assets, join(real, 'ui'), kind);
+    symlinkSync(real, join(base, 'alias'), kind);
+
+    const result = spawnSync(process.execPath, [
+      join(ROOT, 'scripts', 'copy-panel-assets.mjs'), join(base, 'alias', 'ui'), real,
+    ], { encoding: 'utf8' });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('overlaps source');
+    expect(readFileSync(join(base, 'alias', 'ui', 'index.html'), 'utf8')).toBe('<!doctype html>');
+    expect(readFileSync(join(real, 'keep.txt'), 'utf8')).toBe('keep');
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'applies `..` in a link target after following the link before it, keeping destination and source intact',
+    () => {
+      const base = temp('kalfa-panel-assets-dotdot-');
+      const dest = join(base, 'dest');
+      const assets = join(base, 'assets');
+      mkdirSync(join(dest, 'subdir'), { recursive: true });
+      mkdirSync(assets, { recursive: true });
+      // The sibling a lexical `pivot/../ui` would name instead of dest/ui.
+      mkdirSync(join(base, 'ui'), { recursive: true });
+      writeFileSync(join(assets, 'index.html'), '<!doctype html>', 'utf8');
+      symlinkSync(assets, join(dest, 'ui'), 'dir');
+      symlinkSync(join(dest, 'subdir'), join(base, 'pivot'), 'dir');
+      symlinkSync('pivot/../ui', join(base, 'src'), 'dir');
+
+      const result = spawnSync(process.execPath, [
+        join(ROOT, 'scripts', 'copy-panel-assets.mjs'), join(base, 'src'), dest,
+      ], { encoding: 'utf8' });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('overlaps source');
+      expect(existsSync(join(dest, 'subdir'))).toBe(true);
+      expect(readFileSync(join(dest, 'ui', 'index.html'), 'utf8')).toBe('<!doctype html>');
+      expect(readFileSync(join(base, 'src', 'index.html'), 'utf8')).toBe('<!doctype html>');
+    },
+  );
+
+  it.skipIf(process.platform !== 'win32')(
+    'refuses a destination whose 8.3 short name the source reaches a junction through, keeping both intact',
+    (ctx) => {
+      const base = temp('kalfa-panel-assets-short-');
+      const dest = join(base, 'destination-with-a-long-name');
+      const assets = join(base, 'assets');
+      mkdirSync(dest, { recursive: true });
+      mkdirSync(assets, { recursive: true });
+      writeFileSync(join(assets, 'index.html'), '<!doctype html>', 'utf8');
+      writeFileSync(join(dest, 'keep.txt'), 'keep', 'utf8');
+      symlinkSync(assets, join(dest, 'ui'), 'junction');
+      const shortDest = execFileSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${dest}") do @echo %~sI"`], {
+        encoding: 'utf8',
+        windowsVerbatimArguments: true,
+      }).trim();
+      const shortName = shortDest.split('\\').pop() ?? '';
+      // Volumes with 8.3 names disabled have no alias to take.
+      if (shortName === '' || shortName.toLowerCase() === 'destination-with-a-long-name') ctx.skip();
+      const src = join(base, shortName, 'ui');
+      expect(readFileSync(join(src, 'index.html'), 'utf8')).toBe('<!doctype html>');
+
+      const result = spawnSync(process.execPath, [
+        join(ROOT, 'scripts', 'copy-panel-assets.mjs'), src, dest,
+      ], { encoding: 'utf8' });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('overlaps source');
+      expect(readFileSync(join(dest, 'keep.txt'), 'utf8')).toBe('keep');
+      expect(readFileSync(join(src, 'index.html'), 'utf8')).toBe('<!doctype html>');
+    },
+  );
 
   it('is part of npm run build', () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };

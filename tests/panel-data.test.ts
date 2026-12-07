@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { appendFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AUTONOMY_CONTRACT } from '../src/prompts/contract.js';
 import { cleanup, fabricate, gitRepo, panel, put, temp, PARENT_ID, RUN_ID, CONFIG } from './panel-repo.js';
 
 afterEach(cleanup);
+afterEach(() => vi.unstubAllEnvs());
 
 const ROUTES = [
   '/api/overview',
@@ -20,6 +21,23 @@ const ROUTES = [
 ];
 
 describe('read API in a repository with nothing in it', () => {
+  it('GET /api/doctor checks cleanliness without refreshing the Git index', async () => {
+    vi.stubEnv('GIT_OPTIONAL_LOCKS', '1');
+    const cwd = gitRepo({ commit: true });
+    const indexPath = join(cwd, '.git', 'index');
+    const originalIndex = readFileSync(indexPath);
+    // Keep the content clean while making the index's cached stat data stale.
+    const older = new Date('2000-01-01T00:00:00Z');
+    utimesSync(join(cwd, 'README.md'), older, older);
+    const p = await panel(cwd);
+
+    const report = await p.get('/api/doctor');
+
+    expect(report.status).toBe(200);
+    expect(report.body.checks).toContainEqual(expect.objectContaining({ id: 'git-clean', status: 'ok' }));
+    expect(readFileSync(indexPath).equals(originalIndex)).toBe(true);
+  });
+
   it('answers 200 with null or empty values on every route, and creates no .kalfa/', async () => {
     const cwd = gitRepo();
     const p = await panel(cwd);
@@ -104,6 +122,111 @@ describe('autopilot read API', () => {
     expect(report.status).toBe(200);
     expect(report.body).toEqual({ text: '# Converged\n', size: 12, truncated: false });
     expect((await p.get('/api/overview')).body.autopilot.hasReport).toBe(true);
+  });
+
+  it('keeps the round-zero plan snapshot of a chain out of GET /api/auto', async () => {
+    const { cwd } = fabricate();
+    const state = checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const secret = 'Rotate the external vault credentials';
+    const withPlan = {
+      ...state,
+      planPath: '/outside/the/repository/custom-plan.json',
+      plan: { version: 1, goal: 'External goal', tasks: [{ id: 'S1', title: secret, acceptance: ['no external acceptance text'] }] },
+    };
+    const file = `.kalfa/auto/${PARENT_ID}.json`;
+    put(cwd, file, JSON.stringify(withPlan));
+    const p = await panel(cwd);
+    const res = await p.get('/api/auto');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ...state, planPath: withPlan.planPath });
+    expect(res.body).not.toHaveProperty('plan');
+    expect(res.text).not.toContain(secret);
+    expect(res.text).not.toContain('no external acceptance text');
+    expect(JSON.parse(readFileSync(join(cwd, file), 'utf8')).plan.tasks[0].title).toBe(secret);
+  });
+
+  it('reads only what was appended to the journal on each overview poll, and starts over when it is truncated', async () => {
+    const { cwd, journal } = fabricate();
+    checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const line = (e: Record<string, unknown>) => JSON.stringify({ at: '2026-12-02T10:00:00Z', ...e }) + '\n';
+    const history = Array.from({ length: 2000 }, (_, i) => line({ type: 'note', runId: RUN_ID, n: i })).join('');
+    const first = { type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 1 };
+    appendFileSync(journal, history + line(first));
+    const p = await panel(cwd);
+    // Four fabricated events, the history, then the auto event.
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 2005, event: first });
+
+    const next = { type: 'auto_end', chainId: PARENT_ID, runId: RUN_ID, reason: 'converged' };
+    appendFileSync(journal, line(next));
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const body = (await p.get('/api/overview')).body;
+      expect(body.autopilot.latestEvent).toMatchObject({ seq: 2006, event: next });
+      // State, lock, checkpoint and response parsing: a handful, never the 2006 journal lines again.
+      expect(parse.mock.calls.length).toBeLessThan(100);
+    } finally {
+      parse.mockRestore();
+    }
+
+    // Truncated and rewritten: the index starts over with the new contents.
+    const rewritten = { type: 'auto_start', chainId: PARENT_ID, runId: PARENT_ID };
+    writeFileSync(journal, line(rewritten));
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 1, event: rewritten });
+
+    // Replaced by a longer file renamed over it: no shrink to see, a different file.
+    const replacement = { type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 3 };
+    const sibling = `${journal}.new`;
+    writeFileSync(sibling, line({ type: 'note', runId: RUN_ID }).repeat(3) + line(replacement));
+    renameSync(sibling, journal);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 4, event: replacement });
+  });
+
+  it('notices a journal rewritten in place to the same size between overview polls (20261206-001551:C2.5:1)', async () => {
+    const { cwd, journal } = fabricate();
+    checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const line = (e: Record<string, unknown>) => JSON.stringify({ at: '2026-12-02T10:00:00Z', ...e }) + '\n';
+    const before = readFileSync(journal, 'utf8');
+    const first = { type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 1 };
+    appendFileSync(journal, line(first));
+    const p = await panel(cwd);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 5, event: first });
+
+    // The same file, the same byte length, the autopilot event gone.
+    const size = readFileSync(journal).length;
+    const gone = { type: 'note', runId: RUN_ID, pad: '' };
+    gone.pad = 'x'.repeat(size - Buffer.byteLength(before + line(gone)));
+    const rewritten = before + line(gone);
+    expect(Buffer.byteLength(rewritten)).toBe(size);
+    writeFileSync(journal, rewritten);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toBeNull();
+
+    // Rewritten longer in place: the seq overview gives is the one GET /api/journal gives.
+    const replacement = { type: 'auto_end', chainId: PARENT_ID, runId: RUN_ID, reason: 'converged' };
+    const longer = line({ type: 'note', runId: RUN_ID }).repeat(12) + line(replacement);
+    expect(Buffer.byteLength(longer)).toBeGreaterThan(size);
+    writeFileSync(journal, longer);
+    const served = (await p.get('/api/overview')).body.autopilot.latestEvent;
+    expect(served).toMatchObject({ seq: 13, event: replacement });
+    const journalSeq = (await p.get('/api/journal')).body.events.find((e: { event: { type: string } }) => e.event.type === 'auto_end').seq;
+    expect(served.seq).toBe(journalSeq);
+  });
+
+  it('keeps a multibyte character an overview poll split in two (20261206-001551:C2.5:2)', async () => {
+    const { cwd, journal } = fabricate();
+    checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const p = await panel(cwd);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toBeNull();
+
+    const round = { at: '2026-12-02T10:00:00Z', type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 1, branch: 'kalfa/ünïcødé-λ' };
+    const bytes = Buffer.from(JSON.stringify(round) + '\n', 'utf8');
+    // Cut inside the two bytes of "ü".
+    const cut = bytes.indexOf(Buffer.from('ü', 'utf8')) + 1;
+    appendFileSync(journal, bytes.subarray(0, cut));
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toBeNull();
+    appendFileSync(journal, bytes.subarray(cut));
+    const served = (await p.get('/api/overview')).body.autopilot.latestEvent;
+    expect(served).toMatchObject({ seq: 5, event: round });
+    expect(served.event.branch).toBe('kalfa/ünïcødé-λ');
   });
 
   it('refuses traversal, a report without a checkpoint and a mismatched checkpoint', async () => {

@@ -10,7 +10,8 @@ import { LEDGER_FILE, readLedger, type LedgerEntry } from '../followup/ledger.js
 import * as git from '../git/git.js';
 import { checkedTreePath } from '../git/tree-path.js';
 import { Journal, type JournalEvent } from '../journal/journal.js';
-import { PlanSchema } from '../plan/schema.js';
+import { loadRevision, revisionPaths } from '../plan/replan.js';
+import { PlanSchema, type Plan } from '../plan/schema.js';
 import { Runner, type RunnerOptions, type RunSummary } from '../runner/runner.js';
 import { isInside, prepareWorktree, removeRunWorktree, runBranch, worktreePathFor, type Workspace } from '../runner/workspace.js';
 import { ArtifactStore } from '../state/artifacts.js';
@@ -38,11 +39,18 @@ export interface AutopilotOptions {
   onEvent?: RunnerOptions['onEvent'];
   onChainEvent?: (event: JournalEvent) => void;
   onRoundStart?: (options: RunnerOptions, workspace: Workspace) => void;
+  /**
+   * Called once a round's worktree is final for this invocation: after cleanup
+   * tried to remove it, or when the chain ends without cleaning it. `kept` is
+   * whether the worktree still exists.
+   */
+  onWorktreeSettled?: (runId: string, kept: boolean) => void;
   run?: (options: RunnerOptions) => Promise<RunSummary>;
   followup?: typeof followup;
 }
 
-const interrupted = (reason?: string): boolean => /^(aborted by user|interrupted)\b/i.test(reason ?? '');
+/** A run stop that autopilot records as an interruption; its worktree is kept for resume. */
+export const interruptedStop = (reason?: string): boolean => /^(aborted by user|interrupted)\b/i.test(reason ?? '');
 const filesFor = (runId: string): string[] => [LEDGER_FILE, `docs/review/findings-${runId}.md`, PLAN_FILE];
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err);
 
@@ -119,11 +127,11 @@ function collectFindings(
   round.openAtThreshold = chain.residual.filter(selected).length;
 }
 
-function chainLimit(chain: ChainState, index: number): EndReason | undefined {
-  if (chain.runs[index]!.openAtThreshold === 0) return 'converged';
+function chainLimit(chain: ChainState, index: number, findingsKnown: boolean): EndReason | undefined {
+  if (findingsKnown && chain.runs[index]!.openAtThreshold === 0) return 'converged';
   if (index >= chain.settings.max_rounds) return 'max_rounds';
   const threshold = chain.settings.stall_rounds;
-  if (index >= threshold && chain.runs.slice(-threshold).every(
+  if (findingsKnown && index >= threshold && chain.runs.slice(-threshold).every(
     (run, offset) => run.openAtThreshold >= chain.runs[index - threshold + offset]!.openAtThreshold,
   )) return 'stalled';
   if (chain.settings.max_cost_usd !== null && totalCost(chain) >= chain.settings.max_cost_usd) return 'cost';
@@ -131,6 +139,74 @@ function chainLimit(chain: ChainState, index: number): EndReason | undefined {
 }
 
 const totalCost = (chain: ChainState): number => chain.runs.reduce((sum, run) => sum + run.costUsd, 0);
+
+/**
+ * Round zero's plan (ADR 0099): the snapshot saved when the chain started. The
+ * file at `planPath` may since hold another run's plan. A chain saved before
+ * snapshots recovers the plan from the round's `plan.rev-0.json` when a replan
+ * wrote one (the runner then restores the active revision itself), and
+ * otherwise may only load the file while round zero has no saved run state,
+ * because nothing then shows which plan the round started with. A recovered
+ * plan is saved to the chain before any run state exists, so the next resume
+ * does not depend on the file again.
+ */
+function initialPlan(cwd: string, chain: ChainState, round: AutoRound): Plan {
+  if (chain.plan) return PlanSchema.parse(chain.plan);
+  const current = readRunRecord(cwd);
+  const isCurrent = current?.runId === round.runId;
+  let plan: Plan;
+  if (isCurrent || readAncestorState(cwd, round.runId)) {
+    const zero = revisionPaths(join(cwd, STATE_DIR, 'runs', round.runId), 0).plan;
+    if (!existsSync(zero)) throw new Error(missingPlanMessage(cwd, chain, round, isCurrent));
+    plan = loadRevision(cwd, zero);
+  } else {
+    plan = loadPlan(cwd, chain.planPath).plan;
+  }
+  chain.plan = plan;
+  saveChain(cwd, chain);
+  return plan;
+}
+
+/** How to continue a legacy chain whose round zero started from a plan nothing kept. */
+function missingPlanMessage(cwd: string, chain: ChainState, round: AutoRound, isCurrent: boolean): string {
+  const problem = `autopilot chain ${chain.chainId} has no saved copy of its initial plan, and ${chain.planPath} ` +
+    `may no longer be the plan run ${round.runId} started with`;
+  const file = join(autoDir(cwd), `${chain.chainId}.json`);
+  const snapshot = `put that plan in the "plan" field of ${file}, then run kalfa auto --resume`;
+  if (isCurrent) {
+    // `kalfa run` reads its plan from --plan, which defaults to kalfa.plan.json.
+    const arg = resolve(cwd, PLAN_FILE) === resolve(cwd, chain.planPath) ? '' : shellArg(chain.planPath);
+    // A path no Windows shell can take literally gets the snapshot edit instead (ADR 0112).
+    if (arg === undefined) return `${problem}; ${snapshot}`;
+    const plan = arg ? ` --plan ${arg}` : '';
+    return `${problem}; once that plan is restored there, resume the run with kalfa run --run-id ${round.runId}${plan}`;
+  }
+  // The run's state is archived, and only an autopilot resume restores an archive.
+  return `${problem}, and its task state is archived where only kalfa auto --resume restores it; ${snapshot}`;
+}
+
+/**
+ * One argument of a command printed for the operator to paste (ADRs 0106, 0112, 0115):
+ * POSIX single quotes outside Windows. On Windows, double quotes, which cmd.exe
+ * and PowerShell both honour and filenames cannot contain; but inside them
+ * PowerShell still expands `$` and backquotes (and treats typographic quotes
+ * as quotes) and cmd.exe expands `%` and, with delayed expansion, `!`. An
+ * argument holding one of those has no literal rendering for both shells, and
+ * the result is undefined. So is one without whitespace that holds a cmd.exe
+ * metacharacter (ADR 0115): PowerShell drops the quotes from a whitespace-free
+ * argument when it runs npm's `kalfa.cmd` shim, and cmd.exe then consumes `^`
+ * or acts on `&`, `|`, `<`, `>` or a parenthesis. Only a space or a tab counts as
+ * whitespace there (ADR 0118): JavaScript's `\s` also matches characters such as
+ * U+FEFF that PowerShell does not quote around.
+ */
+function shellArg(arg: string): string | undefined {
+  if (process.platform === 'win32') {
+    if (/^[A-Za-z0-9_.:\\/-]+$/.test(arg)) return arg;
+    if (/[$`%!"\u2018-\u201E]/.test(arg)) return undefined;
+    return !/[ \t]/.test(arg) && /[\^&|<>()]/.test(arg) ? undefined : `"${arg}"`;
+  }
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+}
 
 async function executeRound(
   opts: AutopilotOptions, cwd: string, chain: ChainState, round: AutoRound, index: number, redactor: Redactor,
@@ -140,9 +216,9 @@ async function executeRound(
   const journal = new Journal(cwd, round.runId, STATE_DIR, redactor);
   const planPath = index === 0 ? chain.planPath : join(workspace.workDir, PLAN_FILE);
   const plan = index === 0
-    ? loadPlan(cwd, planPath).plan
+    ? initialPlan(cwd, chain, round)
     : PlanSchema.parse(JSON.parse(git.showHeadAt(cwd, round.startPoint, PLAN_FILE)));
-  const store = new StateStore(cwd, round.runId, planPath);
+  const store = new StateStore(cwd, round.runId, planPath, STATE_DIR, { restoreArchived: true });
   const artifacts = new ArtifactStore(cwd, round.runId, redactor);
   const setup = workspace.action !== 'reused' || !store.run.setupCompletedAt ? config.isolation.setup : [];
   const baseBranch = chain.runs[index - 1]?.branch ?? chain.baseBranch;
@@ -233,6 +309,9 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
   }
   const release = acquireLock(cwd, { runId: makeRunId(), command: 'kalfa auto' });
   const stopRequest = watchAutoStop(cwd, STATE_DIR, release.info, opts.signal);
+  // Whether the latest end() saved a resumable interruption. A resume ends an
+  // inherited interruption and then continues, so only the last end counts.
+  let interruptionSaved = false;
   try {
     const previous = readRunRecord(cwd);
     let chain: ChainState;
@@ -247,7 +326,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     } else {
       if (previous && !previous.finishedAt) throw new Error(`run ${previous.runId} is unfinished; resume it before starting a chain`);
       if (!config.policy.branch.includes('{run_id}')) throw new Error('autopilot requires {run_id} in policy.branch');
-      const planPath = loadPlan(cwd, opts.planPath ?? PLAN_FILE).path;
+      const { path: planPath, plan } = loadPlan(cwd, opts.planPath ?? PLAN_FILE);
       const settings = AutopilotSchema.parse({ ...config.autopilot, ...opts.settings });
       settings.max_cost_usd ??= config.policy.max_chain_cost_usd ?? null;
       const baseCommit = git.headSha(cwd);
@@ -256,7 +335,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       chain = {
         chainId: round.runId, startedAt: new Date().toISOString(), settings,
         maxFindingsPerTask: config.policy.followup_max_findings_per_task, branchTemplate: config.policy.branch,
-        baseCommit, ...(baseBranch !== 'HEAD' ? { baseBranch } : {}), planPath,
+        baseCommit, ...(baseBranch !== 'HEAD' ? { baseBranch } : {}), planPath, plan,
         runs: [round], residual: [], phase: 'run',
       };
       saveChain(cwd, chain);
@@ -272,18 +351,32 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     const selected = (entry: LedgerEntry): boolean =>
       (entry.landedOverReview || SEVERITY_RANK[entry.severity] >= SEVERITY_RANK[chain.settings.fix_severity]) &&
       chain.runs.some((run) => run.runId === entry.runId);
-    const clean = (round: AutoRound): void => {
-      if (config.isolation.keep || !existsSync(round.worktree)) return;
-      let warning: string | undefined;
-      try {
-        assertIsolated(git.topLevel(cwd), round.worktree);
-        warning = removeRunWorktree(cwd, round.worktree);
-      } catch (err) {
-        warning = `kept the worktree at ${round.worktree}: ${errorMessage(err)}`;
-      }
-      if (warning) write(`kalfa: ${warning}\n`);
+    // A round settles at most once per invocation (ADR 0107): a stop raised by the
+    // settlement callback itself must not make end() report the same round again.
+    const settledRuns = new Set<string>();
+    const settled = (round: AutoRound): void => {
+      if (settledRuns.has(round.runId)) return;
+      settledRuns.add(round.runId);
+      opts.onWorktreeSettled?.(round.runId, existsSync(round.worktree));
     };
-    const end = async (reason: EndReason, detail?: string): Promise<AutoSummary> => {
+    const clean = (round: AutoRound): void => {
+      if (!config.isolation.keep && existsSync(round.worktree)) {
+        let warning: string | undefined;
+        try {
+          assertIsolated(git.topLevel(cwd), round.worktree);
+          warning = removeRunWorktree(cwd, round.worktree);
+        } catch (err) {
+          warning = `kept the worktree at ${round.worktree}: ${errorMessage(err)}`;
+        }
+        if (warning) write(`kalfa: ${warning}\n`);
+      }
+      settled(round);
+    };
+    // `settle` is false when this invocation records an inherited interruption
+    // and then continues the chain: the worktree is not final yet, and the end
+    // that actually stops this invocation reports it.
+    const end = async (reason: EndReason, detail?: string, settle = true): Promise<AutoSummary> => {
+      interruptionSaved = false;
       const final = chain.runs.findLast((run) => git.branchExists(cwd, run.branch));
       const reportPath = join(autoDir(cwd), chain.chainId, 'REPORT.md');
       const result: AutoSummary = {
@@ -301,6 +394,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       }
       writeReport(cwd, chain, result);
       save();
+      interruptionSaved = reason === 'interrupted';
       const last = chain.runs.at(-1)!;
       const endJournal = new Journal(cwd, last.runId, STATE_DIR, redactor, opts.onChainEvent);
       const { chainId, rounds, costUsd, finalBranch } = result;
@@ -316,14 +410,17 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
         },
       }, cwd);
       if (warning) write(`kalfa: ${warning}\n`);
-      if (reason !== 'interrupted' && final) clean(final);
+      if (final) {
+        if (reason !== 'interrupted') clean(final);
+        else if (settle) settled(final);
+      }
       if (result.detail) write(`${result.detail}\n`);
       write(`Autopilot report: ${reportPath}\n`);
       return result;
     };
 
     if (opts.resume && !chain.lastStop && (chain.phase === 'followup' || active.status === 'running')) {
-      await end('interrupted', 'The previous invocation exited before recording a stop.');
+      await end('interrupted', 'The previous invocation exited before recording a stop.', false);
     }
     if (chain.lastStop && !stopRequest.signal.aborted) {
       delete chain.lastStop;
@@ -338,25 +435,27 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
         release.setRunId(round.runId);
         stopRequest.check();
         if (stopRequest.signal.aborted) return { reason: 'interrupted' };
+        if (round.status === 'pending') {
+          round.status = 'running';
+          delete chain.lastStop;
+          save();
+        }
+        const events = roundJournal.read();
+        if (!events.some((event) => event.type === 'auto_round' &&
+            event.chainId === chain.chainId && event.runId === round.runId)) {
+          roundJournal.event('auto_round', {
+            chainId: chain.chainId, round: index, runId: round.runId, branch: round.branch,
+            parentRunId: round.parentRunId,
+          });
+        }
         if (chain.phase === 'run') {
           let summary: RunSummary | undefined;
           let record = readRunRecord(cwd);
-          const current = record?.runId === round.runId;
-          if (!current) record = readAncestorState(cwd, round.runId);
-          const runEnded = record?.finishedAt && !interrupted(record.stoppedEarly) &&
-            roundJournal.read().some((event) => event.runId === round.runId && event.type === 'run_end' &&
+          if (record?.runId !== round.runId) record = readAncestorState(cwd, round.runId);
+          const runEnded = record?.finishedAt && !interruptedStop(record.stoppedEarly) &&
+            events.some((event) => event.runId === round.runId && event.type === 'run_end' &&
               event.at >= record!.finishedAt!);
           if (!runEnded) {
-            if (record && !current) throw new Error(`unfinished run ${round.runId} is no longer the current run`);
-            if (round.status === 'pending') {
-              round.status = 'running';
-              delete chain.lastStop;
-              save();
-              roundJournal.event('auto_round', {
-                chainId: chain.chainId, round: index, runId: round.runId, branch: round.branch,
-                parentRunId: round.parentRunId,
-              });
-            }
             write(`round ${index} · run ${round.runId} · from ${chain.runs[index - 1]?.branch ?? chain.baseCommit}\n`);
             try {
               summary = await executeRound({ ...opts, write, signal: stopRequest.signal }, cwd, chain, round, index, redactor);
@@ -378,20 +477,29 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
           captureTasks(round, record?.runId === round.runId ? record : undefined, summary);
           const stopped = summary?.stoppedEarly ?? record?.stoppedEarly;
           stopRequest.check();
-          const stopReason = stopRequest.signal.aborted || interrupted(stopped) ? 'interrupted'
+          const stopReason = stopRequest.signal.aborted || interruptedStop(stopped) ? 'interrupted'
             : /^provider unavailable:/i.test(stopped ?? '') ? 'provider_unavailable'
             : stopped ? 'run_stopped' : undefined;
           round.status = stopReason === 'interrupted' ? 'interrupted' : stopReason ? 'stopped' : 'finished';
+          let evidenceError: string | undefined;
           try {
             // A finished worktree may have been removed before recovery.
             if (!existsSync(round.worktree) && git.branchExists(cwd, round.branch)) runWorktree(cwd, round);
             collectFindings(cwd, chain, round, index, selected);
           } catch (err) {
-            return { reason: stopReason ?? 'followup_failed', detail: stopped ?? errorMessage(err) };
+            evidenceError = errorMessage(err);
           }
-          if (stopReason) return { reason: stopReason, ...(stopped ? { detail: stopped } : {}) };
-          const limit = chainLimit(chain, index);
-          if (limit) return { reason: limit };
+          if (stopReason) {
+            const detail = stopped ?? evidenceError;
+            return { reason: stopReason, ...(detail !== undefined ? { detail } : {}) };
+          }
+          const limit = chainLimit(chain, index, evidenceError === undefined);
+          if (limit || evidenceError !== undefined) {
+            return {
+              reason: limit ?? 'followup_failed',
+              ...(evidenceError !== undefined ? { detail: evidenceError } : {}),
+            };
+          }
           round.followupBase = git.revParse(cwd, `refs/heads/${round.branch}`);
           chain.phase = 'followup';
           delete chain.lastStop;
@@ -427,7 +535,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     stopRequest.check();
     return await end(stopRequest.signal.aborted ? 'interrupted' : stop.reason, stop.detail);
   } finally {
-    stopRequest.close();
+    stopRequest.close(interruptionSaved);
     release();
   }
 }

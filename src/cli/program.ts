@@ -14,7 +14,7 @@ import {
 import { ensureStateDir } from '../state/dir.js';
 import {
   WorkspaceError,
-  detectSetup,
+  setupWarning,
   isInside,
   prepareWorktree,
   removeRunWorktree,
@@ -685,18 +685,9 @@ export function buildProgram(): Command {
         const fresh = workspace.action !== 'reused' || !store.run.setupCompletedAt;
         if (config.isolation.setup.length > 0 && fresh) setup = config.isolation.setup;
 
-        // The trap this whole feature sets for an existing config: a bare
-        // checkout with no node_modules, and gates that fail on every attempt
-        // of every task for a reason that has nothing to do with the work.
-        const suggested = detectSetup(workspace.workDir);
-        if (config.isolation.setup.length === 0 && suggested.length > 0) {
-          say(
-            `warning: isolation.setup is empty, but this project has a lockfile. The worktree is a\n` +
-              `bare checkout with no installed dependencies, so gates that need them will fail on\n` +
-              `every attempt. Add to kalfa.yaml:\n` +
-              `  isolation:\n    setup: ["${suggested[0]}"]\n\n`,
-          );
-        }
+        // Shared with `kalfa auto`, which prints the same warning per invocation.
+        const missingSetup = setupWarning(config.isolation.setup, workspace.workDir);
+        if (missingSetup) say(missingSetup);
         if (isInside(cwd, workspace.workDir)) {
           say(
             `warning: the worktree is inside the repository (${workspace.workDir}). Your own test\n` +

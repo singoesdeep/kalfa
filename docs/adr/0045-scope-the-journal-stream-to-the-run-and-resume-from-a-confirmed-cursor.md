@@ -1,6 +1,6 @@
 # 0045. Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor
 
-- **Status:** accepted
+- **Status:** superseded by 0068
 - **Task:** F1.7
 - **Reversal cost:** trivial
 

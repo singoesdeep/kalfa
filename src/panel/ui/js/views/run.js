@@ -15,7 +15,8 @@ export function render({ api, store, navigate }) {
   const actionNote = h('div', { 'aria-live': 'polite' });
   let selected = null;
   let lastKey = '';
-  let feedShown = new Map();
+  const feedShown = new Set();
+  let feedLastSeq = 0;
   let feedRun;
   let feedList = null;
   let feedSticky = null;
@@ -278,29 +279,28 @@ export function render({ api, store, navigate }) {
     feedList = h('ol', { class: 'feed', tabindex: '0', 'aria-label': 'Journal events, newest last' });
     const wrap = h('div', null, feedList);
     feedSticky = stickyPane(feedList, wrap);
-    feedShown = new Map();
+    feedShown.clear();
+    feedLastSeq = 0;
     return h('section', { class: 'section', 'aria-labelledby': 'feed-head' }, h('div', { class: 'section-head' }, h('h2', { id: 'feed-head' }, 'Live feed'), h('span', { class: 'muted' }, 'Journal events as the run writes them')), wrap);
   }
 
   /**
-   * Show every described event not yet shown, in seq order: an event a
-   * catch-up recovers after a newer one arrived is inserted where it belongs,
-   * not dropped.
+   * The store supplies unique events in seq order. Append new tail events
+   * directly and walk the existing rows once when catch-up fills a gap.
    */
   function appendFeed(events) {
     const fresh = events.filter((e) => e.description && !feedShown.has(e.seq));
     if (fresh.length === 0) return;
-    const empty = feedList.querySelector('.feed-empty');
     feedSticky.add(() => {
-      empty?.remove();
+      if (feedShown.size === 0) feedList.firstChild?.remove();
+      let before = fresh[0].seq < feedLastSeq ? feedList.firstChild : null;
       for (const e of fresh) {
+        while (before && Number(before.dataset.seq) < e.seq) before = before.nextSibling;
         const li = h('li', { class: 'feed-line', dataset: { tone: FEED_TONE[e.event.type], seq: String(e.seq) } }, h('span', { class: 'feed-time' }, formatTime(e.event.at, Date.now())), h('span', { class: 'feed-text' }, e.description));
-        let before = null;
-        for (const [seq, node] of feedShown) if (seq > e.seq && (before === null || seq < before.seq)) before = { seq, node };
-        if (before) feedList.insertBefore(li, before.node);
-        else append(feedList, [li]);
-        feedShown.set(e.seq, li);
+        feedList.insertBefore(li, before);
+        feedShown.add(e.seq);
       }
+      feedLastSeq = Math.max(feedLastSeq, fresh[fresh.length - 1].seq);
     });
   }
 

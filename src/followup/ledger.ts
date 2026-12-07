@@ -31,6 +31,8 @@ export const LedgerEntrySchema = z
     round: z.number().int().min(1),
     runId: z.string().min(1),
     task: z.string().min(1),
+    /** The reviewed attempt the finding came from (ADR 0081). Absent on entries written before it. */
+    attempt: z.number().int().min(1).optional(),
     severity: z.enum(['blocker', 'major', 'minor']),
     file: z.string().optional(),
     line: z.number().int().optional(),

@@ -34,4 +34,7 @@ will skip it.
 ## Alternatives considered
 Checking the token before answering 417 on `/api`: consistent with "401 before 404", but adds an
 ordering rule for a response that discloses nothing. Accepting every expectation and calling the
-handler: violates RFC 9110, which requires 417 for an expectation the server cannot meet.
+handler would leave clients without a clear indication that the expectation was unsupported.
+[RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1) permits a `417` response
+for an expectation other than `100-continue`. The panel returns `417` to tell clients that their
+expectation could not be met.

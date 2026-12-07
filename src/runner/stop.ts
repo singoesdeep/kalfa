@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { AUTO_STOP_POLL_MS, requestAutoStop } from '../auto/stop.js';
+import { AUTO_STOP_POLL_MS, AUTO_STOP_WAIT_ATTEMPTS, readAutoStopAck, requestAutoStop } from '../auto/stop.js';
 import { Journal } from '../journal/journal.js';
 import { isProcessAlive, readLock } from '../state/lock.js';
 import { readRunRecord } from '../state/store.js';
@@ -270,6 +270,24 @@ export async function stopRun(opts: StopOptions): Promise<number> {
   }
   const resume = lock.command === 'kalfa auto' ? 'kalfa auto --resume' : `kalfa run --run-id ${lock.runId}`;
   if (!isAlive(lock.pid)) {
+    if (lock.command === 'kalfa auto') {
+      // A dead autopilot owner's lock says nothing about its chain: it may
+      // have saved a terminal result before dying. Only its acknowledgement
+      // proves a resumable interruption was saved (ADR 0085, 0096).
+      if (readAutoStopAck(cwd, stateDir, lock)) {
+        write(
+          `nothing is running: autopilot (pid ${lock.pid}) recorded an interruption but left its lock behind\n` +
+            `resume with: ${resume}\n`,
+        );
+        return 0;
+      }
+      write(
+        `stale lock: autopilot run ${lock.runId}'s lock names pid ${lock.pid}, which is not alive, ` +
+          'and it recorded no interruption: the chain may have ended, or its checkpoint may not have been saved\n' +
+          'see: kalfa status\n',
+      );
+      return 1;
+    }
     write(
       `nothing is running: run ${lock.runId}'s lock names pid ${lock.pid}, which is not alive\n` +
         `resume with: ${resume}\n`,
@@ -278,15 +296,26 @@ export async function stopRun(opts: StopOptions): Promise<number> {
   }
 
   if (lock.command === 'kalfa auto') {
-    requestAutoStop(cwd, stateDir, lock);
+    requestAutoStop(cwd, stateDir, lock, now());
     // The owner writes the interruption report before releasing the lock.
     // Its run id can change while the stop request is being delivered.
-    for (let attempt = 0; attempt < 300; attempt += 1) {
+    for (let attempt = 0; attempt < AUTO_STOP_WAIT_ATTEMPTS; attempt += 1) {
       await sleep(AUTO_STOP_POLL_MS);
       const current = readLock(cwd, stateDir);
       if (current?.pid !== lock.pid || current.startedAt !== lock.startedAt) {
-        write(`stopped autopilot (pid ${lock.pid})\nresume with: ${resume}\n`);
-        return 0;
+        // A released lock alone is not a stop: the chain may have ended on its
+        // own, or failed to save its checkpoint, and then cannot be resumed.
+        // The acknowledgement is shared by every stop waiting on this owner.
+        if (readAutoStopAck(cwd, stateDir, lock)) {
+          write(`stopped autopilot (pid ${lock.pid})\nresume with: ${resume}\n`);
+          return 0;
+        }
+        write(
+          `autopilot (pid ${lock.pid}) released its lock without recording an interruption: ` +
+            'the chain may have ended, or its checkpoint could not be saved\n' +
+            'see: kalfa status\n',
+        );
+        return 1;
       }
       if (!isAlive(lock.pid)) {
         write(`autopilot exited before releasing its lock\nresume with: ${resume}\n`);

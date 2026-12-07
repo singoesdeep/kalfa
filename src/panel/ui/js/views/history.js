@@ -8,7 +8,7 @@
 import { h, mount } from '../dom.js';
 import { badge, kv, table, disclosure, emptyState, errorState, loadingState, notice } from '../components.js';
 import { isProblem, routeSegments } from '../lib/board.js';
-import { attemptEntries, attemptGateResults, attemptRelative, artifactKind, runSetupResults } from '../lib/artifacts.js';
+import { attemptEntries, attemptGateResults, attemptRelative, attemptSettlement, artifactKind, runSetupResults } from '../lib/artifacts.js';
 import { formatBytes, formatCost, formatDuration, formatElapsed, formatTime, plural, shortSha } from '../lib/format.js';
 import { attemptHash, routeHash } from '../lib/routes.js';
 import { decisionView, diffView, findingsView, gatesView, markdownView, plainText, toolsView, truncatedNotice } from '../viewers.js';
@@ -17,13 +17,103 @@ const OUTCOME = { passed: 'Passed', gate_failed: 'Gates failed', review_failed: 
 const OUTCOME_STATUS = { passed: 'done', gate_failed: 'failed', review_failed: 'failed', agent_failed: 'failed' };
 const KIND_LABEL = { diff: 'Diff', markdown: 'Report', tools: 'Tool calls', findings: 'Review findings', decision: 'Decision', gate: 'Gate output', text: 'Text' };
 const COUNT_ORDER = ['done', 'running', 'blocked', 'skipped', 'pending'];
+/** How many times History rereads the journal and the run before it shows a pair that does not agree. */
+const SNAPSHOT_ROUNDS = 3;
+
+/** The key History uses for one attempt of one task. */
+const attemptKey = (taskId, attempt) => `${taskId}#${Number(attempt)}`;
+
+/** A gate list as comparable text: each gate's name, result and exit code, in name order. */
+function gateSummary(gates) {
+  return JSON.stringify(
+    (Array.isArray(gates) ? gates : [])
+      .filter((g) => typeof g?.name === 'string')
+      .map((g) => [g.name, g.ok === true, typeof g.exitCode === 'number' ? g.exitCode : null])
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+  );
+}
+
+/**
+ * Whether a record may be from an execution the journal read does not show,
+ * rather than the open execution's own or an earlier one's (ADR 0114, ADR
+ * 0117). Either both carry results for the gate group the record's results
+ * belong to and they differ, since the runner saves the record with the
+ * results it journalled. Or the execution journalled a failed landing gate
+ * and the record is not a reverted landing, since after a failed landing gate
+ * the runner only records the revert. Or the execution journalled landing
+ * results and the record is not a reverted landing: such a record carries no
+ * landing results, so it cannot vouch for the journalled ones.
+ */
+function suspect(record, events, taskId, attempt) {
+  const journal = attemptGateResults(events, taskId, attempt);
+  const reverted = record?.landing === 'reverted';
+  if (!reverted && (journal['landing-gates'] ?? []).length > 0) return true;
+  const recorded = Array.isArray(record?.gates) ? record.gates : [];
+  const journalled = journal[reverted ? 'landing-gates' : 'gates'] ?? [];
+  if (recorded.length === 0 || journalled.length === 0) return false;
+  return gateSummary(recorded) !== gateSummary(journalled);
+}
+
+/**
+ * The attempts for which the run holds a record the journal cannot account
+ * for. Each ended execution saved its record first (ADR 0110). `settled`
+ * lists those whose latest execution the journal shows ended while the run
+ * holds more records than ended executions: the extra record is from an
+ * execution that started after the journal was read, and a reread can show
+ * it. `unsettled` lists those whose latest execution the journal shows open,
+ * with more records than ended executions, and whose latest record is
+ * `suspect`: it may be from a later execution, or from an earlier one that
+ * saved its record and stopped before journalling its end. A journal reread
+ * tells them apart (ADR 0117). An attempt the journal does not show at all
+ * is not compared: its record is the only source.
+ */
+function newerRecords(run, events) {
+  const settled = [];
+  const unsettled = [];
+  for (const t of run?.tasks ?? []) {
+    const records = new Map();
+    const latest = new Map();
+    for (const a of t.record?.attempts ?? []) {
+      records.set(Number(a.attempt), (records.get(Number(a.attempt)) ?? 0) + 1);
+      latest.set(Number(a.attempt), a);
+    }
+    for (const [attempt, n] of records) {
+      const s = attemptSettlement(events, t.id, attempt);
+      if (!s.executed || n <= s.ended) continue;
+      if (s.settled) settled.push({ taskId: t.id, attempt });
+      else if (suspect(latest.get(attempt), events, t.id, attempt)) unsettled.push({ taskId: t.id, attempt });
+    }
+  }
+  return { settled, unsettled };
+}
+
+/**
+ * An attempt's files without the landing check logs an earlier execution of
+ * the same attempt number left behind. A rerun writes into the same artifact
+ * directory, so when the run's journal shows an execution of the attempt and
+ * the reconciled results hold no landing results for it, the `landing-gates/`
+ * files on disk are not this execution's (ADR 0120). That holds for a stale
+ * attempt too: its results come from a record that does not vouch for them.
+ */
+function currentFiles(files, events, taskId, attempt, results) {
+  if ((results['landing-gates'] ?? []).length > 0 || !attemptSettlement(events, taskId, attempt).executed) return files;
+  return (files ?? []).filter((f) => attemptRelative(f.path).split('/')[0] !== 'landing-gates');
+}
+
+/** Whether two journal reads returned the same events: same count, same last one. */
+function sameJournal(a, b) {
+  if (a.length !== b.length) return false;
+  if (a.length === 0) return true;
+  const x = a[a.length - 1];
+  const y = b[b.length - 1];
+  return x.seq === y.seq && JSON.stringify(x.event) === JSON.stringify(y.event);
+}
 
 export function render({ api, store, segments, navigate }) {
   const el = h('div', { class: 'view view--history' });
   let seg = segments;
   let ticket = 0;
-  const details = new Map();
-  const journals = new Map();
+  const snapshots = new Map();
 
   const fail = (err, title, actions = []) => {
     if (err.status === 401) return null;
@@ -79,28 +169,84 @@ export function render({ api, store, segments, navigate }) {
     );
   }
 
-  async function loadRun(runId) {
-    if (!details.has(runId)) details.set(runId, api.get(`/api/runs/${encodeURIComponent(runId)}`));
-    try {
-      return await details.get(runId);
-    } catch (err) {
-      details.delete(runId);
-      throw err;
-    }
-  }
-
   /**
-   * The run's journal events, for the gate results no file carries (ADR 0048).
-   * A journal that cannot be read leaves the attempt record as the only source.
+   * The run's detail and its journal events, for the gate results no file
+   * carries (ADR 0048), read as one snapshot: the journal first, then the run.
+   * The runner saves an attempt's record before it journals how the attempt
+   * ended, so a run read after the journal holds every record the journal's
+   * events vouch for (ADR 0104). An execution can also start and save its
+   * record between the two reads; the run then holds more records for an
+   * attempt than the journal shows ended executions of it while the journal
+   * shows the latest one ended, and both are read again
+   * until they agree or the journal stops changing (ADR 0110). A journal
+   * that cannot be read leaves the attempt record as the only source, and is
+   * not kept: the next draw reads both again rather than pair a newer
+   * journal with this run. Nor is a pair that never agreed: `stale` names
+   * the attempts it disagrees on, which are shown from their record alone
+   * (ADR 0114). An open execution with a record it may not have saved is
+   * read again too: a reread with no new start of the attempt keeps the
+   * journal's results, and one with a new start pairs both again (ADR 0117).
+   * Each attempt settles on its own: one confirmed by the last reread keeps
+   * its journal results even when another never agrees (ADR 0119).
    */
-  async function loadEvents(runId) {
-    if (!journals.has(runId)) journals.set(runId, api.get(`/api/journal?runId=${encodeURIComponent(runId)}`).then((res) => (res.events ?? []).map((e) => e.event)));
-    try {
-      return await journals.get(runId);
-    } catch {
-      journals.delete(runId);
-      return [];
+  function loadSnapshot(runId) {
+    if (!snapshots.has(runId)) {
+      const readJournal = async () => {
+        try {
+          const res = await api.get(`/api/journal?runId=${encodeURIComponent(runId)}`);
+          return res.events ?? [];
+        } catch {
+          return null;
+        }
+      };
+      const snapshot = (async () => {
+        let journal = await readJournal();
+        let run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
+        // Attempts whose journal results may be from another execution than
+        // their record: shown from the record alone (ADR 0114, ADR 0117).
+        // Each attempt is reconciled on its own, so one that never agrees
+        // does not take another's confirmed results with it (ADR 0119).
+        let unsure = [];
+        for (let round = 0; journal !== null; round += 1) {
+          const events = journal.map((e) => e.event);
+          const left = newerRecords(run, events);
+          if (left.settled.length === 0 && left.unsettled.length === 0) break;
+          const again = await readJournal();
+          if (again === null) {
+            unsure = [...left.settled, ...left.unsettled];
+            break;
+          }
+          // An unchanged journal cannot explain the records: keep the pair as read.
+          if (sameJournal(journal, again)) break;
+          // Every record of an open attempt was saved before the run read, by
+          // an execution that journalled its start before that. If the reread
+          // shows no new start of the attempt, the record is the open
+          // execution's or an earlier one's, and the journal read with this
+          // run stands for that attempt (ADR 0117), whatever other attempts do.
+          const later = again.map((e) => e.event);
+          const started = ({ taskId, attempt }) => attemptSettlement(later, taskId, attempt).starts !== attemptSettlement(events, taskId, attempt).starts;
+          const open = left.unsettled.filter(started);
+          if (left.settled.length === 0 && open.length === 0) break;
+          if (round === SNAPSHOT_ROUNDS) {
+            unsure = [...left.settled, ...open];
+            break;
+          }
+          journal = again;
+          run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
+        }
+        const events = (journal ?? []).map((e) => e.event);
+        const stale = new Set(unsure.map((k) => attemptKey(k.taskId, k.attempt)));
+        const keep = journal !== null && stale.size === 0;
+        if (!keep && snapshots.get(runId) === snapshot) snapshots.delete(runId);
+        return { run, events, stale };
+      })();
+      snapshots.set(runId, snapshot);
     }
+    const pending = snapshots.get(runId);
+    return pending.catch((err) => {
+      if (snapshots.get(runId) === pending) snapshots.delete(runId);
+      throw err;
+    });
   }
 
   /** Plan titles for the current run's tasks (the run detail carries ids only). */
@@ -118,7 +264,7 @@ export function render({ api, store, segments, navigate }) {
     let run;
     let events;
     try {
-      [run, events] = await Promise.all([loadRun(runId), loadEvents(runId)]);
+      ({ run, events } = await loadSnapshot(runId));
     } catch (err) {
       if (my !== ticket) return;
       mount(el, crumbs(h('a', { href: routeHash('history') }, 'History'), h('span', { class: 'mono' }, runId)), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
@@ -230,8 +376,9 @@ export function render({ api, store, segments, navigate }) {
     mount(el, top(), loadingState('Loading the attempt'));
     let run;
     let events;
+    let stale;
     try {
-      [run, events] = await Promise.all([loadRun(runId), loadEvents(runId)]);
+      ({ run, events, stale } = await loadSnapshot(runId));
     } catch (err) {
       if (my === ticket) mount(el, top(), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
       return;
@@ -244,8 +391,9 @@ export function render({ api, store, segments, navigate }) {
       return;
     }
     const rec = attempt.record;
-    const results = attemptGateResults(events, taskId, attempt.attempt, rec);
-    const entries = attemptEntries(attempt.files, results);
+    const journalled = stale.has(attemptKey(taskId, attempt.attempt)) ? [] : events;
+    const results = attemptGateResults(journalled, taskId, attempt.attempt, rec);
+    const entries = attemptEntries(currentFiles(attempt.files, events, taskId, attempt.attempt, results), results);
     const selected = entries.find((e) => e.id === fileId) ?? entries.find((e) => fileId && e.files.some((f) => attemptRelative(f.path) === fileId)) ?? entries[0] ?? null;
     const tabs = h(
       'div',
@@ -326,8 +474,7 @@ export function render({ api, store, segments, navigate }) {
     const [runId, taskId, attemptNo, fileId] = seg;
     // A run page always reads afresh; attempt pages of the same run reuse it.
     if (runId && (!taskId || !attemptNo)) {
-      details.delete(runId);
-      journals.delete(runId);
+      snapshots.delete(runId);
     }
     if (!runId) drawList(my);
     else if (!taskId || !attemptNo) drawRun(my, runId);

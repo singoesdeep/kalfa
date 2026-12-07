@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { AutopilotConfig } from '../config/schema.js';
 import type { LedgerEntry } from '../followup/ledger.js';
+import { checkedTreePath } from '../git/tree-path.js';
+import type { Plan } from '../plan/schema.js';
 import { STATE_DIR } from '../state/dir.js';
 
 export type EndReason =
@@ -39,6 +41,12 @@ export interface ChainState {
   baseBranch?: string;
   baseCommit: string;
   planPath: string;
+  /**
+   * Round zero's plan as loaded when the chain started. A resume runs this
+   * snapshot, not whatever `planPath` holds by then. Absent in chains saved
+   * before it was recorded.
+   */
+  plan?: Plan;
   runs: AutoRound[];
   residual: LedgerEntry[];
   phase: 'run' | 'followup' | 'ended';
@@ -48,7 +56,8 @@ export interface ChainState {
 
 export const autoDir = (cwd: string): string => join(cwd, STATE_DIR, 'auto');
 
-export function writeAtomic(path: string, content: string): void {
+export function writeAtomic(cwd: string, path: string, content: string): void {
+  path = checkedTreePath(cwd, resolve(path));
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   try {
@@ -60,7 +69,7 @@ export function writeAtomic(path: string, content: string): void {
 }
 
 export function saveChain(cwd: string, chain: ChainState): void {
-  writeAtomic(join(autoDir(cwd), `${chain.chainId}.json`), `${JSON.stringify(chain, null, 2)}\n`);
+  writeAtomic(cwd, join(autoDir(cwd), `${chain.chainId}.json`), `${JSON.stringify(chain, null, 2)}\n`);
 }
 
 export const isAutoRunId = (id: string): boolean => /^\d{8}-\d{6}$/.test(id);
