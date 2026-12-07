@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-072609` · branch `kalfa/20261207-072609` · started 2026-12-07T04:26:09.905Z
 **Status:** in progress
 
-4/6 done · 1 running · 1 pending · ~$6.9632
+5/6 done · 1 running · ~$11.8687
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -18,8 +18,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` F3.2: Review findings in src/auto (2) | done | 1 | `3f196efe` | $2.3259 |
 | 3 | `[x]` F3.3: Review findings in src/followup (2) | done | 1 | `4d4f4059` | $2.8936 |
 | 4 | `[x]` F3.4: Review findings in src/journal (1) | done | 1 | `d74a8aa8` | $0.9984 |
-| 5 | `[~]` F3.5: Review findings in src/panel (2) | running | 0 | — | $0.0000 |
-| 6 | `[ ]` F3.6: Review findings in tests (1) | pending | 0 | — | — |
+| 5 | `[x]` F3.5: Review findings in src/panel (2) | done | 1 | `79768726` | $4.9055 |
+| 6 | `[~]` F3.6: Review findings in tests (1) | running | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -55,10 +55,9 @@ Read these diffs first.
 
 - `tests/panel-ui-history.test.ts`
 
-(not committed — the work is in the stash)
+`git show 79768726`
 
 
 ## Next
 
-- `kalfa run --run-id 20261207-072609` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
