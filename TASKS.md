@@ -2,47 +2,21 @@
 
 Written by Kalfa. Regenerated on every status change — edits here are lost.
 
-**Goal:** Follow up the 6 open review finding(s) of run 20261207-072609 (round 4).
+**Goal:** Follow up the 5 open review finding(s) of run 20261207-082935 (round 5).
 
-**Run:** `20261207-082935` · branch `kalfa/20261207-082935` · started 2026-12-07T05:29:36.267Z
-**Finished:** 2026-12-07T06:12:07.442Z
+**Run:** `20261207-091207` · branch `kalfa/20261207-091207` · started 2026-12-07T06:12:08.387Z
+**Status:** in progress
 
-3/3 done · ~$7.4396
-
-> Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
-> and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
+0/4 done · 4 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[x]` F4.1: Review findings in src/auto (3) | done | 1 | `ee67e54a` | $3.0293 |
-| 2 | `[x]` F4.2: Review findings in src/followup (1) | done | 1 | `745b7a03` | $1.0105 |
-| 3 | `[x]` F4.3: Review findings in src/panel (2) | done | 1 | `ba50cb44` | $3.3998 |
-
-## Tests and checks were modified
-
-These tasks changed files that are supposed to be judging the work.
-That is sometimes right and sometimes how a bad change gets through.
-Read these diffs first.
-
-### F4.1: Review findings in src/auto (3)
-
-- `tests/auto.test.ts`
-
-`git show ee67e54a`
-
-### F4.2: Review findings in src/followup (1)
-
-- `tests/followup.test.ts`
-
-`git show 745b7a03`
-
-### F4.3: Review findings in src/panel (2)
-
-- `tests/panel-ui-history.test.ts`
-
-`git show ba50cb44`
-
+| 1 | `[ ]` F5.1: Review findings in src/auto (1) | pending | 0 | — | — |
+| 2 | `[ ]` F5.2: Review findings in src/followup (1) | pending | 0 | — | — |
+| 3 | `[ ]` F5.3: Review findings in src/panel (2) | pending | 0 | — | — |
+| 4 | `[ ]` F5.4: Review findings in tests (1) | pending | 0 | — | — |
 
 ## Next
 
-- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
+- `kalfa run --run-id 20261207-091207` — retry what is unfinished; done tasks are skipped
+- Fix the plan first if a task blocked because it was wrong, not because it was hard
