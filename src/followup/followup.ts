@@ -104,6 +104,11 @@ export interface RunFindings {
     'id' | 'runId' | 'task' | 'attempt' | 'severity' | 'file' | 'line' | 'message' | 'suggestion' | 'status' |
     'landedOverReview'
   > & { attempt: number }>;
+  /**
+   * The ADR renumber map each collected attempt's text was rewritten through,
+   * by task and then attempt. Only attempts with a non-empty map are present.
+   */
+  renumbered?: Record<string, Record<number, AdrRenumbering[]>>;
 }
 
 const runsDir = (cwd: string, stateDir: string): string => join(cwd, stateDir, 'runs');
@@ -256,6 +261,7 @@ export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR
   const tasks = [...new Set([...artifactTasks, ...landings.keys()])].sort();
 
   const findings: RunFindings['findings'] = [];
+  const renumbered: NonNullable<RunFindings['renumbered']> = {};
   for (const task of tasks) {
     const taskDir = join(artifacts, task);
     const landed = landings.get(task);
@@ -267,6 +273,7 @@ export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR
     for (const attempt of attempts) {
       const stored = readReviewFindings(join(taskDir, String(attempt), 'review.findings.json'), stateDir, runId, task, attempt);
       const map = renumberMapFor(cwd, runId, task, attempt, stateDir);
+      if (map.length > 0) (renumbered[task] ??= {})[attempt] = map;
       const rewrite = (text: string): string => (map.length > 0 ? applyAdrRenumbering(text, map) : text);
       (stored.findings as StoredFinding[]).forEach((finding, index) => {
         if (!finding || typeof finding !== 'object') return;
@@ -295,7 +302,7 @@ export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR
       });
     }
   }
-  return { runId, tasks, findings };
+  return { runId, tasks, findings, ...(Object.keys(renumbered).length > 0 ? { renumbered } : {}) };
 }
 
 /**
@@ -363,7 +370,9 @@ function readReviewFindings(
 }
 
 function normalizePath(path: string): string {
-  return path.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  // Every leading `./` with the slashes after it: stripping one `./` alone
+  // would turn `.//src/a.ts` into the absolute `/src/a.ts`.
+  return path.trim().replace(/\\/g, '/').replace(/^(?:\.\/+)+/, '');
 }
 
 /**
@@ -725,17 +734,26 @@ function idTail(entry: Pick<LedgerEntry, 'id' | 'runId' | 'task'>): { attempt?: 
 
 /**
  * Whether a legacy entry reads as the collected finding: same severity, file,
- * line and message. ADR numbers are masked, because landing renumbers the
- * records a finding cites after an early follow-up recorded it (ADR 0091).
+ * line and message. The message may also match once the attempt's ADR
+ * renumber map is applied to the entry, because landing renumbers the records
+ * a finding cites after an early follow-up recorded it. Any other difference,
+ * a port or a year included, is a different finding (ADR 0101).
  */
-function sameFinding(entry: LedgerEntry, finding: RunFindings['findings'][number]): boolean {
-  const text = (message: string): string => message.replace(/\d{4}/g, '####');
+function sameFinding(
+  entry: LedgerEntry,
+  finding: RunFindings['findings'][number],
+  renumbered: RunFindings['renumbered'],
+): boolean {
+  const map = renumbered?.[finding.task]?.[finding.attempt] ?? [];
+  const sameMessage =
+    entry.message === finding.message ||
+    (map.length > 0 && applyAdrRenumbering(entry.message, map) === finding.message);
   return (
     entry.severity === finding.severity &&
     (entry.file === undefined ? undefined : canonicalPlanPath(entry.file)) ===
       (finding.file === undefined ? undefined : canonicalPlanPath(finding.file)) &&
     entry.line === finding.line &&
-    text(entry.message) === text(finding.message)
+    sameMessage
   );
 }
 
@@ -766,7 +784,7 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
   }
   const legacyAttempt = (entry: LedgerEntry, position: string): number | undefined => {
     const attempts = new Set((atSlot.get([entry.task, position].join(' ')) ?? [])
-      .filter((f) => sameFinding(entry, f))
+      .filter((f) => sameFinding(entry, f, collected.renumbered))
       .map((f) => f.attempt));
     return attempts.size === 1 ? [...attempts][0] : undefined;
   };
@@ -797,7 +815,7 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
     if (!owner || owner.runId !== collected.runId) return f;
     const ownerAttempt = attemptOf(owner);
     // A legacy owner no single attempt claims is this finding only if it reads as it.
-    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : sameFinding(owner, f);
+    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : sameFinding(owner, f, collected.renumbered);
     return same ? f : { ...f, id: `${collected.runId}:${f.task}:a${f.attempt}:${position}` };
   });
 }

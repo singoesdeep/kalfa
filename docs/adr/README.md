@@ -108,6 +108,7 @@ this index before starting work; open only the records that bear on it.
 | [0098](./0098-start-codex-stderr-diagnostics-at-the-line-where-the-match-begins.md) | Start a Codex stderr diagnostic at the line where the winning pattern's match begins | accepted | F2.2 |
 | [0099](./0099-recover-and-save-a-legacy-chains-round-zero-plan.md) | Recover a legacy chain's round-zero plan from revision zero, save every recovered plan, and keep the snapshot out of the panel | accepted | F2.3 |
 | [0100](./0100-print-round-locations-after-autopilot-reports-worktree-cleanup.md) | Print a round's evidence locations after autopilot reports what cleanup did to its worktree | accepted | F2.4 |
+| [0101](./0101-compare-legacy-entry-messages-through-the-adr-renumber-map.md) | Compare a legacy entry's message with the collected finding's exactly or through the attempt's ADR renumber map | accepted | F2.5 |
 
 ## Superseding a decision
 

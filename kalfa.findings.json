@@ -1778,7 +1778,8 @@
       "line": 732,
       "message": "Masking every four-digit number can still hide a distinct final-attempt blocker. If a fixed legacy entry says `Port 8080 bypasses validation` and the final attempt reports `Port 9090 bypasses validation` at the same file, line, and severity, both messages match after masking. The final finding keeps the fixed entry's ID, so the merge skips it.",
       "suggestion": "Use the recorded ADR renumbering map to compare messages while preserving unrelated numbers. Add a follow-up regression that verifies the final blocker gets its own open entry when only the port differs.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F2.5: a legacy ledger entry that differs from the final blocker only by a port number > adds the final attempt's Port 9090 blocker as its own open entry next to the fixed Port 8080 entry"
     },
     {
       "id": "20261206-153903:F1.5:2",
@@ -1790,7 +1791,8 @@
       "line": 277,
       "message": "A review path of `.//src/panel/a.ts` still becomes `/src/panel/a.ts` before it reaches the planner. The collector strips `./`, so the planner treats it and `src/panel/a.ts` as different files. The new regression covers the spelling with an extra leading `./`, which survives the collector's stripping step.",
       "suggestion": "Preserve the relative path through collection and add `.//src/panel/a.ts` to the end-to-end grouping regression.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F2.5: a finding path that starts with ./ followed by another slash > plans .//src/panel/a.ts and src/panel/a.ts as one file and never records it as absolute"
     },
     {
       "id": "20261206-153903:F1.5:3",

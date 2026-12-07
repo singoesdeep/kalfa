@@ -1254,3 +1254,60 @@ describe('E1.3: a finding path with repeated leading dot segments', () => {
     expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
   });
 });
+
+describe('F2.5: a legacy ledger entry that differs from the final blocker only by a port number', () => {
+  it('adds the final attempt\'s Port 9090 blocker as its own open entry next to the fixed Port 8080 entry', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Port 8080 bypasses validation', file: 'src/net/a.ts', line: 7 }],
+    });
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Port 9090 bypasses validation', file: 'src/net/a.ts', line: 7 }],
+    });
+    // A follow-up after attempt 1, written by a version that did not record attempts.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'blocker', file: 'src/net/a.ts', line: 7,
+        message: 'Port 8080 bypasses validation', status: 'fixed', test: 'tests/a.test.ts > a',
+      }],
+    });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 2, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    expect(run().code).toBe(0);
+
+    const ledger = readLedger(dir).findings;
+    expect(ledger.map((f) => [f.id, f.message, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'Port 8080 bypasses validation', 'fixed'],
+      [`${RUN}:T1:a2:1`, 'Port 9090 bypasses validation', 'open'],
+    ]);
+    expect(ledger[0]!.test).toBe('tests/a.test.ts > a');
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks.flatMap((t) => t.details.match(/\[[^\]]+\]/g) ?? [])).toEqual([`[${RUN}:T1:a2:1]`]);
+  });
+});
+
+describe('F2.5: a finding path that starts with ./ followed by another slash', () => {
+  it('plans .//src/panel/a.ts and src/panel/a.ts as one file and never records it as absolute', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'first', file: 'src/panel/a.ts', line: 1 },
+        { severity: 'major', summary: 'second', file: './/src/panel/a.ts', line: 50 },
+      ],
+    });
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks).toHaveLength(1);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:1]`);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:2]`);
+    expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
+    expect(readLedger(dir).findings.map((f) => f.file)).toEqual(['src/panel/a.ts', 'src/panel/a.ts']);
+  });
+});
