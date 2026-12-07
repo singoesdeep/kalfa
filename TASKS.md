@@ -70,6 +70,14 @@ Read these diffs first.
 
 `git show 9529c810`
 
+### F1.7: Review findings in src/panel (4)
+
+- `tests/panel-data.test.ts`
+- `tests/panel-ui-history.test.ts`
+- `tests/panel-ui-live.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

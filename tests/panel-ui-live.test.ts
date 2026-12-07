@@ -509,6 +509,51 @@ describe('Commands view (P4:6, P4:7)', () => {
     expect(document.activeElement === (link as unknown as Element)).toBe(true);
     expect(jobLink(el)).toBe(link);
   }, 10_000);
+
+  it('keeps focus on a surviving job link when a poll saw the started job before its POST answered (20261206-001551:P1.7:1)', async () => {
+    vi.useFakeTimers();
+    const startedAt = new Date().toISOString();
+    const job = (id: string, argv: string[]) => ({ id, argv, status: 'running', acceptsInput: false, detached: false, startedAt, endedAt: null, exitCode: null, signal: null });
+    const first = job('1', ['alpha']);
+    const second = job('2', ['beta']);
+    let jobs: Any[] = [];
+    const posted = deferred<Any>();
+    const api = {
+      ...scriptedApi((path) => {
+        if (path === '/api/commands') return CATALOG;
+        if (path === '/api/jobs') return { jobs };
+        throw new Error(path);
+      }),
+      post: async () => posted.promise,
+    };
+    let v: Any;
+    const navigate = (hash: string) => v.update(hash.replace(/^#\/commands\/?/, '').split('/').filter(Boolean));
+    v = commandsView.render({ api, store: { refresh() {} }, segments: ['alpha'], navigate });
+    cleanups.push(() => v.destroy());
+    await vi.advanceTimersByTimeAsync(0);
+    const el = v.el as StubElement;
+    body.append(el);
+    const showJobLinks = () => el.querySelectorAll('.job-list tbody a').map((a) => a.textContent);
+
+    // Run alpha; its POST has not answered when the next poll already lists it, and a job started elsewhere.
+    const submitted = el.querySelector('form.command-fields')!.dispatch('submit');
+    jobs = [first, second];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#2', '#1']);
+
+    posted.resolve({ job: first });
+    await submitted;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(el.querySelector('h2.console-title')!.textContent).toBe('kalfa alpha');
+
+    const link = el.querySelectorAll('.job-list tbody a').find((a) => a.textContent === '#2')!;
+    link.focus();
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    jobs = [first, second, job('3', ['doctor'])];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#3', '#2', '#1']);
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+  }, 10_000);
 });
 
 describe('Commands view number fields', () => {

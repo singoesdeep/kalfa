@@ -1505,7 +1505,8 @@
       "line": 94,
       "message": "The index misses a journal truncated and rewritten to the same size or larger between polls. The file keeps its device and inode, and JournalTail only resets when the observed size drops below its offset. An equal-length rewrite can leave overview serving a deleted autopilot event indefinitely. A longer rewrite can also leave its event sequence out of sync with GET /api/journal.",
       "suggestion": "Check for rewrites independently of file size, for example by verifying a bounded checkpoint of previously consumed bytes before advancing the tail. Add an overview regression case that rewrites the journal in place to the same size between polls.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > notices a journal rewritten in place to the same size between overview polls (20261206-001551:C2.5:1)"
     },
     {
       "id": "20261206-001551:C2.5:2",
@@ -1517,7 +1518,8 @@
       "line": 99,
       "message": "Reusing JournalTail across overview polls can corrupt a valid autopilot event when a partial append ends inside a multibyte UTF-8 character. JournalTail decodes each read separately before joining it to the partial line. If a poll splits a character in an auto_round branch name, overview caches replacement characters while GET /api/journal reads the original name correctly.",
       "suggestion": "Preserve undecoded bytes across reads with a streaming UTF-8 decoder or buffer the incomplete line as bytes. Cover the case with two overview polls that split a multibyte character.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > keeps a multibyte character an overview poll split in two (20261206-001551:C2.5:2)"
     },
     {
       "id": "20261206-001551:C2.6:1",
@@ -1618,7 +1620,8 @@
       "line": 171,
       "message": "History still shows the previous execution’s landing failure while a resumed builder is running. The new boundaries clear the journal results, but the persisted gate results are then reapplied unconditionally. The runner appends the replacement record only after the builder returns, so the old landing failure remains visible if the replacement is still running or is interrupted. The regression test writes the replacement record before checking History and misses this interval.",
       "suggestion": "Apply persisted gates only when the record belongs to the latest execution identified by the journal. Extend the History test to check immediately after the repeated attempt starts, before writing the replacement record.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > hides the earlier landing result while the resumed execution of the attempt is still running (20261206-001551:P1.6:1)"
     },
     {
       "id": "20261206-001551:P1.7:1",
@@ -1630,7 +1633,8 @@
       "line": 401,
       "message": "Polling can still drop focus from a surviving job link. If a poll displays jobs #2 and #1 before the POST response for #1 arrives, that response moves #1 to the front. When the next poll adds #3 and restores server order, `insertBefore` moves the existing #2 row. I reproduced focus loss even though the #2 link kept its node identity.",
       "suggestion": "Keep the position of a job already observed by polling when its POST response arrives. Add a regression that delays the POST response and checks focus on a surviving link after the next poll adds a job.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view (P4:6, P4:7) > keeps focus on a surviving job link when a poll saw the started job before its POST answered (20261206-001551:P1.7:1)"
     },
     {
       "id": "20261206-001551:P1.9:1",

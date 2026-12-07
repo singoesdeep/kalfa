@@ -217,6 +217,47 @@ describe('History gate results (P5:2)', () => {
     expect(after.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
   });
 
+  it('hides the earlier landing result while the resumed execution of the attempt is still running (20261206-001551:P1.6:1)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const combined = { name: 'combined', ok: false, exitCode: 1 };
+    // The record's result differs from the journal's, to show which one History uses.
+    const record = { ...task.attempts[0], attempt: 1, outcome: 'gate_failed', landing: 'reverted', gates: [{ ...combined, exitCode: 3, durationMs: 20 }] };
+    task.attempts = [record];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    appendFileSync(journal, event('task_worktree') + event('attempt_start') +
+      event('landing_gates', { results: [combined] }) + event('landing_reverted', { with: ['R1'] }));
+    const server = await panel(cwd);
+    const viewApi = { ...api, get: async (url: string) => (await server.get(url)).body };
+    const route = [RUN_ID, 'R2', '1', 'landing-gates'];
+    const before = await history(route, viewApi);
+    // The execution ended, so its record applies.
+    expect(gateItems(before).map(([name, status, text]) => [name, status, text.includes('exit 3')])).toEqual([['combined', 'failed', true]]);
+
+    // Resumed: the attempt number starts again, and its record is only
+    // written once the builder returns. Until then the old record is stale.
+    appendFileSync(journal, event('task_worktree') + event('attempt_start'));
+    const running = await history(route, viewApi);
+    expect(running.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+    expect(running.querySelectorAll('section.viewer li.gate-item')).toHaveLength(0);
+
+    // The new execution's lane gates, journalled before its record, show; the old landing still does not.
+    appendFileSync(journal, event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }));
+    const gated = await history([RUN_ID, 'R2', '1', 'gates'], viewApi);
+    expect(gateItems(gated).map(([name, status]) => [name, status])).toContainEqual(['unit', 'passed']);
+    expect(gated.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+
+    // Resumed again and blocked by its lane setup before the builder started: no record was written.
+    appendFileSync(journal, event('task_worktree') + JSON.stringify({ at: '2026-12-01T12:31:00.000Z', runId: RUN_ID, taskId: 'R2', type: 'task_blocked', reason: 'setup failed' }) + '\n');
+    const blocked = await history(route, viewApi);
+    expect(blocked.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+  });
+
   it('shows pathless task setup results on the recorded attempt with no artifacts', async () => {
     const setup = await history([RUN_ID, 'R5', '5', 'setup']);
     expect(gateItems(setup).map(([name, status]) => [name, status])).toEqual([['setup-1', 'passed']]);

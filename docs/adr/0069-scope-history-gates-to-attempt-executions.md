@@ -1,6 +1,6 @@
 # 0069. Scope History gate results to the latest execution of each attempt
 
-- **Status:** accepted
+- **Status:** superseded by 0095
 - **Task:** P1.6
 - **Reversal cost:** moderate
 

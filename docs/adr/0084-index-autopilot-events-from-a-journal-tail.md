@@ -1,6 +1,6 @@
 # 0084. Index the latest autopilot event per chain from a journal tail kept across overview polls
 
-- **Status:** accepted
+- **Status:** superseded by 0094
 - **Task:** C2.5
 - **Reversal cost:** trivial
 

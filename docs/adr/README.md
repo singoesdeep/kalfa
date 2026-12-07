@@ -76,7 +76,7 @@ this index before starting work; open only the records that bear on it.
 | [0066](./0066-retain-observed-journal-resets-across-failed-reads.md) | Retain observed journal resets across failed reads | accepted | P1.4 |
 | [0067](./0067-match-attempt-setup-logs-to-lane-writer.md) | Match attempt setup log paths to the lane writer | accepted | P1.5 |
 | [0068](./0068-enforce-job-stream-backlog-after-writes.md) | Enforce the job stream backlog limit after live writes | accepted | P1.5 |
-| [0069](./0069-scope-history-gates-to-attempt-executions.md) | Scope History gate results to the latest execution of each attempt | accepted | P1.6 |
+| [0069](./0069-scope-history-gates-to-attempt-executions.md) | Scope History gate results to the latest execution of each attempt | superseded by 0095 | P1.6 |
 | [0070](./0070-fall-back-to-the-current-run-journal.md) | Fall back to the current-run journal when the named run is unavailable | accepted | P1.6 |
 | [0071](./0071-merge-journal-backfill-in-rendered-order.md) | Merge journal backfill in rendered sequence order | accepted | P1.7 |
 | [0072](./0072-validate-required-fields-in-the-strict-lock-reader.md) | Validate required fields in the strict lock reader | accepted | P1.8 |
@@ -91,7 +91,7 @@ this index before starting work; open only the records that bear on it.
 | [0081](./0081-record-each-findings-attempt-and-qualify-colliding-ids.md) | Record each finding's attempt in the ledger and qualify ids that another attempt already holds | accepted | C2.3 |
 | [0082](./0082-read-the-named-runs-archive-when-current-state-is-unreadable.md) | Read the named run's archive when the current state cannot be read | accepted | C2.3 |
 | [0083](./0083-keep-redacted-journal-lines-valid-json.md) | Keep redacted journal lines valid JSON by redacting finer when a pattern crosses JSON syntax | accepted | C2.4 |
-| [0084](./0084-index-autopilot-events-from-a-journal-tail.md) | Index the latest autopilot event per chain from a journal tail kept across overview polls | accepted | C2.5 |
+| [0084](./0084-index-autopilot-events-from-a-journal-tail.md) | Index the latest autopilot event per chain from a journal tail kept across overview polls | superseded by 0094 | C2.5 |
 | [0085](./0085-acknowledge-autopilot-stops-from-the-lock-owner.md) | Acknowledge autopilot stops from the lock owner before `kalfa stop` reports success | accepted | C2.6 |
 | [0086](./0086-require-commit-per-task-to-land-over-review.md) | Require `commit_per_task: true` when `on_review_churn` is `land` | accepted | C2.6 |
 | [0087](./0087-refuse-destinations-holding-links-on-the-source-path.md) | Refuse a panel asset destination that holds a link on the way to the source | accepted | F1.1 |
@@ -101,6 +101,8 @@ this index before starting work; open only the records that bear on it.
 | [0091](./0091-match-legacy-ledger-entries-to-attempts-by-content.md) | Match ledger entries without an attempt to the collected finding they read as | accepted | F1.5 |
 | [0092](./0092-refuse-an-archive-older-than-the-runs-landings.md) | Refuse a run's archive when the journal shows a landing over review that the archive lacks | accepted | F1.5 |
 | [0093](./0093-mask-values-the-whole-line-redaction-covered-before-redacting-finer.md) | Mask every value the whole-line redaction covered before redacting a journal event finer | accepted | F1.6 |
+| [0094](./0094-detect-in-place-journal-rewrites-by-a-checkpoint.md) | Detect journal rewrites in place by re-checking the last consumed bytes, and hold an unfinished line as bytes | accepted | F1.7 |
+| [0095](./0095-apply-attempt-record-gates-only-to-a-settled-execution.md) | Apply an attempt record's gate results only when the journal shows the latest execution ended | accepted | F1.7 |
 
 ## Superseding a decision
 

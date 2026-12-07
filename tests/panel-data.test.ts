@@ -160,6 +160,54 @@ describe('autopilot read API', () => {
     expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 4, event: replacement });
   });
 
+  it('notices a journal rewritten in place to the same size between overview polls (20261206-001551:C2.5:1)', async () => {
+    const { cwd, journal } = fabricate();
+    checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const line = (e: Record<string, unknown>) => JSON.stringify({ at: '2026-12-02T10:00:00Z', ...e }) + '\n';
+    const before = readFileSync(journal, 'utf8');
+    const first = { type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 1 };
+    appendFileSync(journal, line(first));
+    const p = await panel(cwd);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toMatchObject({ seq: 5, event: first });
+
+    // The same file, the same byte length, the autopilot event gone.
+    const size = readFileSync(journal).length;
+    const gone = { type: 'note', runId: RUN_ID, pad: '' };
+    gone.pad = 'x'.repeat(size - Buffer.byteLength(before + line(gone)));
+    const rewritten = before + line(gone);
+    expect(Buffer.byteLength(rewritten)).toBe(size);
+    writeFileSync(journal, rewritten);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toBeNull();
+
+    // Rewritten longer in place: the seq overview gives is the one GET /api/journal gives.
+    const replacement = { type: 'auto_end', chainId: PARENT_ID, runId: RUN_ID, reason: 'converged' };
+    const longer = line({ type: 'note', runId: RUN_ID }).repeat(12) + line(replacement);
+    expect(Buffer.byteLength(longer)).toBeGreaterThan(size);
+    writeFileSync(journal, longer);
+    const served = (await p.get('/api/overview')).body.autopilot.latestEvent;
+    expect(served).toMatchObject({ seq: 13, event: replacement });
+    const journalSeq = (await p.get('/api/journal')).body.events.find((e: { event: { type: string } }) => e.event.type === 'auto_end').seq;
+    expect(served.seq).toBe(journalSeq);
+  });
+
+  it('keeps a multibyte character an overview poll split in two (20261206-001551:C2.5:2)', async () => {
+    const { cwd, journal } = fabricate();
+    checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const p = await panel(cwd);
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toBeNull();
+
+    const round = { at: '2026-12-02T10:00:00Z', type: 'auto_round', chainId: PARENT_ID, runId: RUN_ID, round: 1, branch: 'kalfa/ünïcødé-λ' };
+    const bytes = Buffer.from(JSON.stringify(round) + '\n', 'utf8');
+    // Cut inside the two bytes of "ü".
+    const cut = bytes.indexOf(Buffer.from('ü', 'utf8')) + 1;
+    appendFileSync(journal, bytes.subarray(0, cut));
+    expect((await p.get('/api/overview')).body.autopilot.latestEvent).toBeNull();
+    appendFileSync(journal, bytes.subarray(cut));
+    const served = (await p.get('/api/overview')).body.autopilot.latestEvent;
+    expect(served).toMatchObject({ seq: 5, event: round });
+    expect(served.event.branch).toBe('kalfa/ünïcødé-λ');
+  });
+
   it('refuses traversal, a report without a checkpoint and a mismatched checkpoint', async () => {
     const cwd = temp('kalfa-panel-auto-');
     put(cwd, `.kalfa/auto/${RUN_ID}/REPORT.md`, 'orphan report');

@@ -198,7 +198,10 @@ export function render({ api, store, segments, navigate }) {
       mount(errorsEl);
       try {
         const res = await api.post('/api/jobs', { command: form.id, values, ...(danger ? { confirm: true } : {}) });
-        jobs = [res.job, ...jobs.filter((j) => j.id !== res.job.id)];
+        // A poll that already listed the job placed it in server order; moving
+        // it to the front would make the next poll move a surviving row (and
+        // drop focus from its link) to restore that order.
+        if (!jobs.some((j) => j.id === res.job.id)) jobs = [res.job, ...jobs];
         navigate(jobHash(res.job.id));
         store.refresh();
       } catch (err) {

@@ -65,7 +65,7 @@ export function autoReport(repo: Repo, id: string) {
 
 /**
  * The latest autopilot event of each chain in one journal, kept up to date by
- * reading only what was appended since the last look (ADR 0084). The overview
+ * reading only what was appended since the last look (ADR 0084, ADR 0094). The overview
  * polls every few seconds; rereading and describing the whole journal on each
  * poll to find one event grows with the journal's history.
  */
@@ -97,7 +97,7 @@ function latestAutoEvent(path: string, chainId: string): DescribedEvent | null {
   }
   try {
     const read = index.tail.readDetailed();
-    // Truncated or rewritten shorter: what the index held may be gone.
+    // Truncated, or rewritten in place (ADR 0094): what the index held may be gone.
     if (read.reset) {
       index.seq = 0;
       index.latest.clear();
