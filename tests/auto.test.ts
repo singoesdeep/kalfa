@@ -713,12 +713,21 @@ describe('autopilot', () => {
   });
 
   /**
-   * The printed recovery command ends with `--plan` and the exact path: bare when it
-   * holds only characters every shell takes literally, otherwise in the platform's quotes.
+   * The recovery for a current round zero whose custom plan path is `path`, which holds
+   * the inherited temporary directory. The command ends with `--plan` and the exact path:
+   * bare when it holds only characters the platform's shells take literally (on POSIX
+   * that includes `@`, `%`, `+`, `=` and `,`), otherwise in the platform's quotes. On
+   * Windows, a path no shell takes literally gets the snapshot edit instead (ADRs 0112, 0115).
    */
-  const expectPlanArgument = (detail: string | undefined, runId: string, path: string): void => {
+  const expectPlanArgument = (detail: string | undefined, runId: string, path: string, cwdPath: string): void => {
     const windows = process.platform === 'win32';
-    const plain = windows ? /^[A-Za-z0-9_.:\\/-]+$/ : /^[A-Za-z0-9_.:/-]+$/;
+    if (windows && (/[$`%!"\u2018-\u201E]/.test(path) || (!/\s/.test(path) && /[\^&|<>()]/.test(path)))) {
+      const file = join(cwdPath, '.kalfa', 'auto', `${runId}.json`);
+      expect(detail).not.toContain('--plan');
+      expect(detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
+      return;
+    }
+    const plain = windows ? /^[A-Za-z0-9_.:\\/-]+$/ : /^[A-Za-z0-9_@%+=:,./-]+$/;
     const quoted = windows ? `"${path}"` : `'${path.replace(/'/g, `'\\''`)}'`;
     const expected = `kalfa run --run-id ${runId} --plan ${plain.test(path) ? path : quoted}`;
     expect(detail?.slice(-expected.length)).toBe(expected);
@@ -736,7 +745,7 @@ describe('autopilot', () => {
     const resumed = await runAutopilot({ ...opts, resume: true });
     expect(resumed.reason).toBe('interrupted');
     expect(resumed.detail).toContain('has no saved copy of its initial plan');
-    expectPlanArgument(resumed.detail, paused.chainId, custom);
+    expectPlanArgument(resumed.detail, paused.chainId, custom, cwd);
   };
 
   it('names --plan when a legacy chain\'s current round zero started from a custom plan', namesCustomPlan);
@@ -748,6 +757,17 @@ describe('autopilot', () => {
     cwd = spaced;
     await namesCustomPlan();
   });
+
+  it.each(['build+cache', 'build%cache', 'a@b,c=d'])(
+    'names the recovery for a custom plan when the temporary directory holding the repository is under %s',
+    async (dir) => {
+      const moved = join(root, dir, 'repo');
+      mkdirSync(dirname(moved));
+      renameSync(cwd, moved);
+      cwd = moved;
+      await namesCustomPlan();
+    },
+  );
 
   it.each(['custom $HOME.json', 'custom %PATH%.json'])(
     'gives the snapshot edit for a current round zero whose plan path (%s) no Windows shell takes literally',
@@ -768,7 +788,7 @@ describe('autopilot', () => {
         expect(resumed.detail).not.toContain('--plan');
         expect(resumed.detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
       } else {
-        expectPlanArgument(resumed.detail, paused.chainId, custom);
+        expectPlanArgument(resumed.detail, paused.chainId, custom, cwd);
       }
     },
   );
@@ -793,7 +813,7 @@ describe('autopilot', () => {
         expect(resumed.detail).not.toContain('--plan');
         expect(resumed.detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
       } else {
-        expectPlanArgument(resumed.detail, paused.chainId, custom);
+        expectPlanArgument(resumed.detail, paused.chainId, custom, cwd);
       }
     },
   );

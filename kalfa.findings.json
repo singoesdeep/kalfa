@@ -2101,7 +2101,8 @@
       "line": 721,
       "message": "The replacement assertion still depends on the system temporary directory. Its POSIX bare-path regex omits `@`, `%`, `+`, `=`, and `,`, so a valid `TMPDIR` such as `/tmp/build+cache` makes the test expect quotes around a command that correctly prints the path bare. On Windows, a `%` in the inherited temporary path makes the production code return snapshot instructions while the assertion still requires `--plan`.",
       "suggestion": "Check the complete command and literal path while allowing the valid output for the inherited temporary path. Keep deterministic fixtures for the spaced-path and Windows snapshot cases.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > names the recovery for a custom plan when the temporary directory holding the repository is under %s (build+cache, build%cache, a@b,c=d)"
     },
     {
       "id": "20261207-082935:F4.2:1",
