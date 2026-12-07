@@ -34,18 +34,20 @@ function gateSummary(gates) {
 }
 
 /**
- * Whether a record cannot be the open execution's (ADR 0114). Either both
- * carry results for the gate group the record's results belong to and they
- * differ, since the runner saves the record with the results it journalled.
- * Or the execution journalled a failed landing gate and the record is not a
- * reverted landing, since after a failed landing gate the runner only records
- * the revert. Either way the record is from an execution the journal read
- * does not show.
+ * Whether a record may be from an execution the journal read does not show,
+ * rather than the open execution's own or an earlier one's (ADR 0114, ADR
+ * 0117). Either both carry results for the gate group the record's results
+ * belong to and they differ, since the runner saves the record with the
+ * results it journalled. Or the execution journalled a failed landing gate
+ * and the record is not a reverted landing, since after a failed landing gate
+ * the runner only records the revert. Or the execution journalled landing
+ * results and the record is not a reverted landing: such a record carries no
+ * landing results, so it cannot vouch for the journalled ones.
  */
-function contradicts(record, events, taskId, attempt) {
+function suspect(record, events, taskId, attempt) {
   const journal = attemptGateResults(events, taskId, attempt);
   const reverted = record?.landing === 'reverted';
-  if (!reverted && (journal['landing-gates'] ?? []).some((g) => g.ok === false)) return true;
+  if (!reverted && (journal['landing-gates'] ?? []).length > 0) return true;
   const recorded = Array.isArray(record?.gates) ? record.gates : [];
   const journalled = journal[reverted ? 'landing-gates' : 'gates'] ?? [];
   if (recorded.length === 0 || journalled.length === 0) return false;
@@ -59,11 +61,11 @@ function contradicts(record, events, taskId, attempt) {
  * holds more records than ended executions: the extra record is from an
  * execution that started after the journal was read, and a reread can show
  * it. `unsettled` lists those whose latest execution the journal shows open,
- * with more records than ended executions, and whose latest record's gate
- * results contradict the open execution's: the record is from a later
- * execution, and the open one's journalled results are not its (ADR 0114).
- * An attempt the journal does not show at all is not compared: its record is
- * the only source.
+ * with more records than ended executions, and whose latest record is
+ * `suspect`: it may be from a later execution, or from an earlier one that
+ * saved its record and stopped before journalling its end. A journal reread
+ * tells them apart (ADR 0117). An attempt the journal does not show at all
+ * is not compared: its record is the only source.
  */
 function newerRecords(run, events) {
   const settled = [];
@@ -78,8 +80,8 @@ function newerRecords(run, events) {
     for (const [attempt, n] of records) {
       const s = attemptSettlement(events, t.id, attempt);
       if (!s.executed || n <= s.ended) continue;
-      if (s.settled) settled.push(attemptKey(t.id, attempt));
-      else if (contradicts(latest.get(attempt), events, t.id, attempt)) unsettled.push(attemptKey(t.id, attempt));
+      if (s.settled) settled.push({ taskId: t.id, attempt });
+      else if (suspect(latest.get(attempt), events, t.id, attempt)) unsettled.push({ taskId: t.id, attempt });
     }
   }
   return { settled, unsettled };
@@ -167,9 +169,10 @@ export function render({ api, store, segments, navigate }) {
    * that cannot be read leaves the attempt record as the only source, and is
    * not kept: the next draw reads both again rather than pair a newer
    * journal with this run. Nor is a pair that never agreed: `stale` names
-   * the attempts it disagrees on, which are shown from their record alone,
-   * as is an attempt whose open execution's journalled results contradict a
-   * newer record (ADR 0114).
+   * the attempts it disagrees on, which are shown from their record alone
+   * (ADR 0114). An open execution with a record it may not have saved is
+   * read again too: a reread with no new start of the attempt keeps the
+   * journal's results, and one with a new start pairs both again (ADR 0117).
    */
   function loadSnapshot(runId) {
     if (!snapshots.has(runId)) {
@@ -184,9 +187,13 @@ export function render({ api, store, segments, navigate }) {
       const snapshot = (async () => {
         let journal = await readJournal();
         let run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
-        // Whether the settled disagreements left are explained: the journal did not change.
+        // Whether the disagreements left are explained: the journal did not
+        // change, or no execution of an open attempt started since it was read.
         let resolved = true;
-        for (let round = 0; journal !== null && newerRecords(run, journal.map((e) => e.event)).settled.length > 0; round += 1) {
+        for (let round = 0; journal !== null; round += 1) {
+          const events = journal.map((e) => e.event);
+          const left = newerRecords(run, events);
+          if (left.settled.length === 0 && left.unsettled.length === 0) break;
           if (round === SNAPSHOT_ROUNDS) {
             resolved = false;
             break;
@@ -198,14 +205,22 @@ export function render({ api, store, segments, navigate }) {
           }
           // An unchanged journal cannot explain the records: keep the pair as read.
           if (sameJournal(journal, again)) break;
+          // Every record of an open attempt was saved before the run read, by
+          // an execution that journalled its start before that. If the reread
+          // shows no new start of the attempt, the record is the open
+          // execution's or an earlier one's, and the journal read with this
+          // run stands (ADR 0117).
+          const later = again.map((e) => e.event);
+          const started = ({ taskId, attempt }) => attemptSettlement(later, taskId, attempt).starts !== attemptSettlement(events, taskId, attempt).starts;
+          if (left.settled.length === 0 && !left.unsettled.some(started)) break;
           journal = again;
           run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
         }
         const events = (journal ?? []).map((e) => e.event);
         // Attempts whose journal results may be from another execution than
-        // their record: shown from the record alone (ADR 0114).
-        const left = journal === null ? { settled: [], unsettled: [] } : newerRecords(run, events);
-        const stale = new Set([...left.unsettled, ...(resolved ? [] : left.settled)]);
+        // their record: shown from the record alone (ADR 0114, ADR 0117).
+        const left = journal === null || resolved ? { settled: [], unsettled: [] } : newerRecords(run, events);
+        const stale = new Set([...left.settled, ...left.unsettled].map((k) => attemptKey(k.taskId, k.attempt)));
         const keep = journal !== null && resolved && stale.size === 0;
         if (!keep && snapshots.get(runId) === snapshot) snapshots.delete(runId);
         return { run, events, stale };

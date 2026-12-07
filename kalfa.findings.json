@@ -2126,7 +2126,8 @@
       "line": 82,
       "message": "History can replace a resumed execution’s current gates with an older execution’s record. If the first execution saves its record and stops before journalling its end, that record remains uncounted. When a resumed execution journals different gates before saving its own record, `n > s.ended` still holds. The new check treats the older record as newer, discards the resumed execution’s journal results, and displays the older gates.",
       "suggestion": "Reread the journal for a detected open-execution mismatch before choosing which source to display. Preserve the current execution’s journal results when the reread confirms the same open execution. Add a regression for a resume after an interruption between saving the record and journalling the end.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps a resumed execution's journalled gates when an earlier execution saved its record and stopped before journalling its end (20261207-082935:F4.3:1)"
     },
     {
       "id": "20261207-082935:F4.3:2",
@@ -2138,7 +2139,8 @@
       "line": 48,
       "message": "History can still cache a newer Passed record with an earlier open execution’s landing results. If the first execution stops after journalling successful landing gates and the rerun saves a Passed record with the same lane gate results but skips the landing rerun, `contradicts` returns false. History then displays landing checks the rerun never performed.",
       "suggestion": "Account for landing results when reconciling open executions even when the lane gates match. Add a regression where the stopped execution journalled a successful landing check and the rerun passed without running that check.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > does not show an earlier open execution's passed landing gates beside a rerun's Passed record that skipped them (20261207-082935:F4.3:2)"
     }
   ]
 }

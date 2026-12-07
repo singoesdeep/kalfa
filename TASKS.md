@@ -37,6 +37,12 @@ Read these diffs first.
 
 `git show c8aaabe0`
 
+### F5.3: Review findings in src/panel (2)
+
+- `tests/panel-ui-history.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

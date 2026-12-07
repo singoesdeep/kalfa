@@ -1,6 +1,6 @@
 # 0114. Show an attempt History cannot reconcile from its record alone, and detect a newer record on an open execution by its gate results
 
-- **Status:** accepted
+- **Status:** superseded by 0117
 - **Task:** F4.3
 - **Reversal cost:** trivial
 

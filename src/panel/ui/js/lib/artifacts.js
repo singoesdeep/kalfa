@@ -167,11 +167,14 @@ export function attemptGateResults(events, taskId, attempt, record) {
  * `attemptGateResults` applies: `executed` when it shows any, `settled` when
  * the latest one ended, and `ended`, how many of them ended. The runner saves
  * an execution's record before it journals the end, so the run holds at
- * least `ended` records for the attempt (ADR 0110).
+ * least `ended` records for the attempt (ADR 0110). `starts` counts the
+ * attempt's `task_worktree` and `attempt_start` events: an execution journals
+ * one before it saves a record, so a later read with the same count shows
+ * no execution the earlier read did not (ADR 0117).
  */
 export function attemptSettlement(events, taskId, attempt) {
-  const { executed, settled, ended } = walkAttempt(events, taskId, attempt);
-  return { executed, settled, ended };
+  const { executed, settled, ended, starts } = walkAttempt(events, taskId, attempt);
+  return { executed, settled, ended, starts };
 }
 
 function walkAttempt(events, taskId, attempt) {
@@ -188,6 +191,8 @@ function walkAttempt(events, taskId, attempt) {
   let abandoned = false;
   // How many executions of this attempt the journal shows ending.
   let ended = 0;
+  // How many execution boundaries of this attempt the journal shows.
+  let starts = 0;
   for (const e of events ?? []) {
     if (!e || e.taskId !== taskId) continue;
     if (e.type === 'task_start') {
@@ -200,6 +205,7 @@ function walkAttempt(events, taskId, attempt) {
     if (e.type === 'task_worktree') worktreeAttempt = Number(e.attempt);
     if (Number(e.attempt) === n) {
       if (e.type === 'task_worktree' || e.type === 'attempt_start') {
+        starts += 1;
         executed = true;
         settled = false;
         abandoned = false;
@@ -230,7 +236,7 @@ function walkAttempt(events, taskId, attempt) {
     }
   }
   if (setup.size > 0) out.setup = [...setup.values()];
-  return { out, executed, settled, ended };
+  return { out, executed, settled, ended, starts };
 }
 
 /** The run-level setup's results (`setup_finished` events with no task), one per command, the last of each. */

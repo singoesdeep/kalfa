@@ -554,6 +554,98 @@ describe('History gate results (P5:2)', () => {
     expect(gateItems(el).map(([name, status]) => [name, status])).not.toContainEqual(['combined', 'failed']);
   });
 
+  it("keeps a resumed execution's journalled gates when an earlier execution saved its record and stopped before journalling its end (20261207-082935:F4.3:1)", async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    // The first execution saved its record, then stopped before journalling the end.
+    task.attempts = [{ ...task.attempts[0], attempt: 1, outcome: 'gate_failed', landing: undefined, gates: [{ name: 'unit', ok: false, exitCode: 1, output: '', durationMs: 5 }] }];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    // The resume reran attempt 1; its gates passed and it has not saved its record yet.
+    appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+      event('gates_done', { results: [{ name: 'unit', ok: false, exitCode: 1 }] }) +
+      event('task_start') + event('task_worktree') + event('attempt_start') +
+      event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }));
+    const server = await panel(cwd);
+    const viewApi = { ...api, get: async (url: string) => (await server.get(url)).body };
+    const el = await history([RUN_ID, 'R2', '1', 'gates'], viewApi);
+    const gates = gateItems(el).map(([name, status]) => [name, status]);
+    expect(gates).toContainEqual(['unit', 'passed']);
+    // Not the earlier execution's record in place of the running one's results.
+    expect(gates).not.toContainEqual(['unit', 'failed']);
+  });
+
+  it('does not show an earlier open execution\'s passed landing gates beside a rerun\'s Passed record that skipped them (20261207-082935:F4.3:2)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const base = task.attempts[0];
+    // Stopped after its landing gates passed, before it saved a record.
+    task.attempts = [];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+      event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }) +
+      event('landing_gates', { results: [{ name: 'combined', ok: true, exitCode: 0 }] }));
+    const server = await panel(cwd);
+    // After History's first journal read, a resume reruns attempt 1 with the
+    // same lane gates and no landing rerun, saves Passed, then journals the end.
+    const urls: string[] = [];
+    let queue: Promise<unknown> = Promise.resolve();
+    const serve = async (url: string) => {
+      const body = (await server.get(url)).body;
+      if (!url.includes('/artifact')) urls.push(url);
+      if (urls.length === 1 && url.startsWith('/api/journal')) {
+        appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+          event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }));
+        task.attempts.push({ ...base, attempt: 1, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] });
+        put(cwd, path, JSON.stringify(state));
+        appendFileSync(journal, event('task_done', { commit: 'def' }));
+      }
+      return body;
+    };
+    const viewApi = {
+      ...api,
+      get: (url: string) => {
+        const next = queue.then(() => serve(url));
+        queue = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const el = await history([RUN_ID, 'R2', '1', 'gates'], viewApi);
+    expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
+    // The rerun never ran the landing check: none is shown for it.
+    expect(el.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).not.toContain('landing-gates/');
+    expect(gateItems(el).map(([name]) => name)).not.toContain('combined');
+  });
+
+  it('keeps the landing gates of an execution that saved its Passed record and has not journalled its end (20261207-082935:F4.3:2)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    task.attempts = [{ ...task.attempts[0], attempt: 1, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] }];
+    put(cwd, path, JSON.stringify(state));
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+      event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }) +
+      event('landing_gates', { results: [{ name: 'combined', ok: true, exitCode: 0 }] }));
+    const server = await panel(cwd);
+    const viewApi = { ...api, get: async (url: string) => (await server.get(url)).body };
+    const el = await history([RUN_ID, 'R2', '1', 'landing-gates'], viewApi);
+    expect(el.querySelector('.view-head')!.textContent).toContain('Passed');
+    expect(gateItems(el).map(([name, status]) => [name, status])).toContainEqual(['combined', 'passed']);
+  });
+
   it('omits the stale journal results for an attempt when the journal reread fails after a newer record (20261207-072609:F3.5:2)', async () => {
     const { cwd, journal } = fabricate();
     const path = '.kalfa/state.json';
