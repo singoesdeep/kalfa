@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-072609` · branch `kalfa/20261207-072609` · started 2026-12-07T04:26:09.905Z
 **Status:** in progress
 
-0/6 done · 6 pending · $0.0000
+0/6 done · 1 running · 5 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` F3.1: Review findings in src/agents (1) | pending | 0 | — | — |
+| 1 | `[~]` F3.1: Review findings in src/agents (1) | running | 0 | — | $0.0000 |
 | 2 | `[ ]` F3.2: Review findings in src/auto (2) | pending | 0 | — | — |
 | 3 | `[ ]` F3.3: Review findings in src/followup (2) | pending | 0 | — | — |
 | 4 | `[ ]` F3.4: Review findings in src/journal (1) | pending | 0 | — | — |
