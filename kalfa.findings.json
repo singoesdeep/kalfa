@@ -1453,7 +1453,8 @@
       "line": 708,
       "message": "Existing ledgers can still lose the final-attempt blocker. If the previous version recorded attempt 1 under the unqualified ID, `ownerAttempt` is undefined. After attempt 3 lands, the merge skips its blocker under that ID and appends attempt 1 again under its qualified ID. The regression test writes the first entry with the new implementation, so it only covers ledgers that already record `attempt`.",
       "suggestion": "Reconcile legacy entries against the available review artifacts while preserving their IDs and dispositions. If the evidence is ambiguous, prevent the final blocker from being silently discarded. Add a follow-up regression that starts with an attempt-1 ledger entry that lacks `attempt`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: a legacy ledger entry without an attempt, from a follow-up before the run finished > keeps the final attempt's blocker when the attempt-1 entry was recorded without its attempt"
     },
     {
       "id": "20261206-001551:C2.3:2",
@@ -1465,7 +1466,8 @@
       "line": 232,
       "message": "The new archive fallback can publish incomplete findings for a resumed run. Autopilot can restore a run from its archive and advance the live state while leaving the archive in place. If that run later lands over review and its live state becomes unreadable, `readRunFindings` accepts the pre-landing archive. The archive lacks `landedOverReview`, so follow-up succeeds while omitting earlier-attempt blockers.",
       "suggestion": "Reject a fallback snapshot when run evidence shows the named run advanced after it was archived. Add a regression for a resumed run with stale archived state and unreadable live state.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: a resumed run whose archive predates its landing over review > refuses the stale archive when state.json is malformed"
     },
     {
       "id": "20261206-001551:C2.4:1",
@@ -1576,7 +1578,8 @@
       "line": 310,
       "message": "`canonicalPlanPath` can turn a relative path into an absolute one. A finding recorded as `././/src/panel/a.ts` reaches the planner as `.//src/panel/a.ts`. The added call to `normalizePath` strips `./`, leaving `/src/panel/a.ts`. At a task limit of 1, this still splits findings for the same file and misses their shared-file dependency.",
       "suggestion": "Pass the trimmed, slash-converted path directly to `posix.normalize` so it handles the leading dot segment. Add a `followup` regression case for `././/src/panel/a.ts` alongside `src/panel/a.ts`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > E1.3: a finding path with repeated leading dot segments > plans ././/src/panel/a.ts and src/panel/a.ts as one file"
     },
     {
       "id": "20261206-001551:P1.3:1",

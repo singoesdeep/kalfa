@@ -98,6 +98,8 @@ this index before starting work; open only the records that bear on it.
 | [0088](./0088-start-codex-stderr-diagnostics-at-the-matching-line.md) | Start a Codex stderr diagnostic at the line the winning pattern matches | accepted | F1.2 |
 | [0089](./0089-snapshot-round-zero-plan-in-autopilot-chain-state.md) | Snapshot round zero's plan in the autopilot chain state | accepted | F1.3 |
 | [0090](./0090-keep-autopilot-stop-acknowledgements-until-they-expire.md) | Keep autopilot stop acknowledgements readable until they expire | accepted | F1.3 |
+| [0091](./0091-match-legacy-ledger-entries-to-attempts-by-content.md) | Match ledger entries without an attempt to the collected finding they read as | accepted | F1.5 |
+| [0092](./0092-refuse-an-archive-older-than-the-runs-landings.md) | Refuse a run's archive when the journal shows a landing over review that the archive lacks | accepted | F1.5 |
 
 ## Superseding a decision
 
