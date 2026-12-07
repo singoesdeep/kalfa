@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-153903` · branch `kalfa/20261206-153903` · started 2026-12-06T12:39:03.602Z
 **Status:** in progress
 
-4/9 done · 1 running · 4 pending · ~$4.4769+
+5/9 done · 1 running · 3 pending · ~$9.5549+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -21,8 +21,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` F1.2: Review findings in src/agents (1) | done | 1 | `cb78c6be` | $1.8218 |
 | 3 | `[x]` F1.3: Review findings in src/auto (2) | done | 2 | `c352f927` | $1.2802 |
 | 4 | `[x]` F1.4: Review findings in src/cli (1) | done | 1 | `678255be` | $0.7463 |
-| 5 | `[~]` F1.5: Review findings in src/followup (3) | running | 0 | — | $0.0000 |
-| 6 | `[ ]` F1.6: Review findings in src/journal (2) | pending | 0 | — | — |
+| 5 | `[x]` F1.5: Review findings in src/followup (3) | done | 1 | `732c30fa` | $5.0781 |
+| 6 | `[~]` F1.6: Review findings in src/journal (2) | running | 0 | — | $0.0000 |
 | 7 | `[ ]` F1.7: Review findings in src/panel (4) | pending | 0 | — | — |
 | 8 | `[ ]` F1.8: Review findings in src/runner (1) | pending | 0 | — | — |
 | 9 | `[ ]` F1.9: Review findings in tests (3) | pending | 0 | — | — |
@@ -62,7 +62,7 @@ Read these diffs first.
 
 - `tests/followup.test.ts`
 
-(not committed — the work is in the stash)
+`git show 732c30fa`
 
 
 ## Next
