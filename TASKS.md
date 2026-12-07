@@ -52,6 +52,12 @@ Read these diffs first.
 
 `git show c352f927`
 
+### F1.4: Review findings in src/cli (1)
+
+- `tests/auto-cli.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

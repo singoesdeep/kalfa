@@ -402,4 +402,9 @@ it('points a stopped round at the branch once autopilot removes its worktree', a
   const reads = stdout.split('\n').filter((line) => line.startsWith('read '));
   expect(reads.length).toBeGreaterThan(0);
   for (const line of reads) expect(line).toMatch(new RegExp(`^read git show ${round.branch}:`));
+  // The worktree still exists when the round summary prints, but autopilot
+  // removes it before the command returns, so the summary must not send
+  // operators into it.
+  expect(stdout).not.toContain(`cd "${round.worktree}"`);
+  expect(stdout).toContain(`worktree  ${round.worktree}  (removed — the branch still has everything)`);
 });

@@ -1440,7 +1440,8 @@
       "line": 110,
       "message": "The round summary still tells operators to `cd` into a worktree that autopilot removes.",
       "suggestion": "Apply the same retention decision to `reviewHints` and the `read` lines, or generate both after cleanup. Extend the provider-unavailable regression test to assert that the summary omits the `cd` command when the worktree is removed.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts: points a stopped round at the branch once autopilot removes its worktree"
     },
     {
       "id": "20261206-001551:C2.3:1",

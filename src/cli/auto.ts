@@ -107,11 +107,11 @@ export function addAutoCommand(program: Command): void {
             const startedAt = Date.now();
             const summary = await new Runner(run).run();
             writeRunTotals(write, summary, run.store.run, startedAt);
-            for (const line of reviewHints(run.store.run)) write(`${line}\n`);
             // With keep: false autopilot removes every clean worktree except an
             // interrupted round's, the last one included when a stop ends the
             // chain; past that point its files are only on the branch.
             const kept = config.isolation.keep || run.signal?.aborted || interruptedStop(summary.stoppedEarly);
+            for (const line of reviewHints(run.store.run, { kept: Boolean(kept) })) write(`${line}\n`);
             const inWork = (path: string): string => kept
               ? join(run.workDir ?? cwd, path) : `git show ${run.config.policy.branch}:${path}`;
             if (summary.stoppedEarly && !summary.stoppedEarly.startsWith(PROVIDER_UNAVAILABLE_PREFIX)) {
