@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { AutopilotConfig } from '../config/schema.js';
 import type { LedgerEntry } from '../followup/ledger.js';
 import { checkedTreePath } from '../git/tree-path.js';
+import type { Plan } from '../plan/schema.js';
 import { STATE_DIR } from '../state/dir.js';
 
 export type EndReason =
@@ -40,6 +41,12 @@ export interface ChainState {
   baseBranch?: string;
   baseCommit: string;
   planPath: string;
+  /**
+   * Round zero's plan as loaded when the chain started. A resume runs this
+   * snapshot, not whatever `planPath` holds by then. Absent in chains saved
+   * before it was recorded.
+   */
+  plan?: Plan;
   runs: AutoRound[];
   residual: LedgerEntry[];
   phase: 'run' | 'followup' | 'ended';

@@ -514,6 +514,8 @@ describe('autopilot', () => {
     expect(first.tasks.T2?.status).not.toBe('done');
     const firstState = read(join(cwd, '.kalfa', 'state.json'));
 
+    // The intervening run uses a different plan at the same path.
+    writePlan('X1');
     const separate = await runAutopilot(options(() => []));
     const separateRecord = readRunRecord(cwd)!;
     const separateState = read(join(cwd, '.kalfa', 'state.json'));
@@ -527,7 +529,34 @@ describe('autopilot', () => {
     expect(finished.runId).toBe(first.runId);
     expect(finished.tasks.T1).toEqual(first.tasks.T1);
     expect(finished.tasks.T2?.status).toBe('done');
+    expect(finished.tasks.X1).toBeUndefined();
+    expect(git('log', '--format=%s', readChains(cwd).find((c) => c.chainId === paused.chainId)!.runs[0]!.branch)).toContain('T2: Build T2');
     expect(read(join(cwd, '.kalfa', 'runs', separateRecord.runId, 'state.json'))).toBe(separateState);
+  });
+
+  it('refuses to resume a started round zero whose chain has no saved plan', async () => {
+    writePlan('T1', 'T2');
+    const controller = new AbortController();
+    const opts = options(() => []);
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    expect(saved.plan).toBeDefined();
+    delete saved.plan;
+    writeFileSync(chainFile, JSON.stringify(saved));
+    writePlan('X1');
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed.reason).toBe('interrupted');
+    expect(resumed.detail).toContain('has no saved copy of its initial plan');
+    expect(readRunRecord(cwd)?.tasks.X1).toBeUndefined();
+    expect(readRunRecord(cwd)?.tasks.T2?.status).not.toBe('done');
   });
 
   it.each([

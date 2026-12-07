@@ -16,7 +16,9 @@ import {
   type KillEffects,
   type TreeKill,
 } from '../src/runner/stop.js';
+import { watchAutoStop } from '../src/auto/stop.js';
 import { ensureStateDir } from '../src/state/dir.js';
+import { acquireLock } from '../src/state/lock.js';
 import { readRunRecord } from '../src/state/store.js';
 
 /**
@@ -279,6 +281,49 @@ describe('kalfa stop with a live run', () => {
     writeFileSync(statePath(), JSON.stringify(state), 'utf8');
     const { out } = await stop(fakeProcess());
     expect(out).toContain('0 task(s) interrupted\n');
+  });
+});
+
+describe('kalfa stop with a live autopilot owner', () => {
+  it('reports the saved checkpoint to every stop waiting on the same owner', async () => {
+    rmSync(lockPath());
+    const release = acquireLock(dir, { runId: RUN_ID, command: 'kalfa auto' });
+    const watch = watchAutoStop(dir, '.kalfa', release.info);
+    let sleeps = 0;
+    const stopper = (): { run: Promise<number>; out: () => string } => {
+      let out = '';
+      const run = stopRun({
+        cwd: dir,
+        treeKill: { kill: async () => { throw new Error('autopilot is never tree-killed'); } },
+        isAlive: () => true,
+        now: () => FIXED,
+        // Both callers have requested a stop before the owner saves its interruption and releases.
+        sleep: async () => {
+          sleeps += 1;
+          if (sleeps === 2) {
+            watch.check();
+            expect(watch.signal.aborted).toBe(true);
+            watch.close(true);
+            release();
+          }
+        },
+        write: (text) => void (out += text),
+      });
+      return { run, out: () => out };
+    };
+    try {
+      const first = stopper();
+      const second = stopper();
+      expect(await Promise.all([first.run, second.run])).toEqual([0, 0]);
+      for (const out of [first.out(), second.out()]) {
+        expect(out).toContain(`stopped autopilot (pid ${process.pid})`);
+        expect(out).toContain('resume with: kalfa auto --resume');
+        expect(out).not.toContain('without recording an interruption');
+      }
+    } finally {
+      watch.close();
+      release();
+    }
   });
 });
 

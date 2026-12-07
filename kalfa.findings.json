@@ -1524,7 +1524,8 @@
       "line": 23,
       "message": "Concurrent `kalfa stop` calls can disagree about the same saved checkpoint. Both submit a request for the same lock owner, but `takeAutoStopAck` removes the shared acknowledgement. A caller that checks after the first one consumes it exits 1 and incorrectly says autopilot released its lock without recording an interruption.",
       "suggestion": "Keep the owner acknowledgement readable for the duration of the stop wait window, or acknowledge each request separately. Cover two stop calls waiting on the same live owner.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/stop.test.ts > kalfa stop with a live autopilot owner > reports the saved checkpoint to every stop waiting on the same owner"
     },
     {
       "id": "20261206-001551:C2.6:2",
@@ -1561,7 +1562,8 @@
       "line": 143,
       "message": "Archive recovery restores the task history but reloads round zero's plan from its original path in the current checkout. If the intervening run used a different plan at that same path, resume can execute the intervening plan on the archived branch and report convergence while leaving original tasks unfinished. The new regression test uses the same plan for both runs.",
       "suggestion": "Persist the initial plan with the chain and use that snapshot when resuming round zero. For older checkpoints where the original plan cannot be recovered, report the problem before executing tasks. Extend the archive regression test to replace the plan at the same path for the intervening run and verify that resume completes the original pending task.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > resumes an archived interrupted round after a separate run finishes; refuses to resume a started round zero whose chain has no saved plan"
     },
     {
       "id": "20261206-001551:E1.3:1",

@@ -10,7 +10,7 @@ import { LEDGER_FILE, readLedger, type LedgerEntry } from '../followup/ledger.js
 import * as git from '../git/git.js';
 import { checkedTreePath } from '../git/tree-path.js';
 import { Journal, type JournalEvent } from '../journal/journal.js';
-import { PlanSchema } from '../plan/schema.js';
+import { PlanSchema, type Plan } from '../plan/schema.js';
 import { Runner, type RunnerOptions, type RunSummary } from '../runner/runner.js';
 import { isInside, prepareWorktree, removeRunWorktree, runBranch, worktreePathFor, type Workspace } from '../runner/workspace.js';
 import { ArtifactStore } from '../state/artifacts.js';
@@ -133,6 +133,24 @@ function chainLimit(chain: ChainState, index: number, findingsKnown: boolean): E
 
 const totalCost = (chain: ChainState): number => chain.runs.reduce((sum, run) => sum + run.costUsd, 0);
 
+/**
+ * Round zero's plan: the snapshot saved when the chain started. The file at
+ * `planPath` may since hold another run's plan. A chain saved before snapshots
+ * may only load the file while round zero has no saved run state, because
+ * nothing then shows which plan the round started with.
+ */
+function initialPlan(cwd: string, chain: ChainState, round: AutoRound): Plan {
+  if (chain.plan) return PlanSchema.parse(chain.plan);
+  const current = readRunRecord(cwd);
+  if (current?.runId === round.runId || readAncestorState(cwd, round.runId)) {
+    throw new Error(
+      `autopilot chain ${chain.chainId} has no saved copy of its initial plan, and ${chain.planPath} may no longer ` +
+      `be the plan run ${round.runId} started with; resume it with kalfa run --run-id ${round.runId} once that plan is restored`,
+    );
+  }
+  return loadPlan(cwd, chain.planPath).plan;
+}
+
 async function executeRound(
   opts: AutopilotOptions, cwd: string, chain: ChainState, round: AutoRound, index: number, redactor: Redactor,
 ): Promise<RunSummary> {
@@ -141,7 +159,7 @@ async function executeRound(
   const journal = new Journal(cwd, round.runId, STATE_DIR, redactor);
   const planPath = index === 0 ? chain.planPath : join(workspace.workDir, PLAN_FILE);
   const plan = index === 0
-    ? loadPlan(cwd, planPath).plan
+    ? initialPlan(cwd, chain, round)
     : PlanSchema.parse(JSON.parse(git.showHeadAt(cwd, round.startPoint, PLAN_FILE)));
   const store = new StateStore(cwd, round.runId, planPath, STATE_DIR, { restoreArchived: true });
   const artifacts = new ArtifactStore(cwd, round.runId, redactor);
@@ -251,7 +269,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     } else {
       if (previous && !previous.finishedAt) throw new Error(`run ${previous.runId} is unfinished; resume it before starting a chain`);
       if (!config.policy.branch.includes('{run_id}')) throw new Error('autopilot requires {run_id} in policy.branch');
-      const planPath = loadPlan(cwd, opts.planPath ?? PLAN_FILE).path;
+      const { path: planPath, plan } = loadPlan(cwd, opts.planPath ?? PLAN_FILE);
       const settings = AutopilotSchema.parse({ ...config.autopilot, ...opts.settings });
       settings.max_cost_usd ??= config.policy.max_chain_cost_usd ?? null;
       const baseCommit = git.headSha(cwd);
@@ -260,7 +278,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       chain = {
         chainId: round.runId, startedAt: new Date().toISOString(), settings,
         maxFindingsPerTask: config.policy.followup_max_findings_per_task, branchTemplate: config.policy.branch,
-        baseCommit, ...(baseBranch !== 'HEAD' ? { baseBranch } : {}), planPath,
+        baseCommit, ...(baseBranch !== 'HEAD' ? { baseBranch } : {}), planPath, plan,
         runs: [round], residual: [], phase: 'run',
       };
       saveChain(cwd, chain);

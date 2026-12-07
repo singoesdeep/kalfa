@@ -1,8 +1,17 @@
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type LockInfo } from '../state/lock.js';
 
 export const AUTO_STOP_POLL_MS = 100;
+/** How many polls `kalfa stop` waits for the owner to release its lock. */
+export const AUTO_STOP_WAIT_ATTEMPTS = 300;
+/**
+ * How long an acknowledgement stays readable. Every `kalfa stop` waiting on
+ * the same owner must be able to read it, so it outlives the wait window by a
+ * wide margin for slow polling; only older ones are pruned.
+ */
+export const AUTO_STOP_ACK_TTL_MS = 10 * AUTO_STOP_WAIT_ATTEMPTS * AUTO_STOP_POLL_MS;
+const ACK_PREFIX = 'auto-stopped-';
 
 function ownerKey(lock: LockInfo): string {
   return `${lock.pid}-${Buffer.from(lock.startedAt).toString('hex')}`;
@@ -14,25 +23,40 @@ function requestPath(cwd: string, stateDir: string, lock: LockInfo): string {
 
 /** Written by the lock owner once a requested stop is saved as an interruption. */
 function ackPath(cwd: string, stateDir: string, lock: LockInfo): string {
-  return join(cwd, stateDir, `auto-stopped-${ownerKey(lock)}`);
+  return join(cwd, stateDir, `${ACK_PREFIX}${ownerKey(lock)}`);
 }
 
 /**
  * Whether the owner named by `lock` acknowledged a stop request by saving an
- * interruption checkpoint. The acknowledgement is consumed.
+ * interruption checkpoint. The acknowledgement is not consumed: concurrent
+ * `kalfa stop` calls wait on the same owner and each must read it. It is keyed
+ * by that owner alone, so a leftover cannot acknowledge another invocation.
  */
-export function takeAutoStopAck(cwd: string, stateDir: string, lock: LockInfo): boolean {
-  const path = ackPath(cwd, stateDir, lock);
-  if (!existsSync(path)) return false;
-  try {
-    rmSync(path, { force: true });
-  } catch {
-    // Keyed by this owner alone, so a leftover cannot acknowledge another.
-  }
-  return true;
+export function readAutoStopAck(cwd: string, stateDir: string, lock: LockInfo): boolean {
+  return existsSync(ackPath(cwd, stateDir, lock));
 }
 
-export function requestAutoStop(cwd: string, stateDir: string, lock: LockInfo): void {
+/** Removes acknowledgements older than `AUTO_STOP_ACK_TTL_MS`. Best effort. */
+export function pruneAutoStopAcks(cwd: string, stateDir: string, now: Date = new Date()): void {
+  const dir = join(cwd, stateDir);
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((name) => name.startsWith(ACK_PREFIX));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    try {
+      const path = join(dir, name);
+      if (now.getTime() - statSync(path).mtimeMs > AUTO_STOP_ACK_TTL_MS) rmSync(path, { force: true });
+    } catch {
+      // A stray acknowledgement only costs a file; it cannot acknowledge another owner.
+    }
+  }
+}
+
+export function requestAutoStop(cwd: string, stateDir: string, lock: LockInfo, now?: Date): void {
+  pruneAutoStopAcks(cwd, stateDir, now);
   try {
     writeFileSync(requestPath(cwd, stateDir, lock), '', { flag: 'wx' });
   } catch (err) {

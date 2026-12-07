@@ -96,6 +96,8 @@ this index before starting work; open only the records that bear on it.
 | [0086](./0086-require-commit-per-task-to-land-over-review.md) | Require `commit_per_task: true` when `on_review_churn` is `land` | accepted | C2.6 |
 | [0087](./0087-refuse-destinations-holding-links-on-the-source-path.md) | Refuse a panel asset destination that holds a link on the way to the source | accepted | F1.1 |
 | [0088](./0088-start-codex-stderr-diagnostics-at-the-matching-line.md) | Start a Codex stderr diagnostic at the line the winning pattern matches | accepted | F1.2 |
+| [0089](./0089-snapshot-round-zero-plan-in-autopilot-chain-state.md) | Snapshot round zero's plan in the autopilot chain state | accepted | F1.3 |
+| [0090](./0090-keep-autopilot-stop-acknowledgements-until-they-expire.md) | Keep autopilot stop acknowledgements readable until they expire | accepted | F1.3 |
 
 ## Superseding a decision
 
