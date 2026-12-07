@@ -1,0 +1,158 @@
+# Handing off a night's work, and surviving a dead process
+
+`kalfa auto` and `kalfa auto --queue` (docs/AUTOPILOT.md, docs/QUEUE.md) keep
+working without anyone. Two things still need a person, every time:
+
+1. **The morning hand-off.** The work ends on a stack of `kalfa/<run-id>`
+   branches. Every round of this repository's own development was finished by
+   hand the same way: take the final branch, delete the run's bookkeeping
+   files (`TASKS.md`, `BLOCKED.md`) that do not belong in the product, run the
+   gates again on exactly what will be merged, write a pull request
+   description from the report, push, open the pull request.
+2. **A process that died.** On 2026-12-06 the machine crashed in the night.
+   The chain's state said it was running, its lock named a pid that no longer
+   existed, and nothing happened until a person typed `kalfa auto --resume`
+   the next afternoon.
+
+This spec closes both. Neither part may weaken what README's *Safety* section
+promises by default.
+
+## Ground rules
+
+- No new dependencies. Node ≥ 20, TypeScript, the existing modules.
+- Old state and old configs keep loading; every new setting is optional and
+  off by default.
+- **Without configuration Kalfa still never touches a remote.** Pushing and
+  opening a pull request happen only when `kalfa.yaml` says so, and then only
+  for the delivery branch Kalfa itself created: never forced, never another
+  branch, never a merge, never auto-merge.
+- Every new command has `--help`, a README command-table row, and tests;
+  `tests/operator-docs.test.ts` keeps passing.
+- Tests never reach a network: a remote is a local bare repository, `gh` is a
+  stub script put first on `PATH`.
+
+## H1. `kalfa deliver`
+
+```
+kalfa deliver [--chain <id> | --queue <id> | --run <id>] [--base <ref>] [--push] [--pr] [--json]
+```
+
+Without an id it takes the latest chain or queue (the latest run when there is
+neither). It refuses while that chain, queue or run is live.
+
+1. **Delivery branch.** Cut `kalfa/<id>-delivery` from the final branch (for a
+   queue, the last goal's final branch). An existing delivery branch is
+   reused only if the final branch is its ancestor; otherwise it is refused
+   with how to remove it. Nothing is ever forced.
+2. **Strip the bookkeeping.** In a fresh worktree of that branch, remove the
+   files a run writes about itself that are not product: the ones the runner
+   writes (`TASKS.md`, `BLOCKED.md`; collect the list from the code that
+   writes them into one exported constant and use it in both places). Decision
+   records, the findings ledger and the plan stay: they are the project's
+   record. If anything was removed, commit it as `kalfa: prepare delivery of
+   <id>`.
+3. **Gates on what will be merged.** Run `isolation.setup` and then every
+   gate in that worktree, exactly as a run does, with their output kept under
+   `.kalfa/deliveries/<id>/gates/`. A failing required gate ends the delivery
+   with `gates failed`, and nothing is pushed.
+4. **Description.** Write `.kalfa/deliveries/<id>/PR.md`: a title line (the
+   goal, or the plan's first task's title with the run id), then what was
+   done (tasks done per round or goal), what is open (blocked tasks, open
+   findings by severity with their ids), the decision records added (number
+   and title), the tests and checks that were modified (from the run state,
+   the same list `kalfa status` shows), cost, and the gate results from step
+   3. It is generated from state and the reports, never by an agent.
+5. **Print the hand-off**: the branch, the base (`--base`, else the branch
+   the first round started from), `git diff --stat <base>...<branch>`, the
+   path of PR.md, and the commands to merge it by hand.
+
+`.kalfa/deliveries/<id>.json` records the branch, base, head SHA, gate
+results, and (H2) push and pull-request results, written atomically.
+`kalfa status` mentions an existing delivery for the chain it shows.
+
+Tests against a real temporary repository with stubbed agents: a finished
+chain delivers a branch without `TASKS.md`/`BLOCKED.md` whose tree otherwise
+equals the final branch; a failing gate stops it; a live chain is refused;
+re-delivering reuses the branch; PR.md lists open findings and modified
+tests; the user's checkout and every `kalfa/<run-id>` branch are untouched.
+
+## H2. Publishing a delivery, only when asked
+
+```yaml
+delivery:
+  remote: origin            # default origin
+  push: false               # push the delivery branch
+  pull_request: none        # none | draft | ready  (needs push: true and gh on PATH)
+  auto: false               # deliver when a chain or queue ends (H1, then this)
+```
+
+- `--push` / `--pr` on the command line do the same for one delivery, and
+  still need the remote to exist.
+- Push: `git push <remote> <delivery-branch>:<delivery-branch>`, never with
+  `--force` or `+`. If the remote branch exists and is not an ancestor of the
+  local one, refuse with `remote branch diverged`.
+- Pull request: `gh pr create --head <branch> --base <base> --title <title>
+  --body-file PR.md` (`--draft` for draft). If `gh pr view <branch>` finds
+  one already, update its body with `gh pr edit` instead. Never `gh pr
+  merge`, never auto-merge.
+- With `delivery.auto: true`, `kalfa auto` and `kalfa auto --queue` deliver at
+  the end when the end reason counts as done (`converged`, `max_rounds`,
+  `stalled`, `cost`), push and open the pull request only if configured, add
+  the result to the report, and journal `delivery` (branch, gates,
+  pushed, pr url or error). A delivery failure never changes the chain's end
+  reason.
+- `notify.command` gets the pull-request URL as `KALFA_PR_URL` when there is
+  one.
+- `kalfa doctor` reports the delivery settings and, when `pull_request` is
+  set, whether `gh` is on PATH and `gh auth status` succeeds.
+- README *Safety* says exactly what changes when `delivery.push` is set, and
+  `kalfa init` writes the block commented out.
+- Tests: with a bare repository as `origin` the branch is pushed and its
+  remote SHA matches; a diverged remote branch is refused and nothing is
+  forced; with the stub `gh` the create and edit calls carry the right
+  arguments and no merge call is ever made; with everything off nothing
+  touches the remote.
+
+## H3. Surviving a dead process
+
+- **Recognising a crash.** A chain or queue whose state is not `ended` while
+  no live process holds its lock (the pid in the lock is dead, or there is
+  no lock) is `crashed`. `kalfa status` says so (`chain <id> stopped without
+  ending (process gone); resume with kalfa auto --resume`) instead of
+  showing it as running, and the panel shows the same.
+- **`kalfa auto --resume --if-needed`** resumes the latest chain or queue if
+  it crashed or ended `interrupted` or `provider_unavailable`, and otherwise
+  exits 0 printing why there is nothing to resume. It journals
+  `auto_recovered` with what it found.
+- **`kalfa service install|uninstall|status`** registers a per-user job that
+  runs `kalfa auto --resume --if-needed` in this repository at logon (and, on
+  Windows, on resume from hibernation if the scheduler allows it without
+  administrator rights): `schtasks` on Windows, a `systemd --user` unit on
+  Linux, a LaunchAgent on macOS. The job's output goes to
+  `.kalfa/service.log`. The name includes a short hash of the repository
+  path so several repositories can each have one. `install` prints exactly
+  what it registered; `uninstall` removes only what `install` made;
+  `status` shows whether it is registered and its last result. It never
+  needs administrator rights; where it would, it says so and does nothing.
+- Tests: crash detection with a dead pid and with no lock; `--if-needed` in
+  each state; for each platform the exact command or unit file `install`
+  would create, with the system tool stubbed so nothing is registered for
+  real.
+
+## H4. Documentation
+
+A README section "In the morning: taking the work" after the autopilot and
+queue sections (`kalfa deliver`, what it strips and why, the delivery
+settings and what they change in *Safety*), and "If the machine dies" (crash
+detection, `--if-needed`, `kalfa service`). Command-table rows for `deliver`
+and `service`. *Known limitations* gets: a delivery is checked by the gates
+on this machine, not by the remote's CI.
+
+## Non-goals
+
+- Merging anything, waiting for remote CI, enabling auto-merge.
+- Publishing packages (`npm publish`) or creating releases.
+- Hosting providers other than GitHub for pull requests (push works with any
+  remote).
+- A long-running daemon. The service only starts `kalfa auto --resume
+  --if-needed` and exits with it.

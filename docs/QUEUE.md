@@ -173,6 +173,45 @@ kalfa gc [--keep <n>] [--older-than <days>] [--artifacts] [--yes] [--json]
   are never touched; a dirty run worktree is skipped; artifacts removal keeps
   state.json; a path that resolves outside the roots is refused.
 
+## Q5. Two autopilot rough edges seen in real use
+
+- **The configuration is read once per invocation.** `src/cli/auto.ts`
+  calls `loadConfig` once and hands the result to every round. When the
+  claude CLI's login expired mid-chain, switching the builder in
+  `kalfa.yaml` did nothing until the chain was stopped and resumed. Each
+  round (and, for Q2, each goal) reloads `kalfa.yaml` from the checkout
+  before it starts. A file that no longer loads keeps the previous
+  configuration, prints `kalfa.yaml no longer loads: <problem>; keeping the
+  configuration the chain started with`, and journals it. The command-line
+  settings (`--max-rounds`, `--fix-severity`, `--max-cost`) still win over
+  the file. Test: a chain whose second round sees an edited builder uses it;
+  a broken file mid-chain keeps the old one and says so.
+- **Resume prints a misleading end line.** A chain resumed with
+  `kalfa auto --resume` was seen printing an `ended · interrupted` line
+  while it went on running (find where it comes from: the previous
+  session's `auto_end`, or a round's run summary). A resume prints
+  `resuming chain <id> at round <n> (<phase>), last stopped: <reason>`
+  instead, and only an `auto_end` emitted by this invocation is rendered as
+  an end. Test: resuming an interrupted chain prints the resume line and no
+  end line before the round starts.
+
+## Q6. Residual findings of chain 20261206-001551
+
+The chain that fixed the previous findings stopped at its round limit with
+four open, recorded in `kalfa.findings.json` under these ids. Handle each as
+a follow-up does (verify, fix with a regression test or reject with an ADR,
+update the ledger entry):
+
+- `20261207-095021:F6.2:1` (major) — `src/panel/ui/js/views/history.js`:
+  History hides landing logs when the journal has an attempt start but no
+  landing result (a killed runner).
+- `20261207-095021:F6.3:1` (major) — `tests/auto.test.ts`: the spaced-plan
+  test passes without the fix; the fixture's parent never contains `%`.
+- `20261206-153903:F1.5:3` (minor) — `src/followup/followup.ts`: literal NUL
+  bytes in the source make ripgrep treat it as binary.
+- `20261206-153903:F1.8:2` (minor) — ADR 0096 overstates what the stop
+  acknowledgement TTL does.
+
 ## Q4. Documentation
 
 README sections for the planner setting (near Configuration), the queue
