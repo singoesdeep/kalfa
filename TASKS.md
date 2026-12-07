@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261206-153903` · branch `kalfa/20261206-153903` · started 2026-12-06T12:39:03.602Z
 **Status:** in progress
 
-6/9 done · 1 running · 2 pending · ~$13.0401+
+7/9 done · 1 running · 1 pending · ~$19.6803+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -23,8 +23,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 4 | `[x]` F1.4: Review findings in src/cli (1) | done | 1 | `678255be` | $0.7463 |
 | 5 | `[x]` F1.5: Review findings in src/followup (3) | done | 1 | `732c30fa` | $5.0781 |
 | 6 | `[x]` F1.6: Review findings in src/journal (2) | done | 1 | `9529c810` | $3.4852 |
-| 7 | `[~]` F1.7: Review findings in src/panel (4) | running | 0 | — | $0.0000 |
-| 8 | `[ ]` F1.8: Review findings in src/runner (1) | pending | 0 | — | — |
+| 7 | `[x]` F1.7: Review findings in src/panel (4) | done | 1 | `67e0b510` | $6.6402 |
+| 8 | `[~]` F1.8: Review findings in src/runner (1) | running | 0 | — | $0.0000 |
 | 9 | `[ ]` F1.9: Review findings in tests (3) | pending | 0 | — | — |
 
 ## Tests and checks were modified
@@ -76,7 +76,7 @@ Read these diffs first.
 - `tests/panel-ui-history.test.ts`
 - `tests/panel-ui-live.test.ts`
 
-(not committed — the work is in the stash)
+`git show 67e0b510`
 
 
 ## Next
