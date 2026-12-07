@@ -1713,7 +1713,8 @@
       "line": 145,
       "message": "Legacy chains interrupted after a replan are rejected even though their original plan is recoverable. The replanner saves the original as `.kalfa/runs/<runId>/plan.rev-0.json` and records the active revision. The new guard stops before the runner can load that revision.",
       "suggestion": "Recover the original plan from the run's validated revision-zero file when available, and let the runner restore the active revision. Add a resume test for a legacy chain interrupted after replanning.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > resumes a legacy chain interrupted after a replan from the round's revision-zero plan"
     },
     {
       "id": "20261206-153903:F1.3:2",
@@ -1725,7 +1726,8 @@
       "line": 151,
       "message": "The legacy fallback loads the plan without saving it. A legacy chain that paused before round zero started can resume once, but if that invocation is interrupted after creating run state, the next resume refuses because the chain still has no snapshot.",
       "suggestion": "Save the validated fallback plan to the chain before creating run state or executing tasks.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > saves a legacy chain's fallback plan before round zero creates run state"
     },
     {
       "id": "20261206-153903:F1.3:3",
@@ -1737,7 +1739,8 @@
       "line": 148,
       "message": "The suggested `kalfa run --run-id` recovery command does not restore an archived checkpoint. After an intervening run, the CLI only recognizes the current run as a resume and constructs `StateStore` without archive restoration. Following the message can rerun completed tasks from an empty record under the old run ID.",
       "suggestion": "Give recovery instructions that preserve archived task state. For a current checkpoint with a custom plan path, include the required `--plan` argument.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > points an archived legacy round zero back to kalfa auto --resume, which keeps its task state"
     },
     {
       "id": "20261206-153903:F1.3:4",
@@ -1749,7 +1752,8 @@
       "line": 49,
       "message": "Adding the full plan to chain state also makes `GET /api/auto` return it, because the handler serializes the entire chain. This exposes task details and acceptance criteria from custom plans outside the repository and keeps serving them after the source plan is removed.",
       "suggestion": "Keep the snapshot in persisted state and omit it from the panel's response. Verify that `/api/auto` excludes the contents of an external plan.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > keeps the round-zero plan snapshot of a chain out of GET /api/auto"
     },
     {
       "id": "20261206-153903:F1.4:1",

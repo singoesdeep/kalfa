@@ -124,6 +124,27 @@ describe('autopilot read API', () => {
     expect((await p.get('/api/overview')).body.autopilot.hasReport).toBe(true);
   });
 
+  it('keeps the round-zero plan snapshot of a chain out of GET /api/auto', async () => {
+    const { cwd } = fabricate();
+    const state = checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);
+    const secret = 'Rotate the external vault credentials';
+    const withPlan = {
+      ...state,
+      planPath: '/outside/the/repository/custom-plan.json',
+      plan: { version: 1, goal: 'External goal', tasks: [{ id: 'S1', title: secret, acceptance: ['no external acceptance text'] }] },
+    };
+    const file = `.kalfa/auto/${PARENT_ID}.json`;
+    put(cwd, file, JSON.stringify(withPlan));
+    const p = await panel(cwd);
+    const res = await p.get('/api/auto');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ...state, planPath: withPlan.planPath });
+    expect(res.body).not.toHaveProperty('plan');
+    expect(res.text).not.toContain(secret);
+    expect(res.text).not.toContain('no external acceptance text');
+    expect(JSON.parse(readFileSync(join(cwd, file), 'utf8')).plan.tasks[0].title).toBe(secret);
+  });
+
   it('reads only what was appended to the journal on each overview poll, and starts over when it is truncated', async () => {
     const { cwd, journal } = fabricate();
     checkpoint(cwd, PARENT_ID, '2026-11-30T09:00:00Z', RUN_ID);

@@ -1,6 +1,6 @@
 # 0089. Snapshot round zero's plan in the autopilot chain state
 
-- **Status:** accepted
+- **Status:** superseded by 0099
 - **Task:** F1.3
 - **Reversal cost:** moderate
 

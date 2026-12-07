@@ -46,9 +46,16 @@ function panelChains(repo: Repo): { chains: ChainState[]; problem: Problem | nul
   return { chains: chains.sort(newestChainFirst), problem };
 }
 
-export function latestChain(repo: Repo): Field<ChainState> {
+/**
+ * The newest chain, without its round-zero plan snapshot. That snapshot is
+ * resume state: it can be a custom plan from outside the repository, and it
+ * stays on disk after the source plan is removed, so the panel does not serve it.
+ */
+export function latestChain(repo: Repo): Field<Omit<ChainState, 'plan'>> {
   const { chains, problem } = panelChains(repo);
-  return chains[0] ?? problem;
+  if (!chains[0]) return problem;
+  const { plan: _plan, ...chain } = chains[0];
+  return chain;
 }
 
 function reportFile(repo: Repo, id: string): string | undefined {

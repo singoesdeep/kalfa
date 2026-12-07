@@ -10,6 +10,7 @@ import { LEDGER_FILE, readLedger, type LedgerEntry } from '../followup/ledger.js
 import * as git from '../git/git.js';
 import { checkedTreePath } from '../git/tree-path.js';
 import { Journal, type JournalEvent } from '../journal/journal.js';
+import { loadRevision, revisionPaths } from '../plan/replan.js';
 import { PlanSchema, type Plan } from '../plan/schema.js';
 import { Runner, type RunnerOptions, type RunSummary } from '../runner/runner.js';
 import { isInside, prepareWorktree, removeRunWorktree, runBranch, worktreePathFor, type Workspace } from '../runner/workspace.js';
@@ -134,21 +135,45 @@ function chainLimit(chain: ChainState, index: number, findingsKnown: boolean): E
 const totalCost = (chain: ChainState): number => chain.runs.reduce((sum, run) => sum + run.costUsd, 0);
 
 /**
- * Round zero's plan: the snapshot saved when the chain started. The file at
- * `planPath` may since hold another run's plan. A chain saved before snapshots
- * may only load the file while round zero has no saved run state, because
- * nothing then shows which plan the round started with.
+ * Round zero's plan (ADR 0099): the snapshot saved when the chain started. The
+ * file at `planPath` may since hold another run's plan. A chain saved before
+ * snapshots recovers the plan from the round's `plan.rev-0.json` when a replan
+ * wrote one (the runner then restores the active revision itself), and
+ * otherwise may only load the file while round zero has no saved run state,
+ * because nothing then shows which plan the round started with. A recovered
+ * plan is saved to the chain before any run state exists, so the next resume
+ * does not depend on the file again.
  */
 function initialPlan(cwd: string, chain: ChainState, round: AutoRound): Plan {
   if (chain.plan) return PlanSchema.parse(chain.plan);
   const current = readRunRecord(cwd);
-  if (current?.runId === round.runId || readAncestorState(cwd, round.runId)) {
-    throw new Error(
-      `autopilot chain ${chain.chainId} has no saved copy of its initial plan, and ${chain.planPath} may no longer ` +
-      `be the plan run ${round.runId} started with; resume it with kalfa run --run-id ${round.runId} once that plan is restored`,
-    );
+  const isCurrent = current?.runId === round.runId;
+  let plan: Plan;
+  if (isCurrent || readAncestorState(cwd, round.runId)) {
+    const zero = revisionPaths(join(cwd, STATE_DIR, 'runs', round.runId), 0).plan;
+    if (!existsSync(zero)) throw new Error(missingPlanMessage(cwd, chain, round, isCurrent));
+    plan = loadRevision(cwd, zero);
+  } else {
+    plan = loadPlan(cwd, chain.planPath).plan;
   }
-  return loadPlan(cwd, chain.planPath).plan;
+  chain.plan = plan;
+  saveChain(cwd, chain);
+  return plan;
+}
+
+/** How to continue a legacy chain whose round zero started from a plan nothing kept. */
+function missingPlanMessage(cwd: string, chain: ChainState, round: AutoRound, isCurrent: boolean): string {
+  const problem = `autopilot chain ${chain.chainId} has no saved copy of its initial plan, and ${chain.planPath} ` +
+    `may no longer be the plan run ${round.runId} started with`;
+  if (isCurrent) {
+    // `kalfa run` reads its plan from --plan, which defaults to kalfa.plan.json.
+    const plan = resolve(cwd, PLAN_FILE) === resolve(cwd, chain.planPath) ? '' : ` --plan ${chain.planPath}`;
+    return `${problem}; once that plan is restored there, resume the run with kalfa run --run-id ${round.runId}${plan}`;
+  }
+  // The run's state is archived, and only an autopilot resume restores an archive.
+  const file = join(autoDir(cwd), `${chain.chainId}.json`);
+  return `${problem}, and its task state is archived where only kalfa auto --resume restores it; ` +
+    `put that plan in the "plan" field of ${file}, then run kalfa auto --resume`;
 }
 
 async function executeRound(

@@ -41,6 +41,13 @@ Read these diffs first.
 
 `git show c868f8a5`
 
+### F2.3: Review findings in src/auto (4)
+
+- `tests/auto.test.ts`
+- `tests/panel-data.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
