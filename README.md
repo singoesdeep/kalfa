@@ -669,9 +669,10 @@ start outside a git repository.
 - **Doctor** — the `kalfa doctor` report.
 - **Config** — the effective configuration and the autonomy contract.
 
-The panel has no file editor: no view edits the plan, the configuration or
-any other file. The panel server itself writes only detached job logs, under
-`.kalfa/panel/`. A command started from the panel keeps its normal file
+The panel has no file editor. The plan and configuration views are read-only.
+The panel server itself writes only detached job logs, under `.kalfa/panel/`.
+The Doctor view checks Git status without refreshing the index on disk.
+A command started from the panel keeps its normal file
 effects, exactly as it would from the terminal — `plan` writes a plan, and
 `init --force` overwrites the configuration and plan files.
 
@@ -1023,8 +1024,17 @@ writes three files:
    attempts. Findings git refuted are left out (the reviewer claimed a change
    the diff does not contain). ADR numbers in their text are rewritten with
    that task's renumber map, so a finding cites the record as it landed. Each
-   entry has a stable id `<runId>:<task>:<n>`, plus `round`, `runId`, `task`,
-   `severity`, `file`, `line`, `message`, an optional `suggestion`, and `status: "open"`. The
+   entry has a stable id. A finding from the task's last reviewed attempt is
+   `<runId>:<task>:<n>`, where `<n>` is its position in that review. A blocker
+   carried forward from an earlier attempt of a task landed over review is
+   `<runId>:<task>:a<attempt>:<n>`, where `<attempt>` is that attempt's number
+   and `<n>` its position in that attempt's review. If `followup` ran before
+   the run finished and an entry from another attempt already holds a
+   finding's `<runId>:<task>:<n>`, that finding gets the attempt-qualified id
+   instead, so a later attempt never loses its findings to an earlier one.
+   Each entry also has `round`,
+   `runId`, `task`, `attempt` (the reviewed attempt it came from), `severity`, `file`, `line`, `message`, an optional
+   `suggestion`, and `status: "open"`. The
    ledger is append-only by id: an entry already in it is never touched, so
    re-running `followup` for the same run changes nothing. A handled finding
    is `fixed` with a `test` naming the regression test, or `rejected` with an
@@ -1195,7 +1205,10 @@ tests or other protected paths. If `notify.command` is set, Kalfa sends an
 notifications.
 
 `kalfa status` shows the chain, current round and phase. Use Ctrl-C or
-`kalfa stop` to checkpoint an interruption. If the process is killed before
+`kalfa stop` to checkpoint an interruption. `kalfa stop` exits 0 only once
+autopilot confirms it saved that checkpoint; if the chain ends on its own
+first, or the checkpoint cannot be written, it exits 1 without a resume
+hint. If the process is killed before
 it can write a report, the next resume uses the last saved checkpoint in
 `.kalfa/auto/<chainId>.json`. `kalfa auto --resume` continues the latest
 unfinished chain using its saved plan and limits. It resumes the interrupted
@@ -1203,7 +1216,21 @@ run or continues a pending follow-up, then returns to the loop. A terminal
 outcome such as `provider_unavailable` ends the chain. After restoring the
 provider, use the `kalfa run --run-id <id>` command shown by `kalfa status`
 to resume that round on its own. Pass `--plan <path>` if the round used a plan
-other than `kalfa.plan.json` in your checkout, as follow-up rounds do.
+other than `kalfa.plan.json` in your checkout. Round 0 uses the plan `kalfa
+auto` started with. A follow-up round uses the `kalfa.plan.json` committed at
+its starting commit. Do not point `--plan` at the round's worktree: with
+`isolation.keep: false` the chain's end can remove a clean worktree, and
+`kalfa run` reads the plan before it recreates the worktree. Copy the plan out
+of the starting commit instead. `kalfa status --json` shows it as
+`baseCommit`:
+
+```sh
+git show <baseCommit>:kalfa.plan.json > .kalfa/round-plan.json
+kalfa run --run-id <id> --plan .kalfa/round-plan.json
+```
+
+Run the redirect in a POSIX shell or `cmd`. Windows PowerShell 5.1 writes
+`>` output as UTF-16, which Kalfa cannot parse as JSON.
 
 ## The autonomy contract
 

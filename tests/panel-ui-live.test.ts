@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installDom, type StubElement } from './panel-dom-stub.js';
+import { installDom, StubNode, type StubElement } from './panel-dom-stub.js';
 
 /**
  * The live parts of the panel UI (findings 20261204-171053:P4:1–P4:7, P5:1):
@@ -90,6 +90,64 @@ afterEach(() => {
 });
 
 describe('Run view live feed (P4:1)', () => {
+  it('keeps the live feed isolated and recovers when the current run directory returns', async () => {
+    let directoryExists = false;
+    let currentJournalRun = 'A';
+    const api = scriptedApi((path) => {
+      if (path === '/api/overview') return runOverview('A');
+      if (path === '/api/docs') return { docs: [] };
+      if (path.startsWith('/api/journal?')) {
+        const query = new URLSearchParams(path.split('?')[1]);
+        const asked = query.get('runId');
+        if (asked && !directoryExists) throw Object.assign(new Error('No such run'), { status: 404 });
+        const runId = asked ?? currentJournalRun;
+        const events = directoryExists || runId !== 'A'
+          ? [ev(5, runId, runId === 'A' ? 'missed during disconnect' : 'other run catch-up')]
+          : [ev(1, 'A', 'before stream')];
+        return {
+          runId,
+          events: events.filter((event) => event.seq > Number(query.get('after'))),
+          problem: runId === 'B' ? 'Other run warning' : null,
+        };
+      }
+      throw new Error(path);
+    });
+    const store = createStore(api);
+    cleanups.push(() => store.stop());
+    const view = runView.render({ api, store, navigate: () => {} });
+    cleanups.push(() => view.destroy());
+    store.start();
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['before stream']);
+    const fallback = api.streams[0]!;
+    expect(fallback.path).toBe('/api/journal/stream');
+
+    currentJournalRun = 'B';
+    fallback.handlers['open']!(null);
+    fallback.handlers['journal']!(ev(3, 'B', 'other run stream'));
+    fallback.handlers['journal']!(ev(4, 'A', 'from fallback stream'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['before stream', 'from fallback stream']);
+    expect(store.state.journalProblem).toBeNull();
+
+    fallback.close();
+    store.refresh();
+    await tick();
+    const reopened = api.streams.at(-1)!;
+    expect(reopened).not.toBe(fallback);
+    expect(reopened.path).toBe('/api/journal/stream');
+
+    directoryExists = true;
+    store.refresh();
+    await tick();
+    expect(reopened.closed).toBe(true);
+    const scoped = api.streams.at(-1)!;
+    expect(scoped.path).toBe('/api/journal/stream?runId=A');
+    scoped.handlers['journal']!(ev(6, 'A', 'from restored scoped stream'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['before stream', 'from fallback stream', 'missed during disconnect', 'from restored scoped stream']);
+  });
+
   it('scopes the stream and catch-up to the run, and shows events a late catch-up recovers in order', async () => {
     let overview: Any = runOverview('A');
     const journal: Array<{ after: string; d: ReturnType<typeof deferred<Any>> }> = [];
@@ -128,6 +186,20 @@ describe('Run view live feed (P4:1)', () => {
     reconnect.d.resolve({ events: [ev(3, 'A', 'three'), ev(4, 'A', 'four'), ev(5, 'A', 'five'), ev(6, 'A', 'six')] });
     await tick();
     expect(feedTexts(view.el)).toEqual(['one', 'two', 'three', 'four', 'five', 'six']);
+
+    // This time, a stream event beyond a gap is already rendered when the reconnect starts.
+    api.streams[0]!.handlers['journal']!(ev(9, 'A', 'a-nine'));
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['one', 'two', 'three', 'four', 'five', 'six', 'a-nine']);
+    const requestCount = journal.length;
+    api.streams[0]!.handlers['open']!(null);
+    await tick();
+    expect(journal).toHaveLength(requestCount + 1);
+    const afterStreamGap = journal[requestCount]!;
+    expect(afterStreamGap.after).toBe('6');
+    afterStreamGap.d.resolve({ events: [ev(7, 'A', 'a-seven'), ev(8, 'A', 'a-eight'), ev(9, 'A', 'a-nine')] });
+    await tick();
+    expect(feedTexts(view.el)).toEqual(['one', 'two', 'three', 'four', 'five', 'six', 'a-seven', 'a-eight', 'a-nine']);
 
     // A run switch: the stream is reopened for the new run, and the old run's events stay out.
     overview = runOverview('B');
@@ -212,6 +284,49 @@ function renderRun(state: Any, api: Any = scriptedApi(() => ({}))) {
   cleanups.push(() => view.destroy());
   return { store, el: view.el as StubElement };
 }
+
+describe('Run view journal rendering', () => {
+  it('renders a sorted journal and merges interleaved backfill with linear row traversal', () => {
+    const count = 128;
+    const events = Array.from({ length: 2 * count + 1 }, (_, i) => ev(i + 1, RUN, String(i + 1)));
+    const initial = events.filter((e) => e.seq % 2 === 1 && e.seq < 2 * count);
+    // Count row visits through the sequence index or the DOM, independent of host speed.
+    let indexedVisits = 0;
+    const entries = Map.prototype[Symbol.iterator];
+    const index = vi.spyOn(Map.prototype, Symbol.iterator).mockImplementation(function* (this: Map<unknown, unknown>) {
+      for (const entry of entries.call(this)) {
+        const node = entry[1] as StubElement | undefined;
+        if (node?.classList?.contains('feed-line')) indexedVisits += 1;
+        yield entry;
+      }
+    } as typeof entries);
+    const siblings = vi.spyOn(StubNode.prototype, 'nextSibling', 'get');
+    try {
+      const { store, el } = renderRun({ overview: runOverview(RUN), events: initial });
+      expect(feedTexts(el)).toEqual(initial.map((e) => e.description));
+      expect(indexedVisits + siblings.mock.calls.length).toBeLessThanOrEqual(count);
+
+      const priorRows = el.querySelectorAll('ol.feed li.feed-line');
+      indexedVisits = 0;
+      siblings.mockClear();
+      store.set({ events });
+      expect(feedTexts(el)).toEqual(events.map((e) => e.description));
+      const mergedRows = el.querySelectorAll('ol.feed li.feed-line');
+      expect(priorRows.every((row, i) => row === mergedRows[2 * i])).toBe(true);
+      expect(indexedVisits + siblings.mock.calls.length).toBeLessThanOrEqual(events.length);
+
+      indexedVisits = 0;
+      siblings.mockClear();
+      const tail = ev(events.length + 1, RUN, 'latest');
+      store.set({ events: [...events, tail] });
+      expect(feedTexts(el).at(-1)).toBe('latest');
+      expect(indexedVisits + siblings.mock.calls.length).toBe(0);
+    } finally {
+      siblings.mockRestore();
+      index.mockRestore();
+    }
+  });
+});
 
 const needsHrefs = (el: StubElement): string[] => el.querySelectorAll('ul.needs a').map((a) => a.getAttribute('href')!);
 
@@ -343,27 +458,29 @@ describe('Commands view (P4:6, P4:7)', () => {
   });
 
   it('keeps the job links and a partly typed answer mounted across job polls', async () => {
-    const job = { id: '1', argv: ['spec'], status: 'running', acceptsInput: true, detached: false, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null };
-    let jobs: Any[] = [job, { ...job, id: '2', argv: ['doctor'], acceptsInput: false }];
+    vi.useFakeTimers();
+    const job = { id: '2', argv: ['spec'], status: 'running', acceptsInput: true, detached: false, startedAt: new Date().toISOString(), endedAt: null, exitCode: null, signal: null };
+    const oldest = { ...job, id: '1', argv: ['doctor'], acceptsInput: false, status: 'exited', exitCode: 0, endedAt: job.startedAt };
+    let jobs: Any[] = [oldest, job, { ...job, id: '3', argv: ['doctor'], acceptsInput: false }];
     const api = scriptedApi((path) => {
       if (path === '/api/commands') return CATALOG;
       if (path === '/api/jobs') return { jobs };
       throw new Error(path);
     });
-    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['job', '1'], navigate: () => {} });
+    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['job', '2'], navigate: () => {} });
     cleanups.push(() => v.destroy());
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);
     const el = v.el as StubElement;
-    const jobLink = (root: StubElement) => root.querySelectorAll('a').find((a) => a.getAttribute('href') === '#/commands/job/2') ?? null;
+    body.append(el);
+    const jobLink = (root: StubElement) => root.querySelectorAll('a').find((a) => a.getAttribute('href') === '#/commands/job/3') ?? null;
     const link = jobLink(el)!;
     const field = el.querySelector('form.console-input input')!;
     expect(link).not.toBeNull();
     expect(field).not.toBeNull();
     field.value = 'half an ans';
     // The selected job's metadata changes; the other job finishes.
-    jobs = [{ ...job, pid: 42 }, { ...jobs[1], status: 'succeeded', exitCode: 0, endedAt: new Date().toISOString() }];
-    await new Promise((r) => setTimeout(r, 2300));
-    await tick();
+    jobs = [oldest, { ...job, pid: 42 }, { ...jobs[2], status: 'exited', exitCode: 0, endedAt: new Date().toISOString() }];
+    await vi.advanceTimersByTimeAsync(2000);
     const isAttached = (n: StubElement): boolean => {
       let at: Any = n;
       while (at && at !== el) at = at.parentNode;
@@ -375,5 +492,125 @@ describe('Commands view (P4:6, P4:7)', () => {
     expect(el.querySelector('form.console-input input')).toBe(field);
     expect(field.value).toBe('half an ans');
     expect(api.gets.filter((p) => p === '/api/jobs').length).toBeGreaterThanOrEqual(2);
+
+    link.focus();
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    const newest = { ...job, id: '4', argv: ['validate'], acceptsInput: false };
+    const showJobLinks = () => el.querySelectorAll('.job-list tbody a').map((a) => a.textContent);
+    jobs = [...jobs, newest];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#4', '#3', '#2', '#1']);
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    expect(jobLink(el)).toBe(link);
+
+    jobs = jobs.slice(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#4', '#3', '#2']);
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    expect(jobLink(el)).toBe(link);
   }, 10_000);
+
+  it('keeps focus on a surviving job link when a poll saw the started job before its POST answered (20261206-001551:P1.7:1)', async () => {
+    vi.useFakeTimers();
+    const startedAt = new Date().toISOString();
+    const job = (id: string, argv: string[]) => ({ id, argv, status: 'running', acceptsInput: false, detached: false, startedAt, endedAt: null, exitCode: null, signal: null });
+    const first = job('1', ['alpha']);
+    const second = job('2', ['beta']);
+    let jobs: Any[] = [];
+    const posted = deferred<Any>();
+    const api = {
+      ...scriptedApi((path) => {
+        if (path === '/api/commands') return CATALOG;
+        if (path === '/api/jobs') return { jobs };
+        throw new Error(path);
+      }),
+      post: async () => posted.promise,
+    };
+    let v: Any;
+    const navigate = (hash: string) => v.update(hash.replace(/^#\/commands\/?/, '').split('/').filter(Boolean));
+    v = commandsView.render({ api, store: { refresh() {} }, segments: ['alpha'], navigate });
+    cleanups.push(() => v.destroy());
+    await vi.advanceTimersByTimeAsync(0);
+    const el = v.el as StubElement;
+    body.append(el);
+    const showJobLinks = () => el.querySelectorAll('.job-list tbody a').map((a) => a.textContent);
+
+    // Run alpha; its POST has not answered when the next poll already lists it, and a job started elsewhere.
+    const submitted = el.querySelector('form.command-fields')!.dispatch('submit');
+    jobs = [first, second];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#2', '#1']);
+
+    posted.resolve({ job: first });
+    await submitted;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(el.querySelector('h2.console-title')!.textContent).toBe('kalfa alpha');
+
+    const link = el.querySelectorAll('.job-list tbody a').find((a) => a.textContent === '#2')!;
+    link.focus();
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+    jobs = [first, second, job('3', ['doctor'])];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(showJobLinks()).toEqual(['#3', '#2', '#1']);
+    expect(document.activeElement === (link as unknown as Element)).toBe(true);
+  }, 10_000);
+});
+
+describe('Commands view number fields', () => {
+  it('refuses a Max Cost the browser could not parse instead of running without it', async () => {
+    const catalog = {
+      commands: [{
+        id: 'auto', description: 'Autopilot', dangerous: true,
+        options: [{ id: 'maxCost', flag: '--max-cost', kind: 'number', min: 0, fractional: true, help: 'ceiling' }],
+      }],
+    };
+    const posts: Any[] = [];
+    const api = {
+      ...scriptedApi((path) => {
+        if (path === '/api/commands') return catalog;
+        if (path === '/api/jobs') return { jobs: [] };
+        throw new Error(path);
+      }),
+      post: async (path: string, payload: Any) => {
+        posts.push({ path, payload });
+        return { job: { id: '9', argv: ['auto'], status: 'running', startedAt: new Date().toISOString() } };
+      },
+    };
+    const v = commandsView.render({ api, store: { refresh() {} }, segments: ['auto'], navigate: () => {} });
+    cleanups.push(() => v.destroy());
+    const el = v.el as StubElement;
+    body.append(el);
+    await tick();
+
+    const submitAndConfirm = async () => {
+      // Not awaited: a dangerous submit waits for the dialog closed below.
+      const submitted = el.querySelector('form.command-fields')!.dispatch('submit');
+      await tick();
+      // Confirm any dialog the submit opened, as an operator would.
+      for (const dialog of body.querySelectorAll('dialog')) {
+        dialog.returnValue = 'confirm';
+        await dialog.dispatch('close');
+      }
+      await submitted;
+      await tick();
+    };
+
+    // What a browser exposes for `1e` typed into <input type="number">.
+    const input = el.querySelector('[name="maxCost"]')! as StubElement & { validity: Any };
+    input.value = '';
+    input.validity = { badInput: true };
+    await input.dispatch('input');
+    await submitAndConfirm();
+
+    expect(posts).toEqual([]);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+
+    // The same field, completed, runs with the amount.
+    input.value = '1.5';
+    input.validity = { badInput: false };
+    await input.dispatch('input');
+    await submitAndConfirm();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].payload).toMatchObject({ command: 'auto', values: { maxCost: 1.5 }, confirm: true });
+  });
 });

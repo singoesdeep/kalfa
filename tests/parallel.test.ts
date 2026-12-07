@@ -503,6 +503,33 @@ describe('parallel: blocked work and bookkeeping', () => {
     expect(store.task('T2').status).toBe('skipped');
   });
 
+  it('never removes a file through a linked ADR directory when a lane lands', async () => {
+    // The user's own ADR index, outside the lane. A gate (it runs after the
+    // lane's index refresh) swaps the lane's untracked docs/adr for a link to it.
+    const userAdr = join(base, 'user-adr');
+    mkdirSync(userAdr, { recursive: true });
+    const userIndex = join(userAdr, 'README.md');
+    writeFileSync(userIndex, 'the user\'s index\n', 'utf8');
+    const target = userAdr.replace(/\\/g, '/');
+    const { runner } = setup({
+      config: {
+        gates: [{
+          name: 'link-adr',
+          run: `node -e "const fs=require('fs');fs.rmSync('docs/adr',{recursive:true,force:true});` +
+            `fs.symlinkSync('${target}','docs/adr','junction')"`,
+        }],
+      },
+      policy: { max_attempts: 1 },
+      tasks: [{ id: 'T1', title: 'one' }],
+      builder: builder({ T1: write('one.txt') }),
+    });
+
+    const outcome = await runner.run().then(() => undefined, (error: unknown) => error);
+
+    expect(readFileSync(userIndex, 'utf8')).toBe('the user\'s index\n');
+    expect(String(outcome)).toContain('generated path contains a symbolic link');
+  });
+
   it('gives two tasks that both wrote ADR 0001 different numbers', async () => {
     const meet = barrier(2);
     const adr = (title: string, slug: string): Step => async (call) => {

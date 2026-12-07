@@ -99,14 +99,14 @@ function harness(overrides: Partial<ConstructorParameters<typeof Runner>[0]> = {
   return { runner, store, journal };
 }
 
-function fakeClaude(body: string): void {
+function fakeProvider(provider: 'claude' | 'codex', body: string): void {
   const dir = ensureStateDir(repo);
-  const script = join(dir, 'fake-claude.cjs');
+  const script = join(dir, `fake-${provider}.cjs`);
   writeFileSync(script, `process.stdin.resume(); process.stdin.on('end', () => { ${body} });\n`);
   if (process.platform === 'win32') {
-    writeFileSync(join(dir, 'claude.cmd'), `@"${process.execPath}" "${script}" %*\r\n`);
+    writeFileSync(join(dir, `${provider}.cmd`), `@"${process.execPath}" "${script}" %*\r\n`);
   } else {
-    const bin = join(dir, 'claude');
+    const bin = join(dir, provider);
     writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
     chmodSync(bin, 0o755);
   }
@@ -114,8 +114,13 @@ function fakeClaude(body: string): void {
 }
 
 const success = { text: 'done', ok: true, costUsd: 0, costKnown: true, durationMs: 1, toolEventsSupported: false };
-function worker(build: (opts: InvokeOptions) => AgentRun, provider = 'claude'): AgentInvoker {
-  return { provider, label: provider, invoke: async (_: string, opts: InvokeOptions) => build(opts) } as AgentInvoker;
+function worker(
+  build: (opts: InvokeOptions, prompt: string) => AgentRun | Promise<AgentRun>,
+  provider = 'claude',
+): AgentInvoker {
+  return {
+    provider, label: provider, invoke: async (prompt: string, opts: InvokeOptions) => build(opts, prompt),
+  } as AgentInvoker;
 }
 function providerError(message: string): AgentRun {
   const providerFailure = classifyProviderFailure(message);
@@ -129,7 +134,7 @@ function writeChange(opts: InvokeOptions): AgentRun {
 
 it('stops on the real Claude OAuth result and resumes the same run', async () => {
   const raw = { type: 'result', result: `${oauth}\nMore detail`, terminal_reason: 'api_error', is_error: true, total_cost_usd: 0 };
-  fakeClaude(`console.log(${JSON.stringify(JSON.stringify(raw))});`);
+  fakeProvider('claude', `console.log(${JSON.stringify(JSON.stringify(raw))});`);
   const { runner, store, journal } = harness();
   const summary = await runner.run();
   expect(summary.stoppedEarly).toBe(`provider unavailable: claude: ${oauth}`);
@@ -162,7 +167,7 @@ it('prints the provider stop once, sends a failed notification, and accepts --ru
   git(['add', '.']);
   git(['commit', '-qm', 'configure run']);
   const raw = { type: 'result', result: oauth, terminal_reason: 'api_error', is_error: true, total_cost_usd: 0 };
-  fakeClaude(`console.log(${JSON.stringify(JSON.stringify(raw))});`);
+  fakeProvider('claude', `console.log(${JSON.stringify(JSON.stringify(raw))});`);
 
   const main = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -180,7 +185,7 @@ it('prints the provider stop once, sends a failed notification, and accepts --ru
     counts: { pending: 2, blocked: 0 },
   });
 
-  fakeClaude(`
+  fakeProvider('claude', `
     require('node:fs').appendFileSync('work.txt', 'change\\n');
     console.log(JSON.stringify({ type: 'result', result: 'done', is_error: false, total_cost_usd: 0 }));
   `);
@@ -216,6 +221,100 @@ it('stops at the wait limit without consuming a task attempt or trying the depen
   expect(summary.stoppedEarly).toBe('provider unavailable: claude: network error: read ECONNRESET');
   expect(summary.counts).toMatchObject({ pending: 2, blocked: 0, skipped: 0, running: 0 });
   expect(store.task('T1').attempts).toHaveLength(0);
+});
+
+function codexFailureHarness(minutes: number, errors: string[], stderr = '') {
+  const events = errors.slice(0, -1).map((message) => ({ type: 'error', message }));
+  const terminal = { type: 'turn.failed', error: { message: errors.at(-1) } };
+  const stdout = [...events, terminal].map((event) => JSON.stringify(event)).join('\n');
+  fakeProvider('codex', `
+    console.log(${JSON.stringify(stdout)});
+    process.stderr.write(${JSON.stringify(stderr)});
+    process.exitCode = 1;
+  `);
+  return harness({
+    config: ConfigSchema.parse({
+      gates: [], agents: { builder: { provider: 'codex' } },
+      policy: { review: false, provider_wait_minutes: minutes },
+    }),
+  });
+}
+
+it('uses the Codex usage-limit reset and stop reason after a reconnect event', async () => {
+  const message = 'Usage limit reached. Resets at 2026-12-05T16:04:00Z.';
+  const { runner, journal } = codexFailureHarness(3, ['Reconnecting...', `${message}\nMore detail`]);
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([3 * minute]);
+  expect(summary.stoppedEarly).toBe(`provider unavailable: codex: ${message}`);
+  expect(journal.read().filter((event) => event.type === 'provider_wait'))
+    .toMatchObject([{ message, waitMs: 3 * minute }]);
+});
+
+it('stops without sleeping when Codex stderr has a fatal error and JSONL has a rate limit', async () => {
+  const { runner } = codexFailureHarness(2, ['Rate limit reached'], 'Invalid API key');
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([]);
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: Invalid API key');
+});
+
+it('reports the fatal stderr line, not an unrelated line before it, when JSONL has a rate limit', async () => {
+  const { runner } = codexFailureHarness(2, ['Rate limit reached'], 'Reconnecting...\nInvalid API key');
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([]);
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: Invalid API key');
+});
+
+it('keeps the reset hint that follows a matching Codex stderr line', async () => {
+  const { runner, journal } = codexFailureHarness(
+    3, ['Reconnecting...'], 'Reconnecting...\nUsage limit reached.\nResets at 2026-12-05T16:04:00Z.',
+  );
+
+  const summary = await runner.run();
+
+  expect(waits).toEqual([3 * minute]);
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: Usage limit reached.');
+  expect(journal.read().filter((event) => event.type === 'provider_wait'))
+    .toMatchObject([{ message: 'Usage limit reached.', waitMs: 3 * minute }]);
+});
+
+it('reports a Codex stderr status diagnostic that wraps across lines, not the line before it', async () => {
+  const { runner, journal } = codexFailureHarness(3, ['Reconnecting...'], 'Reconnecting...\nHTTP error\n503\nRetry after 2 minutes');
+
+  const summary = await runner.run();
+
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: HTTP error');
+  // The retry hint on a later line still sets the first wait.
+  expect(journal.read().filter((event) => event.type === 'provider_wait')[0])
+    .toMatchObject({ message: 'HTTP error', waitMs: 2 * minute });
+});
+
+it('reports a bare Codex stderr status line and its retry hint before a later HTTP error summary', async () => {
+  const { runner, journal } = codexFailureHarness(
+    3, ['Reconnecting...'], 'Reconnecting...\n503 Service Unavailable\nRetry after 2 minutes\nHTTP error 503',
+  );
+
+  const summary = await runner.run();
+
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: 503 Service Unavailable');
+  expect(journal.read().filter((event) => event.type === 'provider_wait')[0])
+    .toMatchObject({ message: '503 Service Unavailable', waitMs: 2 * minute });
+});
+
+it('schedules a zone-less Codex ISO reset in the runner local zone', async () => {
+  vi.stubEnv('TZ', 'America/Los_Angeles');
+  const { runner, journal } = codexFailureHarness(4, ['Usage limit reached. Resets at 2026-12-05T08:04:00']);
+
+  await runner.run();
+
+  expect(waits).toEqual([4 * minute]);
+  expect(journal.read().filter((event) => event.type === 'provider_wait'))
+    .toMatchObject([{ waitMs: 4 * minute, retryAt: '2026-12-05T16:04:00.000Z' }]);
 });
 
 it.each([
@@ -279,6 +378,48 @@ it('stops parallel dispatch and leaves paused lanes pending for a resume', async
     }),
   });
   expect((await resumed.runner.run()).counts.done).toBe(3);
+});
+
+it('pauses a lane whose review fails after another lane stopped the run', async () => {
+  const parallel = ConfigSchema.parse({
+    agents: { builder: { provider: 'claude' }, reviewer: { provider: 'codex' } },
+    gates: [],
+    policy: { review: true, parallel: 2, max_attempts: 1, abort_after_consecutive_blocks: 1 },
+  });
+  const independent = PlanSchema.parse({
+    version: 1, goal: 'Build in lanes', tasks: ['T1', 'T2'].map((id) => ({ id, title: id })),
+  });
+  const workDir = join(ensureStateDir(repo), 'worktree');
+  git(['worktree', 'add', '-b', 'kalfa/provider-test', workDir, 'HEAD']);
+  let reviewStarted!: () => void;
+  const reviewing = new Promise<void>((resolve) => (reviewStarted = resolve));
+  let providerStopped!: () => void;
+  const stopped = new Promise<void>((resolve) => (providerStopped = resolve));
+  const { runner, store } = harness({
+    config: parallel, plan: independent, workDir,
+    onEvent: (event) => { if (event.type === 'provider_unavailable') providerStopped(); },
+    makeInvoker: (role) => role === 'builder'
+      ? worker(async (opts, prompt) => {
+        if (/# Task T1:/.test(prompt)) {
+          await reviewing;
+          return providerError(oauth);
+        }
+        writeFileSync(join(opts.cwd, 'T2.txt'), 'done');
+        return { ...success, costUsd: 0.1 };
+      })
+      : worker(async () => {
+        reviewStarted();
+        await stopped;
+        return { ...success, ok: false, costUsd: 0.05, error: 'reviewer crashed' };
+      }, 'codex'),
+  });
+  const summary = await runner.run();
+  expect(summary.stoppedEarly).toMatch(/^provider unavailable: claude:/);
+  expect(summary.counts).toMatchObject({ pending: 2, blocked: 0 });
+  expect(store.task('T2')).toMatchObject({ status: 'pending', attempts: [] });
+  expect(store.task('T2').costUsd).toBeCloseTo(0.15);
+  expect(store.task('T2').worktree).toBeTruthy();
+  expect(store.task('T2').blockedBranch).toBeUndefined();
 });
 
 it('loads and resumes the interrupted state fixture without rebuilding completed work', async () => {

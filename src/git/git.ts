@@ -104,8 +104,10 @@ export interface StatusEntry {
  * it is a space, and `-z` prints paths verbatim — no C-string quoting of
  * spaces or non-ASCII bytes — so a path here is the file's real name.
  */
-export function statusEntries(cwd: string): StatusEntry[] {
-  const fields = gitRaw(['status', '--porcelain', '-z', '--untracked-files=all'], cwd).split('\0');
+export function statusEntries(cwd: string, opts: { optionalLocks?: boolean } = {}): StatusEntry[] {
+  const args = ['status', '--porcelain', '-z', '--untracked-files=all'];
+  if (opts.optionalLocks === false) args.unshift('--no-optional-locks');
+  const fields = gitRaw(args, cwd).split('\0');
   const entries: StatusEntry[] = [];
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i]!;

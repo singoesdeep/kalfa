@@ -13,8 +13,8 @@ export interface SseStream {
   send(event: string, data: unknown, id?: string | number): void;
   /** A comment line — ignored by `EventSource`, used as a keep-alive. */
   comment(text?: string): void;
-  /** Comment every `ms` until the stream closes. */
-  keepAlive(ms: number): void;
+  /** Comment every `ms`, aborting if a comment pushes pending bytes over the optional limit. */
+  keepAlive(ms: number, maxPendingBytes?: number): void;
   /** Run `fn` once when the stream closes, for any reason. */
   onClose(fn: () => void): void;
   /** End the stream from the server side. */
@@ -61,6 +61,11 @@ export function openSse(res: ServerResponse, headers: Readonly<Record<string, st
     if (!closed) res.write(text);
   };
   const comment = (text = ''): void => write(`: ${text.replace(/[\r\n]/g, ' ')}\n\n`);
+  const abort = (): void => {
+    if (closed) return;
+    res.destroy();
+    finish();
+  };
 
   return {
     send(event, data, id) {
@@ -72,8 +77,11 @@ export function openSse(res: ServerResponse, headers: Readonly<Record<string, st
       write(`${frame}\n`);
     },
     comment,
-    keepAlive(ms) {
-      const timer = setInterval(() => comment('keep-alive'), ms);
+    keepAlive(ms, maxPendingBytes) {
+      const timer = setInterval(() => {
+        comment('keep-alive');
+        if (maxPendingBytes !== undefined && res.writableLength > maxPendingBytes) abort();
+      }, ms);
       timer.unref();
       cleanups.push(() => clearInterval(timer));
     },
@@ -82,11 +90,7 @@ export function openSse(res: ServerResponse, headers: Readonly<Record<string, st
       else cleanups.push(fn);
     },
     close: finish,
-    abort() {
-      if (closed) return;
-      res.destroy();
-      finish();
-    },
+    abort,
     get pendingBytes() {
       return res.writableLength;
     },

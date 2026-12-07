@@ -16,13 +16,17 @@ export class StubNode {
     return this.childNodes[0] ?? null;
   }
 
+  get nextSibling(): StubNode | null {
+    const siblings = this.parentNode?.childNodes;
+    return siblings?.[siblings.indexOf(this) + 1] ?? null;
+  }
+
   get textContent(): string {
     return this.childNodes.map((c) => c.textContent).join('');
   }
 
   set textContent(value: string) {
-    for (const c of this.childNodes) c.parentNode = null;
-    this.childNodes = [];
+    for (const c of [...this.childNodes]) this.removeChild(c);
     if (value !== '' && value !== null && value !== undefined) this.append(String(value));
   }
 
@@ -45,6 +49,14 @@ export class StubNode {
   }
 
   removeChild(node: StubNode): StubNode {
+    if (document.activeElement !== document.body) {
+      for (let at = document.activeElement as unknown as StubNode | null; at; at = at.parentNode) {
+        if (at === node) {
+          (document.body as unknown as StubElement).focus();
+          break;
+        }
+      }
+    }
     const at = this.childNodes.indexOf(node);
     if (at !== -1) this.childNodes.splice(at, 1);
     node.parentNode = null;
@@ -191,7 +203,14 @@ export class StubElement extends StubNode {
   }
 
   scrollIntoView(): void {}
-  focus(): void {}
+  focus(): void {
+    for (let at: StubNode | null = this; at; at = at.parentNode) {
+      if (at === (document.body as unknown as StubElement)) {
+        (document as unknown as { activeElement: StubElement }).activeElement = this;
+        return;
+      }
+    }
+  }
   showModal(): void {}
   close(): void {}
 }
@@ -205,6 +224,7 @@ export function installDom(): StubElement {
   g['CSS'] = { escape: (s: string) => s };
   g['document'] = {
     body,
+    activeElement: body,
     createElement: (tag: string) => new StubElement(tag),
     createElementNS: (_ns: string, tag: string) => new StubElement(tag),
     createTextNode: (data: string) => new StubText(data),

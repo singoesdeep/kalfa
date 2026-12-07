@@ -201,17 +201,31 @@ export interface JournalTailRead {
 }
 
 /**
+ * How many of the bytes last consumed a read checks again before it trusts
+ * its offset (ADR 0094): enough to cover the end of the last line read, which
+ * carries its own timestamp.
+ */
+export const JOURNAL_CHECKPOINT_BYTES = 256;
+
+/**
  * Read whatever has been appended since last time.
  *
  * By byte offset rather than by watching the file: `fs.watch` semantics differ
  * enough across platforms and network filesystems that a missed notification
  * would silently stall the watcher, and the file is append-only, so an offset
  * is both correct and cheap. A file that shrank was rotated or replaced, and
- * is re-read from the start.
+ * is re-read from the start. So is one whose last consumed bytes changed: it
+ * was rewritten in place, to the same size or larger (ADR 0094).
+ *
+ * The unfinished last line is held back as bytes, not text, so a read that
+ * ends inside a multibyte character does not decode half of it.
  */
 export class JournalTail {
   private offset = 0;
-  private partial = '';
+  private partial: Buffer = Buffer.alloc(0);
+  /** The last bytes before `offset`, at most JOURNAL_CHECKPOINT_BYTES of them. */
+  private checkpoint: Buffer = Buffer.alloc(0);
+  private resetPending = false;
 
   constructor(private readonly path: string) {}
 
@@ -233,28 +247,52 @@ export class JournalTail {
     } catch {
       return out;
     }
-    if (size < this.offset) {
-      this.offset = 0;
-      this.partial = '';
-      out.reset = true;
-    }
-    if (size === this.offset) return out;
+    // Keep an observed shrink across failed polls, even if the file grows
+    // past the old offset before it can be read again.
+    if (size < this.offset) this.resetPending = true;
+    if (size === this.offset && this.checkpoint.length === 0 && !this.resetPending) return out;
 
-    const length = size - this.offset;
-    const buffer = Buffer.allocUnsafe(length);
-    const fd = openSync(this.path, 'r');
+    let offset: number;
+    let partial: Buffer;
+    let checkpoint: Buffer;
+    let chunk: Buffer;
+    let fd: number;
     try {
-      const bytes = readSync(fd, buffer, 0, length, this.offset);
-      this.offset += bytes;
-      this.partial += buffer.subarray(0, bytes).toString('utf8');
+      fd = openSync(this.path, 'r');
+    } catch (err) {
+      // Gone between the stat and the open: nothing to read this time.
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return out;
+      throw err;
+    }
+    try {
+      // The bytes already consumed must still be there: a file rewritten in
+      // place to the same size or larger shows no shrink to notice.
+      if (!this.resetPending && this.checkpoint.length > 0) {
+        const seen = Buffer.alloc(this.checkpoint.length);
+        const bytes = readSync(fd, seen, 0, seen.length, this.offset - seen.length);
+        if (bytes !== seen.length || !seen.equals(this.checkpoint)) this.resetPending = true;
+      }
+      out.reset = this.resetPending;
+      offset = out.reset ? 0 : this.offset;
+      partial = out.reset ? Buffer.alloc(0) : this.partial;
+      checkpoint = out.reset ? Buffer.alloc(0) : this.checkpoint;
+      if (size === offset && !out.reset) return out;
+
+      const length = Math.max(0, size - offset);
+      chunk = Buffer.allocUnsafe(length);
+      const bytes = length > 0 ? readSync(fd, chunk, 0, length, offset) : 0;
+      chunk = chunk.subarray(0, bytes);
+      offset += bytes;
     } finally {
       closeSync(fd);
     }
 
-    const lines = this.partial.split('\n');
+    const pending = Buffer.concat([partial, chunk]);
     // A run appending as we read leaves the last line half-written; hold it
-    // back rather than dropping the event it will become.
-    this.partial = lines.pop() ?? '';
+    // back rather than dropping the event it will become. A newline byte
+    // never occurs inside a multibyte UTF-8 character, so this cut is safe.
+    const end = pending.lastIndexOf(0x0a) + 1;
+    const lines = pending.subarray(0, end).toString('utf8').split('\n');
 
     for (const line of lines) {
       if (!line.trim()) continue;
@@ -264,6 +302,11 @@ export class JournalTail {
         out.malformed += 1;
       }
     }
+    const consumed = Buffer.concat([checkpoint, chunk]);
+    this.offset = offset;
+    this.partial = Buffer.from(pending.subarray(end));
+    this.checkpoint = Buffer.from(consumed.subarray(Math.max(0, consumed.length - JOURNAL_CHECKPOINT_BYTES)));
+    this.resetPending = false;
     return out;
   }
 }

@@ -1,6 +1,6 @@
 # 0048. History joins each gate group's results by phase, from the attempt record and the run's journal
 
-- **Status:** accepted
+- **Status:** superseded by 0067
 - **Task:** F1.8
 - **Reversal cost:** moderate
 

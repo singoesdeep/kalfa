@@ -601,9 +601,14 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
     };
     if (!isResultObject(parsed)) throw new Error('not a result object');
     const subtype = parsed.subtype ?? 'success';
-    const providerFailure = parsed.is_error === true
+    let providerFailure = parsed.is_error === true
       ? classifyProviderFailure(parsed.result, ...(Array.isArray(parsed.errors) ? parsed.errors : []), parsed.terminal_reason)
       : undefined;
+    // A Claude terminal reason is a machine code for the associated result text.
+    if (providerFailure && providerFailure.message === parsed.terminal_reason
+      && typeof parsed.result === 'string' && parsed.result.trim() !== '') {
+      providerFailure = { ...providerFailure, message: parsed.result };
+    }
     const structured =
       parsed.structured_output !== undefined && parsed.structured_output !== null
         ? JSON.stringify(parsed.structured_output)

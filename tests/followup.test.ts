@@ -132,7 +132,7 @@ function buildFixture(): void {
 }
 
 /** Runs `followup` with `--force` unless told otherwise: the fixture has a plan file in place. */
-function run(opts: { runId?: string; force?: boolean; maxFollowupRounds?: number } = {}): { code: number; out: string } {
+function run(opts: { runId?: string; force?: boolean; maxFollowupRounds?: number; maxFindingsPerTask?: number } = {}): { code: number; out: string } {
   let out = '';
   const code = followup({ cwd: dir, force: true, ...opts, write: (text) => void (out += text) });
   return { code, out };
@@ -167,6 +167,7 @@ describe('kalfa followup: the ledger', () => {
       id: `${RUN}:T1:1`,
       runId: RUN,
       task: 'T1',
+      attempt: 2,
       severity: 'major',
       file: 'src/runner/lanes.ts',
       line: 42,
@@ -912,6 +913,49 @@ describe('A1: follow-up task sizes', () => {
     expect(plan.tasks[3]!.details).toContain('[challenge-3]');
   });
 
+  it('plans every finding when a source directory is named (no file)', () => {
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'Finding in a directory', file: '(no file)/a.ts' },
+        { severity: 'major', summary: 'Finding without a file' },
+      ],
+    });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const { plan } = loadPlan(dir, 'kalfa.plan.json');
+    const idsByTask = plan.tasks.map((task) =>
+      [...task.details.matchAll(/^- \[([^\]]+)\]/gm)].map((match) => match[1]),
+    );
+    expect(idsByTask).toEqual([[`${RUN}:T1:1`], [`${RUN}:T2:1`], [`${RUN}:T1:2`], [`${RUN}:T3:1`]]);
+    expect(plan.tasks[0]!.files).toEqual(['(no file)/a.ts']);
+    expect(plan.tasks[2]!.files).toEqual([]);
+  });
+
+  it('keeps alternate spellings of a file in one oversized task and chains mentions', () => {
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'First panel finding', file: 'src/panel/a.ts' },
+        { severity: 'major', summary: 'Second panel finding', file: 'src/panel/./a.ts' },
+      ],
+    });
+    write(`${attempt('T2', 10)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'Also touches src/panel/./a.ts', file: 'src/cli/main.ts' },
+      ],
+    });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const { plan } = loadPlan(dir, 'kalfa.plan.json');
+    const [mention, panel] = plan.tasks;
+    expect(plan.tasks).toHaveLength(3);
+    expect(mention!.files).toEqual(['src/cli/main.ts', 'src/panel/a.ts']);
+    expect(panel!.title).toBe('Review findings in src/panel (2)');
+    expect(panel!.details).toContain(`[${RUN}:T1:1]`);
+    expect(panel!.details).toContain(`[${RUN}:T1:2]`);
+    expect(panel!.files).toEqual(['src/panel/a.ts']);
+    expect(panel!.deps).toEqual([mention!.id]);
+  });
+
   it('defaults an existing config to 6 and rejects values below one or fractional values', () => {
     config();
     expect(loadConfig(dir).config.policy.followup_max_findings_per_task).toBe(6);
@@ -944,5 +988,485 @@ describe('A1: follow-up task sizes', () => {
       stdout.mockRestore();
       process.exitCode = exitCode;
     }
+  });
+});
+
+describe('C2.3: ids across a run that was followed up before it finished', () => {
+  it('keeps the final attempt\'s first finding when an earlier follow-up recorded attempt 1 under the same position', () => {
+    // Follow-up after attempt 1 of T1, while the run is unfinished.
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    const running = state();
+    delete running['finishedAt'];
+    (running['tasks'] as Record<string, Record<string, unknown>>)['T1']!['status'] = 'running';
+    write('.kalfa/state.json', running);
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'attempt 1 blocker', file: 'src/runner/a.ts', line: 1 }],
+    });
+    expect(run().code).toBe(0);
+    const first = readLedger(dir);
+    expect(first.findings.map((f) => f.id)).toEqual([`${RUN}:T1:1`]);
+    // A builder handles it.
+    first.findings[0] = { ...first.findings[0]!, status: 'fixed', test: 'tests/a.test.ts > a' };
+    write('kalfa.findings.json', first);
+
+    // T1 lands over review on attempt 3.
+    write(`${attempt('T1', 2)}/review.findings.json`, { findings: [] });
+    write(`${attempt('T1', 3)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'attempt 3 blocker', file: 'src/runner/c.ts', line: 3 }],
+    });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 3, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    expect(run().code).toBe(0);
+
+    const ledger = readLedger(dir).findings;
+    expect(ledger.map((f) => [f.id, f.message, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'attempt 1 blocker', 'fixed'],
+      [`${RUN}:T1:a3:1`, 'attempt 3 blocker', 'open'],
+    ]);
+    expect(ledger[0]!.test).toBe('tests/a.test.ts > a');
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks.flatMap((t) => t.details.match(/\[[^\]]+\]/g) ?? [])).toEqual([`[${RUN}:T1:a3:1]`]);
+
+    const files = ['kalfa.findings.json', `docs/review/findings-${RUN}.md`, 'kalfa.plan.json'];
+    const before = files.map(read);
+    expect(run().code).toBe(0);
+    expect(files.map(read)).toEqual(before);
+  });
+});
+
+describe('C2.3: ids of a task whose id looks like an attempt segment', () => {
+  it('does not duplicate a legacy entry without an attempt when the task id is a2', () => {
+    const task = 'a2';
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: { [task]: { id: task, status: 'done', attempts: [], costUsd: 0, durationMs: 0 } },
+    }));
+    write(`.kalfa/runs/${RUN}/artifacts/${task}/1/review.findings.json`, {
+      findings: [{ severity: 'major', summary: 'only finding', file: 'src/a.ts', line: 1 }],
+    });
+    // Written before entries recorded their attempt.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:${task}:1`, round: 1, runId: RUN, task, severity: 'major',
+        file: 'src/a.ts', line: 1, message: 'only finding', status: 'fixed', test: 'tests/a.test.ts > a',
+      }],
+    });
+    expect(run().code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => f.id)).toEqual([`${RUN}:${task}:1`]);
+  });
+});
+
+describe('C2.3: an archived run with an unreadable current state', () => {
+  const archived = (): void => {
+    write(`.kalfa/runs/${RUN}/state.json`, state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 2, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+  };
+
+  const followsUpFromArchive = (current: unknown): void => {
+    archived();
+    write('.kalfa/state.json', current);
+    const result = run({ runId: RUN });
+    expect(result.out).not.toMatch(/^kalfa: /m);
+    expect(result.code).toBe(0);
+    // The attempt-1 blocker is carried only because the archive says T1 landed over review.
+    expect(readLedger(dir).findings.map((f) => f.id)).toContain(`${RUN}:T1:a1:1`);
+  };
+
+  it('follows up the named run from its archive when state.json is malformed', () => {
+    followsUpFromArchive('{ not json');
+  });
+
+  it('follows up the named run from its archive when state.json is from an unsupported version', () => {
+    followsUpFromArchive({ ...state('20261202-090000'), schemaVersion: 99 });
+  });
+
+  it('still fails when state.json is unreadable and the run has no archive', () => {
+    write('.kalfa/state.json', '{ not json');
+    const result = run({ runId: RUN });
+    expect(result.code).toBe(1);
+    expect(existsSync(join(dir, 'kalfa.findings.json'))).toBe(false);
+  });
+});
+
+describe('C2.3: a legacy ledger entry without an attempt, from a follow-up before the run finished', () => {
+  it('keeps the final attempt\'s blocker when the attempt-1 entry was recorded without its attempt', () => {
+    // A follow-up after attempt 1 of T1, written by a version that did not record attempts.
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'attempt 1 blocker (ADR 0007)', file: 'src/runner/a.ts', line: 1 }],
+    });
+    write(`${attempt('T1', 2)}/review.findings.json`, { findings: [] });
+    write(`${attempt('T1', 3)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'attempt 3 blocker', file: 'src/runner/c.ts', line: 3 }],
+    });
+    // Landing renumbered the record attempt 1 cited, so its text now reads differently.
+    write('.kalfa/journal.jsonl', `${JSON.stringify({ at: 'x', runId: RUN, type: 'adrs_renumbered', taskId: 'T1', attempt: 3, renumbered: [{ from: '0007-cache.md', to: '0009-cache.md' }] })}\n`);
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'blocker', file: 'src/runner/a.ts', line: 1,
+        message: 'attempt 1 blocker (ADR 0007)', status: 'fixed', test: 'tests/a.test.ts > a',
+      }],
+    });
+    // T1 lands over review on attempt 3.
+    write('.kalfa/state.json', state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 3, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    expect(run().code).toBe(0);
+
+    const ledger = readLedger(dir).findings;
+    expect(ledger.map((f) => [f.id, f.message, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'attempt 1 blocker (ADR 0007)', 'fixed'],
+      [`${RUN}:T1:a3:1`, 'attempt 3 blocker', 'open'],
+    ]);
+    expect(ledger[0]!.test).toBe('tests/a.test.ts > a');
+    expect(ledger[0]!.attempt).toBeUndefined();
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks.flatMap((t) => t.details.match(/\[[^\]]+\]/g) ?? [])).toEqual([`[${RUN}:T1:a3:1]`]);
+
+    const files = ['kalfa.findings.json', `docs/review/findings-${RUN}.md`, 'kalfa.plan.json'];
+    const before = files.map(read);
+    expect(run().code).toBe(0);
+    expect(files.map(read)).toEqual(before);
+  });
+
+  it('keeps both findings when a legacy entry matches no reviewed attempt at its position', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: { T1: { id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0 } },
+    }));
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [{ severity: 'major', summary: 'attempt 2 finding', file: 'src/runner/b.ts', line: 2 }],
+    });
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'blocker', file: 'src/runner/a.ts', line: 1,
+        message: 'attempt 1 blocker', status: 'rejected', adr: '0001',
+      }],
+    });
+    expect(run().code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => [f.id, f.message, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'attempt 1 blocker', 'rejected'],
+      [`${RUN}:T1:a2:1`, 'attempt 2 finding', 'open'],
+    ]);
+  });
+});
+
+describe('C2.3: a legacy ledger entry whose file has leading dot segments', () => {
+  it('does not add the finding again when the entry recorded ././/src/x.ts as .//src/x.ts', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: { T1: { id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0 } },
+    }));
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [{ severity: 'major', summary: 'dotted finding', file: '././/src/x.ts', line: 4 }],
+    });
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'major', file: './/src/x.ts', line: 4,
+        message: 'dotted finding', status: 'fixed', test: 'tests/x.test.ts > x',
+      }],
+    });
+    expect(run().code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => f.id)).toEqual([`${RUN}:T1:1`]);
+  });
+});
+
+describe('C2.3: a resumed run whose archive predates its landing over review', () => {
+  const staleArchive = (): void => {
+    // Archived while T1 was still unfinished; autopilot later restored the run and T1 landed over review.
+    const running = state();
+    (running['tasks'] as Record<string, Record<string, unknown>>)['T1']!['status'] = 'running';
+    write(`.kalfa/runs/${RUN}/state.json`, running);
+    write('.kalfa/journal.jsonl', `${[
+      { at: 'x', runId: RUN, type: 'task_landed_over_review', taskId: 'T1', attempts: 2, findings: [] },
+      { at: 'x', runId: RUN, type: 'task_done', taskId: 'T1', attempt: 2, artifactsDir: `.kalfa/runs/${RUN}/artifacts/T1/2` },
+    ].map((e) => JSON.stringify(e)).join('\n')}\n`);
+  };
+
+  it('refuses the stale archive when state.json is malformed', () => {
+    staleArchive();
+    write('.kalfa/state.json', '{ not json');
+    const result = run({ runId: RUN });
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/runs\/20261201-120000\/state\.json.*T1/);
+    expect(existsSync(join(dir, 'kalfa.findings.json'))).toBe(false);
+  });
+
+  it('refuses the stale archive when state.json is missing', () => {
+    staleArchive();
+    rmSync(join(dir, '.kalfa/state.json'));
+    const result = run({ runId: RUN });
+    expect(result.code).toBe(1);
+    expect(existsSync(join(dir, 'kalfa.findings.json'))).toBe(false);
+  });
+
+  it('accepts an archive that records the landing the journal shows', () => {
+    staleArchive();
+    write(`.kalfa/runs/${RUN}/state.json`, state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 2, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    write('.kalfa/state.json', '{ not json');
+    expect(run({ runId: RUN }).code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => f.id)).toContain(`${RUN}:T1:a1:1`);
+  });
+});
+
+describe('E1.3: a finding path with repeated leading dot segments', () => {
+  it('plans ././/src/panel/a.ts and src/panel/a.ts as one file', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'first', file: 'src/panel/a.ts', line: 1 },
+        { severity: 'major', summary: 'second', file: '././/src/panel/a.ts', line: 50 },
+      ],
+    });
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks).toHaveLength(1);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:1]`);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:2]`);
+    expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
+  });
+});
+
+describe('F2.5: a legacy ledger entry that differs from the final blocker only by a port number', () => {
+  it('adds the final attempt\'s Port 9090 blocker as its own open entry next to the fixed Port 8080 entry', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Port 8080 bypasses validation', file: 'src/net/a.ts', line: 7 }],
+    });
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Port 9090 bypasses validation', file: 'src/net/a.ts', line: 7 }],
+    });
+    // A follow-up after attempt 1, written by a version that did not record attempts.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'blocker', file: 'src/net/a.ts', line: 7,
+        message: 'Port 8080 bypasses validation', status: 'fixed', test: 'tests/a.test.ts > a',
+      }],
+    });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 2, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    expect(run().code).toBe(0);
+
+    const ledger = readLedger(dir).findings;
+    expect(ledger.map((f) => [f.id, f.message, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'Port 8080 bypasses validation', 'fixed'],
+      [`${RUN}:T1:a2:1`, 'Port 9090 bypasses validation', 'open'],
+    ]);
+    expect(ledger[0]!.test).toBe('tests/a.test.ts > a');
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks.flatMap((t) => t.details.match(/\[[^\]]+\]/g) ?? [])).toEqual([`[${RUN}:T1:a2:1]`]);
+  });
+});
+
+describe('F2.5: a finding path that starts with ./ followed by another slash', () => {
+  it('plans .//src/panel/a.ts and src/panel/a.ts as one file and never records it as absolute', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'first', file: 'src/panel/a.ts', line: 1 },
+        { severity: 'major', summary: 'second', file: './/src/panel/a.ts', line: 50 },
+      ],
+    });
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks).toHaveLength(1);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:1]`);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:2]`);
+    expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
+    expect(readLedger(dir).findings.map((f) => f.file)).toEqual(['src/panel/a.ts', 'src/panel/a.ts']);
+  });
+});
+
+describe('F3.3: a rerun over a ledger entry the earlier collector recorded as /src/panel/a.ts', () => {
+  it('plans the entry under src/panel/a.ts with its sibling and keeps its id, status and recorded path', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'first', file: 'src/panel/a.ts', line: 1 },
+        { severity: 'major', summary: 'second', file: './/src/panel/a.ts', line: 50 },
+      ],
+    });
+    // What the collector before the F2.5 fix wrote for this run.
+    const earlier = [
+      { id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', attempt: 1, severity: 'major', file: 'src/panel/a.ts', line: 1, message: 'first', status: 'open' },
+      { id: `${RUN}:T1:2`, round: 1, runId: RUN, task: 'T1', attempt: 1, severity: 'major', file: '/src/panel/a.ts', line: 50, message: 'second', status: 'open' },
+    ];
+    write('kalfa.findings.json', { version: 1, findings: earlier });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks).toHaveLength(1);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:1]`);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:2]`);
+    expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
+    expect(readLedger(dir).findings.map((f) => [f.id, f.file, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'src/panel/a.ts', 'open'],
+      [`${RUN}:T1:2`, '/src/panel/a.ts', 'open'],
+    ]);
+  });
+});
+
+describe('F3.3: a rerun over a ledger entry without an attempt that records /src/panel/a.ts', () => {
+  it('keeps the entry as the finding instead of adding a qualified duplicate, and plans both findings in one task', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'first', file: 'src/panel/a.ts', line: 1 },
+        { severity: 'major', summary: 'second', file: './/src/panel/a.ts', line: 50 },
+      ],
+    });
+    // Written by a version that neither recorded attempts nor read .// correctly.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [
+        { id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'major', file: 'src/panel/a.ts', line: 1, message: 'first', status: 'open' },
+        { id: `${RUN}:T1:2`, round: 1, runId: RUN, task: 'T1', severity: 'major', file: '/src/panel/a.ts', line: 50, message: 'second', status: 'open' },
+      ],
+    });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => [f.id, f.file, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'src/panel/a.ts', 'open'],
+      [`${RUN}:T1:2`, '/src/panel/a.ts', 'open'],
+    ]);
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks).toHaveLength(1);
+    expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
+  });
+});
+
+describe('F4.2: a legacy /src/panel/a.ts entry when an earlier attempt reported that absolute path', () => {
+  it('keeps the earlier absolute-path finding fixed and gives the final .//src/panel/a.ts finding its own open id', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Panel leaks state', file: '/src/panel/a.ts', line: 7 }],
+    });
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Panel leaks state', file: './/src/panel/a.ts', line: 7 }],
+    });
+    // A follow-up after attempt 1, written by a version that did not record attempts.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'blocker', file: '/src/panel/a.ts', line: 7,
+        message: 'Panel leaks state', status: 'fixed', test: 'tests/a.test.ts > a',
+      }],
+    });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 2, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    expect(run().code).toBe(0);
+
+    const ledger = readLedger(dir).findings;
+    expect(ledger.map((f) => [f.id, f.file, f.status])).toEqual([
+      [`${RUN}:T1:1`, '/src/panel/a.ts', 'fixed'],
+      [`${RUN}:T1:a2:1`, 'src/panel/a.ts', 'open'],
+    ]);
+    expect(ledger[0]!.test).toBe('tests/a.test.ts > a');
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks.flatMap((t) => t.details.match(/\[[^\]]+\]/g) ?? [])).toEqual([`[${RUN}:T1:a2:1]`]);
+  });
+});
+
+describe('F5.2: a legacy /src/panel/a.ts entry that two attempts match only through the legacy reading', () => {
+  it('gives the final .//src/panel/a.ts finding its own open id instead of the fixed entry id', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Panel leaks state', file: './/src/panel/a.ts', line: 7 }],
+    });
+    write(`${attempt('T1', 2)}/review.findings.json`, {
+      findings: [{ severity: 'blocker', summary: 'Panel leaks state', file: './/src/panel/a.ts', line: 7 }],
+    });
+    // Written by a version that neither recorded attempts nor read .// correctly.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'blocker', file: '/src/panel/a.ts', line: 7,
+        message: 'Panel leaks state', status: 'fixed', test: 'tests/a.test.ts > a',
+      }],
+    });
+    write('.kalfa/state.json', state(RUN, {
+      tasks: {
+        T1: {
+          id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+          landedOverReview: { attempts: 2, blockingSeverity: 'blocker', findings: [], evidenceDir: `.kalfa/runs/${RUN}/artifacts/T1` },
+        },
+      },
+    }));
+    expect(run().code).toBe(0);
+
+    const ledger = readLedger(dir).findings;
+    expect(ledger[0]!.id).toBe(`${RUN}:T1:1`);
+    expect(ledger[0]!.status).toBe('fixed');
+    expect(ledger[0]!.test).toBe('tests/a.test.ts > a');
+    const final = ledger.find((f) => f.id === `${RUN}:T1:a2:1`);
+    expect(final).toMatchObject({ file: 'src/panel/a.ts', status: 'open' });
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks.flatMap((t) => t.details.match(/\[[^\]]+\]/g) ?? [])).toContain(`[${RUN}:T1:a2:1]`);
+  });
+});
+
+describe('F3.3: a task whose id is __proto__', () => {
+  it('compares its legacy entry through the task\'s ADR renumber map instead of re-adding it as open', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('__proto__', 1)}/review.findings.json`, {
+      findings: [{ severity: 'major', summary: 'Lane landing contradicts ADR 0007 (see docs/adr/0007-cache.md)', file: 'src/runner/lanes.ts', line: 42 }],
+    });
+    write('.kalfa/journal.jsonl', `${JSON.stringify({ at: 'x', runId: RUN, type: 'adrs_renumbered', taskId: '__proto__', attempt: 1, renumbered: [{ from: '0007-cache.md', to: '0009-cache.md' }] })}\n`);
+    // Recorded before landing renumbered the record, by a version that did not record attempts.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:__proto__:1`, round: 1, runId: RUN, task: '__proto__', severity: 'major', file: 'src/runner/lanes.ts', line: 42,
+        message: 'Lane landing contradicts ADR 0007 (see docs/adr/0007-cache.md)', status: 'fixed', adr: '0007',
+      }],
+    });
+
+    const collected = readRunFindings(dir, RUN);
+    expect(Object.keys(collected.renumbered ?? {})).toEqual(['__proto__']);
+    expect(Object.prototype).not.toHaveProperty('1');
+
+    expect(run().code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => [f.id, f.status])).toEqual([[`${RUN}:__proto__:1`, 'fixed']]);
   });
 });

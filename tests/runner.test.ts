@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -638,6 +638,35 @@ describe('runner: a review that does not converge', () => {
     expect(store.task('T1').attempts).toHaveLength(3);
     expect(followup({ cwd: repo, write: () => undefined })).toBe(0);
     expect(readLedger(repo).findings.map((entry) => entry.message)).toEqual(messages);
+  });
+
+  it('refuses to land over review when tasks are not committed', () => {
+    expect(() => harness({
+      ...config, policy: { ...config.policy, on_review_churn: 'land', commit_per_task: false },
+    }, [{ id: 'T1', title: 'first' }], { builder: builder(), reviewer: stubAgent([]) }))
+      .toThrow(/on_review_churn: land needs policy\.commit_per_task: true/);
+  });
+
+  it('creates no run directory through a linked .kalfa/runs when general artifacts are disabled', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'kalfa-outside-runs-'));
+    try {
+      const { runner, store } = harness({
+        ...config, policy: { ...config.policy, on_review_churn: 'land' },
+      }, [{ id: 'T1', title: 'first' }], {
+        builder: builder(),
+        reviewer: stubAgent(['Handle missing keys', 'Preserve escaped values', 'Report expired sessions'].map(blocks)),
+      });
+      mkdirSync(join(repo, '.kalfa'), { recursive: true });
+      rmSync(join(repo, '.kalfa', 'runs'), { recursive: true, force: true });
+      symlinkSync(outside, join(repo, '.kalfa', 'runs'), 'junction');
+
+      await expect(runner.run()).rejects.toThrow(/symbolic link/);
+      expect(store.task('T1').status).not.toBe('done');
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      rmSync(join(repo, '.kalfa', 'runs'), { force: true, recursive: false });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it.each([true, false])('blocks under land after an earlier gate fails with required=%s', async (required) => {

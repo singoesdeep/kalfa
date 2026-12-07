@@ -255,7 +255,9 @@ export const BOOKKEEPING_FILES = ['TASKS.md', 'BLOCKED.md', join(ADR_DIR, 'READM
 export function restoreBookkeeping(dir: string): { blockedNote?: string } {
   let blockedNote: string | undefined;
   for (const rel of BOOKKEEPING_FILES) {
-    const path = join(dir, rel);
+    // Checked before it is read, restored or removed: a linked directory on
+    // the way would point the unlink below at a file outside the lane.
+    const path = checkedTreePath(dir, rel);
     const tracked = git.inHead(dir, rel);
     if (rel === 'BLOCKED.md' && existsSync(path)) {
       const now = readFileSync(path, 'utf8');

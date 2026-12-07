@@ -855,7 +855,8 @@
       "line": 666,
       "message": "The log-only guarantee overlooks writes triggered by the Doctor view. GET /api/doctor calls runDoctor inside the server, which invokes git status without disabling optional locks. Git can refresh and write the repository index when an operator opens that view.",
       "suggestion": "Describe run logs as the files the server explicitly creates, and scope the no-editor guarantee to operator files such as the plan and configuration.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > read API in a repository with nothing in it > GET /api/doctor checks cleanliness without refreshing the Git index"
     },
     {
       "id": "20261205-001619:F1.1:2",
@@ -867,7 +868,8 @@
       "line": 512,
       "message": "The three new tests would fail if the README edits were reverted, but their behavior checks bypass the panel paths required by F1.1. The file-effects test checks catalog entries and source strings, the argument test calls buildArgv directly, and the Origin test calls originAllowed without exercising the server's token check.",
       "suggestion": "Keep the README assertions and pair them with requests to a running panel in a temporary repository. Verify that a confirmed init job overwrites the expected files, that the jobs endpoint rejects a dash-prefixed option and forwards dash-prefixed goals after --, and that the API enforces the documented Origin and token rules.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts :: applies the documented file, argument and admission rules through the panel API"
     },
     {
       "id": "20261205-001619:F1.2:1",
@@ -879,7 +881,8 @@
       "line": 31,
       "message": "The overlap guard compares path strings, so a symlink or Windows junction can hide a shared directory. If `alias` points to `real`, passing `alias/ui` as the source and `real` as the destination bypasses the guard. The recursive removal then deletes the source assets before the copy runs.",
       "suggestion": "Keep the lexical check and also compare filesystem-resolved paths before removal. For a destination that does not exist, resolve its nearest existing ancestor and append the remaining components. Add a CLI regression test using a directory symlink or junction and assert that the source files survive.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses overlap through a directory alias ($source -> $destination)"
     },
     {
       "id": "20261205-001619:F1.3:1",
@@ -891,7 +894,8 @@
       "line": 37,
       "message": "ADR 0039 says RFC 9110 “requires 417 for an expectation the server cannot meet.” Section 10.1.1 uses MAY, so the ADR misstates the standard when ruling out an alternative. [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1)",
       "suggestion": "Describe 417 as the panel’s policy and explain that it tells clients the expectation could not be met.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-security.test.ts > panel security: requests Node would answer itself > documents the panel 417 for unsupported expectations as an option under RFC 9110"
     },
     {
       "id": "20261205-001619:F1.4:1",
@@ -903,7 +907,8 @@
       "line": 531,
       "message": "The standalone option check accepts unsupported flags with a valid prefix. If the README says it suggests `--port2` or `--port_foo`, the new regex captures only `--port` and the Commander lookup passes.",
       "suggestion": "Capture the complete option name before an argument separator, then compare it with Commander. Add a regression case for `--port2` alongside valid `--port 0` and `--port=0` cases.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts :: checks complete standalone option names before whitespace or equals"
     },
     {
       "id": "20261205-001619:F1.4:2",
@@ -915,7 +920,8 @@
       "line": 72,
       "message": "The stylesheet check still misses raw colour fallbacks in custom properties whose names contain digits. For `a{--local-2: var(--color-text, rebeccapurple)}`, `declarationValues` skips the declaration, so the stylesheet passes without inspecting the fallback.",
       "suggestion": "Recognize valid custom-property identifiers in the declaration scanner and run this case through the same check as the shipped stylesheets.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-static.test.ts :: checks colour fallbacks in custom properties with digits in their names"
     },
     {
       "id": "20261205-001619:F1.5:1",
@@ -927,7 +933,8 @@
       "line": 195,
       "message": "The artifact allow-list still admits stray files under an attempt’s `setup` directory. The `folder === 'setup'` branch accepts arbitrary basenames and nested paths, while the lane setup writer emits only `setup/setup-<positive integer>.{stdout,stderr}.log`. Both run detail and direct download use the broader rule.",
       "suggestion": "Give attempt setup logs their own exact path rule. Add HTTP assertions that a writer-produced setup log is served and an arbitrary or nested setup log is omitted and returns 404.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > lists and serves only lane setup log paths inside an attempt"
     },
     {
       "id": "20261205-001619:F1.5:2",
@@ -939,7 +946,8 @@
       "line": 197,
       "message": "A failed read can lose the journal reset. `readDetailed()` clears `this.offset` and sets `out.reset = true` before opening the shrunken file. If the file disappears between stat and open, the poll catches the error without receiving the reset. The next successful poll reads from byte zero with the old SSE counter, so its IDs diverge from history again.",
       "suggestion": "Keep the reset pending across a failed read, or commit the offset and partial-line changes only when the read result can be returned. Add a stream regression that recovers from one failed poll after detecting a shrink.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > the journal stream renumbers when the journal shrinks (20261204-171053:P2:5) > sends ids matching history after the first poll of a shrunken journal fails to open it"
     },
     {
       "id": "20261205-001619:F1.5:3",
@@ -951,7 +959,8 @@
       "line": 91,
       "message": "`readLockStrict()` accepts a lock with a missing or non-string `command` and returns it as `LockInfo`, whose `command` field is required. It also accepts fractional and nonpositive PIDs that `isProcessAlive()` rejects. Overview presents these malformed records as ordinary locks.",
       "suggestion": "Validate the required `command` field and require a positive integer PID in the strict reader. Cover both malformed shapes through `/api/overview` and preserve the existing liveness reader.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > overview validates the lock shape (20261205-001619:F1.5:3) > reports a lock with $name as a problem"
     },
     {
       "id": "20261205-001619:F1.5:4",
@@ -963,7 +972,8 @@
       "line": 63,
       "message": "An explicit `?runId=` still bypasses directory validation because `value === ''` is treated as omission. History falls back to the current run, and the stream opens without a filter. An empty value cannot name a run directory.",
       "suggestion": "Use the default only when `URLSearchParams.get()` returns `null`. Pass an empty string to `requireRunId()` and assert 404 on both endpoints.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-read-findings.test.ts > rejects an explicit empty runId on journal history and stream"
     },
     {
       "id": "20261205-001619:F1.5:5",
@@ -975,7 +985,8 @@
       "line": 26,
       "message": "The ADR regression creates a directory junction with an ADR filename. The `secret.md` fixture sits inside its target directory, so the test never exercises an ADR path that resolves to a readable external file. A change that skipped directory links while still opening file links would pass.",
       "suggestion": "Add a file symlink from the ADR candidate directly to the external Markdown file. Keep the HTTP assertions and verify that neither the link nor the resolved file is opened.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-docs-adr-read.test.ts :: does not open an ADR file symlink or its external Markdown target"
     },
     {
       "id": "20261205-001619:F1.6:1",
@@ -987,7 +998,8 @@
       "line": 252,
       "message": "The backlog limit is checked only before a live output write. If the last chunk of a burst pushes the queue over the limit and the job goes quiet, the paused client stays connected. Keep-alive writes bypass the check and can continue growing the queue for the lifetime of the job.",
       "suggestion": "Check the backlog immediately after each live output write and apply the same bound to keep-alive writes. Add a paused-client regression that stops producing output as soon as the backlog crosses the limit and verifies that the stream disconnects while the job is still running.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > disconnects a paused job stream when the last output chunk crosses the backlog limit"
     },
     {
       "id": "20261205-001619:F1.7:1",
@@ -999,7 +1011,8 @@
       "line": 63,
       "message": "The live feed goes blank when the current state outlives its run directory. `/api/overview` still returns the run from `.kalfa/state.json`, but both newly scoped journal requests return 404 under ADR 0042. The store swallows the catch-up failure and keeps the failed EventSource, so later polls cannot recover even if the directory is restored.",
       "suggestion": "Handle this case while preserving run isolation. The unscoped journal GET already defaults to the current run. Validate its returned run ID, filter any fallback stream events by the displayed run, and allow polling to reopen a closed stream.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts: keeps the live feed isolated and recovers when the current run directory returns"
     },
     {
       "id": "20261205-001619:F1.7:2",
@@ -1011,7 +1024,8 @@
       "line": 348,
       "message": "Job polling still drops keyboard focus when a job is added or an old job is pruned. Either change alters the list key and remounts every row, including a focused link for a job that remains in the list. This can happen when another tab starts a job or when a job finishes and the server prunes its history.",
       "suggestion": "Reconcile rows by job ID so surviving links stay mounted as jobs are added or removed. Extend the polling regression to cover a list change while a surviving link has focus.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts: keeps the job links and a partly typed answer mounted across job polls"
     },
     {
       "id": "20261205-001619:F1.7:3",
@@ -1023,7 +1037,8 @@
       "line": 120,
       "message": "The P4:1 regression does not exercise the cursor bug. It starts catch-up before delivering sequence 6, so the old highest-sequence cursor would also request `after=2`. The test still passes if that cursor logic is restored while the scoping and ordered insertion fixes remain.",
       "suggestion": "Add a reconnect after a higher sequence has already arrived on the stream. Assert that the request still starts from the last confirmed cursor and that the recovered entries appear in order.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts :: scopes the stream and catch-up to the run, and shows events a late catch-up recovers in order"
     },
     {
       "id": "20261205-001619:F1.7:4",
@@ -1035,7 +1050,8 @@
       "line": 293,
       "message": "Loading an existing run now takes quadratic time in the number of described journal events. The insertion loop scans all previously shown rows for every incoming row, including an initial catch-up that is already sorted. The uncapped journal response makes this a main-thread stall on long runs.",
       "suggestion": "Append events beyond the last rendered sequence directly. Reconcile backfill with a single ordered pass through existing and incoming rows.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts: renders a sorted journal and merges interleaved backfill with linear row traversal"
     },
     {
       "id": "20261205-001619:F1.8:1",
@@ -1047,7 +1063,8 @@
       "line": 153,
       "message": "History drops persisted lane gate results after a landing conflict. The runner merges `passed.gates` into the conflict record, so those results belong under `gates/`. With an unavailable journal, the new mapping leaves existing logs unrecorded and hides the group entirely if the gates were silent.",
       "suggestion": "Use the conflict record's gates for `gates/`, and add a History test for a landing conflict with no journal results.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: shows persisted lane gates after a landing conflict when the journal is unavailable"
     },
     {
       "id": "20261205-001619:F1.8:2",
@@ -1059,7 +1076,8 @@
       "line": 147,
       "message": "A resumed attempt can inherit an earlier execution's landing failure. If attempt 1 failed at landing before resume and its replacement fails in the builder, the old `landing_gates` event is still the last match and History displays it alongside the replacement's builder failure.",
       "suggestion": "Scope phase results to the latest execution of the attempt using the journal's task-worktree and attempt-start boundaries. Add a History test that shows the landing result before resume and omits it once the replacement attempt starts.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: drops the earlier landing result when a resumed execution repeats the attempt number"
     },
     {
       "id": "20261205-001619:F1.8:3",
@@ -1071,7 +1089,8 @@
       "line": 148,
       "message": "Task setup results disappear with `--no-artifacts`. The runner still writes `setup_finished` events, but both paths are absent, so History drops every task setup result even when a later attempt record exists.",
       "suggestion": "Associate pathless setup events with the attempt carried by the preceding `task_worktree` event for that task. Test a recorded attempt with setup results and no setup files.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: shows pathless task setup results on the recorded attempt with no artifacts"
     },
     {
       "id": "20261205-001619:F1.8:4",
@@ -1083,7 +1102,8 @@
       "line": 146,
       "message": "A journal event with a malformed result entry can break the gate viewer. The journal API validates the event envelope, and `Array.isArray` admits a results array containing `null`. `gateRows` then throws while reading `g.name`, leaving the selected viewer blank.",
       "suggestion": "Validate individual gate results before passing them to the viewer. Keep valid results and file streams visible, and add a History test for a malformed journal result.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: keeps valid gate results and streams visible when a journal result is malformed"
     },
     {
       "id": "20261205-001619:F1.8:5",
@@ -1095,7 +1115,8 @@
       "line": 153,
       "message": "Multiline inline code loses literal backslashes. When a physical line inside a code span ends in a backslash, paragraph preprocessing removes that character before inline parsing sees it. The new test at line 236 expects the shortened value `a b`, locking in the loss.",
       "suggestion": "Preserve raw line endings until the inline parser identifies code spans. Normalize the newline to a space inside code while retaining the backslash, and update the test to assert the literal value.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts: renders the literal backslash in a multiline code span in a History report"
     },
     {
       "id": "20261205-222731:A0:1",
@@ -1107,7 +1128,8 @@
       "line": 2444,
       "message": "A parallel task can be marked blocked after the provider has stopped the run. If one lane emits `provider_unavailable` while another lane is reviewing, a later ordinary review error in the second lane still reaches `return this.blockTask(...)`. That task records a failed attempt and discards its lane instead of remaining pending for resume.",
       "suggestion": "Check for the provider stop before recording a review failure or blocking the task. Preserve the spend and route the task through the existing pause cleanup. Test with two lanes and release the second lane's review error after the first lane stops the run.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > pauses a lane whose review fails after another lane stopped the run"
     },
     {
       "id": "20261205-222731:A0:2",
@@ -1119,7 +1141,8 @@
       "line": 32,
       "message": "The message used for reset scheduling can come from an unrelated diagnostic. The classifier returns `message: candidates[0]!` even when only a later candidate matched. For example, an initial Codex `Reconnecting...` event followed by a usage-limit `turn.failed` event with a reset time uses the ordinary backoff and reports `Reconnecting...` as the stop reason.",
       "suggestion": "Retain the diagnostic that matched and use its reset hint and first line when earlier output is unrelated. Test a Codex transcript with a reconnect event followed by a terminal usage-limit message.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > uses the Codex usage-limit reset and stop reason after a reconnect event"
     },
     {
       "id": "20261205-222731:A0:3",
@@ -1131,7 +1154,8 @@
       "line": 55,
       "message": "A transient Codex JSONL diagnostic masks fatal authentication output on stderr. In `classifyProviderFailure(...errors) ?? classifyProviderFailure(stderr)`, a rate-limit or network event wins even if stderr contains `Invalid API key`, causing retries for a fatal failure.",
       "suggestion": "Evaluate JSONL and stderr diagnostics together so fatal patterns take precedence across both sources. Cover a mixed-output failure and assert that it stops without sleeping.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > stops without sleeping when Codex stderr has a fatal error and JSONL has a rate limit"
     },
     {
       "id": "20261205-222731:A0:4",
@@ -1143,7 +1167,8 @@
       "line": 69,
       "message": "The reset parser falls back to backoff for valid local timestamps such as `resets at 2026-12-05T19:04:00`. The ISO expression requires a zone and the wall-clock expression cannot read an ISO date, even though the ADR says a reset without a zone uses the runner's local zone.",
       "suggestion": "Parse zone-less ISO date-times in the runner's local zone and test the resulting wait with the injected clock.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > schedules a zone-less Codex ISO reset in the runner local zone"
     },
     {
       "id": "20261205-222731:A1:1",
@@ -1155,7 +1180,8 @@
       "line": 353,
       "message": "The bucket selection `byFile.size > 0 ? ... : fileless` can silently omit open findings from the plan. A finding for `(no file)/a.ts` and a finding with no file both get the area key `(no file)`. With a limit of 1, the mixed area enters `splitArea`, which keeps the file bucket and drops the fileless finding.",
       "suggestion": "Use a separate key or collection for fileless findings. Add a follow-up test that verifies both finding IDs appear in the generated tasks when a real directory is named `(no file)`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > plans every finding when a source directory is named (no file)"
     },
     {
       "id": "20261205-222731:A1:2",
@@ -1167,7 +1193,8 @@
       "line": 346,
       "message": "The new per-file buckets can split findings for the same file into independent tasks. At a limit of 1, `src/panel/a.ts` and `src/panel/./a.ts` land in the same area but different buckets because `normalizePath` leaves the interior `./` intact. The dependency lookup also treats those spellings as different files.",
       "suggestion": "Use the same canonical repository path for area grouping, file buckets, and dependency lookup. Cover both spellings in a test through `followup` and assert that they produce one oversized task.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > keeps alternate spellings of a file in one oversized task and chains mentions"
     },
     {
       "id": "20261205-222731:A2:1",
@@ -1179,7 +1206,8 @@
       "line": 268,
       "message": "Parallel autopilot can delete a file in the user's checkout during lane cleanup. `restoreBookkeeping` calls `else if (existsSync(path)) unlinkSync(path);` before the new path checks in `renumberAdrs` run. If the ADR index is untracked in the lane and `docs/adr` redirects into the user's checkout, that unlink removes the user's README.",
       "suggestion": "Validate every bookkeeping path before reading, restoring, or unlinking it. Add a regression test that exercises lane landing and verifies the user's file survives.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/parallel.test.ts > parallel: blocked work and bookkeeping > never removes a file through a linked ADR directory when a lane lands"
     },
     {
       "id": "20261205-222731:A2:2",
@@ -1191,7 +1219,8 @@
       "line": 342,
       "message": "A later run can strand a resumable chain. `if (record && !current) throw new Error(...)` refuses to resume an interrupted round once its state has been archived. This can happen after an orderly abort because the runner sets `finishedAt`, which allows a new run to replace the current state. Repeating autopilot resume then returns the same interruption without advancing.",
       "suggestion": "Restore the archived run under the lock before resuming it, preserving completed tasks and attempt history. Test interrupting a chain, completing a separate run, then resuming the interrupted chain.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > resumes an archived interrupted round after a separate run finishes"
     },
     {
       "id": "20261205-222731:A2:3",
@@ -1203,7 +1232,8 @@
       "line": 381,
       "message": "An evidence read error preempts the configured stop rules. `return { reason: stopReason ?? 'followup_failed', ... }` runs before `chainLimit`. With `max_rounds: 0`, for example, a malformed review artifact changes the outcome to `followup_failed` even though the round cap already prevents any follow-up.",
       "suggestion": "Retain the evidence error while evaluating stop conditions that can still be established, and report it when it determines the outcome.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > reports max_rounds when review evidence is unreadable"
     },
     {
       "id": "20261205-222731:A2:4",
@@ -1215,7 +1245,8 @@
       "line": 346,
       "message": "A crash between saving the `running` checkpoint and appending `auto_round` permanently drops that round's journal event. Resume sees `running`, skips the `pending` branch that emits the event, and can complete the chain with no `auto_round` for that run.",
       "suggestion": "Reconcile the round checkpoint with the journal on resume and emit the event if it is missing, following the existing `auto_followup` recovery pattern.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > reconciles an unjournaled running round on resume"
     },
     {
       "id": "20261205-222731:A2:5",
@@ -1227,7 +1258,8 @@
       "line": 52,
       "message": "The chain state and report writer follows linked parent directories. `mkdirSync(dirname(path), { recursive: true });` and the subsequent writes can create or replace files elsewhere in the user's checkout if `.kalfa/auto` or the report directory points there.",
       "suggestion": "Validate the state and report destinations against the checkout before creating directories or writing temporary files. Add a test with a linked `.kalfa/auto` directory.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > refuses to write chain state through a linked directory"
     },
     {
       "id": "20261205-232222:A3:1",
@@ -1239,7 +1271,8 @@
       "line": 287,
       "message": "`kalfa stop` reports success without confirming that autopilot recorded an interruption. Autopilot saves its terminal result and then awaits the `auto_end` notification while still holding the lock. A stop request during that notification returns 0 and prints `kalfa auto --resume`, even though the chain may have converged and will refuse to resume. The same success branch runs if checkpoint persistence throws and `finally` releases the lock.",
       "suggestion": "Require an interruption acknowledgement tied to the lock owner before reporting success. Add CLI coverage for a stop during terminal notification and for a failed checkpoint write.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > does not report a stop as an interruption when autopilot ends during its terminal notification; tests/auto-cli.test.ts > does not report a stop as an interruption when the interruption checkpoint cannot be written"
     },
     {
       "id": "20261205-232222:A3:2",
@@ -1251,7 +1284,8 @@
       "line": 63,
       "message": "A valid redaction pattern can now abort `kalfa auto` before the first round, even in prose mode. For example, a pattern matching the complete `\"max_rounds\":6` fragment replaces it with bare `[redacted]`. The new `JSON.parse(line)` then throws while emitting `auto_start`, leaving a saved chain without an interruption report. Previously the journal append did not throw on that redacted line.",
       "suggestion": "Apply redaction in a way that preserves JSON syntax before delivering structured events. Add a CLI test with a redaction pattern that matches a complete serialized field.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > keeps the chain journal valid when a redaction pattern matches a whole serialized field"
     },
     {
       "id": "20261205-232222:A3:3",
@@ -1263,7 +1297,8 @@
       "line": 80,
       "message": "`kalfa auto` omits the worktree preflight warnings that A3 requires it to share with `kalfa run`. An operator can start an unattended chain with uncommitted `docs/SPEC.md` changes and get no warning that the agents see only the committed copy. The command also omits the missing-setup warning for a checkout with a dependency lockfile.",
       "suggestion": "Reuse the ordinary run's dirty-checkout and setup warning logic, and send those warnings to stderr in JSONL mode.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > gives the run preflight warnings on stderr in JSONL mode"
     },
     {
       "id": "20261205-232222:A3:4",
@@ -1275,7 +1310,8 @@
       "line": 96,
       "message": "The round summary can direct operators to files that autopilot then removes. With `isolation.keep: false`, a terminal `run_stopped` or `provider_unavailable` result has `summary.stoppedEarly`, so the CLI prints worktree paths for `BLOCKED.md` and the ADR index. The engine subsequently removes the final worktree for either result if it is clean.",
       "suggestion": "Render evidence locations after cleanup is decided, or use committed branch references for files that may outlive the worktree.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > points a stopped round at the branch once autopilot removes its worktree"
     },
     {
       "id": "20261205-232222:A4:1",
@@ -1287,7 +1323,8 @@
       "line": 143,
       "message": "The Max Cost field can silently drop an invalid amount. When a number input contains an incomplete value such as `1e`, the browser exposes an empty `.value` and sets `validity.badInput`. The form disables native validation and treats that empty string as an omitted option, so confirming can start autopilot with the configured ceiling or with no ceiling.",
       "suggestion": "Preserve the entered text for numeric fields or check `validity.badInput` before confirmation. Add a form-level regression test that verifies an incomplete Max Cost value prevents the job request.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view number fields > refuses a Max Cost the browser could not parse instead of running without it"
     },
     {
       "id": "20261205-232222:A4:2",
@@ -1299,7 +1336,8 @@
       "line": 72,
       "message": "Every overview poll for an autopilot run synchronously rereads, parses, and formats the entire repository journal to return one event. The panel polls every three seconds, including after the chain ends. As journal history grows, this blocks the server from handling other requests and delivering live events during each scan.",
       "suggestion": "Reuse a journal tail across polls and retain the latest valid autopilot event per chain. Reset the index when the journal is truncated or replaced.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > reads only what was appended to the journal on each overview poll, and starts over when it is truncated"
     },
     {
       "id": "20261205-232222:A5:1",
@@ -1311,7 +1349,8 @@
       "line": 1163,
       "message": "The stop table puts all `followup_failed` cases after convergence and the configured limits. Autopilot reads the ledger and review artifacts before evaluating those rules. For example, an unreadable review produces `followup_failed` with exit code 1 even when `max_rounds` is 0.",
       "suggestion": "Show findings and ledger read failures after the runner stop reasons and before `converged`. Keep follow-up preparation and commit failures after the limit checks.",
-      "status": "open"
+      "status": "rejected",
+      "adr": "0079"
     },
     {
       "id": "20261205-232222:A5:2",
@@ -1323,7 +1362,8 @@
       "line": 1205,
       "message": "The provider-recovery instructions say to pass `--plan <path>` for a follow-up round but omit where to recover that plan. With `isolation.keep: false`, autopilot can remove the clean worktree when it ends with `provider_unavailable`. The standalone `kalfa run` reads the supplied plan before it recreates the worktree, so pointing it at the old worktree path fails.",
       "suggestion": "Explain how to recover `kalfa.plan.json` from the stopped round’s starting commit into a readable file and pass that file to `kalfa run --run-id <id> --plan <path>`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > resumes a stopped follow-up round with kalfa run from the plan recovered as the README says"
     },
     {
       "id": "20261205-232222:A5:3",
@@ -1335,7 +1375,8 @@
       "line": 1026,
       "message": "The ledger description gives every entry the ID format `<runId>:<task>:<n>`, but the earlier-attempt blockers described in the same paragraph use `<runId>:<task>:a<attempt>:<n>`.",
       "suggestion": "Document both stable ID formats and indicate which applies to findings from earlier attempts.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > README: ledger ids > documents the id format of every entry readRunFindings produces, including earlier-attempt blockers"
     },
     {
       "id": "20261205-232222:A6:1",
@@ -1347,7 +1388,8 @@
       "line": 2712,
       "message": "A sequential run with `commit_per_task: false` can mark a churned task done, journal it as landed, and start its dependents while the work remains uncommitted. A6 requires the last attempt to be committed on the run branch.",
       "suggestion": "Require `commit_per_task: true` when `on_review_churn` is `land`, or commit landed-over-review tasks explicitly.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/runner.test.ts > runner: a review that does not converge > refuses to land over review when tasks are not committed"
     },
     {
       "id": "20261205-232222:A6:2",
@@ -1359,7 +1401,8 @@
       "line": 255,
       "message": "Reusing the latest review's positional IDs can drop final-attempt blockers. If follow-up runs after attempt 1 and again after the task lands on attempt 3, attempt 1's first finding already owns `<runId>:<task>:1`. The append-only merge then discards attempt 3's first finding and adds attempt 1's finding again under its historical ID.",
       "suggestion": "Make the IDs written during an unfinished run compatible with the final landing, or reconcile existing entries by attempt and position while preserving their disposition.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: ids across a run that was followed up before it finished > keeps the final attempt's first finding when an earlier follow-up recorded attempt 1 under the same position"
     },
     {
       "id": "20261205-232222:A6:3",
@@ -1371,7 +1414,8 @@
       "line": 221,
       "message": "Explicit follow-up for an archived run now fails when the unrelated current `state.json` is malformed or has an unsupported version. `readRunRecord` throws before the requested run's archive can be read, even when that archive and all review artifacts are intact.",
       "suggestion": "Read the requested run's archived state independently of the current state so a valid archive remains usable.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: an archived run with an unreadable current state > follows up the named run from its archive when state.json is malformed"
     },
     {
       "id": "20261205-232222:A6:4",
@@ -1383,7 +1427,786 @@
       "line": 2659,
       "message": "When general artifact capture is disabled, the fallback `ArtifactStore` constructor creates the run directory before `checkedTreePath` runs. If `.kalfa/runs` points outside the checkout, the constructor can create a directory there before the path is rejected.",
       "suggestion": "Validate the fallback run directory and evidence destinations before constructing the store or creating directories.",
+      "status": "fixed",
+      "test": "tests/runner.test.ts > runner: a review that does not converge > creates no run directory through a linked .kalfa/runs when general artifacts are disabled"
+    },
+    {
+      "id": "20261206-001551:C2.2:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.2",
+      "severity": "major",
+      "file": "src/cli/auto.ts",
+      "line": 110,
+      "message": "The round summary still tells operators to `cd` into a worktree that autopilot removes.",
+      "suggestion": "Apply the same retention decision to `reviewHints` and the `read` lines, or generate both after cleanup. Extend the provider-unavailable regression test to assert that the summary omits the `cd` command when the worktree is removed.",
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts: points a stopped round at the branch once autopilot removes its worktree"
+    },
+    {
+      "id": "20261206-001551:C2.3:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.3",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 708,
+      "message": "Existing ledgers can still lose the final-attempt blocker. If the previous version recorded attempt 1 under the unqualified ID, `ownerAttempt` is undefined. After attempt 3 lands, the merge skips its blocker under that ID and appends attempt 1 again under its qualified ID. The regression test writes the first entry with the new implementation, so it only covers ledgers that already record `attempt`.",
+      "suggestion": "Reconcile legacy entries against the available review artifacts while preserving their IDs and dispositions. If the evidence is ambiguous, prevent the final blocker from being silently discarded. Add a follow-up regression that starts with an attempt-1 ledger entry that lacks `attempt`.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: a legacy ledger entry without an attempt, from a follow-up before the run finished > keeps the final attempt's blocker when the attempt-1 entry was recorded without its attempt"
+    },
+    {
+      "id": "20261206-001551:C2.3:2",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.3",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 232,
+      "message": "The new archive fallback can publish incomplete findings for a resumed run. Autopilot can restore a run from its archive and advance the live state while leaving the archive in place. If that run later lands over review and its live state becomes unreadable, `readRunFindings` accepts the pre-landing archive. The archive lacks `landedOverReview`, so follow-up succeeds while omitting earlier-attempt blockers.",
+      "suggestion": "Reject a fallback snapshot when run evidence shows the named run advanced after it was archived. Add a regression for a resumed run with stale archived state and unreadable live state.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > C2.3: a resumed run whose archive predates its landing over review > refuses the stale archive when state.json is malformed"
+    },
+    {
+      "id": "20261206-001551:C2.4:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.4",
+      "severity": "major",
+      "file": "src/journal/journal.ts",
+      "line": 140,
+      "message": "The envelope fallback restores values that the configured pattern matched. With `\"runId\":\"[^\"]+\"`, the whole-line pass masks the field and the retry also matches the placeholder. The fallback then redacts the original run ID in isolation, where the field-aware pattern cannot match. The original value reaches both the journal and the callback.",
+      "suggestion": "Carry the original field matches into the envelope fallback and mask any envelope value they covered. Add a regression that checks the journal and JSONL output.",
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F1.6: redaction keeps what the whole-line pass covered > keeps a run id masked when a field-aware pattern forces the envelope fallback"
+    },
+    {
+      "id": "20261206-001551:C2.4:2",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.4",
+      "severity": "major",
+      "file": "src/journal/journal.ts",
+      "line": 137,
+      "message": "The finer retry can expose a field covered by a cross-field match. On `auto_end`, configure a rule covering `costUsd: 0.01` and the adjacent `finalBranch`, followed by a rule covering only that cost field. The first pass masks both fields. The finer pass changes only the cost, which prevents the cross-field rule from matching again. The parseable result is accepted with the original branch name intact.",
+      "suggestion": "Preserve the fields covered by the original whole-line matches across reconstruction. Add a regression with overlapping rules that checks the branch value stays masked.",
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F1.6: redaction keeps what the whole-line pass covered > keeps a field covered by a cross-field match masked when a finer rule changes its neighbour"
+    },
+    {
+      "id": "20261206-001551:C2.5:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.5",
+      "severity": "major",
+      "file": "src/panel/data/auto.ts",
+      "line": 94,
+      "message": "The index misses a journal truncated and rewritten to the same size or larger between polls. The file keeps its device and inode, and JournalTail only resets when the observed size drops below its offset. An equal-length rewrite can leave overview serving a deleted autopilot event indefinitely. A longer rewrite can also leave its event sequence out of sync with GET /api/journal.",
+      "suggestion": "Check for rewrites independently of file size, for example by verifying a bounded checkpoint of previously consumed bytes before advancing the tail. Add an overview regression case that rewrites the journal in place to the same size between polls.",
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > notices a journal rewritten in place to the same size between overview polls (20261206-001551:C2.5:1)"
+    },
+    {
+      "id": "20261206-001551:C2.5:2",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.5",
+      "severity": "major",
+      "file": "src/panel/data/auto.ts",
+      "line": 99,
+      "message": "Reusing JournalTail across overview polls can corrupt a valid autopilot event when a partial append ends inside a multibyte UTF-8 character. JournalTail decodes each read separately before joining it to the partial line. If a poll splits a character in an auto_round branch name, overview caches replacement characters while GET /api/journal reads the original name correctly.",
+      "suggestion": "Preserve undecoded bytes across reads with a streaming UTF-8 decoder or buffer the incomplete line as bytes. Cover the case with two overview polls that split a multibyte character.",
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > keeps a multibyte character an overview poll split in two (20261206-001551:C2.5:2)"
+    },
+    {
+      "id": "20261206-001551:C2.6:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.6",
+      "severity": "major",
+      "file": "src/auto/stop.ts",
+      "line": 23,
+      "message": "Concurrent `kalfa stop` calls can disagree about the same saved checkpoint. Both submit a request for the same lock owner, but `takeAutoStopAck` removes the shared acknowledgement. A caller that checks after the first one consumes it exits 1 and incorrectly says autopilot released its lock without recording an interruption.",
+      "suggestion": "Keep the owner acknowledgement readable for the duration of the stop wait window, or acknowledge each request separately. Cover two stop calls waiting on the same live owner.",
+      "status": "fixed",
+      "test": "tests/stop.test.ts > kalfa stop with a live autopilot owner > reports the saved checkpoint to every stop waiting on the same owner"
+    },
+    {
+      "id": "20261206-001551:C2.6:2",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "C2.6",
+      "severity": "major",
+      "file": "src/runner/stop.ts",
+      "line": 272,
+      "message": "The stale-lock branch still returns 0 and prints `kalfa auto --resume` for a dead autopilot owner without checking for an acknowledgement. If autopilot exits after saving a terminal result but leaves its lock behind, `kalfa stop` still suggests resuming a chain that has already ended.",
+      "suggestion": "Handle stale autopilot locks separately from ordinary run locks. If the owner left no acknowledgement, report the stale lock and point to `kalfa status` without returning success or suggesting resume. Add coverage for a terminal chain with a stale autopilot lock.",
+      "status": "fixed",
+      "test": "tests/stop.test.ts > kalfa stop with a stale autopilot lock > does not suggest resuming a chain whose dead owner recorded no interruption"
+    },
+    {
+      "id": "20261206-001551:E1.1:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "E1.1",
+      "severity": "major",
+      "file": "src/agents/provider-failure.ts",
+      "line": 56,
+      "message": "Passing the entire Codex stderr stream as one candidate can still report an unrelated stop reason. With a rate-limit event on stdout and `Reconnecting...\\nInvalid API key` on stderr, the runner correctly stops without sleeping, but reports `Reconnecting...` because it displays the first line of the selected candidate.",
+      "suggestion": "Select the matching diagnostic within stderr while preserving any associated reset details. Extend the mixed-output regression to put an unrelated line before the fatal error and keep the exact stop-reason assertion.",
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > reports the fatal stderr line, not an unrelated line before it, when JSONL has a rate limit; keeps the reset hint that follows a matching Codex stderr line"
+    },
+    {
+      "id": "20261206-001551:E1.2:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "E1.2",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 143,
+      "message": "Archive recovery restores the task history but reloads round zero's plan from its original path in the current checkout. If the intervening run used a different plan at that same path, resume can execute the intervening plan on the archived branch and report convergence while leaving original tasks unfinished. The new regression test uses the same plan for both runs.",
+      "suggestion": "Persist the initial plan with the chain and use that snapshot when resuming round zero. For older checkpoints where the original plan cannot be recovered, report the problem before executing tasks. Extend the archive regression test to replace the plan at the same path for the intervening run and verify that resume completes the original pending task.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > resumes an archived interrupted round after a separate run finishes; refuses to resume a started round zero whose chain has no saved plan"
+    },
+    {
+      "id": "20261206-001551:E1.3:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "E1.3",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 310,
+      "message": "`canonicalPlanPath` can turn a relative path into an absolute one. A finding recorded as `././/src/panel/a.ts` reaches the planner as `.//src/panel/a.ts`. The added call to `normalizePath` strips `./`, leaving `/src/panel/a.ts`. At a task limit of 1, this still splits findings for the same file and misses their shared-file dependency.",
+      "suggestion": "Pass the trimmed, slash-converted path directly to `posix.normalize` so it handles the leading dot segment. Add a `followup` regression case for `././/src/panel/a.ts` alongside `src/panel/a.ts`.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > E1.3: a finding path with repeated leading dot segments > plans ././/src/panel/a.ts and src/panel/a.ts as one file"
+    },
+    {
+      "id": "20261206-001551:P1.3:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "P1.3",
+      "severity": "major",
+      "file": "scripts/copy-panel-assets.mjs",
+      "line": 52,
+      "message": "The guard can still delete a link needed to reach the source. If `alias` points to `real` and `real/ui` points to a separate `assets` directory, copying from `alias/ui` to `real` passes both overlap checks. Cleanup removes `real/ui`, so the subsequent copy fails after deleting the destination tree.",
+      "suggestion": "Before cleanup, check whether the destination contains a link traversed to reach the source. Add a CLI regression case that verifies the source remains accessible and the destination is preserved.",
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses a destination that holds a link traversed to reach the source, keeping both intact"
+    },
+    {
+      "id": "20261206-001551:P1.5:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "P1.5",
+      "severity": "major",
+      "file": "tests/panel-jobs.test.ts",
+      "line": 629,
+      "message": "The keep-alive regression fails on Node 20, which CI uses, before the timer fires. Node 20 includes each HTTP chunk’s hexadecimal length prefix in the queued byte count. The 64 KiB sample has a five-digit prefix, but the shorter fill write has a four-digit prefix, so `expect(response.writableLength).toBe(limit)` is off by one byte even with the fix. [Node 20 HTTP write implementation](https://raw.githubusercontent.com/nodejs/node/v20.x/lib/_http_outgoing.js#L904-L910)",
+      "suggestion": "Use a sample frame with the same encoded length-prefix width as the fill frame. Keep the assertion that the stream remains open through the fill and disconnects on the next keep-alive.",
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > job limits > disconnects a paused job stream when the keep-alive crosses the backlog limit"
+    },
+    {
+      "id": "20261206-001551:P1.6:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "P1.6",
+      "severity": "major",
+      "file": "src/panel/ui/js/lib/artifacts.js",
+      "line": 171,
+      "message": "History still shows the previous execution’s landing failure while a resumed builder is running. The new boundaries clear the journal results, but the persisted gate results are then reapplied unconditionally. The runner appends the replacement record only after the builder returns, so the old landing failure remains visible if the replacement is still running or is interrupted. The regression test writes the replacement record before checking History and misses this interval.",
+      "suggestion": "Apply persisted gates only when the record belongs to the latest execution identified by the journal. Extend the History test to check immediately after the repeated attempt starts, before writing the replacement record.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > hides the earlier landing result while the resumed execution of the attempt is still running (20261206-001551:P1.6:1)"
+    },
+    {
+      "id": "20261206-001551:P1.7:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "P1.7",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/commands.js",
+      "line": 401,
+      "message": "Polling can still drop focus from a surviving job link. If a poll displays jobs #2 and #1 before the POST response for #1 arrives, that response moves #1 to the front. When the next poll adds #3 and restores server order, `insertBefore` moves the existing #2 row. I reproduced focus loss even though the #2 link kept its node identity.",
+      "suggestion": "Keep the position of a job already observed by polling when its POST response arrives. Add a regression that delays the POST response and checks focus on a surviving link after the next poll adds a job.",
+      "status": "fixed",
+      "test": "tests/panel-ui-live.test.ts > Commands view (P4:6, P4:7) > keeps focus on a surviving job link when a poll saw the started job before its POST answered (20261206-001551:P1.7:1)"
+    },
+    {
+      "id": "20261206-001551:P1.9:1",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "P1.9",
+      "severity": "major",
+      "file": "tests/operator-docs.test.ts",
+      "line": 586,
+      "message": "The standalone-option regression bypasses the README validation it is meant to protect. It calls `standalonePanelOptions` on an isolated sentence and repeats the Commander lookup. Restoring the old prefix matcher in the README check would still leave the new regression green.",
+      "suggestion": "Run the actual README validator against fixture text containing `--port 0`, `--port=0`, `--port2`, and `--port_foo`. Use the same section selection, option extraction, and Commander lookup for both the fixture and the real README.",
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > the README standalone-option check rejects option names that only start with a real option"
+    },
+    {
+      "id": "20261206-001551:P1.9:2",
+      "round": 1,
+      "runId": "20261206-001551",
+      "task": "P1.9",
+      "severity": "major",
+      "file": "tests/panel-ui-static.test.ts",
+      "line": 30,
+      "message": "The expanded declaration regex backtracks exponentially on escaped property names when the value fails to match. A valid custom property with 17 repetitions of the CSS escape `\\61` and a brace-delimited value took about five seconds to scan locally.",
+      "suggestion": "Extend the original identifier character class to cover digits and underscores. If escaped identifiers are needed, consume escapes deterministically and add coverage for an escaped name followed by a brace-delimited value.",
+      "status": "fixed",
+      "test": "tests/panel-ui-static.test.ts > panel UI: CSS > scans an escaped custom-property name followed by a brace-delimited value in linear time"
+    },
+    {
+      "id": "20261206-153903:F1.1:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.1",
+      "severity": "major",
+      "file": "scripts/copy-panel-assets.mjs",
+      "line": 63,
+      "message": "`walk(resolve(dirname(next), readlinkSync(next)))` collapses `..` before following symlinks. On POSIX, if the source link targets `pivot/../ui` and `pivot` points to `dest/subdir`, the filesystem reaches `dest/ui` while the guard checks a sibling `ui`. If that sibling exists and `dest/ui` links to assets outside `dest`, the guard can approve cleanup, delete `dest/ui`, and leave the source unreachable.",
+      "suggestion": "Walk raw link-target components from the appropriate starting directory and apply `..` after resolving the preceding component. Add a POSIX CLI regression that checks the destination and source remain intact.",
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > applies `..` in a link target after following the link before it, keeping destination and source intact"
+    },
+    {
+      "id": "20261206-153903:F1.1:2",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.1",
+      "severity": "major",
+      "file": "scripts/copy-panel-assets.mjs",
+      "line": 82,
+      "message": "The containment check still misses Windows 8.3 aliases. If the source uses the destination directory's short name to reach a junction whose target lies outside the destination, the traversal records the junction under the short name. The destination uses its long name, and the resolved source endpoint is outside it, so cleanup can still delete the junction needed by the copy.",
+      "suggestion": "Canonicalize each visited parent before comparing the location of the link itself, preserving the link entry before following its target. Add a Windows CLI regression for volumes where 8.3 aliases are available.",
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses a destination whose 8.3 short name the source reaches a junction through, keeping both intact"
+    },
+    {
+      "id": "20261206-153903:F1.2:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.2",
+      "severity": "major",
+      "file": "src/agents/provider-failure.ts",
+      "line": 73,
+      "message": "A provider error that spans stderr lines still reports an unrelated stop reason. With `Reconnecting...\\nHTTP error\\n503`, the API-status pattern matches the full stream, but no individual line matches. The new fallback returns all of stderr, so the runner reports `Reconnecting...`.",
+      "suggestion": "Use the winning match’s offset in the original stderr to find the start of the diagnostic line, then keep the suffix so reset hints remain available. Add a runner regression for a wrapped status diagnostic.",
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > reports a Codex stderr status diagnostic that wraps across lines, not the line before it"
+    },
+    {
+      "id": "20261206-153903:F1.3:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.3",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 145,
+      "message": "Legacy chains interrupted after a replan are rejected even though their original plan is recoverable. The replanner saves the original as `.kalfa/runs/<runId>/plan.rev-0.json` and records the active revision. The new guard stops before the runner can load that revision.",
+      "suggestion": "Recover the original plan from the run's validated revision-zero file when available, and let the runner restore the active revision. Add a resume test for a legacy chain interrupted after replanning.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > resumes a legacy chain interrupted after a replan from the round's revision-zero plan"
+    },
+    {
+      "id": "20261206-153903:F1.3:2",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.3",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 151,
+      "message": "The legacy fallback loads the plan without saving it. A legacy chain that paused before round zero started can resume once, but if that invocation is interrupted after creating run state, the next resume refuses because the chain still has no snapshot.",
+      "suggestion": "Save the validated fallback plan to the chain before creating run state or executing tasks.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > saves a legacy chain's fallback plan before round zero creates run state"
+    },
+    {
+      "id": "20261206-153903:F1.3:3",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.3",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 148,
+      "message": "The suggested `kalfa run --run-id` recovery command does not restore an archived checkpoint. After an intervening run, the CLI only recognizes the current run as a resume and constructs `StateStore` without archive restoration. Following the message can rerun completed tasks from an empty record under the old run ID.",
+      "suggestion": "Give recovery instructions that preserve archived task state. For a current checkpoint with a custom plan path, include the required `--plan` argument.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > points an archived legacy round zero back to kalfa auto --resume, which keeps its task state"
+    },
+    {
+      "id": "20261206-153903:F1.3:4",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.3",
+      "severity": "major",
+      "file": "src/auto/state.ts",
+      "line": 49,
+      "message": "Adding the full plan to chain state also makes `GET /api/auto` return it, because the handler serializes the entire chain. This exposes task details and acceptance criteria from custom plans outside the repository and keeps serving them after the source plan is removed.",
+      "suggestion": "Keep the snapshot in persisted state and omit it from the panel's response. Verify that `/api/auto` excludes the contents of an external plan.",
+      "status": "fixed",
+      "test": "tests/panel-data.test.ts > autopilot read API > keeps the round-zero plan snapshot of a chain out of GET /api/auto"
+    },
+    {
+      "id": "20261206-153903:F1.4:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.4",
+      "severity": "major",
+      "file": "src/cli/auto.ts",
+      "line": 114,
+      "message": "The round summary can say the worktree was removed and the branch has everything even when cleanup keeps it. The CLI prints the hint before cleanup, and Git can refuse to remove a worktree with uncommitted changes. In that case the same command also warns that it kept the worktree, and the branch is missing those changes.",
+      "suggestion": "Generate the location hints after autopilot knows whether cleanup succeeded. Preserve the existing removal-path assertions and add coverage for a worktree that cleanup leaves in place.",
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > points a stopped round at its worktree when cleanup keeps it"
+    },
+    {
+      "id": "20261206-153903:F1.5:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.5",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 732,
+      "message": "Masking every four-digit number can still hide a distinct final-attempt blocker. If a fixed legacy entry says `Port 8080 bypasses validation` and the final attempt reports `Port 9090 bypasses validation` at the same file, line, and severity, both messages match after masking. The final finding keeps the fixed entry's ID, so the merge skips it.",
+      "suggestion": "Use the recorded ADR renumbering map to compare messages while preserving unrelated numbers. Add a follow-up regression that verifies the final blocker gets its own open entry when only the port differs.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F2.5: a legacy ledger entry that differs from the final blocker only by a port number > adds the final attempt's Port 9090 blocker as its own open entry next to the fixed Port 8080 entry"
+    },
+    {
+      "id": "20261206-153903:F1.5:2",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.5",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 277,
+      "message": "A review path of `.//src/panel/a.ts` still becomes `/src/panel/a.ts` before it reaches the planner. The collector strips `./`, so the planner treats it and `src/panel/a.ts` as different files. The new regression covers the spelling with an extra leading `./`, which survives the collector's stripping step.",
+      "suggestion": "Preserve the relative path through collection and add `.//src/panel/a.ts` to the end-to-end grouping regression.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F2.5: a finding path that starts with ./ followed by another slash > plans .//src/panel/a.ts and src/panel/a.ts as one file and never records it as absolute"
+    },
+    {
+      "id": "20261206-153903:F1.5:3",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.5",
+      "severity": "minor",
+      "file": "src/followup/followup.ts",
+      "line": 759,
+      "message": "The new slot keys contain literal NUL bytes in the TypeScript source. Ripgrep now treats the file as binary and skips ordinary searches through it.",
+      "suggestion": "Spell the separator as `\\u0000` in the source to preserve the same runtime keys.",
       "status": "open"
+    },
+    {
+      "id": "20261206-153903:F1.6:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.6",
+      "severity": "major",
+      "file": "src/journal/journal.ts",
+      "line": 210,
+      "message": "The fallback can expose a key that the previous implementation redacted. When one rule breaks JSON syntax and another matches a key only in the context of its original value, masking that value removes the context. I verified that HEAD writes `{\"[redacted]\":123}` for the affected entry, while this change writes `{\"privateKey\":\"[redacted]\"}` to both journal outputs.",
+      "suggestion": "Carry key redaction into the reconstructed event before masking the associated value. Add a journal regression with a contextual key rule and a separate rule that forces the fallback.",
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F2.6: the fallback keeps what the whole-line pass did to keys > keeps a key redacted when its rule matches only in the context of the original value"
+    },
+    {
+      "id": "20261206-153903:F1.6:2",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.6",
+      "severity": "major",
+      "file": "src/journal/journal.ts",
+      "line": 210,
+      "message": "The masking pass silently drops untouched JSON properties named `__proto__`. Assigning such a key to a plain object invokes its inherited setter. I verified that HEAD preserves the property in a nested object when an unrelated field forces the fallback, while this change drops it.",
+      "suggestion": "Construct the masked object with `Object.fromEntries` or another method that defines each key as an own data property.",
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F2.6: the fallback keeps what the whole-line pass did to keys > keeps an untouched nested __proto__ property when an unrelated field forces the fallback"
+    },
+    {
+      "id": "20261206-153903:F1.7:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.7",
+      "severity": "major",
+      "file": "src/panel/ui/js/lib/artifacts.js",
+      "line": 179,
+      "message": "History lets attempt 1’s completion restore stale gates for an interrupted attempt 2. The new settlement check accepts any terminal event for the task, regardless of which attempt produced it. If attempt 2 previously recorded a landing failure, a later execution of attempt 2 was interrupted before writing its record, and the next resume succeeds on attempt 1, History shows the old landing failure on the interrupted attempt 2 again.",
+      "suggestion": "Track the current task execution across resumes and only accept settlement evidence for the attempt it belongs to. Add a History regression that completes attempt 1 after an interrupted execution of attempt 2.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps an interrupted execution of attempt 2 unsettled when a later resume completes attempt 1 (20261206-153903:F1.7:1)"
+    },
+    {
+      "id": "20261206-153903:F1.7:2",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.7",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 234,
+      "message": "History can apply a stale record even when the terminal event is for the correct attempt. It fetches run state and journal events independently, so the state request can capture the previous execution’s record just before the runner writes the replacement, while the journal request captures the new execution’s completion. The new settlement check then accepts the old record and can show its landing failure beside the successful execution.",
+      "suggestion": "Read the journal and attempt record as a consistent snapshot or validate their versions before using persisted gates. Add a regression that supplies the older state response alongside the newer journal response.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > reads the journal before the run, so a record saved between the two reads is not taken as the settled one (20261206-153903:F1.7:2)"
+    },
+    {
+      "id": "20261206-153903:F1.8:1",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.8",
+      "severity": "major",
+      "file": "tests/stop.test.ts",
+      "line": 302,
+      "message": "The regression test exercises the real stale-lock branch and fails against the old exit code, but it never saves the terminal autopilot result described in its comment. Its only scenario setup is `autoLock()`, so the test would still pass if `stopRun` rejected a missing chain but incorrectly suggested resuming a saved terminal chain.",
+      "suggestion": "Use `saveChain` to persist a terminal chain for the stale lock's run before calling `stop`, and retain the existing assertions.",
+      "status": "fixed",
+      "test": "tests/stop.test.ts > kalfa stop with a stale autopilot lock > does not suggest resuming a chain whose dead owner recorded no interruption"
+    },
+    {
+      "id": "20261206-153903:F1.8:2",
+      "round": 2,
+      "runId": "20261206-153903",
+      "task": "F1.8",
+      "severity": "minor",
+      "file": "docs/adr/0096-require-an-acknowledgement-before-suggesting-resume-for-a-stale-autopilot-lock.md",
+      "line": 33,
+      "message": "ADR 0096 implies that passing `AUTO_STOP_ACK_TTL_MS` makes a stale-lock acknowledgement unreadable. The stale branch only checks whether the acknowledgement file exists. An old acknowledgement remains usable until a subsequent live stop request prunes it.",
+      "suggestion": "Document that the stale branch stops suggesting resume once a later stop request has pruned the acknowledgement.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-055613:F2.2:1",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.2",
+      "severity": "major",
+      "file": "src/agents/provider-failure.ts",
+      "line": 71,
+      "message": "The full-stream match can skip a valid status diagnostic and its retry hint. For stderr `Reconnecting...\\n503 Service Unavailable\\nRetry after 2 minutes\\nHTTP error 503`, HEAD reports `503 Service Unavailable` and waits two minutes. The patch reports `HTTP error 503` and loses the retry hint because the bare-status alternative's `^` anchor only matches at the start of the stream.",
+      "suggestion": "Preserve line-start matching for the bare-status alternative when locating the earliest Codex stderr diagnostic. Add a runner regression that checks the selected message and retry interval when a bare status precedes a later HTTP error summary.",
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts: reports a bare Codex stderr status line and its retry hint before a later HTTP error summary"
+    },
+    {
+      "id": "20261207-055613:F2.3:1",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.3",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 170,
+      "message": "The current-checkpoint recovery command inserts the custom plan path directly after `--plan`. A valid path containing spaces, such as `C:\\My Repo\\plans\\custom.json`, is split into multiple arguments, so the suggested command fails to resume the run.",
+      "suggestion": "Render the plan path as a single shell-safe argument, or use the same snapshot-edit and `kalfa auto --resume` instructions for both checkpoint locations. Cover a custom plan path containing spaces.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > quotes a custom plan path containing spaces in the current round zero's resume command"
+    },
+    {
+      "id": "20261207-055613:F2.3:2",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.3",
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 639,
+      "message": "The fallback regression test checks the persisted plan after autopilot catches the injected exception and saves the chain during interruption handling. Removing the early `saveChain` call while keeping `chain.plan = plan` would still pass this test, leaving a hard exit after run state is written able to reproduce the original bug.",
+      "suggestion": "Capture the on-disk snapshot inside the injected runner callback before it throws, then assert outside the callback that the snapshot was already present. Keep the second-resume assertions.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > saves a legacy chain's fallback plan before round zero creates run state"
+    },
+    {
+      "id": "20261207-055613:F2.4:1",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.4",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 379,
+      "message": "When resuming a chain left in `followup` without a recorded stop, the recovery call to `end('interrupted')` reports the existing worktree as settled. The same invocation then resumes the follow-up and can remove that worktree, firing the callback again with `kept: false`. A caller using the first notification as the final result can publish a path that autopilot then removes.",
+      "suggestion": "Skip settlement when recording an inherited interruption while the current invocation will continue the chain. Report settlement after cleanup or when the current invocation actually stops.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > settles a worktree once when resuming a follow-up that recorded no stop"
+    },
+    {
+      "id": "20261207-055613:F2.5:1",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.5",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 873,
+      "message": "Re-running follow-up still splits the findings if the old collector already saved `/src/panel/a.ts` in the ledger. The collector now reads `.//src/panel/a.ts` correctly, but the append-only merge keeps the existing entry for that ID, and the planner groups by the persisted absolute path. The new test starts with an empty ledger and misses this upgrade case.",
+      "suggestion": "Use the corrected path for planning when the matching review artifact confirms the old collector introduced the leading slash. Cover a rerun with a pre-existing ledger entry and preserve its ID and status.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F3.3: a rerun over a ledger entry the earlier collector recorded as /src/panel/a.ts > plans the entry under src/panel/a.ts with its sibling and keeps its id, status and recorded path; tests/followup.test.ts > F3.3: a rerun over a ledger entry without an attempt that records /src/panel/a.ts > keeps the entry as the finding instead of adding a qualified duplicate, and plans both findings in one task"
+    },
+    {
+      "id": "20261207-055613:F2.5:2",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.5",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 276,
+      "message": "The renumber map uses a plain object keyed by task ID. A valid artifact task ID such as `__proto__` resolves to an inherited object, so the assignment writes there instead of creating a task entry. If that is the only task with a renumber map, the collector omits `renumbered` and can re-add an already handled ADR finding as open.",
+      "suggestion": "Use a null-prototype object or a Map for the task lookup so every valid task ID gets its own entry.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F3.3: a task whose id is __proto__ > compares its legacy entry through the task's ADR renumber map instead of re-adding it as open"
+    },
+    {
+      "id": "20261207-055613:F2.6:1",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.6",
+      "severity": "major",
+      "file": "src/journal/journal.ts",
+      "line": 228,
+      "message": "The fallback can restore a redacted key when a contextual match consumes its colon. A rule like `\"privateKey\":(?=123)` covers the quoted key and colon while leaving the value outside the match. The `b > end` check treats that range as a whole-field match, so the fallback emits `\"privateKey\":\"[redacted]\"` to both the journal and the callback. Masking the value removes the context that would let the finer pass catch the key again.",
+      "suggestion": "Use the value span to distinguish a match that stops at the colon from one that covers the whole field. Add a journal regression for the colon-ending match and keep the existing whole-field `runId` assertion.",
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F2.6: the fallback keeps what the whole-line pass did to keys > keeps a key redacted when its contextual match consumes the colon but not the value"
+    },
+    {
+      "id": "20261207-055613:F2.7:1",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.7",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 102,
+      "message": "Reading the journal first still allows History to combine two executions of the same attempt. If the journal read captures a settled landing failure and the same attempt is rerun successfully before the run read, History shows the newer Passed record alongside the older landing failure. The regression test starts after the resumed attempt's boundary is already visible, so it misses this race.",
+      "suggestion": "Recheck the journal after reading the run and retry if it advanced, or validate both responses against a shared execution identifier. Add a History regression in which the resumed attempt starts and saves its record between the two reads.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > rereads both when the resumed execution starts and saves its record between the two reads (20261207-055613:F2.7:1); tests/panel-ui-history.test.ts > History gate results (P5:2) > rereads both when an earlier execution of the attempt was interrupted before it saved a record (20261207-055613:F2.7:1)"
+    },
+    {
+      "id": "20261207-055613:F2.7:2",
+      "round": 3,
+      "runId": "20261207-055613",
+      "task": "F2.7",
+      "severity": "major",
+      "file": "src/panel/ui/js/lib/artifacts.js",
+      "line": 187,
+      "message": "A serial resume can still restore stale gates if it reaches the task's budget limit before starting attempt 1. The runner journals task_start and then task_blocked without a task_worktree or attempt_start event. The previous interrupted attempt's started flag remains true, so the new task_blocked event settles it and exposes its older persisted gates.",
+      "suggestion": "Use task_start to end the previous task execution's eligibility for settlement. Accept task_blocked as settlement only when the builder started in that same task execution. Add a History regression for a resume blocked before its first builder start.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps an interrupted execution unsettled when a serial resume is blocked before its first builder start (20261207-055613:F2.7:2)"
+    },
+    {
+      "id": "20261207-072609:F3.2:1",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.2",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 191,
+      "message": "The Windows recovery command still changes valid plan paths. PowerShell expands `$HOME` inside the double quotes emitted for `C:\\My Repo\\plans\\custom $HOME.json`, so `--plan` receives a different path. In cmd.exe, `%NAME%` can expand even inside double quotes.",
+      "suggestion": "Use the snapshot-edit and `kalfa auto --resume` instructions when the path cannot be rendered literally in both Windows shells. Cover a Windows plan path containing spaces and a shell expansion character.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > gives the snapshot edit for a current round zero whose plan path (custom $HOME.json) no Windows shell takes literally"
+    },
+    {
+      "id": "20261207-072609:F3.2:2",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.2",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 392,
+      "message": "A resumed follow-up can still settle the same round twice if a stop arrives just after cleanup. If the settlement callback aborts the invocation, the next iteration stops before the new round creates its branch. The final `end()` then selects the previous round again and repeats the callback.",
+      "suggestion": "Track which run IDs have settled during the invocation. Add a regression that aborts from the resumed round's cleanup callback and checks that the round is reported once.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > settles a resumed follow-up round once when its settlement callback stops the invocation"
+    },
+    {
+      "id": "20261207-072609:F3.2:3",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.2",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 176,
+      "message": "Quoting the absolute plan path breaks the existing custom-plan test when the system temporary directory contains spaces. The fixture uses `tmpdir()`, and the assertion at `tests/auto.test.ts:689` still requires the full path to appear unquoted after `--plan`.",
+      "suggestion": "Make the existing test expect the complete argument with the quoting its fixture path requires. Preserve the exact path and the rest of the command in the assertion.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > names --plan for a custom plan when the temporary directory holding the repository has spaces"
+    },
+    {
+      "id": "20261207-072609:F3.3:1",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.3",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 816,
+      "message": "The legacy path fallback can hide a new blocker. Suppose a fixed ledger entry without an attempt records `/src/panel/a.ts`. An earlier attempt reported that literal absolute path, and the final attempt reports `.//src/panel/a.ts` at the same position with the same severity, line, and message. The new comparison matches both attempts, so reconciliation loses the earlier attempt’s unique match. The final finding then inherits the fixed ID and is skipped, while the earlier finding is re-added as open.",
+      "suggestion": "Use the legacy spelling as a fallback only when it identifies a single attempt and no canonical path match exists. Add a landed-over-review regression that keeps the earlier absolute-path finding fixed and gives the final repository-relative finding its own open ID.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F4.2: a legacy /src/panel/a.ts entry when an earlier attempt reported that absolute path > keeps the earlier absolute-path finding fixed and gives the final .//src/panel/a.ts finding its own open id"
+    },
+    {
+      "id": "20261207-072609:F3.5:1",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.5",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 37,
+      "message": "History caches a mixed snapshot when the first journal read shows an unsettled execution. If the runner stops after journalling failed gates but before saving the record, and a resume saves a Passed record for the same attempt between History's two reads, the `s.settled` condition skips validation. The view then shows the new Passed outcome alongside the old execution's failed gates.",
+      "suggestion": "Recheck the journal when an unsettled execution has more records than the ended executions account for. Add a History regression with failed gates in the first journal response and a successful rerun saved before the run response.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > shows the record alone when the first journal read shows the stopped execution open and a rerun saves its record before the run read (20261207-072609:F3.5:1); shows the record alone when the stopped execution journalled failed landing gates and a rerun saves a Passed record before the run read (20261207-072609:F3.5:1)"
+    },
+    {
+      "id": "20261207-072609:F3.5:2",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.5",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 156,
+      "message": "History still renders a pair it has detected as inconsistent if the journal reread fails or the retry limit is reached. Those branches only disable caching, so `return { run, events: (journal ?? []).map((e) => e.event) }` can still show the newer Passed record with the older execution's landing failure on the current draw.",
+      "suggestion": "When retries cannot resolve a detected mismatch, omit the stale journal results for the affected attempt and leave the snapshot uncached. Add a regression where the journal reread fails after the run response contains the newer record.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > omits the stale journal results for an attempt when the journal reread fails after a newer record (20261207-072609:F3.5:2)"
+    },
+    {
+      "id": "20261207-082935:F4.1:1",
+      "round": 5,
+      "runId": "20261207-082935",
+      "task": "F4.1",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 200,
+      "message": "The Windows recovery command can still change a valid path when PowerShell resolves `kalfa` to the npm batch shim. For a path such as `C:\\repo\\plans\\pre^fix.json`, the new code adds double quotes, but Windows PowerShell drops them when passing a whitespace-free argument to the shim. `cmd.exe` then consumes the caret. I verified this behavior with the installed `npm.cmd` shim.",
+      "suggestion": "Use the snapshot-edit recovery for caret-containing paths and other paths that survive PowerShell parsing but change at the batch-shim boundary. Add a Windows regression with a custom plan path that contains a caret and no spaces.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > gives the snapshot edit for a whitespace-free plan path (%s) cmd.exe changes at the npm shim on Windows"
+    },
+    {
+      "id": "20261207-082935:F4.1:2",
+      "round": 5,
+      "runId": "20261207-082935",
+      "task": "F4.1",
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 721,
+      "message": "The replacement assertion still depends on the system temporary directory. Its POSIX bare-path regex omits `@`, `%`, `+`, `=`, and `,`, so a valid `TMPDIR` such as `/tmp/build+cache` makes the test expect quotes around a command that correctly prints the path bare. On Windows, a `%` in the inherited temporary path makes the production code return snapshot instructions while the assertion still requires `--plan`.",
+      "suggestion": "Check the complete command and literal path while allowing the valid output for the inherited temporary path. Keep deterministic fixtures for the spaced-path and Windows snapshot cases.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > names the recovery for a custom plan when the temporary directory holding the repository is under %s (build+cache, build%cache, a@b,c=d)"
+    },
+    {
+      "id": "20261207-082935:F4.2:1",
+      "round": 5,
+      "runId": "20261207-082935",
+      "task": "F4.2",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 857,
+      "message": "The final owner check still accepts a legacy path match shared by multiple attempts. If two attempts both report `.//src/panel/a.ts` with the same severity, line, and message, and a fixed unqualified entry records `/src/panel/a.ts`, `legacyAttempt` returns `undefined` because both attempts match. The owner check then calls `readsAs` for the final attempt, which returns `true` because there is no canonical match. The final finding inherits the fixed ID and is skipped even though the legacy spelling did not identify a single attempt.",
+      "suggestion": "Use the legacy spelling only when it selects a unique attempt. When no attempt claims the owner, allow only a canonical match to retain its ID. Add a landed-over-review regression with two legacy-only matches and assert that the final finding gets an open, attempt-qualified ID.",
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F5.2: a legacy /src/panel/a.ts entry that two attempts match only through the legacy reading > gives the final .//src/panel/a.ts finding its own open id instead of the fixed entry id"
+    },
+    {
+      "id": "20261207-082935:F4.3:1",
+      "round": 5,
+      "runId": "20261207-082935",
+      "task": "F4.3",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 82,
+      "message": "History can replace a resumed execution’s current gates with an older execution’s record. If the first execution saves its record and stops before journalling its end, that record remains uncounted. When a resumed execution journals different gates before saving its own record, `n > s.ended` still holds. The new check treats the older record as newer, discards the resumed execution’s journal results, and displays the older gates.",
+      "suggestion": "Reread the journal for a detected open-execution mismatch before choosing which source to display. Preserve the current execution’s journal results when the reread confirms the same open execution. Add a regression for a resume after an interruption between saving the record and journalling the end.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps a resumed execution's journalled gates when an earlier execution saved its record and stopped before journalling its end (20261207-082935:F4.3:1)"
+    },
+    {
+      "id": "20261207-082935:F4.3:2",
+      "round": 5,
+      "runId": "20261207-082935",
+      "task": "F4.3",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 48,
+      "message": "History can still cache a newer Passed record with an earlier open execution’s landing results. If the first execution stops after journalling successful landing gates and the rerun saves a Passed record with the same lane gate results but skips the landing rerun, `contradicts` returns false. History then displays landing checks the rerun never performed.",
+      "suggestion": "Account for landing results when reconciling open executions even when the lane gates match. Add a regression where the stopped execution journalled a successful landing check and the rerun passed without running that check.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > does not show an earlier open execution's passed landing gates beside a rerun's Passed record that skipped them (20261207-082935:F4.3:2)"
+    },
+    {
+      "id": "20261207-091207:F5.1:1",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.1",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 204,
+      "message": "The Windows recovery command can still corrupt a valid plan path. JavaScript's `\\s` matches U+FEFF, so a filename containing U+FEFF and a caret takes the quoted-command branch. Windows PowerShell 5.1 passes that argument without quotes, and cmd.exe strips the caret.",
+      "suggestion": "Use a conservative set of whitespace characters verified to preserve quotes through the batch shim. Add a Windows resume regression with U+FEFF and a caret in the filename and an absolute fixture path with no ordinary spaces.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts: autopilot > gives the snapshot edit on Windows for an absolute plan path whose only whitespace-like character (%j) PowerShell may not quote"
+    },
+    {
+      "id": "20261207-091207:F5.3:1",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.3",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 215,
+      "message": "History can still show an older record’s failed gates in place of a resumed execution’s passing gates. If another attempt has two saved records and only one journalled end, `left.settled.length === 0` prevents accepting the resumed attempt even when each reread confirms it had no new start. Unrelated journal activity can exhaust the retries, at which point both attempts are marked stale.",
+      "suggestion": "Reconcile each attempt independently so a confirmed open execution keeps its journal results while other attempts are retried. Add a regression with a persistent mismatch on a second task and unrelated events arriving between reads.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps a resumed execution's journalled gates while another task's records never agree with a busy journal (20261207-091207:F5.3:1)"
+    },
+    {
+      "id": "20261207-091207:F5.3:2",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.3",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 380,
+      "message": "The F4.3:2 fix drops the earlier landing results from the journal, but History still shows the earlier landing check if it wrote a log. The runner reuses the same artifact directory when an attempt number repeats, and History builds a `landing-gates/` entry from the leftover files even when the reconciled execution skipped landing checks. The new regression exercises only a landing check that left no files.",
+      "suggestion": "Keep earlier landing logs out of the rerun’s artifact list when the reconciled journal shows they belong to the interrupted execution. Extend the regression to leave a landing gate log on disk before the rerun.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > does not list an interrupted execution's landing gate log beside a rerun's Passed record that skipped the landing check (20261207-091207:F5.3:2)"
+    },
+    {
+      "id": "20261207-091207:F5.4:1",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.4",
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 833,
+      "message": "The existing spaced-plan test still fails when the Windows temporary directory contains `%`. Its `toContain` assertion requires a `kalfa run ... --plan` command, but production returns snapshot recovery because the absolute plan path contains `%`.",
+      "suggestion": "Put the spaced-plan test under a controlled shell-safe parent and retain its quoted-command assertion. Keep the percent-path fixture to check snapshot recovery.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > quotes a custom plan path containing spaces in the current round zero's resume command"
+    },
+    {
+      "id": "20261207-091207:F5.4:2",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.4",
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 764,
+      "message": "The new POSIX regression cases can pass with the old assertion. `const moved = join(root, dir, 'repo')` retains the inherited temporary directory, so if `TMPDIR` contains a space, both the old and new assertions expect quotes in all three cases. The new helper also copies production's shell classification, so the fixtures do not independently specify the expected output.",
+      "suggestion": "Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > renders the exact recovery for a plan path under a controlled parent named $dir"
     }
   ]
 }

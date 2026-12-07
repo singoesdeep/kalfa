@@ -82,6 +82,82 @@ export class Redactor {
 
     return { text: out, redacted: out !== text };
   }
+
+  /**
+   * `redact`, plus the ranges of the original text that any replacement
+   * covered. Substitutions run in sequence on already-substituted text, so a
+   * later match may include an earlier placeholder: each placeholder stands
+   * for the whole original range it replaced, and the reported ranges are
+   * always offsets into `text`. The returned text equals `redact(text).text`.
+   *
+   * Only the journal needs this (ADR 0093). It costs two offsets per
+   * character, so `redact` stays the path for transcripts.
+   */
+  redactWithCoverage(text: string): RedactionResult & { covered: Array<[number, number]> } {
+    const covered: Array<[number, number]> = [];
+    if (!text) return { text, redacted: false, covered };
+    let out = text;
+    // out[i] stands for text[from[i], to[i]).
+    let from = Int32Array.from({ length: text.length }, (_, i) => i);
+    let to = Int32Array.from({ length: text.length }, (_, i) => i + 1);
+
+    const substitute = (matches: Array<{ index: number; length: number }>, marker: string): void => {
+      if (matches.length === 0) return;
+      const pieces: string[] = [];
+      const nextFrom: number[] = [];
+      const nextTo: number[] = [];
+      let cursor = 0;
+      for (const { index, length } of matches) {
+        for (let i = cursor; i < index; i += 1) {
+          nextFrom.push(from[i]!);
+          nextTo.push(to[i]!);
+        }
+        pieces.push(out.slice(cursor, index));
+        let start: number;
+        let end: number;
+        if (length > 0) {
+          start = from[index]!;
+          end = to[index]!;
+          for (let i = index + 1; i < index + length; i += 1) {
+            start = Math.min(start, from[i]!);
+            end = Math.max(end, to[i]!);
+          }
+          covered.push([start, end]);
+        } else {
+          start = end = index < out.length ? from[index]! : text.length;
+        }
+        for (let i = 0; i < marker.length; i += 1) {
+          nextFrom.push(start);
+          nextTo.push(end);
+        }
+        pieces.push(marker);
+        cursor = index + length;
+      }
+      for (let i = cursor; i < out.length; i += 1) {
+        nextFrom.push(from[i]!);
+        nextTo.push(to[i]!);
+      }
+      pieces.push(out.slice(cursor));
+      out = pieces.join('');
+      from = Int32Array.from(nextFrom);
+      to = Int32Array.from(nextTo);
+    };
+
+    for (const { value, label } of this.literals) {
+      const matches: Array<{ index: number; length: number }> = [];
+      for (let at = out.indexOf(value); at !== -1; at = out.indexOf(value, at + value.length)) {
+        matches.push({ index: at, length: value.length });
+      }
+      substitute(matches, `[redacted:${label}]`);
+    }
+    for (const pattern of this.patterns) {
+      pattern.lastIndex = 0;
+      const matches = [...out.matchAll(pattern)].map((m) => ({ index: m.index, length: m[0].length }));
+      substitute(matches, '[redacted]');
+    }
+
+    return { text: out, redacted: out !== text, covered };
+  }
 }
 
 /** Validate user-supplied patterns without building a Redactor. */

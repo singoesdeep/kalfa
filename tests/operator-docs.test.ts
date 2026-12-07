@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -6,17 +6,21 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
-import { AGENT_SKILL, EXAMPLE_CONFIG } from '../src/config/templates.js';
+import { AGENT_SKILL, EXAMPLE_CONFIG, EXAMPLE_PLAN } from '../src/config/templates.js';
 import { ConfigSchema } from '../src/config/schema.js';
 import { LEDGER_FILE, REOPEN_LINE_WINDOW } from '../src/followup/ledger.js';
-import { CHALLENGES_TITLE, DEFAULT_MAX_FOLLOWUP_ROUNDS, PLAN_FILE } from '../src/followup/followup.js';
+import { CHALLENGES_TITLE, DEFAULT_MAX_FOLLOWUP_ROUNDS, PLAN_FILE, readRunFindings } from '../src/followup/followup.js';
 import { DEFAULT_GRACE_MS } from '../src/runner/stop.js';
 import { blockedBranchFor, interruptedBranchFor, laneBranch } from '../src/runner/lanes.js';
 import { buildProgram } from '../src/cli/program.js';
 import { DEFAULT_PANEL_PORT } from '../src/panel/command.js';
 import { ArgvError, buildArgv, EXCLUDED, findCommand } from '../src/panel/commands.js';
-import { MAX_FINISHED_JOBS, MAX_OUTPUT_BYTES } from '../src/panel/jobs.js';
+import { MAX_FINISHED_JOBS, MAX_OUTPUT_BYTES, type JobView } from '../src/panel/jobs.js';
+import type { Spawner } from '../src/panel/route.js';
 import { LOOPBACK, originAllowed } from '../src/panel/security.js';
+import { createPanelServer, type PanelServer } from '../src/panel/server.js';
+import { raw } from './panel-http.js';
+import { cleanup, gitRepo, put } from './panel-repo.js';
 
 /**
  * SPEC "Docs": the README and the operator skill must describe `kalfa stop`,
@@ -38,11 +42,11 @@ const PACKAGE = JSON.parse(
 ) as Record<string, unknown>;
 
 /** The README section that starts at `## <title>`, up to the next `## ` heading. */
-function readmeSection(title: string): string {
-  const start = README.search(new RegExp(`^## ${title}\\r?$`, 'm'));
+function readmeSection(title: string, readme: string = README): string {
+  const start = readme.search(new RegExp(`^## ${title}\\r?$`, 'm'));
   expect(start).toBeGreaterThanOrEqual(0);
-  const end = README.indexOf('\n## ', start + 1);
-  return README.slice(start, end === -1 ? undefined : end);
+  const end = readme.indexOf('\n## ', start + 1);
+  return readme.slice(start, end === -1 ? undefined : end);
 }
 
 /** The block comment at the top of git.ts, before the first export. */
@@ -98,6 +102,48 @@ describe.each([
     expect(text).toMatch(new RegExp(`max_followup_rounds\`?\\s+\\(default \`?${DEFAULT_MAX_FOLLOWUP_ROUNDS}\`?\\)`));
     expect(text).toContain('residual risk');
     expect(text).toContain('max_chain_cost_usd');
+  });
+});
+
+describe('README: ledger ids', () => {
+  it('documents the id format of every entry readRunFindings produces, including earlier-attempt blockers', () => {
+    const run = '20261201-120000';
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-ledger-ids-'));
+    try {
+      const write = (rel: string, value: unknown): void => {
+        mkdirSync(join(dir, rel, '..'), { recursive: true });
+        writeFileSync(join(dir, rel), JSON.stringify(value));
+      };
+      write('.kalfa/state.json', {
+        schemaVersion: 2, runId: run, startedAt: '2026-12-01T12:00:00.000Z', finishedAt: '2026-12-01T13:00:00.000Z',
+        planPath: 'kalfa.plan.json', replans: [],
+        tasks: {
+          T1: {
+            id: 'T1', status: 'done', attempts: [], costUsd: 0, durationMs: 0,
+            landedOverReview: { attempts: 2, blockingSeverity: 'major', findings: [], evidenceDir: `.kalfa/runs/${run}/artifacts/T1` },
+          },
+        },
+      });
+      write(`.kalfa/runs/${run}/artifacts/T1/1/review.findings.json`, {
+        findings: [{ severity: 'blocker', summary: 'blocker from the first attempt' }],
+      });
+      write(`.kalfa/runs/${run}/artifacts/T1/2/review.findings.json`, {
+        findings: [{ severity: 'minor', summary: 'finding from the last attempt' }],
+      });
+
+      const ids = readRunFindings(dir, run).findings.map((finding) => finding.id);
+      expect(ids.sort()).toEqual([`${run}:T1:1`, `${run}:T1:a1:1`]);
+
+      const text = README.replace(/\s+/g, ' ');
+      expect(text).toContain("A finding from the task's last reviewed attempt is `<runId>:<task>:<n>`");
+      expect(text).toContain('carried forward from an earlier attempt of a task landed over review is `<runId>:<task>:a<attempt>:<n>`');
+      const fill = (format: string, attempt: number): string => format
+        .replace('<runId>', run).replace('<task>', 'T1').replace('<attempt>', String(attempt)).replace('<n>', '1');
+      expect(fill('<runId>:<task>:<n>', 2)).toBe(`${run}:T1:1`);
+      expect(fill('<runId>:<task>:a<attempt>:<n>', 1)).toBe(`${run}:T1:a1:1`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -450,7 +496,76 @@ describe('SPEC R6: package contents', () => {
  * numbers and names are taken from the panel's own constants and from the
  * real commander program, so the docs cannot drift from the code unnoticed.
  */
+const standalonePanelOptions = (text: string): string[] =>
+  [...text.matchAll(/`(--[a-z][^\s=`]*)[^`\n]*`/g)].map((m) => m[1]!);
+
+/**
+ * The standalone options a README attributes to `kalfa panel`, and those of
+ * them the real commander `panel` command does not have.
+ *
+ * A standalone option is a backtick span that starts with the option, as in
+ * "suggests `--port`". It belongs to `kalfa panel` in the lead of "The
+ * panel", whose subject is the command itself, and in any paragraph, list
+ * item or table row that names `kalfa panel`. Options of commands the panel
+ * launches are written in the subsections after the lead (`--force`,
+ * `--new`), and are not checked here.
+ */
+function standalonePanelOptionCheck(readme: string): { flags: string[]; unknown: string[] } {
+  const panel = buildProgram().commands.find((c) => c.name() === 'panel');
+  expect(panel).toBeDefined();
+  const real = new Set(panel!.options.map((o) => o.long));
+  const section = readmeSection('The panel', readme);
+  const subsection = section.indexOf('\n### ');
+  expect(subsection).toBeGreaterThan(0);
+  const lead = section.slice(0, subsection);
+  // Paragraphs, with each list item and each table row its own unit.
+  const paragraphs = readme.split(/\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-*]|\d+\.)\s)|\r?\n(?=[ \t]*\|)/).filter((p) =>
+    p.includes('`kalfa panel'),
+  );
+  const flags = [lead, ...paragraphs].flatMap(standalonePanelOptions);
+  return { flags, unknown: flags.filter((flag) => !real.has(flag)) };
+}
+
 describe('P6: the panel is documented', () => {
+  const servers: PanelServer[] = [];
+
+  afterEach(async () => {
+    for (const server of servers.splice(0)) await server.close();
+    await cleanup();
+  });
+
+  async function startPanel(cwd: string, spawner?: Spawner): Promise<PanelServer> {
+    const server = createPanelServer({
+      cwd,
+      port: 0,
+      cli: {
+        execPath: process.execPath,
+        execArgv: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href],
+        entry: fileURLToPath(new URL('../src/cli/main.ts', import.meta.url)),
+      },
+      ...(spawner ? { spawner } : {}),
+    });
+    servers.push(server);
+    await server.listen();
+    return server;
+  }
+
+  function postJob(server: PanelServer, body: unknown) {
+    return raw(server.port, '/api/jobs', {
+      method: 'POST',
+      headers: { 'x-kalfa-token': server.token, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function expectJobExit(server: PanelServer, job: JobView): Promise<void> {
+    const stream = await raw(server.port, `/api/jobs/${job.id}/stream?token=${encodeURIComponent(server.token)}`);
+    expect(stream.status).toBe(200);
+    expect(stream.headers['content-type']).toContain('text/event-stream');
+    const exit = stream.body.match(/^event: exit\r?\ndata: (.+)$/m);
+    expect(exit, stream.body).not.toBeNull();
+    expect(JSON.parse(exit![1]!), stream.body).toMatchObject({ status: 'exited', exitCode: 0 });
+  }
   const COMMAND_TS = readFileSync(fileURLToPath(new URL('../src/panel/command.ts', import.meta.url)), 'utf8');
   const flat = (s: string): string => s.replace(/\s+/g, ' ');
 
@@ -511,28 +626,39 @@ describe('P6: the panel is documented', () => {
   });
 
   it('only attributes standalone options to kalfa panel that the real panel command has', () => {
+    const { flags, unknown } = standalonePanelOptionCheck(README);
+    expect(flags).toContain('--port');
+    for (const flag of flags) expect(unknown.includes(flag), `kalfa panel ${flag}`).toBe(false);
+  });
+
+  it('the README standalone-option check rejects option names that only start with a real option', () => {
+    const fixture = [
+      '# kalfa',
+      '',
+      '## The panel',
+      '',
+      'The panel listens on `--port 0`, `--port=0` or `--port2`.',
+      '',
+      '### Jobs',
+      '',
+      'Commands it starts keep their own options, such as `--force`.',
+      '',
+      '## Elsewhere',
+      '',
+      'Start `kalfa panel` with `--port_foo`.',
+      '',
+    ].join('\n');
+    const { flags, unknown } = standalonePanelOptionCheck(fixture);
+    expect(flags).toEqual(['--port', '--port', '--port2', '--port_foo']);
+    expect(unknown).toEqual(['--port2', '--port_foo']);
+  });
+
+  it('checks complete standalone option names before whitespace or equals', () => {
     const panel = buildProgram().commands.find((c) => c.name() === 'panel');
     expect(panel).toBeDefined();
     const real = new Set(panel!.options.map((o) => o.long));
-    // A standalone option is a backtick span that starts with the option, as
-    // in "suggests `--port`". It belongs to `kalfa panel` in the lead of
-    // "The panel", whose subject is the command itself, and in any paragraph,
-    // list item or table row that names `kalfa panel`. Options of commands the panel launches are
-    // written in the subsections after the lead (`--force`, `--new`), and are
-    // not checked here.
-    const section = readmeSection('The panel');
-    const subsection = section.indexOf('\n### ');
-    expect(subsection).toBeGreaterThan(0);
-    const lead = section.slice(0, subsection);
-    // Paragraphs, with each list item and each table row its own unit.
-    const paragraphs = README.split(/\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-*]|\d+\.)\s)|\r?\n(?=[ \t]*\|)/).filter((p) =>
-      p.includes('`kalfa panel'),
-    );
-    const flags = [lead, ...paragraphs].flatMap((text) =>
-      [...text.matchAll(/`(--[a-z][a-z-]*)[^`\n]*`/g)].map((m) => m[1]!),
-    );
-    expect(flags).toContain('--port');
-    for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
+    const flags = standalonePanelOptions('Try `--port 0`, `--port=0`, `--port2`, or `--port_foo`.');
+    expect(flags.map((flag) => real.has(flag))).toEqual([true, true, false, false]);
   });
 
   it('says the panel has no file editor, documents both detached log paths, and explains command file effects', () => {
@@ -545,7 +671,7 @@ describe('P6: the panel is documented', () => {
     expect(findCommand('plan')?.options.some((o) => o.id === 'out')).toBe(true);
     expect(section).toContain('The panel has no file editor');
     expect(section).toContain('The panel server itself writes only detached job logs, under `.kalfa/panel/`.');
-    // The job API tests verify the actual paths and writes for both commands.
+    // The job API tests verify the detached log paths for run and autopilot.
     expect(section).toContain('`.kalfa/panel/run-<timestamp>.log`');
     expect(section).toContain('`.kalfa/panel/auto-<timestamp>.log`');
     expect(section).toContain('A command started from the panel keeps its normal file effects');
@@ -582,6 +708,66 @@ describe('P6: the panel is documented', () => {
     expect(originAllowed('http://localhost:4517', 4517, 'localhost:4517')).toBe(true);
     expect(originAllowed('http://localhost:4517', 4517, `${LOOPBACK}:4517`)).toBe(false);
     expect(originAllowed(`http://${LOOPBACK}:4517`, 4517, 'localhost:4517')).toBe(false);
+  });
+
+  it('applies the documented file, argument and admission rules through the panel API', async () => {
+    const cwd = gitRepo();
+    const originalConfig = '# existing configuration\n';
+    const originalPlan = '{"goal":"existing plan"}\n';
+    const config = put(cwd, 'kalfa.yaml', originalConfig);
+    const plan = put(cwd, 'kalfa.plan.json', originalPlan);
+    const spawner = vi.fn<Spawner>((command, args, options) => {
+      // Run init for real. Interview commands only need to reach the spawn boundary.
+      if (args.includes('init')) return spawn(command, args, options);
+      return spawn(process.execPath, ['-e', ''], options);
+    });
+    const server = await startPanel(cwd, spawner);
+    const token = { 'x-kalfa-token': server.token };
+
+    const forceInit = { command: 'init', values: { force: true } };
+    const unconfirmed = await postJob(server, forceInit);
+    expect(unconfirmed.status).toBe(409);
+    expect(spawner).not.toHaveBeenCalled();
+    expect(readFileSync(config, 'utf8')).toBe(originalConfig);
+    expect(readFileSync(plan, 'utf8')).toBe(originalPlan);
+
+    const init = await postJob(server, { ...forceInit, confirm: true });
+    expect(init.status).toBe(201);
+    await expectJobExit(server, JSON.parse(init.body).job as JobView);
+    expect(ConfigSchema.safeParse(parseYaml(readFileSync(config, 'utf8'))).success).toBe(true);
+    expect(readFileSync(plan, 'utf8')).toBe(EXAMPLE_PLAN);
+
+    spawner.mockClear();
+    const invalid = await postJob(server, { command: 'plan', values: { out: '-x.json', goal: 'write a plan' } });
+    expect(invalid.status).toBe(400);
+    expect(JSON.parse(invalid.body)).toMatchObject({ error: { code: 'invalid_value' } });
+    expect(spawner).not.toHaveBeenCalled();
+
+    for (const [command, goal] of [['spec', '-leading dash goal'], ['plan', '--force']]) {
+      spawner.mockClear();
+      const started = await postJob(server, { command, values: { goal } });
+      expect(started.status).toBe(201);
+      expect(spawner).toHaveBeenCalledTimes(1);
+      expect(spawner.mock.calls[0]![1].slice(-3)).toEqual([command, '--', goal]);
+      await expectJobExit(server, JSON.parse(started.body).job as JobView);
+    }
+
+    const { port } = server;
+    const localhost = `localhost:${port}`;
+    const loopback = `${LOOPBACK}:${port}`;
+    const status = async (headers: Record<string, string>, path = '/api/commands') =>
+      (await raw(port, path, { headers })).status;
+    expect(await status(token)).toBe(200);
+    expect(await status({})).toBe(401);
+    expect(await status({ 'x-kalfa-token': 'wrong' })).toBe(401);
+    expect(await status({}, `/api/commands?token=${encodeURIComponent(server.token)}`)).toBe(401);
+    expect(await status({ ...token, origin: `http://${loopback}` })).toBe(200);
+    expect(await status({ origin: `http://${loopback}` })).toBe(401);
+    expect(await status({ ...token, host: localhost, origin: `http://${localhost}` })).toBe(200);
+    expect(await status({ ...token, origin: `http://${localhost}` })).toBe(403);
+    expect(await status({ ...token, host: localhost, origin: `http://${loopback}` })).toBe(403);
+    expect(await status({ ...token, origin: 'http://localhost:0' })).toBe(403);
+    expect(await status({ ...token, origin: 'http://other.example' })).toBe(403);
   });
 
   it('names the panel limits under Known limitations, with the real job history caps', () => {

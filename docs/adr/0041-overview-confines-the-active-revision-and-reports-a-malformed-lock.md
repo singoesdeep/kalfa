@@ -1,6 +1,6 @@
 # 0041. The overview reads the active revision only from its run directory, and reports a malformed lock as a problem
 
-- **Status:** accepted
+- **Status:** superseded by 0071
 - **Task:** F1.5
 - **Reversal cost:** trivial
 

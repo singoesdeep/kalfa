@@ -116,7 +116,11 @@ export function gateRows(files, recordGates) {
 
 /** Gate results from `decision.json`'s `gates` list, which carries the same shape as the record. */
 export function gatesFromDecision(decision) {
-  return Array.isArray(decision?.gates) ? decision.gates.filter((g) => g && typeof g.name === 'string') : [];
+  return namedGateResults(decision?.gates);
+}
+
+function namedGateResults(results) {
+  return Array.isArray(results) ? results.filter((g) => typeof g?.name === 'string') : [];
 }
 
 const setupName = (index) => `setup-${Number(index) + 1}`;
@@ -125,35 +129,114 @@ const setupName = (index) => `setup-${Number(index) + 1}`;
 const setupResult = (e) => ({ name: setupName(e.index), ok: e.ok, exitCode: e.exitCode, durationMs: e.durationMs });
 
 /**
+ * Events the runner journals only after it has written the attempt's record:
+ * how the attempt ended (ADR 0095). A later attempt starting says the same,
+ * and so does `task_blocked` once the builder started: before that (a failed
+ * lane setup, a budget stop) a block writes no record.
+ */
+const SETTLED = new Set(['task_done', 'task_landed', 'task_landed_over_review', 'landing_conflict', 'landing_reverted']);
+
+/**
  * Each gate group's per-gate results for one attempt, keyed by folder
  * (`gates`, `landing-gates`, `setup`), joined from the run's journal events
- * (ADR 0048): `gates_done` -> `gates`, `landing_gates` -> `landing-gates`,
- * and a task's `setup_finished` -> `setup` (matched by the files it names,
- * since that event carries no attempt). Attempt numbers restart on resume,
- * so the last matching event wins. The attempt record's `gates` then take
- * the folder of the phase they belong to, over the journal, because they
- * are complete (`landing_gates` carries no durations and no `skipped`):
- * the landing re-run when the record says the landing was reverted, the
- * lane's gates when it names no landing, neither after a landing conflict.
+ * (ADR 0069). Worktree and builder starts bound repeated executions of an
+ * attempt number. Setup precedes the builder start, and inherits the attempt
+ * from the worktree when it has no paths. The record's more complete results
+ * override the journal for the landing rerun on a revert, or the lane
+ * otherwise, but only when the record can be the latest execution's: the
+ * journal shows no execution of the attempt, or shows the latest one ended
+ * (ADR 0095). A record from an earlier execution is not the running one's.
+ * A boundary for a lower attempt number before the latest execution ended
+ * means the task was restarted (resume starts again at attempt 1) and that
+ * execution was interrupted: nothing after it settles it (ADR 0103). So
+ * does `task_start` before it ended, and `task_blocked` settles an execution
+ * only when its builder started after the task's latest `task_start` (ADR 0111).
  */
 export function attemptGateResults(events, taskId, attempt, record) {
+  const { out, executed, settled } = walkAttempt(events, taskId, attempt);
+  const recorded = namedGateResults(record?.gates);
+  if (recorded.length > 0 && (!executed || settled)) {
+    const folder = record.landing === 'reverted' ? 'landing-gates' : 'gates';
+    out[folder] = recorded;
+  }
+  return out;
+}
+
+/**
+ * How the journal shows one attempt's executions ending, by the rules
+ * `attemptGateResults` applies: `executed` when it shows any, `settled` when
+ * the latest one ended, and `ended`, how many of them ended. The runner saves
+ * an execution's record before it journals the end, so the run holds at
+ * least `ended` records for the attempt (ADR 0110). `starts` counts the
+ * attempt's `task_worktree` and `attempt_start` events: an execution journals
+ * one before it saves a record, so a later read with the same count shows
+ * no execution the earlier read did not (ADR 0117).
+ */
+export function attemptSettlement(events, taskId, attempt) {
+  const { executed, settled, ended, starts } = walkAttempt(events, taskId, attempt);
+  return { executed, settled, ended, starts };
+}
+
+function walkAttempt(events, taskId, attempt) {
   const n = Number(attempt);
   const out = {};
   const setup = new Map();
   const dir = `/artifacts/${safeName(taskId)}/${n}/setup/`;
+  let worktreeAttempt;
+  let started = false;
+  // Whether the journal shows an execution of this attempt, and whether the latest one has ended.
+  let executed = false;
+  let settled = false;
+  // Whether the task restarted before the latest execution ended.
+  let abandoned = false;
+  // How many executions of this attempt the journal shows ending.
+  let ended = 0;
+  // How many execution boundaries of this attempt the journal shows.
+  let starts = 0;
   for (const e of events ?? []) {
     if (!e || e.taskId !== taskId) continue;
-    if (e.type === 'gates_done' && Number(e.attempt) === n && Array.isArray(e.results)) out.gates = e.results;
-    else if (e.type === 'landing_gates' && Number(e.attempt) === n && Array.isArray(e.results)) out['landing-gates'] = e.results;
-    else if (e.type === 'setup_finished' && [e.stdoutPath, e.stderrPath].some((p) => typeof p === 'string' && p.replace(/\\/g, '/').includes(dir))) setup.set(setupName(e.index), setupResult(e));
+    if (e.type === 'task_start') {
+      // A new execution of the task: an execution it finds unended was
+      // interrupted, and its builder start does not carry over (ADR 0111).
+      if (executed && !settled) abandoned = true;
+      started = false;
+      continue;
+    }
+    if (e.type === 'task_worktree') worktreeAttempt = Number(e.attempt);
+    if (Number(e.attempt) === n) {
+      if (e.type === 'task_worktree' || e.type === 'attempt_start') {
+        starts += 1;
+        executed = true;
+        settled = false;
+        abandoned = false;
+        delete out.gates;
+        delete out['landing-gates'];
+        // Keep the setup already collected for the first builder start on this cut.
+        if (e.type === 'task_worktree' || started) setup.clear();
+        started = e.type === 'attempt_start';
+      } else if (e.type === 'gates_done' && Array.isArray(e.results)) {
+        out.gates = namedGateResults(e.results);
+      } else if (e.type === 'landing_gates' && Array.isArray(e.results)) {
+        out['landing-gates'] = namedGateResults(e.results);
+      }
+    }
+    const boundary = e.type === 'task_worktree' || e.type === 'attempt_start';
+    const later = boundary && Number(e.attempt) > n;
+    if (executed && !settled && boundary && Number(e.attempt) < n) abandoned = true;
+    if (executed && !abandoned && (SETTLED.has(e.type) || later || (e.type === 'task_blocked' && started))) {
+      if (!settled) ended += 1;
+      settled = true;
+    }
+    if (e.type === 'setup_finished') {
+      const paths = [e.stdoutPath, e.stderrPath].filter((p) => typeof p === 'string');
+      const matches = paths.length
+        ? paths.some((p) => ('/' + p.replace(/\\/g, '/')).includes(dir))
+        : worktreeAttempt === n;
+      if (matches) setup.set(setupName(e.index), setupResult(e));
+    }
   }
   if (setup.size > 0) out.setup = [...setup.values()];
-  const recorded = Array.isArray(record?.gates) ? record.gates : [];
-  if (recorded.length > 0) {
-    const folder = record.landing === 'reverted' ? 'landing-gates' : record.landing ? null : 'gates';
-    if (folder) out[folder] = recorded;
-  }
-  return out;
+  return { out, executed, settled, ended, starts };
 }
 
 /** The run-level setup's results (`setup_finished` events with no task), one per command, the last of each. */

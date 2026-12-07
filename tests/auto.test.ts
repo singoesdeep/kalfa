@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { dirname, join, resolve, sep } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInvoker, InvokeOptions } from '../src/agents/provider.js';
 import { runAutopilot, type AutoSummary, type AutopilotOptions } from '../src/auto/index.js';
 import { readChains } from '../src/auto/state.js';
@@ -11,6 +11,7 @@ import { ConfigSchema } from '../src/config/schema.js';
 import { followup } from '../src/followup/followup.js';
 import { readLedger, writeLedger } from '../src/followup/ledger.js';
 import { Journal } from '../src/journal/journal.js';
+import { writeRevision } from '../src/plan/replan.js';
 import { Runner, type RunnerOptions } from '../src/runner/runner.js';
 import { readRunRecord } from '../src/state/store.js';
 import type { AgentRun, ReviewFinding } from '../src/types.js';
@@ -431,6 +432,66 @@ describe('autopilot', () => {
     expect(git('log', '-1', '--format=%s', first.branch)).toBe(`kalfa: follow up review findings of run ${first.runId}`);
   });
 
+  it('settles a worktree once when resuming a follow-up that recorded no stop', async () => {
+    const controller = new AbortController();
+    const opts = options(undefined, { isolation: { keep: false } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      followup: (args) => {
+        const code = followup(args);
+        controller.abort();
+        return code;
+      },
+    });
+    const first = chain().runs[0]!;
+    expect(chain().phase).toBe('followup');
+    // Simulate a process that died before recording its stop.
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    delete saved.lastStop;
+    writeFileSync(chainFile, JSON.stringify(saved));
+
+    const settled: [string, boolean][] = [];
+    const resumed = await runAutopilot({
+      ...opts, resume: true, onWorktreeSettled: (runId, kept) => settled.push([runId, kept]),
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 1 });
+    expect(existsSync(first.worktree)).toBe(false);
+    expect(settled.filter(([runId]) => runId === first.runId)).toEqual([[first.runId, false]]);
+    expect(settled).toHaveLength(2);
+  });
+
+  it('settles a resumed follow-up round once when its settlement callback stops the invocation', async () => {
+    const controller = new AbortController();
+    const opts = options(undefined, { isolation: { keep: false } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      followup: (args) => {
+        const code = followup(args);
+        controller.abort();
+        return code;
+      },
+    });
+    const first = chain().runs[0]!;
+    expect(paused.reason).toBe('interrupted');
+    expect(chain().phase).toBe('followup');
+
+    const stop = new AbortController();
+    const settled: [string, boolean][] = [];
+    const resumed = await runAutopilot({
+      ...opts, resume: true, signal: stop.signal,
+      onWorktreeSettled: (runId, kept) => {
+        settled.push([runId, kept]);
+        stop.abort();
+      },
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'interrupted' });
+    expect(chain().runs).toHaveLength(2);
+    expect(git('branch', '--list', chain().runs[1]!.branch)).toBe('');
+    expect(existsSync(first.worktree)).toBe(false);
+    expect(settled).toEqual([[first.runId, false]]);
+  });
+
   it('uses the completed run when interruption precedes the follow-up checkpoint', async () => {
     const controller = new AbortController();
     const opts = options();
@@ -494,5 +555,471 @@ describe('autopilot', () => {
     const resumed = await runAutopilot({ ...opts, resume: true });
     expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 0 });
     expect(readRunRecord(cwd)?.tasks.T1?.status).toBe('done');
+  });
+
+  it('resumes an archived interrupted round after a separate run finishes', async () => {
+    writePlan('T1', 'T2');
+    const controller = new AbortController();
+    const opts = options(() => []);
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    const first = readRunRecord(cwd)!;
+    expect(paused.reason).toBe('interrupted');
+    expect(first).toMatchObject({ finishedAt: expect.any(String), stoppedEarly: 'aborted by user' });
+    expect(first.tasks.T1?.status).toBe('done');
+    expect(first.tasks.T1?.attempts).toHaveLength(1);
+    expect(first.tasks.T2?.status).not.toBe('done');
+    const firstState = read(join(cwd, '.kalfa', 'state.json'));
+
+    // The intervening run uses a different plan at the same path.
+    writePlan('X1');
+    const separate = await runAutopilot(options(() => []));
+    const separateRecord = readRunRecord(cwd)!;
+    const separateState = read(join(cwd, '.kalfa', 'state.json'));
+    expect(separate).toMatchObject({ reason: 'converged', chainId: separateRecord.runId });
+    expect(separateRecord.runId).not.toBe(first.runId);
+    expect(read(join(cwd, '.kalfa', 'runs', first.runId, 'state.json'))).toBe(firstState);
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    const finished = readRunRecord(cwd)!;
+    expect(resumed).toMatchObject({ reason: 'converged', chainId: paused.chainId, costUsd: 0.02 });
+    expect(finished.runId).toBe(first.runId);
+    expect(finished.tasks.T1).toEqual(first.tasks.T1);
+    expect(finished.tasks.T2?.status).toBe('done');
+    expect(finished.tasks.X1).toBeUndefined();
+    expect(git('log', '--format=%s', readChains(cwd).find((c) => c.chainId === paused.chainId)!.runs[0]!.branch)).toContain('T2: Build T2');
+    expect(read(join(cwd, '.kalfa', 'runs', separateRecord.runId, 'state.json'))).toBe(separateState);
+  });
+
+  it('refuses to resume a started round zero whose chain has no saved plan', async () => {
+    writePlan('T1', 'T2');
+    const controller = new AbortController();
+    const opts = options(() => []);
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    expect(saved.plan).toBeDefined();
+    delete saved.plan;
+    writeFileSync(chainFile, JSON.stringify(saved));
+    writePlan('X1');
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed.reason).toBe('interrupted');
+    expect(resumed.detail).toContain('has no saved copy of its initial plan');
+    expect(readRunRecord(cwd)?.tasks.X1).toBeUndefined();
+    expect(readRunRecord(cwd)?.tasks.T2?.status).not.toBe('done');
+  });
+
+  const stripChainPlan = (chainId: string): Record<string, unknown> => {
+    const chainFile = join(cwd, '.kalfa', 'auto', `${chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    expect(saved.plan).toBeDefined();
+    const plan = saved.plan;
+    delete saved.plan;
+    writeFileSync(chainFile, JSON.stringify(saved));
+    return plan;
+  };
+
+  const pauseAfterT1 = async (opts: AutopilotOptions): Promise<AutoSummary> => {
+    const controller = new AbortController();
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    return paused;
+  };
+
+  it('resumes a legacy chain interrupted after a replan from the round\'s revision-zero plan', async () => {
+    writePlan('T1', 'T2');
+    const original = JSON.parse(read(join(cwd, 'kalfa.plan.json')));
+    const opts = options(() => []);
+    const paused = await pauseAfterT1(opts);
+    const first = readRunRecord(cwd)!;
+    expect(first.tasks.T1?.status).toBe('done');
+
+    // The replanner's on-disk result: revision zero, the active revision, and the record pointing at it.
+    const runDir = join(cwd, '.kalfa', 'runs', first.runId);
+    mkdirSync(runDir, { recursive: true });
+    const revised = { ...original, tasks: [original.tasks[0], { id: 'T2b', title: 'Build T2b' }] };
+    writeRevision(runDir, 1, revised, '# Revision 1\n', original);
+    const stateFile = join(cwd, '.kalfa', 'state.json');
+    const state = JSON.parse(read(stateFile));
+    state.activePlan = { path: `.kalfa/runs/${first.runId}/plan.rev-1.json`, revision: 1 };
+    writeFileSync(stateFile, JSON.stringify(state));
+    stripChainPlan(paused.chainId);
+    writePlan('X1');
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    const finished = readRunRecord(cwd)!;
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged' });
+    expect(finished.runId).toBe(first.runId);
+    expect(finished.tasks.T1).toEqual(first.tasks.T1);
+    expect(finished.tasks.T2b?.status).toBe('done');
+    expect(finished.tasks.T2?.status).not.toBe('done');
+    expect(finished.tasks.X1).toBeUndefined();
+    expect(new Journal(cwd, first.runId).read()).toContainEqual(expect.objectContaining({ type: 'plan_resumed', revision: 1 }));
+    expect(readChains(cwd)[0]!.plan?.tasks.map((task) => task.id)).toEqual(['T1', 'T2']);
+  });
+
+  it('saves a legacy chain\'s fallback plan before round zero creates run state', async () => {
+    const opts = options(() => []);
+    const append = Journal.prototype.event;
+    const journalEvents = vi.spyOn(Journal.prototype, 'event').mockImplementation(function (this: Journal, type, fields) {
+      if (type === 'auto_round') throw new Error('injected failure before round zero started');
+      append.call(this, type, fields);
+    });
+    let paused: AutoSummary;
+    try {
+      paused = await runAutopilot(opts);
+    } finally {
+      journalEvents.mockRestore();
+    }
+    expect(paused.reason).toBe('interrupted');
+    expect(readRunRecord(cwd)).toBeUndefined();
+    stripChainPlan(paused.chainId);
+
+    // Read the chain from disk inside the runner, before autopilot's interruption handling saves it again,
+    // so the assertion stands for a process that dies hard once run state exists.
+    let savedBeforeRun: string[] | undefined;
+    const crashed = await runAutopilot({
+      ...opts, resume: true, run: async () => {
+        savedBeforeRun = readChains(cwd).find((c) => c.chainId === paused.chainId)?.plan?.tasks.map((task) => task.id);
+        throw new Error('injected crash after run state was created');
+      },
+    });
+    expect(savedBeforeRun).toEqual(['T1']);
+    expect(crashed).toMatchObject({ reason: 'interrupted', detail: 'injected crash after run state was created' });
+    expect(readRunRecord(cwd)?.runId).toBe(paused.chainId);
+    expect(chain().plan?.tasks.map((task) => task.id)).toEqual(['T1']);
+    writePlan('X1');
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged' });
+    expect(readRunRecord(cwd)?.tasks.T1?.status).toBe('done');
+    expect(readRunRecord(cwd)?.tasks.X1).toBeUndefined();
+  });
+
+  /**
+   * The recovery for a current round zero whose custom plan path is `path`, which holds
+   * the inherited temporary directory. The command ends with `--plan` and the exact path:
+   * bare when it holds only characters the platform's shells take literally (on POSIX
+   * that includes `@`, `%`, `+`, `=` and `,`), otherwise in the platform's quotes. On
+   * Windows, a path no shell takes literally gets the snapshot edit instead (ADRs 0112, 0115).
+   */
+  const expectPlanArgument = (detail: string | undefined, runId: string, path: string, cwdPath: string): void => {
+    const windows = process.platform === 'win32';
+    if (windows && (/[$`%!"\u2018-\u201E]/.test(path) || (!/[ \t]/.test(path) && /[\^&|<>()]/.test(path)))) {
+      const file = join(cwdPath, '.kalfa', 'auto', `${runId}.json`);
+      expect(detail).not.toContain('--plan');
+      expect(detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
+      return;
+    }
+    const plain = windows ? /^[A-Za-z0-9_.:\\/-]+$/ : /^[A-Za-z0-9_@%+=:,./-]+$/;
+    const quoted = windows ? `"${path}"` : `'${path.replace(/'/g, `'\\''`)}'`;
+    const expected = `kalfa run --run-id ${runId} --plan ${plain.test(path) ? path : quoted}`;
+    expect(detail?.slice(-expected.length)).toBe(expected);
+  };
+
+  const namesCustomPlan = async (): Promise<void> => {
+    const custom = join(cwd, 'plans', 'custom.json');
+    mkdirSync(dirname(custom), { recursive: true });
+    writePlan('T1', 'T2');
+    writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+    const opts = options(() => []);
+    const paused = await pauseAfterT1({ ...opts, planPath: 'plans/custom.json' });
+    stripChainPlan(paused.chainId);
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed.reason).toBe('interrupted');
+    expect(resumed.detail).toContain('has no saved copy of its initial plan');
+    expectPlanArgument(resumed.detail, paused.chainId, custom, cwd);
+  };
+
+  it('names --plan when a legacy chain\'s current round zero started from a custom plan', namesCustomPlan);
+
+  it('names --plan for a custom plan when the temporary directory holding the repository has spaces', async () => {
+    const spaced = join(root, 'Temp Dir', 'repo');
+    mkdirSync(dirname(spaced));
+    renameSync(cwd, spaced);
+    cwd = spaced;
+    await namesCustomPlan();
+  });
+
+  it.each(['build+cache', 'build%cache', 'a@b,c=d'])(
+    'names the recovery for a custom plan when the temporary directory holding the repository is under %s',
+    async (dir) => {
+      const moved = join(root, dir, 'repo');
+      mkdirSync(dirname(moved));
+      renameSync(cwd, moved);
+      cwd = moved;
+      await namesCustomPlan();
+    },
+  );
+
+  /**
+   * Pauses a legacy chain whose current round zero started from `plans/custom.json`, then
+   * points the chain's recorded plan path at `fixed`, an absolute path that does not hold
+   * the inherited temporary directory, so its rendering does not depend on TMPDIR or TEMP.
+   */
+  const resumeWithRecordedPlanPath = async (fixed: string): Promise<{ detail: string | undefined; chainId: string; chainFile: string }> => {
+    const custom = join(cwd, 'plans', 'custom.json');
+    mkdirSync(dirname(custom), { recursive: true });
+    writePlan('T1', 'T2');
+    writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+    const opts = options(() => []);
+    const paused = await pauseAfterT1({ ...opts, planPath: 'plans/custom.json' });
+    stripChainPlan(paused.chainId);
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    expect(saved.planPath).toBe(custom);
+    writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed.reason).toBe('interrupted');
+    expect(resumed.detail).toContain(`has no saved copy of its initial plan, and ${fixed} `);
+    return { detail: resumed.detail, chainId: paused.chainId, chainFile };
+  };
+
+  // Each rendering is spelled out per platform rather than derived from a shell classification.
+  it.each([
+    { dir: 'build+cache', posix: 'bare', win32: 'quoted' },
+    { dir: 'build%cache', posix: 'bare', win32: 'snapshot' },
+    { dir: 'a@b,c=d', posix: 'bare', win32: 'quoted' },
+  ] as const)(
+    'renders the exact recovery for a plan path under a controlled parent named $dir',
+    async ({ dir, posix, win32 }) => {
+      const fixed = resolve(sep, 'kalfa-fixtures', dir, 'repo', 'plans', 'custom.json');
+      expect(fixed).not.toMatch(/[ \t'"$`!]/);
+      const { detail, chainId, chainFile } = await resumeWithRecordedPlanPath(fixed);
+      const form = process.platform === 'win32' ? win32 : posix;
+      if (form === 'snapshot') {
+        expect(detail).not.toContain('--plan');
+        expect(detail?.endsWith(`; put that plan in the "plan" field of ${chainFile}, then run kalfa auto --resume`)).toBe(true);
+        return;
+      }
+      const literal = form === 'bare' ? fixed : `"${fixed}"`;
+      expect(detail?.endsWith(`resume the run with kalfa run --run-id ${chainId} --plan ${literal}`)).toBe(true);
+    },
+  );
+
+  it.each(['custom $HOME.json', 'custom %PATH%.json'])(
+    'gives the snapshot edit for a current round zero whose plan path (%s) no Windows shell takes literally',
+    async (name) => {
+      const custom = join(cwd, 'My Repo plans', name);
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: `My Repo plans/${name}` });
+      stripChainPlan(paused.chainId);
+
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain('has no saved copy of its initial plan');
+      if (process.platform === 'win32') {
+        const file = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+        expect(resumed.detail).not.toContain('--plan');
+        expect(resumed.detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
+      } else {
+        expectPlanArgument(resumed.detail, paused.chainId, custom, cwd);
+      }
+    },
+  );
+
+  it.each(['pre^fix.json', 'a&b.json', 'x(1).json'])(
+    'gives the snapshot edit for a whitespace-free plan path (%s) cmd.exe changes at the npm shim on Windows',
+    async (name) => {
+      const custom = join(cwd, 'plans', name);
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: `plans/${name}` });
+      stripChainPlan(paused.chainId);
+
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain('has no saved copy of its initial plan');
+      // PowerShell keeps the double quotes only around an argument with whitespace.
+      if (process.platform === 'win32' && !/[ \t]/.test(custom)) {
+        const file = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+        expect(resumed.detail).not.toContain('--plan');
+        expect(resumed.detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
+      } else {
+        expectPlanArgument(resumed.detail, paused.chainId, custom, cwd);
+      }
+    },
+  );
+
+  it.each(['pre\uFEFF^fix.json', 'pre\u00A0^fix.json'])(
+    'gives the snapshot edit on Windows for an absolute plan path whose only whitespace-like character (%j) PowerShell may not quote',
+    async (name) => {
+      const custom = join(cwd, 'plans', name);
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: `plans/${name}` });
+      stripChainPlan(paused.chainId);
+      // The chain records the plan's absolute path, which holds the temporary directory
+      // and so may hold ordinary spaces. Point it at a fixed absolute path whose only
+      // whitespace-like character is the one under test; the recovery only names that path.
+      const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+      const saved = JSON.parse(read(chainFile));
+      expect(saved.planPath).toBe(custom);
+      const fixed = resolve(sep, 'kalfa-fixtures', 'plans', name);
+      expect(fixed).not.toMatch(/[ \t]/);
+      saved.planPath = fixed;
+      writeFileSync(chainFile, JSON.stringify(saved));
+
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain(`has no saved copy of its initial plan, and ${fixed} `);
+      if (process.platform === 'win32') {
+        // Windows PowerShell 5.1 may pass this argument to npm's shim unquoted, and cmd.exe strips the caret.
+        expect(resumed.detail).not.toContain('--plan');
+        expect(resumed.detail).toContain(`put that plan in the "plan" field of ${chainFile}, then run kalfa auto --resume`);
+      } else {
+        expectPlanArgument(resumed.detail, paused.chainId, fixed, cwd);
+      }
+    },
+  );
+
+  it("quotes a custom plan path containing spaces in the current round zero's resume command", async () => {
+    const custom = join(cwd, 'my plans', 'custom plan.json');
+    mkdirSync(dirname(custom), { recursive: true });
+    writePlan('T1', 'T2');
+    writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+    const opts = options(() => []);
+    const paused = await pauseAfterT1({ ...opts, planPath: 'my plans/custom plan.json' });
+    stripChainPlan(paused.chainId);
+    // The recorded absolute path would hold the inherited temporary directory, which may
+    // hold a character (such as `%` on Windows) that rules out any command. Point it at a
+    // controlled, shell-safe parent so only the spaces under test decide the rendering.
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    expect(saved.planPath).toBe(custom);
+    const fixed = resolve(sep, 'kalfa-fixtures', 'my plans', 'custom plan.json');
+    writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    const quoted = process.platform === 'win32' ? `"${fixed}"` : `'${fixed}'`;
+    expect(resumed.reason).toBe('interrupted');
+    expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${quoted}`);
+  });
+
+  it('points an archived legacy round zero back to kalfa auto --resume, which keeps its task state', async () => {
+    writePlan('T1', 'T2');
+    const opts = options(() => []);
+    const paused = await pauseAfterT1(opts);
+    const first = readRunRecord(cwd)!;
+    const original = stripChainPlan(paused.chainId);
+    writePlan('X1');
+    const separate = await runAutopilot(options(() => []));
+    expect(separate.reason).toBe('converged');
+    expect(readRunRecord(cwd)!.runId).not.toBe(first.runId);
+
+    const refused = await runAutopilot({ ...opts, resume: true });
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    expect(refused).toMatchObject({ chainId: paused.chainId, reason: 'interrupted' });
+    expect(refused.detail).toContain('has no saved copy of its initial plan');
+    expect(refused.detail).not.toContain('kalfa run --run-id');
+    expect(refused.detail).toContain(`put that plan in the "plan" field of ${chainFile}, then run kalfa auto --resume`);
+
+    // Follow the instruction.
+    const saved = JSON.parse(read(chainFile));
+    writeFileSync(chainFile, JSON.stringify({ ...saved, plan: original }));
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    const finished = readRunRecord(cwd)!;
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged' });
+    expect(finished.runId).toBe(first.runId);
+    expect(finished.tasks.T1).toEqual(first.tasks.T1);
+    expect(finished.tasks.T2?.status).toBe('done');
+    expect(finished.tasks.X1).toBeUndefined();
+  });
+
+  it.each([
+    ['max_rounds', { max_rounds: 0, max_cost_usd: 0.01 }],
+    ['cost', { max_cost_usd: 0.01 }],
+    ['followup_failed', {}],
+  ] as const)('reports %s when review evidence is unreadable', async (reason, autopilot) => {
+    const opts = options(() => [major], { autopilot });
+    const result = await runAutopilot({
+      ...opts,
+      run: async (run) => {
+        const summary = await opts.run!(run);
+        writeFileSync(join(run.artifacts.attemptDir('T1', 1), 'review.findings.json'), '{');
+        return summary;
+      },
+    });
+    expect(result).toMatchObject({ reason, rounds: 0 });
+    expect(report(result)).toContain('review.findings.json is not valid JSON');
+    expect(chain().runs).toHaveLength(1);
+  });
+
+  it('reconciles an unjournaled running round on resume', async () => {
+    const opts = options(() => []);
+    const append = Journal.prototype.event;
+    const journalEvents = vi.spyOn(Journal.prototype, 'event').mockImplementation(function (this: Journal, type, fields) {
+      if (type === 'auto_round') throw new Error('injected failure before appending auto_round');
+      append.call(this, type, fields);
+    });
+    let paused: AutoSummary;
+    try {
+      paused = await runAutopilot(opts);
+    } finally {
+      journalEvents.mockRestore();
+    }
+
+    expect(paused).toMatchObject({ reason: 'interrupted', detail: 'injected failure before appending auto_round' });
+    expect(chain().runs[0]?.status).toBe('running');
+    const journal = new Journal(cwd, paused.chainId);
+    expect(journal.read().some((event) => event.type === 'auto_round')).toBe(false);
+
+    const aborted = await runAutopilot({
+      ...opts, resume: true, onRoundStart: () => { throw new Error('interrupted again'); },
+    });
+    expect(aborted.reason).toBe('interrupted');
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    expect(resumed).toMatchObject({ reason: 'converged', chainId: paused.chainId });
+    const events = journal.read();
+    expect(events.filter((event) => event.type === 'auto_round')).toEqual([expect.objectContaining({
+      chainId: paused.chainId, runId: paused.chainId, round: 0, branch: chain().runs[0]?.branch,
+    })]);
+    expect(events.findIndex((event) => event.type === 'auto_round'))
+      .toBeLessThan(events.findIndex((event) => event.type === 'run_start'));
+  });
+
+  it.each(['chain state', 'report'] as const)('refuses to write %s through a linked directory', async (destination) => {
+    const target = join(cwd, 'user-files');
+    mkdirSync(target);
+    writeFileSync(join(target, 'REPORT.md'), 'user content\n');
+    const auto = join(cwd, '.kalfa', 'auto');
+    if (destination === 'chain state') {
+      mkdirSync(dirname(auto));
+      symlinkSync(target, auto, 'junction');
+    }
+
+    await expect(runAutopilot({
+      ...options(() => []),
+      onRoundStart: ({ runId }) => {
+        if (destination === 'report') symlinkSync(target, join(auto, runId), 'junction');
+      },
+    })).rejects.toThrow('generated path contains a symbolic link');
+    expect(readdirSync(target)).toEqual(['REPORT.md']);
+    expect(read(join(target, 'REPORT.md'))).toBe('user content\n');
   });
 });

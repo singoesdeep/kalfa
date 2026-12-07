@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildRoutes } from '../src/panel/app.js';
@@ -14,6 +14,7 @@ import { raw, rawSocket } from './panel-http.js';
  */
 
 const TOKEN = 'test-token-0123456789abcdef0123456789';
+const EXPECTATION_ADR = 'docs/adr/0039-node-pre-handler-answers-go-through-the-panel-admission-checks.md';
 
 let base: string;
 let ui: string;
@@ -27,6 +28,8 @@ beforeAll(async () => {
   writeFileSync(join(ui, 'index.html'), '<!doctype html><title>ui</title>', 'utf8');
   writeFileSync(join(ui, 'css', 'a.css'), 'body{}', 'utf8');
   writeFileSync(join(ui, 'notes.txt'), 'not a served type', 'utf8');
+  mkdirSync(join(base, 'docs', 'adr'), { recursive: true });
+  copyFileSync(new URL(`../${EXPECTATION_ADR}`, import.meta.url), join(base, EXPECTATION_ADR));
   // Outside the UI directory: must never be served.
   writeFileSync(join(base, 'secret.json'), '{"secret":"SECRET-OUTSIDE-UI"}', 'utf8');
 
@@ -282,6 +285,20 @@ describe('panel security: requests Node would answer itself', () => {
     expect(res.status).toBe(status);
     expectPolicy(res);
     expect(JSON.parse(res.body)).toEqual({ error: { code, message: expect.any(String) } });
+  });
+
+  it('documents the panel 417 for unsupported expectations as an option under RFC 9110', async () => {
+    const res = await raw(port, '/', { headers: { expect: 'x-unsupported' } });
+    expect(res.status).toBe(417);
+    expectPolicy(res);
+    expect(JSON.parse(res.body).error.code).toBe('expectation_failed');
+
+    const doc = await raw(port, `/api/docs/file?root=repo&path=${encodeURIComponent(EXPECTATION_ADR)}`, { headers: auth });
+    expect(doc.status).toBe(200);
+    const adr = JSON.parse(doc.body).text.replace(/\s+/g, ' ');
+    const rfc = 'https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1';
+    expect(adr).toContain(`[RFC 9110 §10.1.1](${rfc}) permits a \`${res.status}\` response`);
+    expect(adr).toContain(`The panel returns \`${res.status}\` to tell clients that their expectation could not be met.`);
   });
 
   it('applies the Host and Origin checks before answering an unsupported Expect header', async () => {

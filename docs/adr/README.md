@@ -48,17 +48,17 @@ this index before starting work; open only the records that bear on it.
 | [0038](./0038-query-token-is-accepted-only-on-the-method-selected-stream-route.md) | Accept `?token=` only when the route the request's method selects is a stream | accepted | F1.3 |
 | [0039](./0039-node-pre-handler-answers-go-through-the-panel-admission-checks.md) | Missing-Host and unsupported-Expect requests go through the panel's own checks, Host and Origin first | accepted | F1.3 |
 | [0040](./0040-panel-serves-writer-named-run-files-and-counts-every-bad-journal-line.md) | The panel serves only run files named as Kalfa's writers name them, and counts every bad journal line | accepted | F1.5 |
-| [0041](./0041-overview-confines-the-active-revision-and-reports-a-malformed-lock.md) | The overview reads the active revision only from its run directory, and reports a malformed lock as a problem | accepted | F1.5 |
+| [0041](./0041-overview-confines-the-active-revision-and-reports-a-malformed-lock.md) | The overview reads the active revision only from its run directory, and reports a malformed lock as a problem | superseded by 0071 | F1.5 |
 | [0042](./0042-journal-run-filter-takes-only-run-directories-and-the-stream-renumbers-on-a-shrink.md) | A named journal run id must be a run directory, and the stream renumbers when the journal shrinks | accepted | F1.5 |
 | [0043](./0043-disconnect-a-job-stream-client-that-falls-too-far-behind.md) | Disconnect a job stream client once more than 8 MB of its live output is unsent | accepted | F1.6 |
 | [0044](./0044-job-starts-are-refused-with-503-once-panel-shutdown-begins.md) | Refuse job starts with 503 `shutting_down` once panel shutdown begins | accepted | F1.6 |
-| [0045](./0045-scope-the-journal-stream-to-the-run-and-resume-from-a-confirmed-cursor.md) | Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor | accepted | F1.7 |
+| [0045](./0045-scope-the-journal-stream-to-the-run-and-resume-from-a-confirmed-cursor.md) | Scope the browser's journal stream and catch-up to the displayed run, and resume catch-up from the last confirmed cursor | superseded by 0068 | F1.7 |
 | [0046](./0046-run-view-evidence-links-use-recorded-attempt-numbers.md) | Run-view evidence links use the attempt numbers the runner recorded, with the block report as the fallback | accepted | F1.7 |
 | [0047](./0047-standalone-options-belong-to-kalfa-panel-in-its-lead-and-paragraphs-naming-it.md) | A standalone option in the README belongs to `kalfa panel` in the panel section's lead and in any paragraph or list item that names `kalfa panel` | accepted | F1.4 |
-| [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | accepted | F1.8 |
+| [0048](./0048-history-joins-gate-results-from-the-run-journal-by-phase.md) | History joins each gate group's results by phase, from the attempt record and the run's journal | superseded by 0067 | F1.8 |
 | [0049](./0049-split-fileless-follow-up-findings-in-ledger-order.md) | Split fileless follow-up findings in ledger order | accepted | A1 |
 | [0050](./0050-retry-provider-errors-within-the-current-invocation.md) | Retry provider errors within the current invocation | accepted | A0 |
-| [0051](./0051-checkpoint-autopilot-interruptions-for-resume.md) | Checkpoint autopilot interruptions for resume | accepted | A2 |
+| [0051](./0051-checkpoint-autopilot-interruptions-for-resume.md) | Checkpoint autopilot interruptions for resume | superseded by 0076 | A2 |
 | [0052](./0052-plan-open-findings-at-the-chain-threshold.md) | Plan open findings at the chain threshold | accepted | A2 |
 | [0053](./0053-require-isolated-commits-and-review-evidence-for-autopilot.md) | Require isolated commits and review evidence for autopilot | accepted | A2 |
 | [0054](./0054-resolve-worktree-paths-through-existing-ancestors.md) | Resolve worktree paths through existing ancestors | accepted | A2 |
@@ -71,6 +71,63 @@ this index before starting work; open only the records that bear on it.
 | [0061](./0061-show-current-autopilot-chain-in-overview.md) | Show the displayed run's autopilot chain in the overview | accepted | A4 |
 | [0062](./0062-describe-autopilot-option-constraints-in-the-catalog.md) | Describe autopilot option constraints in the catalog | accepted | A4 |
 | [0063](./0063-verify-detached-log-paths-through-the-job-api.md) | Verify detached log paths through the job API | accepted | A4 |
+| [0064](./0064-disable-optional-git-locks-in-doctor.md) | Disable optional Git locks for Doctor's status check | accepted | P1.1 |
+| [0065](./0065-resolve-panel-asset-paths-before-removal.md) | Resolve panel asset paths before removal | accepted | P1.3 |
+| [0066](./0066-retain-observed-journal-resets-across-failed-reads.md) | Retain observed journal resets across failed reads | accepted | P1.4 |
+| [0067](./0067-match-attempt-setup-logs-to-lane-writer.md) | Match attempt setup log paths to the lane writer | accepted | P1.5 |
+| [0068](./0068-enforce-job-stream-backlog-after-writes.md) | Enforce the job stream backlog limit after live writes | accepted | P1.5 |
+| [0069](./0069-scope-history-gates-to-attempt-executions.md) | Scope History gate results to the latest execution of each attempt | superseded by 0095 | P1.6 |
+| [0070](./0070-fall-back-to-the-current-run-journal.md) | Fall back to the current-run journal when the named run is unavailable | accepted | P1.6 |
+| [0071](./0071-merge-journal-backfill-in-rendered-order.md) | Merge journal backfill in rendered sequence order | accepted | P1.7 |
+| [0072](./0072-validate-required-fields-in-the-strict-lock-reader.md) | Validate required fields in the strict lock reader | accepted | P1.8 |
+| [0073](./0073-model-file-symlinks-on-windows-without-link-privilege.md) | Model the file symlink in the ADR HTTP test when Windows denies creation | accepted | P1.9 |
+| [0074](./0074-use-the-matching-provider-diagnostic.md) | Use the matching provider diagnostic for waits and stop reasons | accepted | E1.1 |
+| [0075](./0075-canonicalize-repository-paths-in-follow-up-plans.md) | Canonicalize repository paths in follow-up plans | accepted | E1.3 |
+| [0076](./0076-restore-archived-autopilot-runs-on-resume.md) | Restore archived autopilot runs on resume | accepted | E1.2 |
+| [0077](./0077-apply-stop-rules-with-unreadable-review-evidence.md) | Apply stop rules that can be established with unreadable review evidence | accepted | E1.2 |
+| [0078](./0078-reconcile-autopilot-round-starts-with-the-journal.md) | Reconcile autopilot round starts with the journal | accepted | E1.2 |
+| [0079](./0079-keep-followup-failed-after-the-chain-limits.md) | Keep `followup_failed` after the chain limits in the stop table | accepted | C2.1 |
+| [0080](./0080-predict-autopilot-worktree-cleanup-in-round-summaries.md) | Predict autopilot's worktree cleanup when printing a round's evidence locations | superseded by 0100 | C2.2 |
+| [0081](./0081-record-each-findings-attempt-and-qualify-colliding-ids.md) | Record each finding's attempt in the ledger and qualify ids that another attempt already holds | accepted | C2.3 |
+| [0082](./0082-read-the-named-runs-archive-when-current-state-is-unreadable.md) | Read the named run's archive when the current state cannot be read | accepted | C2.3 |
+| [0083](./0083-keep-redacted-journal-lines-valid-json.md) | Keep redacted journal lines valid JSON by redacting finer when a pattern crosses JSON syntax | accepted | C2.4 |
+| [0084](./0084-index-autopilot-events-from-a-journal-tail.md) | Index the latest autopilot event per chain from a journal tail kept across overview polls | superseded by 0094 | C2.5 |
+| [0085](./0085-acknowledge-autopilot-stops-from-the-lock-owner.md) | Acknowledge autopilot stops from the lock owner before `kalfa stop` reports success | accepted | C2.6 |
+| [0086](./0086-require-commit-per-task-to-land-over-review.md) | Require `commit_per_task: true` when `on_review_churn` is `land` | accepted | C2.6 |
+| [0087](./0087-refuse-destinations-holding-links-on-the-source-path.md) | Refuse a panel asset destination that holds a link on the way to the source | accepted | F1.1 |
+| [0088](./0088-start-codex-stderr-diagnostics-at-the-matching-line.md) | Start a Codex stderr diagnostic at the line the winning pattern matches | superseded by 0098 | F1.2 |
+| [0089](./0089-snapshot-round-zero-plan-in-autopilot-chain-state.md) | Snapshot round zero's plan in the autopilot chain state | superseded by 0099 | F1.3 |
+| [0090](./0090-keep-autopilot-stop-acknowledgements-until-they-expire.md) | Keep autopilot stop acknowledgements readable until they expire | accepted | F1.3 |
+| [0091](./0091-match-legacy-ledger-entries-to-attempts-by-content.md) | Match ledger entries without an attempt to the collected finding they read as | accepted | F1.5 |
+| [0092](./0092-refuse-an-archive-older-than-the-runs-landings.md) | Refuse a run's archive when the journal shows a landing over review that the archive lacks | accepted | F1.5 |
+| [0093](./0093-mask-values-the-whole-line-redaction-covered-before-redacting-finer.md) | Mask every value the whole-line redaction covered before redacting a journal event finer | superseded by 0102 | F1.6 |
+| [0094](./0094-detect-in-place-journal-rewrites-by-a-checkpoint.md) | Detect journal rewrites in place by re-checking the last consumed bytes, and hold an unfinished line as bytes | accepted | F1.7 |
+| [0095](./0095-apply-attempt-record-gates-only-to-a-settled-execution.md) | Apply an attempt record's gate results only when the journal shows the latest execution ended | superseded by 0103 | F1.7 |
+| [0096](./0096-require-an-acknowledgement-before-suggesting-resume-for-a-stale-autopilot-lock.md) | Require the owner's acknowledgement before `kalfa stop` suggests resuming over a stale autopilot lock | accepted | F1.8 |
+| [0097](./0097-walk-link-targets-raw-on-posix-and-canonicalize-traversed-parents.md) | Walk link targets component by component on POSIX, lexically on Windows, and canonicalize every traversed parent | accepted | F2.1 |
+| [0098](./0098-start-codex-stderr-diagnostics-at-the-line-where-the-match-begins.md) | Start a Codex stderr diagnostic at the line where the winning pattern's match begins | superseded by 0105 | F2.2 |
+| [0099](./0099-recover-and-save-a-legacy-chains-round-zero-plan.md) | Recover a legacy chain's round-zero plan from revision zero, save every recovered plan, and keep the snapshot out of the panel | accepted | F2.3 |
+| [0100](./0100-print-round-locations-after-autopilot-reports-worktree-cleanup.md) | Print a round's evidence locations after autopilot reports what cleanup did to its worktree | superseded by 0107 | F2.4 |
+| [0101](./0101-compare-legacy-entry-messages-through-the-adr-renumber-map.md) | Compare a legacy entry's message with the collected finding's exactly or through the attempt's ADR renumber map | accepted | F2.5 |
+| [0102](./0102-redact-a-key-the-whole-line-pass-redacted-when-masking-a-journal-event.md) | Redact a journal key in the masked event unless the whole-line match took the whole field | superseded by 0109 | F2.6 |
+| [0103](./0103-treat-an-execution-the-task-restarted-past-as-interrupted.md) | Treat an attempt's execution as interrupted when the task restarts at a lower attempt before it ends | accepted | F2.7 |
+| [0104](./0104-read-the-journal-before-the-run-in-history.md) | Read the run's journal before its state in History, and cache the pair as one snapshot | superseded by 0110 | F2.7 |
+| [0105](./0105-match-codex-stderr-diagnostics-in-multiline-mode.md) | Match Codex stderr diagnostics against the whole stream in multiline mode | accepted | F3.1 |
+| [0106](./0106-quote-printed-command-arguments-for-the-platform-shell.md) | Quote a path in a printed recovery command for the platform's shell | superseded by 0112 | F3.2 |
+| [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | accepted | F3.2 |
+| [0108](./0108-plan-with-the-artifact-path-when-the-ledger-holds-a-misread-one.md) | Plan with the review artifact's path when a ledger entry holds the earlier collector's misread of it | accepted | F3.3 |
+| [0109](./0109-a-whole-field-match-must-reach-into-the-value.md) | A whole-line match keeps a journal key only if it reaches into the value, not just the colon | accepted | F3.4 |
+| [0110](./0110-reread-history-snapshots-when-the-run-holds-records-the-journal-has-not-started.md) | Reread History's journal and run while the run holds more records for a settled attempt than the journal shows ended executions of it | superseded by 0114 | F3.5 |
+| [0111](./0111-treat-task-start-as-a-restart-boundary-for-settlement.md) | Treat `task_start` as the start of a new task execution when deciding whether an attempt settled | accepted | F3.5 |
+| [0112](./0112-give-the-snapshot-edit-when-no-windows-shell-takes-the-plan-path-literally.md) | Give the snapshot-edit recovery when no Windows shell takes the plan path literally | superseded by 0115 | F4.1 |
+| [0113](./0113-consult-the-legacy-path-reading-only-when-no-canonical-path-match-exists.md) | Consult the earlier collector's path reading only when no finding at the position matches the canonical path | accepted | F4.2 |
+| [0114](./0114-show-an-attempt-history-cannot-reconcile-from-its-record-alone.md) | Show an attempt History cannot reconcile from its record alone, and detect a newer record on an open execution by its gate results | superseded by 0117 | F4.3 |
+| [0115](./0115-give-the-snapshot-edit-for-whitespace-free-paths-with-cmd-metacharacters.md) | Give the snapshot-edit recovery for a whitespace-free Windows plan path holding a cmd.exe metacharacter | accepted | F5.1 |
+| [0116](./0116-keep-a-legacy-owner-id-only-on-a-canonical-match-when-no-attempt-claims-it.md) | Keep an unclaimed legacy owner's id only on a canonical path match | accepted | F5.2 |
+| [0117](./0117-reread-the-journal-before-showing-an-open-execution-from-its-record.md) | Reread the journal before showing an open execution from its record, and keep its journal results when no new execution of the attempt started | superseded by 0119 | F5.3 |
+| [0118](./0118-count-only-space-and-tab-as-whitespace-that-keeps-windows-quotes.md) | Count only a space or a tab as the whitespace that keeps a Windows plan path's quotes | accepted | F6.1 |
+| [0119](./0119-reconcile-each-history-attempt-on-its-own.md) | Reconcile each attempt on its own in History's snapshot loop, so an attempt that never agrees does not make a confirmed open execution stale | accepted | F6.2 |
+| [0120](./0120-hide-landing-gate-logs-the-reconciled-journal-does-not-vouch-for.md) | List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it | accepted | F6.2 |
 
 ## Superseding a decision
 

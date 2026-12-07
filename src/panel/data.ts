@@ -61,7 +61,7 @@ export function createDataRoutes(ctx: PanelContext, deps: DataDeps = {}): Route[
    * its own default.
    */
   const knownRunId = (value: string | null): string | undefined => {
-    if (value === null || value === '') return undefined;
+    if (value === null) return undefined;
     return requireRunId(cwd, stateDir, value);
   };
 

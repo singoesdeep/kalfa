@@ -1,6 +1,6 @@
 # 0051. Checkpoint autopilot interruptions for resume
 
-- **Status:** accepted
+- **Status:** superseded by 0076
 - **Task:** A2
 - **Reversal cost:** moderate
 

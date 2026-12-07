@@ -233,12 +233,16 @@ export function uncommittedWarning(entries: git.StatusEntry[]): string {
  * run's board — or nothing. So the location is said every time, with commands
  * that read the result from anywhere in the repository.
  */
-export function reviewHints(run: RunRecord): string[] {
+/**
+ * `kept: false` says the caller is about to remove the worktree (autopilot's
+ * cleanup), so it is described as removed even while it still exists.
+ */
+export function reviewHints(run: RunRecord, options: { kept?: boolean } = {}): string[] {
   const lines: string[] = [];
   if (!run.branch) return lines;
   const base = run.baseBranch ?? run.baseCommit?.slice(0, 8);
   const differs = base !== undefined && base !== run.branch;
-  const present = run.worktree ? existsSync(run.worktree) : false;
+  const present = run.worktree && options.kept !== false ? existsSync(run.worktree) : false;
 
   if (run.worktree) {
     lines.push(
@@ -271,4 +275,26 @@ export function detectSetup(dir: string): string[] {
     if (existsSync(join(dir, file))) return [command];
   }
   return [];
+}
+
+/**
+ * The trap worktree isolation sets for an existing config: a bare checkout
+ * with no installed dependencies, and gates that fail on every attempt of
+ * every task for a reason that has nothing to do with the work.
+ */
+export function setupWarning(setup: readonly string[], workDir: string): string | undefined {
+  const suggested = detectSetup(workDir);
+  if (setup.length > 0 || suggested.length === 0) return undefined;
+  return (
+    `warning: isolation.setup is empty, but this project has a lockfile. The worktree is a
+` +
+    `bare checkout with no installed dependencies, so gates that need them will fail on
+` +
+    `every attempt. Add to kalfa.yaml:
+` +
+    `  isolation:
+    setup: ["${suggested[0]}"]
+
+`
+  );
 }

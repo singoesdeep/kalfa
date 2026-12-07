@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeSync } from 'node:fs';
-import { request, type IncomingMessage } from 'node:http';
+import { request, ServerResponse, type IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -574,6 +574,86 @@ describe('dangerous and concurrent jobs', () => {
 });
 
 describe('job limits', () => {
+  it.each(['last output chunk', 'keep-alive'])('disconnects a paused job stream when the %s crosses the backlog limit', async (trigger) => {
+    let child!: FakeChild;
+    const { spawner } = recording(({ options }) => {
+      child = fakeChild(options);
+      return child as unknown as ChildProcess;
+    });
+    const { server } = await start({ spawner });
+    const { json } = await api(server, 'POST', '/api/jobs', { command: 'contract' });
+    const id = json.job.id as string;
+    let response!: ServerResponse;
+    let replayPending = 0;
+    const write = ServerResponse.prototype.write;
+    const writes = vi.spyOn(ServerResponse.prototype, 'write').mockImplementation(function (
+      this: ServerResponse,
+      ...args: Parameters<ServerResponse['write']>
+    ) {
+      const result = write.apply(this, args);
+      if (args[0] === ': open\n\n') {
+        response = this;
+        replayPending = this.writableLength;
+      }
+      return result;
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const client = await new Promise<IncomingMessage>((resolve, reject) => {
+        const req = request({
+          host: '127.0.0.1',
+          port: server.port,
+          path: `/api/jobs/${id}/stream?token=${encodeURIComponent(server.token)}`,
+          agent: false,
+        }, resolve);
+        req.on('error', reject);
+        req.end();
+      });
+      expect(client.statusCode).toBe(200);
+      client.pause();
+      client.on('error', () => undefined);
+      const closed = new Promise<void>((resolve) => client.once('close', resolve));
+      const limit = replayPending + MAX_SSE_PENDING_BYTES;
+      writes.mockRestore();
+      // Cork the real HTTP response so the queued bytes are independent of OS socket buffer sizes.
+      response.cork();
+      const chunk = 'x'.repeat(64 * 1024);
+      // The keep-alive case leaves room for a sample frame and a fill frame both longer than the sample chunk.
+      const chunksToFill = Math.floor(limit / chunk.length) - (trigger === 'keep-alive' ? 3 : 2);
+      for (let i = 0; i < chunksToFill; i++) child.stdout!.write(chunk);
+
+      if (trigger === 'keep-alive') {
+        // Measure the frame overhead at this sequence length and fill exactly to the limit.
+        // Node 20 counts each HTTP chunk's hexadecimal length prefix in writableLength, so the
+        // sample and the fill must have prefixes of the same width: both between 64 KiB and 1 MiB.
+        const before = response.writableLength;
+        child.stdout!.write(chunk);
+        const overhead = response.writableLength - before - chunk.length;
+        const fill = limit - response.writableLength - overhead;
+        expect(fill).toBeGreaterThan(chunk.length);
+        expect(fill).toBeLessThan(0x100000 - overhead);
+        child.stdout!.write('x'.repeat(fill));
+        expect(response.writableLength).toBe(limit);
+        vi.advanceTimersByTime(15_000);
+      } else {
+        // Stop producing output on the first write that crosses the limit.
+        for (let i = 0; i < 3 && !response.destroyed && response.writableLength <= limit; i++) {
+          child.stdout!.write(chunk);
+        }
+      }
+
+      expect(response.destroyed).toBe(true);
+      client.resume();
+      await closed;
+      expect(client.complete).toBe(false);
+      expect((await api(server, 'GET', `/api/jobs/${id}`)).json.job.status).toBe('running');
+    } finally {
+      writes.mockRestore();
+      vi.useRealTimers();
+      child.end(0);
+    }
+  });
+
   it('caps output at 4 MB, dropping the oldest chunks and saying so', async () => {
     const children: FakeChild[] = [];
     const { spawner } = recording((call) => {

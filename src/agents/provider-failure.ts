@@ -29,7 +29,8 @@ export function missingProviderCli(message: string): ProviderFailure | undefined
 export function classifyProviderFailure(...messages: unknown[]): ProviderFailure | undefined {
   const candidates = messages.filter((value): value is string => typeof value === 'string' && value.trim() !== '');
   for (const { kind, pattern } of PROVIDER_FAILURE_PATTERNS) {
-    if (candidates.some((message) => pattern.test(message))) return { kind, message: candidates[0]! };
+    const message = candidates.find((candidate) => pattern.test(candidate));
+    if (message !== undefined) return { kind, message };
   }
   return undefined;
 }
@@ -52,7 +53,27 @@ export function codexProviderFailure(stdout: string, stderr: string): ProviderFa
       // Only error events carry provider diagnostics. Agent messages can quote them.
     }
   }
-  return classifyProviderFailure(...errors) ?? classifyProviderFailure(stderr);
+  // Same order as classifyProviderFailure: pattern first, then JSONL events before stderr.
+  for (const { kind, pattern } of PROVIDER_FAILURE_PATTERNS) {
+    const event = errors.find((message) => pattern.test(message));
+    if (event !== undefined) return { kind, message: event };
+    // `m`: a line-anchored alternative (a bare `503 Service Unavailable`) matches on any stderr line.
+    const lines = new RegExp(pattern.source, `${pattern.flags}m`);
+    if (lines.test(stderr)) return { kind, message: fromMatchingLine(stderr, lines) };
+  }
+  return undefined;
+}
+
+/**
+ * stderr interleaves unrelated output (e.g. `Reconnecting...`) with the
+ * diagnostic. Start at the line where the pattern's match begins, even when the
+ * match wraps onto later lines, and keep the lines after it, which carry reset hints.
+ */
+function fromMatchingLine(stderr: string, pattern: RegExp): string {
+  const match = pattern.exec(stderr);
+  if (match === null) return stderr;
+  const start = Math.max(stderr.lastIndexOf('\n', match.index), stderr.lastIndexOf('\r', match.index)) + 1;
+  return stderr.slice(start).trim();
 }
 
 const MINUTE = 60_000;
@@ -66,7 +87,7 @@ export function providerResetAt(message: string, now: number): number | undefine
   }
   const hint = /\b(?:resets?\s+(?:(?:at|on)\s+)?|(?:retry|try again) at\s+)([^\r\n]+)/i.exec(message)?.[1];
   if (!hint) return undefined;
-  const iso = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})/i.exec(hint);
+  const iso = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}|(?![\w:+-]|\.\d))/i.exec(hint);
   if (iso) return Date.parse(iso[0].replace(' ', 'T'));
   // Claude: "resets 5pm (America/Los_Angeles)" or "resets Dec 6, 5pm (UTC)".
   const clock = /^(?:([A-Za-z]{3}) (\d{1,2}),?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b(?:\s*\(([^)]+)\)|\s+(UTC|GMT)\b)?/i.exec(hint);
