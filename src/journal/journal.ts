@@ -59,8 +59,8 @@ export class Journal {
     // gate result. JSON escaping does not change the shape of the credentials
     // being matched, so the patterns still hit. A configured pattern may also
     // match JSON syntax (`"max_rounds":6`), so the redacted line is kept valid
-    // JSON: see `redactEvent` and ADR 0083.
-    const line = redactEvent(event, (text) => this.redactor.redact(text).text);
+    // JSON: see `redactEvent` and ADRs 0083 and 0093.
+    const line = redactEvent(event, this.redactor);
     appendFileSync(this.journalPath, `${line}
 `, 'utf8');
     this.onEvent?.(JSON.parse(line) as JournalEvent);
@@ -119,27 +119,97 @@ export class Journal {
 
 const REDACTED = '[redacted]';
 
+/** The part of the Redactor that journal redaction needs. */
+export type EventRedactor = Pick<Redactor, 'redact' | 'redactWithCoverage'>;
+
 /**
  * Serialize and redact an event so the result is always one valid JSON line.
  *
  * The serialized line is redacted whole first, as before. Only when that
  * breaks JSON syntax — a pattern matched quotes, a colon or a brace — does
- * redaction go finer: each value, then each `"key":value` pair, is redacted in
- * its own serialized form, and a pair whose match still crosses syntax keeps
- * its key with the value replaced by `[redacted]`. A match spanning several
- * fields leaves only the event's envelope, each part redacted on its own.
+ * redaction go finer. Every value the whole-line pass touched is masked to
+ * `[redacted]` first, along with the value of any key it touched, so no later
+ * step can restore what a match covered (ADR 0093). The finer pass then
+ * redacts each value, then each `"key":value` pair, in its own serialized
+ * form, and a pair whose match still crosses syntax keeps its key with the
+ * value replaced by `[redacted]`. A match spanning several fields leaves only
+ * the masked event's envelope, each part redacted on its own.
  */
-export function redactEvent(event: JournalEvent, redact: (text: string) => string): string {
-  const whole = redact(JSON.stringify(event));
+export function redactEvent(event: JournalEvent, redactor: EventRedactor): string {
+  const redact = (text: string): string => redactor.redact(text).text;
+  const serialized = JSON.stringify(event);
+  const whole = redact(serialized);
   if (parses(whole)) return whole;
-  const finer = JSON.stringify(redactJson(event, redact));
+  const masked = maskCovered(serialized, redactor.redactWithCoverage(serialized).covered);
+  const finer = JSON.stringify(redactJson(masked, redact));
   const line = redact(finer);
   if (parses(line)) return line;
   const envelope: Record<string, unknown> = { redacted: 'event' };
   for (const key of ['at', 'runId', 'type', 'taskId', 'attempt', 'phase'] as const) {
-    if (event[key] !== undefined) envelope[key] = redactJson(event[key], redact);
+    if (masked[key] !== undefined) envelope[key] = redactJson(masked[key], redact);
   }
   return JSON.stringify(envelope);
+}
+
+/** A parsed JSON value with the offsets of each part in its serialization. */
+type SpannedNode =
+  | { kind: 'leaf'; span: [number, number]; value: unknown }
+  | { kind: 'array'; items: SpannedNode[] }
+  | { kind: 'object'; entries: Array<{ key: string; span: [number, number]; node: SpannedNode }> };
+
+/**
+ * The event parsed back from `serialized`, with every primitive whose text
+ * intersects a covered range replaced by `[redacted]`, and the whole value of
+ * every entry whose key intersects one. If the offsets cannot be trusted
+ * because re-serializing does not reproduce the line, every value is masked.
+ */
+function maskCovered(serialized: string, covered: Array<[number, number]>): JournalEvent {
+  const plain = JSON.parse(serialized) as unknown;
+  const { text, node } = spanned(plain, 0);
+  const hit = text === serialized
+    ? ([start, end]: [number, number]) => covered.some(([a, b]) => a < end && start < b)
+    : () => true;
+  return mask(node, hit) as JournalEvent;
+}
+
+function spanned(value: unknown, offset: number): { text: string; node: SpannedNode } {
+  if (Array.isArray(value)) {
+    let text = '[';
+    const items: SpannedNode[] = [];
+    value.forEach((item, i) => {
+      if (i > 0) text += ',';
+      const inner = spanned(item, offset + text.length);
+      text += inner.text;
+      items.push(inner.node);
+    });
+    return { text: `${text}]`, node: { kind: 'array', items } };
+  }
+  if (value !== null && typeof value === 'object') {
+    let text = '{';
+    const entries: Array<{ key: string; span: [number, number]; node: SpannedNode }> = [];
+    Object.entries(value).forEach(([key, item], i) => {
+      if (i > 0) text += ',';
+      const keyText = JSON.stringify(key);
+      const span: [number, number] = [offset + text.length, offset + text.length + keyText.length];
+      text += `${keyText}:`;
+      const inner = spanned(item, offset + text.length);
+      text += inner.text;
+      entries.push({ key, span, node: inner.node });
+    });
+    return { text: `${text}}`, node: { kind: 'object', entries } };
+  }
+  const text = JSON.stringify(value);
+  return { text, node: { kind: 'leaf', span: [offset, offset + text.length], value } };
+}
+
+function mask(node: SpannedNode, hit: (span: [number, number]) => boolean): unknown {
+  if (node.kind === 'leaf') return hit(node.span) ? REDACTED : node.value;
+  if (node.kind === 'array') return node.items.map((item) => mask(item, hit));
+  const out: Record<string, unknown> = {};
+  for (const { key, span, node: item } of node.entries) {
+    out[key] = hit(span) ? REDACTED : mask(item, hit);
+  }
+  return out;
 }
 
 function parses(text: string): boolean {

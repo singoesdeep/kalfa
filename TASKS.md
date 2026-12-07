@@ -64,6 +64,12 @@ Read these diffs first.
 
 `git show 732c30fa`
 
+### F1.6: Review findings in src/journal (2)
+
+- `tests/journal-redact.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

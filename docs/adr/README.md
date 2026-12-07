@@ -100,6 +100,7 @@ this index before starting work; open only the records that bear on it.
 | [0090](./0090-keep-autopilot-stop-acknowledgements-until-they-expire.md) | Keep autopilot stop acknowledgements readable until they expire | accepted | F1.3 |
 | [0091](./0091-match-legacy-ledger-entries-to-attempts-by-content.md) | Match ledger entries without an attempt to the collected finding they read as | accepted | F1.5 |
 | [0092](./0092-refuse-an-archive-older-than-the-runs-landings.md) | Refuse a run's archive when the journal shows a landing over review that the archive lacks | accepted | F1.5 |
+| [0093](./0093-mask-values-the-whole-line-redaction-covered-before-redacting-finer.md) | Mask every value the whole-line redaction covered before redacting a journal event finer | accepted | F1.6 |
 
 ## Superseding a decision
 

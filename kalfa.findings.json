@@ -1479,7 +1479,8 @@
       "line": 140,
       "message": "The envelope fallback restores values that the configured pattern matched. With `\"runId\":\"[^\"]+\"`, the whole-line pass masks the field and the retry also matches the placeholder. The fallback then redacts the original run ID in isolation, where the field-aware pattern cannot match. The original value reaches both the journal and the callback.",
       "suggestion": "Carry the original field matches into the envelope fallback and mask any envelope value they covered. Add a regression that checks the journal and JSONL output.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F1.6: redaction keeps what the whole-line pass covered > keeps a run id masked when a field-aware pattern forces the envelope fallback"
     },
     {
       "id": "20261206-001551:C2.4:2",
@@ -1491,7 +1492,8 @@
       "line": 137,
       "message": "The finer retry can expose a field covered by a cross-field match. On `auto_end`, configure a rule covering `costUsd: 0.01` and the adjacent `finalBranch`, followed by a rule covering only that cost field. The first pass masks both fields. The finer pass changes only the cost, which prevents the cross-field rule from matching again. The parseable result is accepted with the original branch name intact.",
       "suggestion": "Preserve the fields covered by the original whole-line matches across reconstruction. Add a regression with overlapping rules that checks the branch value stays masked.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F1.6: redaction keeps what the whole-line pass covered > keeps a field covered by a cross-field match masked when a finer rule changes its neighbour"
     },
     {
       "id": "20261206-001551:C2.5:1",
