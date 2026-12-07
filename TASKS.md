@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-055613` · branch `kalfa/20261207-055613` · started 2026-12-07T02:56:13.806Z
 **Status:** in progress
 
-1/8 done · 1 running · 6 pending · ~$2.5473
+2/8 done · 1 running · 5 pending · ~$4.2794
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -15,8 +15,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` F2.1: Review findings in scripts (2) | done | 1 | `f4fc646f` | $2.5473 |
-| 2 | `[~]` F2.2: Review findings in src/agents (1) | running | 0 | — | $0.0000 |
-| 3 | `[ ]` F2.3: Review findings in src/auto (4) | pending | 0 | — | — |
+| 2 | `[x]` F2.2: Review findings in src/agents (1) | done | 1 | `c868f8a5` | $1.7321 |
+| 3 | `[~]` F2.3: Review findings in src/auto (4) | running | 0 | — | $0.0000 |
 | 4 | `[ ]` F2.4: Review findings in src/cli (1) | pending | 0 | — | — |
 | 5 | `[ ]` F2.5: Review findings in src/followup (2) | pending | 0 | — | — |
 | 6 | `[ ]` F2.6: Review findings in src/journal (2) | pending | 0 | — | — |
@@ -39,7 +39,7 @@ Read these diffs first.
 
 - `tests/provider-unavailable.test.ts`
 
-(not committed — the work is in the stash)
+`git show c868f8a5`
 
 
 ## Next
