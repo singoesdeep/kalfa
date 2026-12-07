@@ -30,6 +30,19 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 17 | `[ ]` T17: Q6 finding F1.8:2: correct ADR 0096 on the stop acknowledgement TTL | pending | 0 | — | — |
 | 18 | `[ ]` T18: Q4: README sections for the planner setting, the goal queue and kalfa gc | pending | 0 | — | — |
 
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### T1: Q1: kalfa plan, kalfa spec and replanning use the configured agents.planner
+
+- `tests/planner-config.test.ts`
+
+(not committed — the work is in the stash)
+
+
 ## Next
 
 - `kalfa run --run-id 20261207-110428` — retry what is unfinished; done tasks are skipped

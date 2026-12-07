@@ -7,7 +7,7 @@ import {
   askQuestions,
   generatePlan,
   planPrompt,
-  plannerAgent,
+  configuredPlannerAgent,
   PlanGenerationError,
   type Answer,
 } from '../plan/generate.js';
@@ -37,7 +37,7 @@ import { followup, followupPolicyFor } from '../followup/followup.js';
 import { generateSpec, readSpec, writeSpec, PRD_PATH, SPEC_PATH } from '../spec/spec.js';
 import { runDoctor, sameVendorWarning } from '../doctor/doctor.js';
 import { renderReport } from '../doctor/render.js';
-import { ConfigError, loadConfig, loadPlan } from '../config/load.js';
+import { ConfigError, findConfigPath, loadConfig, loadPlan } from '../config/load.js';
 import { Runner } from '../runner/runner.js';
 import { StateStore, makeRunId, readRunRecord } from '../state/store.js';
 import { StateError, remedyFor } from '../state/schema.js';
@@ -348,7 +348,7 @@ export function buildProgram(): Command {
         }
       }
 
-      const planner = new AgentInvoker(plannerAgent(opts.model));
+      const planner = plannerInvoker(cwd, opts.model);
       const controller = new AbortController();
       process.once('SIGINT', () => controller.abort());
 
@@ -429,7 +429,7 @@ export function buildProgram(): Command {
       }
       if (!git.isRepo(cwd)) fail('not a git repository — plan from inside the repo you want built');
 
-      const planner = new AgentInvoker(plannerAgent(opts.model));
+      const planner = plannerInvoker(cwd, opts.model);
       const controller = new AbortController();
       process.once('SIGINT', () => controller.abort());
 
@@ -849,6 +849,23 @@ export function buildProgram(): Command {
   return program;
 }
 
+
+/**
+ * The planner for `kalfa plan` and `kalfa spec`: `agents.planner` when the
+ * repository's kalfa.yaml sets it, the default read-only claude planner when
+ * there is no kalfa.yaml. A kalfa.yaml that is there but does not load fails
+ * the command rather than quietly planning with an agent nobody chose.
+ */
+function plannerInvoker(cwd: string, model: string | undefined): AgentInvoker {
+  if (!existsSync(findConfigPath(cwd))) return new AgentInvoker(configuredPlannerAgent(undefined, model));
+  try {
+    const { config } = loadConfig(cwd);
+    return new AgentInvoker(configuredPlannerAgent(config, model), config.pricing);
+  } catch (err) {
+    if (err instanceof ConfigError) fail(err.message);
+    throw err;
+  }
+}
 
 export function fail(message: string): never {
   process.stderr.write(`kalfa: ${message}\n`);

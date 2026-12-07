@@ -128,6 +128,8 @@ this index before starting work; open only the records that bear on it.
 | [0118](./0118-count-only-space-and-tab-as-whitespace-that-keeps-windows-quotes.md) | Count only a space or a tab as the whitespace that keeps a Windows plan path's quotes | accepted | F6.1 |
 | [0119](./0119-reconcile-each-history-attempt-on-its-own.md) | Reconcile each attempt on its own in History's snapshot loop, so an attempt that never agrees does not make a confirmed open execution stale | accepted | F6.2 |
 | [0120](./0120-hide-landing-gate-logs-the-reconciled-journal-does-not-vouch-for.md) | List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it | accepted | F6.2 |
+| [0121](./0121-plan-and-spec-read-only-the-default-kalfa-yaml.md) | `kalfa plan` and `kalfa spec` read only the default kalfa.yaml, with no `--config` option | accepted | T1 |
+| [0122](./0122-doctor-requires-the-planner-cli-including-the-default-claude.md) | Doctor requires the planner's CLI, which is claude when `agents.planner` is unset | accepted | T1 |
 
 ## Superseding a decision
 

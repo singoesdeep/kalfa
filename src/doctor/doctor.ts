@@ -240,6 +240,8 @@ function requiredProviders(config: KalfaConfig): Set<Provider> {
   const set = new Set<Provider>();
   set.add(config.agents.builder.provider);
   if (config.agents.reviewer) set.add(config.agents.reviewer.provider);
+  // plan, spec and replanning all call the planner; without an override it is claude.
+  set.add(config.agents.planner?.provider ?? 'claude');
   return set;
 }
 
@@ -634,6 +636,8 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       } else {
         lines.push('reviewer  (none — review disabled)');
       }
+      const planner = config.agents.planner;
+      lines.push(`planner   ${planner?.provider ?? 'claude'} (${planner?.model ?? 'default'})`);
       lines.push(`gates     ${config.gates.map((g) => g.name).join(', ') || '(none)'}`);
       return { id: 'config', label: 'config', status: 'ok', detail: path, lines };
     } catch (err) {

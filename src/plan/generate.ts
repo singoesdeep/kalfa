@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AgentInvoker } from '../agents/provider.js';
-import { AgentSchema, type AgentConfig } from '../config/schema.js';
+import { AgentSchema, type AgentConfig, type KalfaConfig } from '../config/schema.js';
 import { PlanSchema, type Plan } from './schema.js';
 
 /**
@@ -26,6 +26,30 @@ export function plannerAgent(model?: string): AgentConfig {
     disallowed_tools: ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'],
     max_turns: 40,
     timeout_ms: 15 * 60 * 1000,
+  });
+}
+
+/** The tools a claude planner is never given: they would let it change the tree. */
+const PLANNER_DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
+
+/**
+ * The planner `kalfa.yaml` asks for, held read-only whatever it says.
+ *
+ * Without `agents.planner` this is exactly `plannerAgent(model)`. With it, the
+ * configured agent is used, `model` (the `--model` flag) replaces its model,
+ * and the write tools are denied: a claude planner gets `acceptEdits` and the
+ * four edit tools in `disallowed_tools`, a codex planner the `read-only`
+ * sandbox. bypassPermissions, or a writable sandbox, would let it start the
+ * work before anyone agreed to it.
+ */
+export function configuredPlannerAgent(config: KalfaConfig | undefined, model?: string): AgentConfig {
+  const override = config?.agents.planner;
+  if (!override) return plannerAgent(model);
+  return AgentSchema.parse({
+    ...override,
+    ...(model ? { model } : {}),
+    disallowed_tools: [...new Set([...(override.disallowed_tools ?? []), ...PLANNER_DENIED_TOOLS])],
+    ...(override.provider === 'claude' ? { permission_mode: 'acceptEdits' } : { sandbox: 'read-only' }),
   });
 }
 
