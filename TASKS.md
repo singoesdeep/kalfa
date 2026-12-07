@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Follow up the 5 open review finding(s) of run 20261207-091207 (round 6).
 
 **Run:** `20261207-095021` · branch `kalfa/20261207-095021` · started 2026-12-07T06:50:21.909Z
-**Status:** in progress
+**Finished:** 2026-12-07T07:33:57.287Z
 
-2/3 done · 1 running · ~$5.4481
+3/3 done · ~$6.4201
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -16,7 +16,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 |---|---|---|---|---|---|
 | 1 | `[x]` F6.1: Review findings in src/auto (1) | done | 2 | `b7f05bcb` | $1.7098 |
 | 2 | `[x]` F6.2: Review findings in src/panel (2) | done | 1 | `e021a614` | $3.7383 |
-| 3 | `[~]` F6.3: Review findings in tests (2) | running | 0 | — | $0.0000 |
+| 3 | `[x]` F6.3: Review findings in tests (2) | done | 1 | `9d5dd993` | $0.9720 |
 
 ## Tests and checks were modified
 
@@ -40,7 +40,7 @@ Read these diffs first.
 
 - `tests/auto.test.ts`
 
-(not committed — the work is in the stash)
+`git show 9d5dd993`
 
 
 ## Next
