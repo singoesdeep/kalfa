@@ -39,6 +39,12 @@ Read these diffs first.
 
 `git show 3f196efe`
 
+### F3.3: Review findings in src/followup (2)
+
+- `tests/followup.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

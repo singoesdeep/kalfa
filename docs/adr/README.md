@@ -115,6 +115,7 @@ this index before starting work; open only the records that bear on it.
 | [0105](./0105-match-codex-stderr-diagnostics-in-multiline-mode.md) | Match Codex stderr diagnostics against the whole stream in multiline mode | accepted | F3.1 |
 | [0106](./0106-quote-printed-command-arguments-for-the-platform-shell.md) | Quote a path in a printed recovery command for the platform's shell | accepted | F3.2 |
 | [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | accepted | F3.2 |
+| [0108](./0108-plan-with-the-artifact-path-when-the-ledger-holds-a-misread-one.md) | Plan with the review artifact's path when a ledger entry holds the earlier collector's misread of it | accepted | F3.3 |
 
 ## Superseding a decision
 

@@ -1944,7 +1944,8 @@
       "line": 873,
       "message": "Re-running follow-up still splits the findings if the old collector already saved `/src/panel/a.ts` in the ledger. The collector now reads `.//src/panel/a.ts` correctly, but the append-only merge keeps the existing entry for that ID, and the planner groups by the persisted absolute path. The new test starts with an empty ledger and misses this upgrade case.",
       "suggestion": "Use the corrected path for planning when the matching review artifact confirms the old collector introduced the leading slash. Cover a rerun with a pre-existing ledger entry and preserve its ID and status.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F3.3: a rerun over a ledger entry the earlier collector recorded as /src/panel/a.ts > plans the entry under src/panel/a.ts with its sibling and keeps its id, status and recorded path; tests/followup.test.ts > F3.3: a rerun over a ledger entry without an attempt that records /src/panel/a.ts > keeps the entry as the finding instead of adding a qualified duplicate, and plans both findings in one task"
     },
     {
       "id": "20261207-055613:F2.5:2",
@@ -1956,7 +1957,8 @@
       "line": 276,
       "message": "The renumber map uses a plain object keyed by task ID. A valid artifact task ID such as `__proto__` resolves to an inherited object, so the assignment writes there instead of creating a task entry. If that is the only task with a renumber map, the collector omits `renumbered` and can re-add an already handled ADR finding as open.",
       "suggestion": "Use a null-prototype object or a Map for the task lookup so every valid task ID gets its own entry.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F3.3: a task whose id is __proto__ > compares its legacy entry through the task's ADR renumber map instead of re-adding it as open"
     },
     {
       "id": "20261207-055613:F2.6:1",

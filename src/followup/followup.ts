@@ -109,6 +109,12 @@ export interface RunFindings {
    * by task and then attempt. Only attempts with a non-empty map are present.
    */
   renumbered?: Record<string, Record<number, AdrRenumbering[]>>;
+  /**
+   * By collected id: the path the collector before F2.5 recorded for a
+   * finding whose stored path it misread (`.//src/a.ts` as `/src/a.ts`).
+   * Only findings whose two readings differ are present.
+   */
+  legacyFiles?: Record<string, string>;
 }
 
 const runsDir = (cwd: string, stateDir: string): string => join(cwd, stateDir, 'runs');
@@ -261,7 +267,9 @@ export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR
   const tasks = [...new Set([...artifactTasks, ...landings.keys()])].sort();
 
   const findings: RunFindings['findings'] = [];
-  const renumbered: NonNullable<RunFindings['renumbered']> = {};
+  // Null prototypes: a task id such as `__proto__` must get its own entry.
+  const renumbered: NonNullable<RunFindings['renumbered']> = Object.create(null);
+  const legacyFiles: NonNullable<RunFindings['legacyFiles']> = Object.create(null);
   for (const task of tasks) {
     const taskDir = join(artifacts, task);
     const landed = landings.get(task);
@@ -286,8 +294,11 @@ export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR
         const suggestion =
           typeof finding.suggestion === 'string' && finding.suggestion.trim() ? rewrite(finding.suggestion) : undefined;
         const position = attempt === latest ? String(index + 1) : `a${attempt}:${index + 1}`;
+        const id = `${runId}:${task}:${position}`;
+        const legacyFile = typeof finding.file === 'string' ? legacyCollectorPath(finding.file) : undefined;
+        if (file && legacyFile && legacyFile !== file) legacyFiles[id] = legacyFile;
         findings.push({
-          id: `${runId}:${task}:${position}`,
+          id,
           runId,
           task,
           attempt,
@@ -302,7 +313,13 @@ export function readRunFindings(cwd: string, runId: string, stateDir = STATE_DIR
       });
     }
   }
-  return { runId, tasks, findings, ...(Object.keys(renumbered).length > 0 ? { renumbered } : {}) };
+  return {
+    runId,
+    tasks,
+    findings,
+    ...(Object.keys(renumbered).length > 0 ? { renumbered } : {}),
+    ...(Object.keys(legacyFiles).length > 0 ? { legacyFiles } : {}),
+  };
 }
 
 /**
@@ -373,6 +390,14 @@ function normalizePath(path: string): string {
   // Every leading `./` with the slashes after it: stripping one `./` alone
   // would turn `.//src/a.ts` into the absolute `/src/a.ts`.
   return path.trim().replace(/\\/g, '/').replace(/^(?:\.\/+)+/, '');
+}
+
+/**
+ * How the collector before F2.5 read a stored path: it stripped a single
+ * leading `./`, which turned `.//src/a.ts` into the absolute `/src/a.ts`.
+ */
+function legacyCollectorPath(path: string): string {
+  return path.trim().replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
 /**
@@ -737,21 +762,25 @@ function idTail(entry: Pick<LedgerEntry, 'id' | 'runId' | 'task'>): { attempt?: 
  * line and message. The message may also match once the attempt's ADR
  * renumber map is applied to the entry, because landing renumbers the records
  * a finding cites after an early follow-up recorded it. Any other difference,
- * a port or a year included, is a different finding (ADR 0101).
+ * a port or a year included, is a different finding (ADR 0101). The entry's
+ * file may also be the earlier collector's misreading of the finding's
+ * stored path (ADR 0108).
  */
 function sameFinding(
   entry: LedgerEntry,
   finding: RunFindings['findings'][number],
-  renumbered: RunFindings['renumbered'],
+  collected: Pick<RunFindings, 'renumbered' | 'legacyFiles'>,
 ): boolean {
-  const map = renumbered?.[finding.task]?.[finding.attempt] ?? [];
+  const map = collected.renumbered?.[finding.task]?.[finding.attempt] ?? [];
+  const legacyFile = collected.legacyFiles?.[finding.id];
   const sameMessage =
     entry.message === finding.message ||
     (map.length > 0 && applyAdrRenumbering(entry.message, map) === finding.message);
   return (
     entry.severity === finding.severity &&
-    (entry.file === undefined ? undefined : canonicalPlanPath(entry.file)) ===
-      (finding.file === undefined ? undefined : canonicalPlanPath(finding.file)) &&
+    ((entry.file === undefined ? undefined : canonicalPlanPath(entry.file)) ===
+      (finding.file === undefined ? undefined : canonicalPlanPath(finding.file)) ||
+      (legacyFile !== undefined && entry.file === legacyFile)) &&
     entry.line === finding.line &&
     sameMessage
   );
@@ -784,7 +813,7 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
   }
   const legacyAttempt = (entry: LedgerEntry, position: string): number | undefined => {
     const attempts = new Set((atSlot.get([entry.task, position].join(' ')) ?? [])
-      .filter((f) => sameFinding(entry, f, collected.renumbered))
+      .filter((f) => sameFinding(entry, f, collected))
       .map((f) => f.attempt));
     return attempts.size === 1 ? [...attempts][0] : undefined;
   };
@@ -815,21 +844,32 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
     if (!owner || owner.runId !== collected.runId) return f;
     const ownerAttempt = attemptOf(owner);
     // A legacy owner no single attempt claims is this finding only if it reads as it.
-    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : sameFinding(owner, f, collected.renumbered);
+    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : sameFinding(owner, f, collected);
     return same ? f : { ...f, id: `${collected.runId}:${f.task}:a${f.attempt}:${position}` };
   });
 }
 
 /** Preview the ledger with the latest findings included, without writing it. */
 export function mergeRunFindings(ledger: Ledger, collected: RunFindings, round: number) {
+  const reconciled = reconcileIds(ledger, collected);
   // Tag a challenge only when the entry is first added (ADR 0008).
-  return mergeIntoLedger(
+  const merged = mergeIntoLedger(
     ledger,
-    reconcileIds(ledger, collected).map((f) => {
+    reconciled.map((f) => {
       const earlier = reopenedEntry(ledger, f);
       return { ...f, round, ...(earlier ? { reopens: earlier.id } : {}) };
     }),
   );
+  // An entry the earlier collector recorded with a misread path keeps it in
+  // the append-only ledger; the plan uses the path the artifact names (ADR 0108).
+  const existing = new Map(ledger.findings.map((entry) => [entry.id, entry]));
+  const planFiles = new Map<string, string>();
+  reconciled.forEach((f, index) => {
+    const legacy = collected.legacyFiles?.[collected.findings[index]!.id];
+    const entry = existing.get(f.id);
+    if (legacy !== undefined && f.file !== undefined && entry?.file === legacy) planFiles.set(f.id, f.file);
+  });
+  return { ...merged, planFiles };
 }
 
 /** Run `kalfa followup`. Returns the exit code. */
@@ -870,7 +910,8 @@ export function followup(opts: FollowupOptions): number {
   }
 
   const round = opts.round ?? roundFor(ledger, runId, parentOf(stateCwd, runId, stateDir));
-  const { ledger: merged, added } = mergeRunFindings(ledger, collected, round);
+  const { ledger: merged, added, planFiles } = mergeRunFindings(ledger, collected, round);
+  const planEntries = merged.findings.map((f) => (planFiles.has(f.id) ? { ...f, file: planFiles.get(f.id)! } : f));
 
   // SPEC W5 round cap. Checked before the plan-file test, which a follow-up
   // round nearly always trips (its parent is found through that plan), and
@@ -898,7 +939,7 @@ export function followup(opts: FollowupOptions): number {
     return failWith(`${PLAN_FILE} already exists; not overwriting it. Pass --force to replace it.`);
   }
 
-  const fromRun = merged.findings.filter((f) => f.runId === runId);
+  const fromRun = planEntries.filter((f) => f.runId === runId);
   const open = fromRun.filter((f) => f.status === 'open');
 
   writeLedger(cwd, merged);
@@ -909,9 +950,9 @@ export function followup(opts: FollowupOptions): number {
 
   const { selectOpen } = opts;
   const planned = selectOpen
-    ? merged.findings.filter((f) => f.status === 'open' && selectOpen(f))
+    ? planEntries.filter((f) => f.status === 'open' && selectOpen(f))
     : open;
-  const plan = buildFollowupPlan(runId, round, planned, merged.findings, opts.maxFindingsPerTask);
+  const plan = buildFollowupPlan(runId, round, planned, planEntries, opts.maxFindingsPerTask);
   // `kalfa run` refuses to start fresh over an unfinished run in state.
   let unfinished = false;
   try {

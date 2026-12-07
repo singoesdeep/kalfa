@@ -1311,3 +1311,86 @@ describe('F2.5: a finding path that starts with ./ followed by another slash', (
     expect(readLedger(dir).findings.map((f) => f.file)).toEqual(['src/panel/a.ts', 'src/panel/a.ts']);
   });
 });
+
+describe('F3.3: a rerun over a ledger entry the earlier collector recorded as /src/panel/a.ts', () => {
+  it('plans the entry under src/panel/a.ts with its sibling and keeps its id, status and recorded path', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'first', file: 'src/panel/a.ts', line: 1 },
+        { severity: 'major', summary: 'second', file: './/src/panel/a.ts', line: 50 },
+      ],
+    });
+    // What the collector before the F2.5 fix wrote for this run.
+    const earlier = [
+      { id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', attempt: 1, severity: 'major', file: 'src/panel/a.ts', line: 1, message: 'first', status: 'open' },
+      { id: `${RUN}:T1:2`, round: 1, runId: RUN, task: 'T1', attempt: 1, severity: 'major', file: '/src/panel/a.ts', line: 50, message: 'second', status: 'open' },
+    ];
+    write('kalfa.findings.json', { version: 1, findings: earlier });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks).toHaveLength(1);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:1]`);
+    expect(plan.tasks[0]!.details).toContain(`[${RUN}:T1:2]`);
+    expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
+    expect(readLedger(dir).findings.map((f) => [f.id, f.file, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'src/panel/a.ts', 'open'],
+      [`${RUN}:T1:2`, '/src/panel/a.ts', 'open'],
+    ]);
+  });
+});
+
+describe('F3.3: a rerun over a ledger entry without an attempt that records /src/panel/a.ts', () => {
+  it('keeps the entry as the finding instead of adding a qualified duplicate, and plans both findings in one task', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('T1', 1)}/review.findings.json`, {
+      findings: [
+        { severity: 'major', summary: 'first', file: 'src/panel/a.ts', line: 1 },
+        { severity: 'major', summary: 'second', file: './/src/panel/a.ts', line: 50 },
+      ],
+    });
+    // Written by a version that neither recorded attempts nor read .// correctly.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [
+        { id: `${RUN}:T1:1`, round: 1, runId: RUN, task: 'T1', severity: 'major', file: 'src/panel/a.ts', line: 1, message: 'first', status: 'open' },
+        { id: `${RUN}:T1:2`, round: 1, runId: RUN, task: 'T1', severity: 'major', file: '/src/panel/a.ts', line: 50, message: 'second', status: 'open' },
+      ],
+    });
+
+    expect(run({ maxFindingsPerTask: 1 }).code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => [f.id, f.file, f.status])).toEqual([
+      [`${RUN}:T1:1`, 'src/panel/a.ts', 'open'],
+      [`${RUN}:T1:2`, '/src/panel/a.ts', 'open'],
+    ]);
+    const plan = PlanSchema.parse(JSON.parse(read('kalfa.plan.json')));
+    expect(plan.tasks).toHaveLength(1);
+    expect(plan.tasks[0]!.files).toEqual(['src/panel/a.ts']);
+  });
+});
+
+describe('F3.3: a task whose id is __proto__', () => {
+  it('compares its legacy entry through the task\'s ADR renumber map instead of re-adding it as open', () => {
+    rmSync(join(dir, '.kalfa/runs', RUN, 'artifacts'), { recursive: true, force: true });
+    write(`${attempt('__proto__', 1)}/review.findings.json`, {
+      findings: [{ severity: 'major', summary: 'Lane landing contradicts ADR 0007 (see docs/adr/0007-cache.md)', file: 'src/runner/lanes.ts', line: 42 }],
+    });
+    write('.kalfa/journal.jsonl', `${JSON.stringify({ at: 'x', runId: RUN, type: 'adrs_renumbered', taskId: '__proto__', attempt: 1, renumbered: [{ from: '0007-cache.md', to: '0009-cache.md' }] })}\n`);
+    // Recorded before landing renumbered the record, by a version that did not record attempts.
+    write('kalfa.findings.json', {
+      version: 1,
+      findings: [{
+        id: `${RUN}:__proto__:1`, round: 1, runId: RUN, task: '__proto__', severity: 'major', file: 'src/runner/lanes.ts', line: 42,
+        message: 'Lane landing contradicts ADR 0007 (see docs/adr/0007-cache.md)', status: 'fixed', adr: '0007',
+      }],
+    });
+
+    const collected = readRunFindings(dir, RUN);
+    expect(Object.keys(collected.renumbered ?? {})).toEqual(['__proto__']);
+    expect(Object.prototype).not.toHaveProperty('1');
+
+    expect(run().code).toBe(0);
+    expect(readLedger(dir).findings.map((f) => [f.id, f.status])).toEqual([[`${RUN}:__proto__:1`, 'fixed']]);
+  });
+});
