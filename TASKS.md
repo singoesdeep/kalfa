@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-091207` · branch `kalfa/20261207-091207` · started 2026-12-07T06:12:08.387Z
 **Status:** in progress
 
-1/4 done · 1 running · 2 pending · ~$0.8981
+2/4 done · 1 running · 1 pending · ~$1.6301
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -15,8 +15,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` F5.1: Review findings in src/auto (1) | done | 1 | `9757ef02` | $0.8981 |
-| 2 | `[~]` F5.2: Review findings in src/followup (1) | running | 0 | — | $0.0000 |
-| 3 | `[ ]` F5.3: Review findings in src/panel (2) | pending | 0 | — | — |
+| 2 | `[x]` F5.2: Review findings in src/followup (1) | done | 1 | `c8aaabe0` | $0.7321 |
+| 3 | `[~]` F5.3: Review findings in src/panel (2) | running | 0 | — | $0.0000 |
 | 4 | `[ ]` F5.4: Review findings in tests (1) | pending | 0 | — | — |
 
 ## Tests and checks were modified
@@ -35,7 +35,7 @@ Read these diffs first.
 
 - `tests/followup.test.ts`
 
-(not committed — the work is in the stash)
+`git show c8aaabe0`
 
 
 ## Next
