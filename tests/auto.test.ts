@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInvoker, InvokeOptions } from '../src/agents/provider.js';
 import { runAutopilot, type AutoSummary, type AutopilotOptions } from '../src/auto/index.js';
@@ -721,7 +721,7 @@ describe('autopilot', () => {
    */
   const expectPlanArgument = (detail: string | undefined, runId: string, path: string, cwdPath: string): void => {
     const windows = process.platform === 'win32';
-    if (windows && (/[$`%!"\u2018-\u201E]/.test(path) || (!/\s/.test(path) && /[\^&|<>()]/.test(path)))) {
+    if (windows && (/[$`%!"\u2018-\u201E]/.test(path) || (!/[ \t]/.test(path) && /[\^&|<>()]/.test(path)))) {
       const file = join(cwdPath, '.kalfa', 'auto', `${runId}.json`);
       expect(detail).not.toContain('--plan');
       expect(detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
@@ -808,12 +808,46 @@ describe('autopilot', () => {
       expect(resumed.reason).toBe('interrupted');
       expect(resumed.detail).toContain('has no saved copy of its initial plan');
       // PowerShell keeps the double quotes only around an argument with whitespace.
-      if (process.platform === 'win32' && !/\s/.test(custom)) {
+      if (process.platform === 'win32' && !/[ \t]/.test(custom)) {
         const file = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
         expect(resumed.detail).not.toContain('--plan');
         expect(resumed.detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
       } else {
         expectPlanArgument(resumed.detail, paused.chainId, custom, cwd);
+      }
+    },
+  );
+
+  it.each(['pre\uFEFF^fix.json', 'pre\u00A0^fix.json'])(
+    'gives the snapshot edit on Windows for an absolute plan path whose only whitespace-like character (%j) PowerShell may not quote',
+    async (name) => {
+      const custom = join(cwd, 'plans', name);
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: `plans/${name}` });
+      stripChainPlan(paused.chainId);
+      // The chain records the plan's absolute path, which holds the temporary directory
+      // and so may hold ordinary spaces. Point it at a fixed absolute path whose only
+      // whitespace-like character is the one under test; the recovery only names that path.
+      const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+      const saved = JSON.parse(read(chainFile));
+      expect(saved.planPath).toBe(custom);
+      const fixed = resolve(sep, 'kalfa-fixtures', 'plans', name);
+      expect(fixed).not.toMatch(/[ \t]/);
+      saved.planPath = fixed;
+      writeFileSync(chainFile, JSON.stringify(saved));
+
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain(`has no saved copy of its initial plan, and ${fixed} `);
+      if (process.platform === 'win32') {
+        // Windows PowerShell 5.1 may pass this argument to npm's shim unquoted, and cmd.exe strips the caret.
+        expect(resumed.detail).not.toContain('--plan');
+        expect(resumed.detail).toContain(`put that plan in the "plan" field of ${chainFile}, then run kalfa auto --resume`);
+      } else {
+        expectPlanArgument(resumed.detail, paused.chainId, fixed, cwd);
       }
     },
   );

@@ -195,13 +195,15 @@ function missingPlanMessage(cwd: string, chain: ChainState, round: AutoRound, is
  * the result is undefined. So is one without whitespace that holds a cmd.exe
  * metacharacter (ADR 0115): PowerShell drops the quotes from a whitespace-free
  * argument when it runs npm's `kalfa.cmd` shim, and cmd.exe then consumes `^`
- * or acts on `&`, `|`, `<`, `>` or a parenthesis.
+ * or acts on `&`, `|`, `<`, `>` or a parenthesis. Only a space or a tab counts as
+ * whitespace there (ADR 0118): JavaScript's `\s` also matches characters such as
+ * U+FEFF that PowerShell does not quote around.
  */
 function shellArg(arg: string): string | undefined {
   if (process.platform === 'win32') {
     if (/^[A-Za-z0-9_.:\\/-]+$/.test(arg)) return arg;
     if (/[$`%!"\u2018-\u201E]/.test(arg)) return undefined;
-    return !/\s/.test(arg) && /[\^&|<>()]/.test(arg) ? undefined : `"${arg}"`;
+    return !/[ \t]/.test(arg) && /[\^&|<>()]/.test(arg) ? undefined : `"${arg}"`;
   }
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }

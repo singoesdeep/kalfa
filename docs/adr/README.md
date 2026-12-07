@@ -125,6 +125,7 @@ this index before starting work; open only the records that bear on it.
 | [0115](./0115-give-the-snapshot-edit-for-whitespace-free-paths-with-cmd-metacharacters.md) | Give the snapshot-edit recovery for a whitespace-free Windows plan path holding a cmd.exe metacharacter | accepted | F5.1 |
 | [0116](./0116-keep-a-legacy-owner-id-only-on-a-canonical-match-when-no-attempt-claims-it.md) | Keep an unclaimed legacy owner's id only on a canonical path match | accepted | F5.2 |
 | [0117](./0117-reread-the-journal-before-showing-an-open-execution-from-its-record.md) | Reread the journal before showing an open execution from its record, and keep its journal results when no new execution of the attempt started | accepted | F5.3 |
+| [0118](./0118-count-only-space-and-tab-as-whitespace-that-keeps-windows-quotes.md) | Count only a space or a tab as the whitespace that keeps a Windows plan path's quotes | accepted | F6.1 |
 
 ## Superseding a decision
 

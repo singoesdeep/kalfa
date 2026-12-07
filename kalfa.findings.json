@@ -2153,7 +2153,8 @@
       "line": 204,
       "message": "The Windows recovery command can still corrupt a valid plan path. JavaScript's `\\s` matches U+FEFF, so a filename containing U+FEFF and a caret takes the quoted-command branch. Windows PowerShell 5.1 passes that argument without quotes, and cmd.exe strips the caret.",
       "suggestion": "Use a conservative set of whitespace characters verified to preserve quotes through the batch shim. Add a Windows resume regression with U+FEFF and a caret in the filename and an absolute fixture path with no ordinary spaces.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts: autopilot > gives the snapshot edit on Windows for an absolute plan path whose only whitespace-like character (%j) PowerShell may not quote"
     },
     {
       "id": "20261207-091207:F5.3:1",
