@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-055613` · branch `kalfa/20261207-055613` · started 2026-12-07T02:56:13.806Z
 **Status:** in progress
 
-3/8 done · 1 running · 4 pending · ~$8.9606
+4/8 done · 1 running · 3 pending · ~$11.8989
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -17,8 +17,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 1 | `[x]` F2.1: Review findings in scripts (2) | done | 1 | `f4fc646f` | $2.5473 |
 | 2 | `[x]` F2.2: Review findings in src/agents (1) | done | 1 | `c868f8a5` | $1.7321 |
 | 3 | `[x]` F2.3: Review findings in src/auto (4) | done | 1 | `27cd9489` | $4.6812 |
-| 4 | `[~]` F2.4: Review findings in src/cli (1) | running | 0 | — | $0.0000 |
-| 5 | `[ ]` F2.5: Review findings in src/followup (2) | pending | 0 | — | — |
+| 4 | `[x]` F2.4: Review findings in src/cli (1) | done | 1 | `6d15334b` | $2.9384 |
+| 5 | `[~]` F2.5: Review findings in src/followup (2) | running | 0 | — | $0.0000 |
 | 6 | `[ ]` F2.6: Review findings in src/journal (2) | pending | 0 | — | — |
 | 7 | `[ ]` F2.7: Review findings in src/panel (2) | pending | 0 | — | — |
 | 8 | `[ ]` F2.8: Review findings in tests (1) | pending | 0 | — | — |
@@ -52,7 +52,7 @@ Read these diffs first.
 
 - `tests/auto-cli.test.ts`
 
-(not committed — the work is in the stash)
+`git show 6d15334b`
 
 
 ## Next
