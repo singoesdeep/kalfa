@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -59,7 +59,9 @@ function capture() {
 
 beforeEach(() => {
   previousExit = process.exitCode;
-  root = mkdtempSync(join(tmpdir(), 'kalfa-auto-cli-'));
+  // realpath: on Windows tmpdir() can be an 8.3 short path (RUNNER~1) while
+  // git reports worktrees by their long path.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'kalfa-auto-cli-')));
   cwd = join(root, 'repo');
   mkdirSync(cwd);
   git('init', '-q');
