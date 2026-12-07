@@ -20,6 +20,19 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 7 | `[ ]` F2.7: Review findings in src/panel (2) | pending | 0 | — | — |
 | 8 | `[ ]` F2.8: Review findings in tests (1) | pending | 0 | — | — |
 
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### F2.1: Review findings in scripts (2)
+
+- `tests/panel-server.test.ts`
+
+(not committed — the work is in the stash)
+
+
 ## Next
 
 - `kalfa run --run-id 20261207-055613` — retry what is unfinished; done tasks are skipped

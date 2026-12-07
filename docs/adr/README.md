@@ -104,6 +104,7 @@ this index before starting work; open only the records that bear on it.
 | [0094](./0094-detect-in-place-journal-rewrites-by-a-checkpoint.md) | Detect journal rewrites in place by re-checking the last consumed bytes, and hold an unfinished line as bytes | accepted | F1.7 |
 | [0095](./0095-apply-attempt-record-gates-only-to-a-settled-execution.md) | Apply an attempt record's gate results only when the journal shows the latest execution ended | accepted | F1.7 |
 | [0096](./0096-require-an-acknowledgement-before-suggesting-resume-for-a-stale-autopilot-lock.md) | Require the owner's acknowledgement before `kalfa stop` suggests resuming over a stale autopilot lock | accepted | F1.8 |
+| [0097](./0097-walk-link-targets-raw-on-posix-and-canonicalize-traversed-parents.md) | Walk link targets component by component on POSIX, lexically on Windows, and canonicalize every traversed parent | accepted | F2.1 |
 
 ## Superseding a decision
 

@@ -48,26 +48,47 @@ function resolveDestination(path) {
 
 // Every location visited while following `path` one link hop at a time: each
 // component as reached, including links and every link along a chain. Removing
-// any of them would cut the way to the source.
+// any of them would cut the way to the source. `current` is always a
+// link-free directory in its canonical spelling (realpath expands Windows 8.3
+// short names), so each entry is recorded under the name the destination is
+// compared with. A link is recorded as its canonical parent plus its own name,
+// before its target is followed. POSIX applies `..` inside a link target to the
+// directory reached so far, so the target's components are walked raw from the
+// link's directory; Windows collapses `..` in a link target lexically first.
 function traversed(path) {
   const visited = [];
   let hops = 0;
-  const walk = (target) => {
-    const { root } = parse(target);
-    let current = root;
-    for (const part of relative(root, target).split(sep).filter(Boolean)) {
-      const next = part === '..' ? dirname(current) : join(current, part);
+  const separators = process.platform === 'win32' ? /[\\/]+/ : /\/+/;
+  const components = (p) => p.split(separators).filter((part) => part !== '' && part !== '.');
+  const walk = (start, parts) => {
+    let current = realpathSync.native(start);
+    for (const part of parts) {
+      if (part === '..') {
+        current = dirname(current);
+        visited.push(current);
+        continue;
+      }
+      const next = join(current, part);
       visited.push(next);
       if (lstatSync(next).isSymbolicLink()) {
         if (++hops > 64) throw new Error(`too many links resolving ${path}`);
-        current = walk(resolve(dirname(next), readlinkSync(next)));
+        const link = readlinkSync(next);
+        if (process.platform === 'win32') {
+          const target = resolve(current, link);
+          const { root } = parse(target);
+          current = walk(root, components(relative(root, target)));
+        } else {
+          current = walk(isAbsolute(link) ? parse(link).root : current, components(link));
+        }
       } else {
-        current = next;
+        current = realpathSync.native(next);
+        visited.push(current);
       }
     }
     return current;
   };
-  walk(path);
+  const { root } = parse(path);
+  walk(root, components(relative(root, path)));
   return visited;
 }
 
@@ -76,10 +97,13 @@ if (!existsSync(src)) {
   process.exit(1);
 }
 const resolvedDest = resolveDestination(dest);
+// The destination entry itself in canonical spelling, without following it if
+// it is a link: what removal deletes, as the traversal records locations.
+const destEntry = join(resolveDestination(dirname(dest)), basename(dest));
 if (
   overlaps(src, dest) ||
   overlaps(realpathSync.native(src), resolvedDest) ||
-  traversed(src).some((p) => within(dest, p) || within(resolvedDest, p))
+  traversed(src).some((p) => within(dest, p) || within(resolvedDest, p) || within(destEntry, p))
 ) {
   process.stderr.write(`copy-panel-assets: destination ${dest} overlaps source ${src}\n`);
   process.exit(1);

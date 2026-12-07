@@ -1674,7 +1674,8 @@
       "line": 63,
       "message": "`walk(resolve(dirname(next), readlinkSync(next)))` collapses `..` before following symlinks. On POSIX, if the source link targets `pivot/../ui` and `pivot` points to `dest/subdir`, the filesystem reaches `dest/ui` while the guard checks a sibling `ui`. If that sibling exists and `dest/ui` links to assets outside `dest`, the guard can approve cleanup, delete `dest/ui`, and leave the source unreachable.",
       "suggestion": "Walk raw link-target components from the appropriate starting directory and apply `..` after resolving the preceding component. Add a POSIX CLI regression that checks the destination and source remain intact.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > applies `..` in a link target after following the link before it, keeping destination and source intact"
     },
     {
       "id": "20261206-153903:F1.1:2",
@@ -1686,7 +1687,8 @@
       "line": 82,
       "message": "The containment check still misses Windows 8.3 aliases. If the source uses the destination directory's short name to reach a junction whose target lies outside the destination, the traversal records the junction under the short name. The destination uses its long name, and the resolved source endpoint is outside it, so cleanup can still delete the junction needed by the copy.",
       "suggestion": "Canonicalize each visited parent before comparing the location of the link itself, preserving the link entry before following its target. Add a Windows CLI regression for volumes where 8.3 aliases are available.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-server.test.ts > scripts/copy-panel-assets.mjs > refuses a destination whose 8.3 short name the source reaches a junction through, keeping both intact"
     },
     {
       "id": "20261206-153903:F1.2:1",
