@@ -283,6 +283,17 @@ it('keeps the reset hint that follows a matching Codex stderr line', async () =>
     .toMatchObject([{ message: 'Usage limit reached.', waitMs: 3 * minute }]);
 });
 
+it('reports a Codex stderr status diagnostic that wraps across lines, not the line before it', async () => {
+  const { runner, journal } = codexFailureHarness(3, ['Reconnecting...'], 'Reconnecting...\nHTTP error\n503\nRetry after 2 minutes');
+
+  const summary = await runner.run();
+
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: HTTP error');
+  // The retry hint on a later line still sets the first wait.
+  expect(journal.read().filter((event) => event.type === 'provider_wait')[0])
+    .toMatchObject({ message: 'HTTP error', waitMs: 2 * minute });
+});
+
 it('schedules a zone-less Codex ISO reset in the runner local zone', async () => {
   vi.stubEnv('TZ', 'America/Los_Angeles');
   const { runner, journal } = codexFailureHarness(4, ['Usage limit reached. Resets at 2026-12-05T08:04:00']);

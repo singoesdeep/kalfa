@@ -1700,7 +1700,8 @@
       "line": 73,
       "message": "A provider error that spans stderr lines still reports an unrelated stop reason. With `Reconnecting...\\nHTTP error\\n503`, the API-status pattern matches the full stream, but no individual line matches. The new fallback returns all of stderr, so the runner reports `Reconnecting...`.",
       "suggestion": "Use the winning match’s offset in the original stderr to find the start of the diagnostic line, then keep the suffix so reset hints remain available. Add a runner regression for a wrapped status diagnostic.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts > reports a Codex stderr status diagnostic that wraps across lines, not the line before it"
     },
     {
       "id": "20261206-153903:F1.3:1",

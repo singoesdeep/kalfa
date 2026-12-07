@@ -64,13 +64,14 @@ export function codexProviderFailure(stdout: string, stderr: string): ProviderFa
 
 /**
  * stderr interleaves unrelated output (e.g. `Reconnecting...`) with the
- * diagnostic. Start at the first line the pattern matches and keep the lines
- * after it, which carry reset hints. A match that spans lines keeps the stream.
+ * diagnostic. Start at the line where the pattern's match begins, even when the
+ * match wraps onto later lines, and keep the lines after it, which carry reset hints.
  */
 function fromMatchingLine(stderr: string, pattern: RegExp): string {
-  const lines = stderr.trim().split(/\r\n|\n|\r/);
-  const index = lines.findIndex((line) => pattern.test(line));
-  return index < 0 ? stderr : lines.slice(index).join('\n');
+  const match = pattern.exec(stderr);
+  if (match === null) return stderr;
+  const start = Math.max(stderr.lastIndexOf('\n', match.index), stderr.lastIndexOf('\r', match.index)) + 1;
+  return stderr.slice(start).trim();
 }
 
 const MINUTE = 60_000;

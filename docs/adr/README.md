@@ -95,7 +95,7 @@ this index before starting work; open only the records that bear on it.
 | [0085](./0085-acknowledge-autopilot-stops-from-the-lock-owner.md) | Acknowledge autopilot stops from the lock owner before `kalfa stop` reports success | accepted | C2.6 |
 | [0086](./0086-require-commit-per-task-to-land-over-review.md) | Require `commit_per_task: true` when `on_review_churn` is `land` | accepted | C2.6 |
 | [0087](./0087-refuse-destinations-holding-links-on-the-source-path.md) | Refuse a panel asset destination that holds a link on the way to the source | accepted | F1.1 |
-| [0088](./0088-start-codex-stderr-diagnostics-at-the-matching-line.md) | Start a Codex stderr diagnostic at the line the winning pattern matches | accepted | F1.2 |
+| [0088](./0088-start-codex-stderr-diagnostics-at-the-matching-line.md) | Start a Codex stderr diagnostic at the line the winning pattern matches | superseded by 0098 | F1.2 |
 | [0089](./0089-snapshot-round-zero-plan-in-autopilot-chain-state.md) | Snapshot round zero's plan in the autopilot chain state | accepted | F1.3 |
 | [0090](./0090-keep-autopilot-stop-acknowledgements-until-they-expire.md) | Keep autopilot stop acknowledgements readable until they expire | accepted | F1.3 |
 | [0091](./0091-match-legacy-ledger-entries-to-attempts-by-content.md) | Match ledger entries without an attempt to the collected finding they read as | accepted | F1.5 |
@@ -105,6 +105,7 @@ this index before starting work; open only the records that bear on it.
 | [0095](./0095-apply-attempt-record-gates-only-to-a-settled-execution.md) | Apply an attempt record's gate results only when the journal shows the latest execution ended | accepted | F1.7 |
 | [0096](./0096-require-an-acknowledgement-before-suggesting-resume-for-a-stale-autopilot-lock.md) | Require the owner's acknowledgement before `kalfa stop` suggests resuming over a stale autopilot lock | accepted | F1.8 |
 | [0097](./0097-walk-link-targets-raw-on-posix-and-canonicalize-traversed-parents.md) | Walk link targets component by component on POSIX, lexically on Windows, and canonicalize every traversed parent | accepted | F2.1 |
+| [0098](./0098-start-codex-stderr-diagnostics-at-the-line-where-the-match-begins.md) | Start a Codex stderr diagnostic at the line where the winning pattern's match begins | accepted | F2.2 |
 
 ## Superseding a decision
 
