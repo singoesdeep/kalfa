@@ -109,13 +109,14 @@ this index before starting work; open only the records that bear on it.
 | [0099](./0099-recover-and-save-a-legacy-chains-round-zero-plan.md) | Recover a legacy chain's round-zero plan from revision zero, save every recovered plan, and keep the snapshot out of the panel | accepted | F2.3 |
 | [0100](./0100-print-round-locations-after-autopilot-reports-worktree-cleanup.md) | Print a round's evidence locations after autopilot reports what cleanup did to its worktree | superseded by 0107 | F2.4 |
 | [0101](./0101-compare-legacy-entry-messages-through-the-adr-renumber-map.md) | Compare a legacy entry's message with the collected finding's exactly or through the attempt's ADR renumber map | accepted | F2.5 |
-| [0102](./0102-redact-a-key-the-whole-line-pass-redacted-when-masking-a-journal-event.md) | Redact a journal key in the masked event unless the whole-line match took the whole field | accepted | F2.6 |
+| [0102](./0102-redact-a-key-the-whole-line-pass-redacted-when-masking-a-journal-event.md) | Redact a journal key in the masked event unless the whole-line match took the whole field | superseded by 0109 | F2.6 |
 | [0103](./0103-treat-an-execution-the-task-restarted-past-as-interrupted.md) | Treat an attempt's execution as interrupted when the task restarts at a lower attempt before it ends | accepted | F2.7 |
 | [0104](./0104-read-the-journal-before-the-run-in-history.md) | Read the run's journal before its state in History, and cache the pair as one snapshot | accepted | F2.7 |
 | [0105](./0105-match-codex-stderr-diagnostics-in-multiline-mode.md) | Match Codex stderr diagnostics against the whole stream in multiline mode | accepted | F3.1 |
 | [0106](./0106-quote-printed-command-arguments-for-the-platform-shell.md) | Quote a path in a printed recovery command for the platform's shell | accepted | F3.2 |
 | [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | accepted | F3.2 |
 | [0108](./0108-plan-with-the-artifact-path-when-the-ledger-holds-a-misread-one.md) | Plan with the review artifact's path when a ledger entry holds the earlier collector's misread of it | accepted | F3.3 |
+| [0109](./0109-a-whole-field-match-must-reach-into-the-value.md) | A whole-line match keeps a journal key only if it reaches into the value, not just the colon | accepted | F3.4 |
 
 ## Superseding a decision
 

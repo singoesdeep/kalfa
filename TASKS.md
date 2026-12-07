@@ -45,6 +45,12 @@ Read these diffs first.
 
 `git show 4d4f4059`
 
+### F3.4: Review findings in src/journal (1)
+
+- `tests/journal-redact.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

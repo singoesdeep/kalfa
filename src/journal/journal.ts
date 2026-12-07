@@ -156,7 +156,7 @@ export function redactEvent(event: JournalEvent, redactor: EventRedactor): strin
 type SpannedNode =
   | { kind: 'leaf'; span: [number, number]; value: unknown }
   | { kind: 'array'; items: SpannedNode[] }
-  | { kind: 'object'; entries: Array<{ key: string; span: [number, number]; node: SpannedNode }> };
+  | { kind: 'object'; entries: Array<{ key: string; span: [number, number]; valueStart: number; node: SpannedNode }> };
 
 /**
  * The event parsed back from `serialized`, with every primitive whose text
@@ -188,15 +188,16 @@ function spanned(value: unknown, offset: number): { text: string; node: SpannedN
   }
   if (value !== null && typeof value === 'object') {
     let text = '{';
-    const entries: Array<{ key: string; span: [number, number]; node: SpannedNode }> = [];
+    const entries: Array<{ key: string; span: [number, number]; valueStart: number; node: SpannedNode }> = [];
     Object.entries(value).forEach(([key, item], i) => {
       if (i > 0) text += ',';
       const keyText = JSON.stringify(key);
       const span: [number, number] = [offset + text.length, offset + text.length + keyText.length];
       text += `${keyText}:`;
-      const inner = spanned(item, offset + text.length);
+      const valueStart = offset + text.length;
+      const inner = spanned(item, valueStart);
       text += inner.text;
-      entries.push({ key, span, node: inner.node });
+      entries.push({ key, span, valueStart, node: inner.node });
     });
     return { text: `${text}}`, node: { kind: 'object', entries } };
   }
@@ -208,25 +209,26 @@ function spanned(value: unknown, offset: number): { text: string; node: SpannedN
 type Hits = (span: [number, number]) => Array<[number, number]>;
 
 /**
- * Mask `node` by what the whole-line pass covered (ADRs 0093 and 0102). A
- * match that consumed an entry's whole key and went on past it was about the
- * field: the key is kept and its value masked. Any other match touching the
- * key redacted the key's own text, so the key becomes `[redacted]`; its value
- * is masked whole only when such a match also reached it.
+ * Mask `node` by what the whole-line pass covered (ADRs 0093, 0102, 0109).
+ * A match that consumed an entry's whole key and went on into its value was
+ * about the field: the key is kept and its value masked. Any other match
+ * touching the key, including one that stops at the colon, redacted the key's
+ * own text, so the key becomes `[redacted]`; its value is masked whole only
+ * when such a match also reached into it.
  */
 function mask(node: SpannedNode, hits: Hits): unknown {
   if (node.kind === 'leaf') return hits(node.span).length > 0 ? REDACTED : node.value;
   if (node.kind === 'array') return node.items.map((item) => mask(item, hits));
   const out: Record<string, unknown> = {};
-  for (const { key, span, node: item } of node.entries) {
+  for (const { key, span, valueStart, node: item } of node.entries) {
     const onKey = hits(span);
     if (onKey.length === 0) {
       defineEntry(out, key, mask(item, hits));
       continue;
     }
-    const [start, end] = span;
-    const keepsKey = onKey.every(([a, b]) => a <= start && b > end);
-    const reachesValue = onKey.some(([, b]) => b > end);
+    const [start] = span;
+    const keepsKey = onKey.every(([a, b]) => a <= start && b > valueStart);
+    const reachesValue = onKey.some(([, b]) => b > valueStart);
     defineEntry(out, keepsKey ? key : REDACTED, reachesValue ? REDACTED : mask(item, hits));
   }
   return out;

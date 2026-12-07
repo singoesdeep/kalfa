@@ -64,6 +64,17 @@ describe('F2.6: the fallback keeps what the whole-line pass did to keys', () => 
     expect(streamed[0]).toMatchObject({ type: 'auto_start', chainId: '[redacted]', settings: { '[redacted]': 123 } });
   });
 
+  it('keeps a key redacted when its contextual match consumes the colon but not the value', () => {
+    const { journal, streamed, disk } = journalWith('r1', ['"privateKey":(?=123)', '"chainId":"c1"']);
+    journal.event('auto_start', { chainId: 'c1', settings: { privateKey: 123 } });
+    const text = disk();
+    expect(text).not.toContain('privateKey');
+    expect(JSON.stringify(streamed)).not.toContain('privateKey');
+    const [line] = text.trim().split('\n');
+    expect(JSON.parse(line!)).toEqual(streamed[0]);
+    expect(streamed[0]).toMatchObject({ type: 'auto_start', chainId: '[redacted]', settings: { '[redacted]': 123 } });
+  });
+
   it('keeps an untouched nested __proto__ property when an unrelated field forces the fallback', () => {
     const { journal, streamed, disk } = journalWith('r1', ['"chainId":"c1"']);
     const settings = JSON.parse('{"__proto__":{"polluted":true},"max_rounds":6}') as Record<string, unknown>;

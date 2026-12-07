@@ -1970,7 +1970,8 @@
       "line": 228,
       "message": "The fallback can restore a redacted key when a contextual match consumes its colon. A rule like `\"privateKey\":(?=123)` covers the quoted key and colon while leaving the value outside the match. The `b > end` check treats that range as a whole-field match, so the fallback emits `\"privateKey\":\"[redacted]\"` to both the journal and the callback. Masking the value removes the context that would let the finer pass catch the key again.",
       "suggestion": "Use the value span to distinguish a match that stops at the colon from one that covers the whole field. Add a journal regression for the colon-ending match and keep the existing whole-field `runId` assertion.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F2.6: the fallback keeps what the whole-line pass did to keys > keeps a key redacted when its contextual match consumes the colon but not the value"
     },
     {
       "id": "20261207-055613:F2.7:1",

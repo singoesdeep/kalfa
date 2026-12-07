@@ -1,6 +1,6 @@
 # 0102. Redact a journal key in the masked event unless the whole-line match took the whole field
 
-- **Status:** accepted
+- **Status:** superseded by 0109
 - **Task:** F2.6
 - **Reversal cost:** trivial
 
