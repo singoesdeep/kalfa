@@ -1919,7 +1919,8 @@
       "line": 639,
       "message": "The fallback regression test checks the persisted plan after autopilot catches the injected exception and saves the chain during interruption handling. Removing the early `saveChain` call while keeping `chain.plan = plan` would still pass this test, leaving a hard exit after run state is written able to reproduce the original bug.",
       "suggestion": "Capture the on-disk snapshot inside the injected runner callback before it throws, then assert outside the callback that the snapshot was already present. Keep the second-resume assertions.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > saves a legacy chain's fallback plan before round zero creates run state"
     },
     {
       "id": "20261207-055613:F2.4:1",

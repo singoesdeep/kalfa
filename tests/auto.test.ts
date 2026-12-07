@@ -660,9 +660,16 @@ describe('autopilot', () => {
     expect(readRunRecord(cwd)).toBeUndefined();
     stripChainPlan(paused.chainId);
 
+    // Read the chain from disk inside the runner, before autopilot's interruption handling saves it again,
+    // so the assertion stands for a process that dies hard once run state exists.
+    let savedBeforeRun: string[] | undefined;
     const crashed = await runAutopilot({
-      ...opts, resume: true, run: async () => { throw new Error('injected crash after run state was created'); },
+      ...opts, resume: true, run: async () => {
+        savedBeforeRun = readChains(cwd).find((c) => c.chainId === paused.chainId)?.plan?.tasks.map((task) => task.id);
+        throw new Error('injected crash after run state was created');
+      },
     });
+    expect(savedBeforeRun).toEqual(['T1']);
     expect(crashed).toMatchObject({ reason: 'interrupted', detail: 'injected crash after run state was created' });
     expect(readRunRecord(cwd)?.runId).toBe(paused.chainId);
     expect(chain().plan?.tasks.map((task) => task.id)).toEqual(['T1']);

@@ -57,6 +57,12 @@ Read these diffs first.
 
 `git show 79768726`
 
+### F3.6: Review findings in tests (1)
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
