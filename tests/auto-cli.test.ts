@@ -402,9 +402,44 @@ it('points a stopped round at the branch once autopilot removes its worktree', a
   const reads = stdout.split('\n').filter((line) => line.startsWith('read '));
   expect(reads.length).toBeGreaterThan(0);
   for (const line of reads) expect(line).toMatch(new RegExp(`^read git show ${round.branch}:`));
-  // The worktree still exists when the round summary prints, but autopilot
-  // removes it before the command returns, so the summary must not send
-  // operators into it.
+  // Autopilot removes the worktree before the command returns, so the round
+  // summary must not send operators into it.
   expect(stdout).not.toContain(`cd "${round.worktree}"`);
   expect(stdout).toContain(`worktree  ${round.worktree}  (removed — the branch still has everything)`);
+});
+
+it('points a stopped round at its worktree when cleanup keeps it', async () => {
+  const output = capture();
+  // Leaves uncommitted work in the final worktree just before autopilot's
+  // cleanup, so `git worktree remove` refuses and the worktree stays.
+  const hook = join(root, 'dirty.cjs');
+  writeFileSync(hook, [
+    "const { writeFileSync } = require('node:fs');",
+    "const { join } = require('node:path');",
+    "if (process.env.KALFA_EVENT === 'auto_end') {",
+    "  writeFileSync(join(process.env.KALFA_WORKTREE, 'uncommitted.txt'), 'only here');",
+    '}',
+  ].join('\n'));
+  writeFileSync(join(cwd, 'kalfa.yaml'), stringify({
+    ...config(), isolation: { mode: 'worktree', keep: false }, notify: { command: `node "${hook}"`, on: [] },
+  }));
+  git('commit', '-qam', 'remove finished worktrees');
+  const message = 'Failed to authenticate: expired login';
+  vi.spyOn(AgentInvoker.prototype, 'invoke').mockResolvedValue({
+    ...success, text: message, ok: false, costUsd: 0, providerFailure: { kind: 'fatal', message },
+  });
+  expect(await cli('auto')).toBe(1);
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe('provider_unavailable');
+  const round = chain!.runs[0]!;
+  expect(existsSync(join(round.worktree, 'uncommitted.txt'))).toBe(true);
+  const stdout = output.stdout();
+  expect(stdout).toContain(`kalfa: kept the worktree at ${round.worktree}`);
+  expect(stdout).not.toContain('(removed — the branch still has everything)');
+  expect(stdout).toContain(`worktree  ${round.worktree}\n`);
+  expect(stdout).toContain(`cd "${round.worktree}"`);
+  expect(stdout).toContain(`read ${join(round.worktree, 'docs/adr/README.md')} for what it decided instead of asking`);
+  expect(stdout).not.toContain(`git show ${round.branch}:`);
+  // The location lines follow the cleanup that decided them.
+  expect(stdout.indexOf('kalfa: kept the worktree')).toBeLessThan(stdout.indexOf(`worktree  ${round.worktree}`));
 });

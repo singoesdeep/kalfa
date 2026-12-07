@@ -1765,7 +1765,8 @@
       "line": 114,
       "message": "The round summary can say the worktree was removed and the branch has everything even when cleanup keeps it. The CLI prints the hint before cleanup, and Git can refuse to remove a worktree with uncommitted changes. In that case the same command also warns that it kept the worktree, and the branch is missing those changes.",
       "suggestion": "Generate the location hints after autopilot knows whether cleanup succeeded. Preserve the existing removal-path assertions and add coverage for a worktree that cleanup leaves in place.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto-cli.test.ts > points a stopped round at its worktree when cleanup keeps it"
     },
     {
       "id": "20261206-153903:F1.5:1",

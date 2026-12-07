@@ -1,6 +1,6 @@
 # 0080. Predict autopilot's worktree cleanup when printing a round's evidence locations
 
-- **Status:** accepted
+- **Status:** superseded by 0100
 - **Task:** C2.2
 - **Reversal cost:** trivial
 

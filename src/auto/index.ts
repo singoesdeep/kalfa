@@ -39,6 +39,12 @@ export interface AutopilotOptions {
   onEvent?: RunnerOptions['onEvent'];
   onChainEvent?: (event: JournalEvent) => void;
   onRoundStart?: (options: RunnerOptions, workspace: Workspace) => void;
+  /**
+   * Called once a round's worktree is final for this invocation: after cleanup
+   * tried to remove it, or when the chain ends without cleaning it. `kept` is
+   * whether the worktree still exists.
+   */
+  onWorktreeSettled?: (runId: string, kept: boolean) => void;
   run?: (options: RunnerOptions) => Promise<RunSummary>;
   followup?: typeof followup;
 }
@@ -319,16 +325,19 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     const selected = (entry: LedgerEntry): boolean =>
       (entry.landedOverReview || SEVERITY_RANK[entry.severity] >= SEVERITY_RANK[chain.settings.fix_severity]) &&
       chain.runs.some((run) => run.runId === entry.runId);
+    const settled = (round: AutoRound): void => opts.onWorktreeSettled?.(round.runId, existsSync(round.worktree));
     const clean = (round: AutoRound): void => {
-      if (config.isolation.keep || !existsSync(round.worktree)) return;
-      let warning: string | undefined;
-      try {
-        assertIsolated(git.topLevel(cwd), round.worktree);
-        warning = removeRunWorktree(cwd, round.worktree);
-      } catch (err) {
-        warning = `kept the worktree at ${round.worktree}: ${errorMessage(err)}`;
+      if (!config.isolation.keep && existsSync(round.worktree)) {
+        let warning: string | undefined;
+        try {
+          assertIsolated(git.topLevel(cwd), round.worktree);
+          warning = removeRunWorktree(cwd, round.worktree);
+        } catch (err) {
+          warning = `kept the worktree at ${round.worktree}: ${errorMessage(err)}`;
+        }
+        if (warning) write(`kalfa: ${warning}\n`);
       }
-      if (warning) write(`kalfa: ${warning}\n`);
+      settled(round);
     };
     const end = async (reason: EndReason, detail?: string): Promise<AutoSummary> => {
       interruptionSaved = false;
@@ -365,7 +374,10 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
         },
       }, cwd);
       if (warning) write(`kalfa: ${warning}\n`);
-      if (reason !== 'interrupted' && final) clean(final);
+      if (final) {
+        if (reason !== 'interrupted') clean(final);
+        else settled(final);
+      }
       if (result.detail) write(`${result.detail}\n`);
       write(`Autopilot report: ${reportPath}\n`);
       return result;

@@ -87,7 +87,7 @@ this index before starting work; open only the records that bear on it.
 | [0077](./0077-apply-stop-rules-with-unreadable-review-evidence.md) | Apply stop rules that can be established with unreadable review evidence | accepted | E1.2 |
 | [0078](./0078-reconcile-autopilot-round-starts-with-the-journal.md) | Reconcile autopilot round starts with the journal | accepted | E1.2 |
 | [0079](./0079-keep-followup-failed-after-the-chain-limits.md) | Keep `followup_failed` after the chain limits in the stop table | accepted | C2.1 |
-| [0080](./0080-predict-autopilot-worktree-cleanup-in-round-summaries.md) | Predict autopilot's worktree cleanup when printing a round's evidence locations | accepted | C2.2 |
+| [0080](./0080-predict-autopilot-worktree-cleanup-in-round-summaries.md) | Predict autopilot's worktree cleanup when printing a round's evidence locations | superseded by 0100 | C2.2 |
 | [0081](./0081-record-each-findings-attempt-and-qualify-colliding-ids.md) | Record each finding's attempt in the ledger and qualify ids that another attempt already holds | accepted | C2.3 |
 | [0082](./0082-read-the-named-runs-archive-when-current-state-is-unreadable.md) | Read the named run's archive when the current state cannot be read | accepted | C2.3 |
 | [0083](./0083-keep-redacted-journal-lines-valid-json.md) | Keep redacted journal lines valid JSON by redacting finer when a pattern crosses JSON syntax | accepted | C2.4 |
@@ -107,6 +107,7 @@ this index before starting work; open only the records that bear on it.
 | [0097](./0097-walk-link-targets-raw-on-posix-and-canonicalize-traversed-parents.md) | Walk link targets component by component on POSIX, lexically on Windows, and canonicalize every traversed parent | accepted | F2.1 |
 | [0098](./0098-start-codex-stderr-diagnostics-at-the-line-where-the-match-begins.md) | Start a Codex stderr diagnostic at the line where the winning pattern's match begins | accepted | F2.2 |
 | [0099](./0099-recover-and-save-a-legacy-chains-round-zero-plan.md) | Recover a legacy chain's round-zero plan from revision zero, save every recovered plan, and keep the snapshot out of the panel | accepted | F2.3 |
+| [0100](./0100-print-round-locations-after-autopilot-reports-worktree-cleanup.md) | Print a round's evidence locations after autopilot reports what cleanup did to its worktree | accepted | F2.4 |
 
 ## Superseding a decision
 
