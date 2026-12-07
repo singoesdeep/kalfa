@@ -1,48 +1,388 @@
 {
   "version": 1,
-  "goal": "Follow up the 5 open review finding(s) of run 20261207-091207 (round 6).",
-  "parentRunId": "20261207-091207",
+  "goal": "Implement docs/QUEUE.md Q1-Q6 (configurable planner, a queue of goals run by kalfa auto --queue, kalfa gc, two autopilot fixes, four residual findings) and document it as Q4. The plan has 18 tasks, more than the usual 12, because the queue and the findings have to be split for each task to fit one builder attempt.",
   "tasks": [
     {
-      "id": "F6.1",
-      "title": "Review findings in src/auto (1)",
-      "details": "Follow up 1 open review finding(s) from run 20261207-091207 (round 6) in src/auto. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.1:1] major src/auto/index.ts:204: The Windows recovery command can still corrupt a valid plan path. JavaScript's `\\s` matches U+FEFF, so a filename containing U+FEFF and a caret takes the quoted-command branch. Windows PowerShell 5.1 passes that argument without quotes, and cmd.exe strips the caret.\n  suggestion: Use a conservative set of whitespace characters verified to preserve quotes through the batch shim. Add a Windows resume regression with U+FEFF and a caret in the filename and an absolute fixture path with no ordinary spaces.",
+      "id": "T1",
+      "title": "Q1: kalfa plan, kalfa spec and replanning use the configured agents.planner",
+      "details": "Governing spec: docs/QUEUE.md. Read its section Q1 in full first. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its ground rules and non-goals (no new config keys, no pruning, no journal changes) do NOT apply here; docs/QUEUE.md does.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp dirs (mkdtempSync under os.tmpdir()).\n- Never run kalfa run, kalfa auto or node dist/cli/main.js auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken or delete an existing assertion. If a behaviour change makes one wrong, update it and say why in your report.\n\nScope: Q1 bullets 1-4 only. The 'planner unavailable' bullet is another task.\n\nFacts about the code today:\n- agents.planner already exists in src/config/schema.ts as AgentSchema.optional(). Do NOT add a key.\n- src/plan/generate.ts:19 plannerAgent(model?) returns a fixed claude agent: permission_mode acceptEdits, disallowed_tools Edit/Write/NotebookEdit/MultiEdit, max_turns 40, timeout_ms 15 min.\n- src/plan/replan.ts:113 replanAgent(config) already honours agents.planner. It unions those four write tools into disallowed_tools and forces permission_mode 'acceptEdits' for claude or sandbox 'read-only' otherwise. Without an override it returns plannerAgent(builder.model) when the builder is claude, else plannerAgent().\n- src/cli/program.ts: 'kalfa spec' (~line 351) and 'kalfa plan' (~line 432) do 'new AgentInvoker(plannerAgent(opts.model))' and never load the config.\n- invokeCodex in src/agents/provider.ts already reads codex's answer via --output-last-message into AgentRun.text. generatePlan's extractJson/PlanSchema/repair loop therefore already works for codex. Add no codex parsing.\n\nWhat to build:\n1. In src/plan/generate.ts, export configuredPlannerAgent(config: KalfaConfig | undefined, model?: string): AgentConfig.\n   - No config, or no agents.planner: return plannerAgent(model), unchanged.\n   - Otherwise, start from agents.planner and apply model when given (the --model flag overrides the configured model).\n   - Union the four write tools into disallowed_tools.\n   - Force permission_mode 'acceptEdits' for claude, and sandbox 'read-only' for codex, whatever the config says.\n   - Parse the result with AgentSchema.\n2. Make replanAgent delegate to configuredPlannerAgent, preserving its current results exactly, including the builder-model fallback. The existing replanAgent tests (~tests/replan.test.ts 590-616) must pass unchanged.\n3. In 'kalfa plan' and 'kalfa spec':\n   - If findConfigPath(cwd) (src/config/load.ts) exists on disk, load it with loadConfig and use 'new AgentInvoker(configuredPlannerAgent(config, opts.model), config.pricing)'.\n   - With no config file, behave exactly as today.\n   - A config file that exists but does not load fails the command with the ConfigError message, via the existing fail() helper.\n4. In src/doctor/doctor.ts:\n   - The 'config' check (~630-635, where the builder and reviewer lines are) gains a line 'planner   <provider> (<model or default>)'. It shows claude when agents.planner is unset.\n   - requiredProviders(config) (~239) includes the planner's provider, so its cli-claude or cli-codex probe is required.\n   - If an existing doctor expectation changes, update it and explain why.\n\nTests:\n- configuredPlannerAgent:\n  - A codex planner configured with sandbox 'workspace-write' or 'danger-full-access' gets 'read-only'.\n  - A claude planner configured with permission_mode 'bypassPermissions' gets 'acceptEdits' and all four write tools in disallowed_tools.\n  - With no planner, the result deep-equals plannerAgent(model).\n  - --model overrides a configured model.\n- 'kalfa plan --no-interview <goal>' through buildProgram().exitOverride().parseAsync, in a temp git repo with process.cwd mocked. Spy on AgentInvoker.prototype.invoke, as fakeAgents does in tests/auto-cli.test.ts.\n  - With agents.planner set to codex: the invoker's provider is codex, its sandbox is read-only, and the plan file is written from the stubbed reply.\n  - Without agents.planner: the provider is claude.\n- The same provider checks for 'kalfa spec'.\n- A codex planner override in replanAgent yields read-only.\n- doctor shows the planner line and requires its CLI (inject probe).",
       "deps": [],
       "files": [
-        "src/auto/index.ts"
+        "src/plan/generate.ts",
+        "src/plan/replan.ts",
+        "src/cli/program.ts",
+        "src/doctor/doctor.ts",
+        "tests/generate.test.ts",
+        "tests/replan.test.ts",
+        "tests/doctor.test.ts",
+        "tests/planner-config.test.ts"
       ],
       "acceptance": [
-        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
-        "a fixed finding has a regression test on the real code path that fails without the fix",
-        "no existing assertion weakened or deleted"
+        "configuredPlannerAgent is exported from src/plan/generate.ts. A codex planner always gets sandbox read-only. A claude planner always gets permission_mode acceptEdits plus Edit/Write/NotebookEdit/MultiEdit in disallowed_tools.",
+        "With no agents.planner, kalfa plan and kalfa spec use exactly plannerAgent(opts.model), as before (test asserts deep equality).",
+        "kalfa plan and kalfa spec use agents.planner when kalfa.yaml sets it (test through buildProgram with a spied AgentInvoker.prototype.invoke).",
+        "replanAgent delegates to configuredPlannerAgent, and the existing replan tests pass unchanged.",
+        "kalfa doctor shows a planner line with provider and model, and requires that provider's CLI.",
+        "npm run typecheck and npm test pass."
       ]
     },
     {
-      "id": "F6.2",
-      "title": "Review findings in src/panel (2)",
-      "details": "Follow up 2 open review finding(s) from run 20261207-091207 (round 6) in src/panel. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.3:1] major src/panel/ui/js/views/history.js:215: History can still show an older record’s failed gates in place of a resumed execution’s passing gates. If another attempt has two saved records and only one journalled end, `left.settled.length === 0` prevents accepting the resumed attempt even when each reread confirms it had no new start. Unrelated journal activity can exhaust the retries, at which point both attempts are marked stale.\n  suggestion: Reconcile each attempt independently so a confirmed open execution keeps its journal results while other attempts are retried. Add a regression with a persistent mismatch on a second task and unrelated events arriving between reads.\n- [20261207-091207:F5.3:2] major src/panel/ui/js/views/history.js:380: The F4.3:2 fix drops the earlier landing results from the journal, but History still shows the earlier landing check if it wrote a log. The runner reuses the same artifact directory when an attempt number repeats, and History builds a `landing-gates/` entry from the leftover files even when the reconciled execution skipped landing checks. The new regression exercises only a landing check that left no files.\n  suggestion: Keep earlier landing logs out of the rerun’s artifact list when the reconciled journal shows they belong to the interrupted execution. Extend the regression to leave a landing gate log on disk before the rerun.",
-      "deps": [],
+      "id": "T2",
+      "title": "Q1: report planner provider failures as 'planner unavailable: <provider>: <message>'",
+      "details": "Governing spec: docs/QUEUE.md. Read Q1's bullet 'A provider failure from the planner ... is reported as such' in full first. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp dirs.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\nFacts about the code today:\n- AgentRun (src/types.ts) has providerFailure?: ProviderFailure ({kind: 'fatal' | 'transient', message}) from src/agents/provider-failure.ts. When it is set, error is set to its message.\n- AgentInvoker has a 'provider' getter.\n- generatePlan (src/plan/generate.ts ~253-278) treats a run that is not ok as a repair retry. After the last attempt it throws PlanGenerationError('planner did not produce a valid plan in N attempts...').\n- askQuestions throws PlanGenerationError(run.error).\n- generateSpec in src/spec/spec.ts has its own attempt loop.\n- requestRevision in src/plan/replan.ts (~398-442) returns the error 'the planner did not produce a valid revision in N tries...'.\n\nWhat to build:\n1. In src/plan/generate.ts:\n   - Export class PlannerUnavailableError extends PlanGenerationError, with readonly failure: ProviderFailure and readonly provider: string.\n   - Its message is exactly 'planner unavailable: <provider>: <failure.message>'.\n   - Export the helper plannerUnavailableMessage(provider, failure), which returns that string.\n2. In generatePlan, askQuestions and generateSpec: a planner run that returns providerFailure (either kind) throws PlannerUnavailableError immediately. No repair retry, no further attempts. A failure without providerFailure keeps today's repair behaviour.\n3. In requestRevision: on a providerFailure, stop and return the error plannerUnavailableMessage(planner.provider, failure). Leave the ProviderPaused handling and everything else as it is. replanAfterBlock already writes the error's first line to BLOCKED.md and to the replan_failed event; it will now carry the new text.\n4. kalfa plan and kalfa spec already print PlanGenerationError messages, so the subclass's message prints. Do not write .kalfa/last-plan-attempt.txt when lastOutput is empty.\n\nTests use stubPlanner in tests/generate.test.ts and scripted() in tests/replan.test.ts:\n- A stub returning ok:false with providerFailure {kind:'fatal', message:'Not logged in'} makes generatePlan throw PlannerUnavailableError with message 'planner unavailable: claude: Not logged in', after exactly one invoke.\n- With kind 'transient', the error carries kind transient.\n- A failure without providerFailure still retries with repair.\n- requestRevision with a providerFailure returns an error that starts with 'planner unavailable: ' and does not contain 'did not produce a valid revision'.",
+      "deps": [
+        "T1"
+      ],
       "files": [
-        "src/panel/ui/js/views/history.js"
+        "src/plan/generate.ts",
+        "src/plan/replan.ts",
+        "src/spec/spec.ts",
+        "src/cli/program.ts",
+        "tests/generate.test.ts",
+        "tests/replan.test.ts"
       ],
       "acceptance": [
-        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
-        "a fixed finding has a regression test on the real code path that fails without the fix",
-        "no existing assertion weakened or deleted"
+        "PlannerUnavailableError, a subclass of PlanGenerationError, is exported with failure and provider fields and the message 'planner unavailable: <provider>: <message>'.",
+        "generatePlan, askQuestions and generateSpec throw it after a single invoke when the run has providerFailure (test counts invocations).",
+        "requestRevision returns 'planner unavailable: ...' for a provider failure instead of 'did not produce a valid revision'.",
+        "A planner failure that is not a provider failure still goes through the existing repair retries.",
+        "npm run typecheck and npm test pass."
       ]
     },
     {
-      "id": "F6.3",
-      "title": "Review findings in tests (2)",
-      "details": "Follow up 2 open review finding(s) from run 20261207-091207 (round 6) in tests. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.4:1] major tests/auto.test.ts:833: The existing spaced-plan test still fails when the Windows temporary directory contains `%`. Its `toContain` assertion requires a `kalfa run ... --plan` command, but production returns snapshot recovery because the absolute plan path contains `%`.\n  suggestion: Put the spaced-plan test under a controlled shell-safe parent and retain its quoted-command assertion. Keep the percent-path fixture to check snapshot recovery.\n- [20261207-091207:F5.4:2] major tests/auto.test.ts:764: The new POSIX regression cases can pass with the old assertion. `const moved = join(root, dir, 'repo')` retains the inherited temporary directory, so if `TMPDIR` contains a space, both the old and new assertions expect quotes in all three cases. The new helper also copies production's shell classification, so the fixtures do not independently specify the expected output.\n  suggestion: Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
+      "id": "T3",
+      "title": "Q2: kalfa.queue.json schema and kalfa queue add/list/remove/skip",
+      "details": "Governing spec: docs/QUEUE.md. Read Q2's 'The queue file' and 'Commands' in full first; build only those. The engine is a later task. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using temp dirs.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\n1. src/queue/schema.ts (zod, strict objects):\n   - Export QUEUE_FILE = 'kalfa.queue.json' and GoalStatus = pending | running | done | failed | skipped.\n   - GoalSchema fields:\n     - id: matches ^G[1-9][0-9]*$\n     - goal: non-empty string\n     - spec?: non-empty, repository-relative path; not absolute and no '..' segment\n     - status\n     - chainId?, finalBranch?, endReason?\n     - costUsd?: number >= 0\n     - startedAt?, finishedAt?, reason?\n   - QueueSchema = {version: literal 1, goals: Goal[]}. A superRefine rejects duplicate ids and a failed goal without a reason.\n   - Export the types.\n2. src/queue/file.ts:\n   - readQueue(cwd): a missing file gives {version:1, goals:[]}.\n   - Bad JSON or a schema failure throws QueueFileError. Its message names the absolute path and the problems, with zod issues flattened as 'path: message' like formatValidationErrors in src/plan/generate.ts.\n   - A malformed file is never rewritten.\n   - writeQueue(cwd, queue) writes JSON with 2-space indent and a trailing newline, via a temp file and rename.\n   - nextGoalId(queue) is 'G' + (the highest existing n + 1), starting at G1.\n3. src/cli/queue.ts exports addQueueCommand(program). Register it in buildProgram (src/cli/program.ts) next to addAutoCommand. Each subcommand has a --help description.\n   - 'queue add <goal> [--spec <path>]' appends a pending goal and prints its id. It refuses a --spec path that is not an existing file in the checkout, with a clear message.\n   - 'queue list [--json]' prints one line per goal: id, status, goal, and '[spec: path]' when set, plus chainId, finalBranch and cost when present. With --json it prints the parsed queue.\n   - 'queue remove <id>' removes a goal only if it is pending. Otherwise it exits 1 with 'goal <id> is <status>; only a pending goal can be removed'.\n   - 'queue skip <id>' marks a pending goal skipped, with the same refusal.\n   - An unknown id exits 1 naming the id. A QueueFileError exits 1 with its message.\n   - None of these commands invoke an agent or run git.\n4. tests/panel-commands.test.ts fails for any commander command that is in neither CATALOG nor EXCLUDED in src/panel/commands.ts. Add 'queue' (and subcommands if that test needs them) to EXCLUDED, with a comment that the panel entry comes later.\n5. Add a README.md command-table row (~lines 474-494) for each of the four queue commands, in the existing row format.\n\nTests go through buildProgram().exitOverride().parseAsync([...], {from:'user'}) with process.cwd mocked, as in tests/auto-cli.test.ts:\n- add, list, remove and skip round-trip the file. Ids are unique.\n- --json output parses and matches the file.\n- remove and skip of a non-pending goal are refused, and the file is byte-identical afterwards.\n- A malformed file is refused with the path in the message and left byte-identical. Cover both bad JSON and an unknown status.\n- 'queue --help' lists the four subcommands.\n- The commands work in a temp dir that is not a git repository.",
       "deps": [],
       "files": [
+        "src/queue/schema.ts",
+        "src/queue/file.ts",
+        "src/cli/queue.ts",
+        "src/cli/program.ts",
+        "src/panel/commands.ts",
+        "README.md",
+        "tests/queue-file.test.ts"
+      ],
+      "acceptance": [
+        "src/queue/schema.ts validates kalfa.queue.json with zod. It rejects duplicate ids, bad ids, unknown statuses and failed goals without a reason.",
+        "kalfa queue add/list/remove/skip round-trip the file in a temp dir (test).",
+        "remove and skip refuse non-pending goals and unknown ids with exit code 1 and leave the file unchanged.",
+        "A malformed queue file is refused with its path and the problem, and is never rewritten (test compares bytes).",
+        "The queue commands work outside a git repository and invoke no agent.",
+        "The README command table has rows for the four queue commands; tests/operator-docs.test.ts and tests/panel-commands.test.ts pass.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "Q2: non-interactive planning of one queued goal",
+      "details": "Governing spec: docs/QUEUE.md. Read Q2, 'kalfa auto --queue' step 3, and the definition of the goal's optional 'spec' field ('a repository path to a document the planner must follow; it is named in the planning prompt and the planner reads it'). docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp dirs.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n\nBuild src/queue/plan-goal.ts, exporting:\n  planGoal(opts: {goal: Goal; cwd: string /* the planning worktree */; config: KalfaConfig; signal?: AbortSignal; makePlanner?: (agent: AgentConfig) => AgentInvoker /* test seam */}): Promise<GoalPlanOutcome>\n  GoalPlanOutcome =\n    | {kind:'planned'; plan: Plan; costUsd: number; attempts: number}\n    | {kind:'invalid'; reason: string; costUsd: number}\n    | {kind:'unavailable'; fatal: boolean; reason: string; costUsd: number}\n\nBehaviour:\n1. Build the planner from configuredPlannerAgent(config) (src/plan/generate.ts, no model) as 'new AgentInvoker(agent, config.pricing)', unless makePlanner is given.\n2. Never call askQuestions. There is no interview and answers is [].\n3. If goal.spec is set:\n   - A path that resolves outside cwd is 'invalid' with reason 'spec <path> is outside the repository'.\n   - A missing file is 'invalid' with reason 'spec <path> does not exist on the branch this goal builds on'.\n   - Neither case invokes the planner.\n   - Otherwise, pass generatePlan a spec text that starts with 'The document is <path> in this repository; read it there as well.', then a blank line, then the file's contents.\n4. Call generatePlan(planner, {goal: goal.goal, cwd, answers: [], spec, signal}).\n5. Map the result:\n   - Success is 'planned'.\n   - PlannerUnavailableError is 'unavailable', with fatal = (error.failure.kind === 'fatal') and reason = the error's message.\n   - Any other PlanGenerationError is 'invalid' with its message.\n   - costUsd is what was spent (0 when unknown on error).\n6. planGoal writes no files and runs no git; the caller commits.\n\nTests use a stub invoker, as stubPlanner in tests/generate.test.ts does:\n- A valid JSON reply is 'planned' with the parsed plan.\n- Three invalid replies are 'invalid', with the 'did not produce a valid plan' message.\n- A fatal providerFailure is 'unavailable' with fatal true, after one invoke.\n- A transient providerFailure is 'unavailable' with fatal false.\n- With docs/G.md present in the temp cwd, the prompt contains 'docs/G.md' and the file's text.\n- A missing spec is 'invalid' and never invokes the planner.\n- No prompt contains the interview text 'Ask only about things that'.",
+      "deps": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "files": [
+        "src/queue/plan-goal.ts",
+        "tests/queue-plan-goal.test.ts"
+      ],
+      "acceptance": [
+        "planGoal returns planned, invalid, or unavailable (fatal or transient) exactly as specified (a test for each).",
+        "The planner never gets an interview prompt and gets no answers.",
+        "A goal's spec path is named in the prompt and its contents are included. A missing or escaping spec path fails the goal without invoking the planner.",
+        "planGoal writes no files and runs no git commands.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "Q2 prerequisite: runAutopilot can start a chain from a given commit",
+      "details": "Governing spec: docs/QUEUE.md. This task is a prerequisite for Q2 steps 4-5: goals stack on the previous goal's final branch, so a chain must be able to start from a commit that is not the user's HEAD. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp git repos.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\nFacts: today runAutopilot (src/auto/index.ts ~302) sets startPoint = git.headSha(cwd) and baseBranch = git.currentBranch(cwd) for a new chain (~332-333). nextRound(cwd, config, branchTemplate, startPoint) then creates round 0's branch and worktree.\n\nChange:\n1. Add 'startPoint?: {sha: string; baseBranch: string}' to AutopilotOptions.\n2. For a NEW chain, when startPoint is given, use sha as round 0's start point and baseBranch as the recorded base branch.\n3. Verify the sha first with 'git rev-parse --verify <sha>^{commit}'. If it does not resolve, throw a clear Error before any worktree or branch is created.\n4. Ignore startPoint on resume; the saved chain state wins.\n5. Default behaviour is unchanged.\n6. Never switch the user's checkout or branch.\n7. The plan is still loaded from opts.planPath, and an absolute planPath outside cwd must work. Check loadPlan and fix it if needed.\n8. AutoSummary must expose chainId, reason, finalBranch (possibly undefined), costUsd and rounds. Add whichever are missing, and rename none.\n\nTest in tests/auto.test.ts, using its beforeEach temp repo, stub() and options():\n- Create a commit on a branch 'side' that is not checked out.\n- Run runAutopilot with startPoint {sha: that commit, baseBranch: 'side'} and a one-task plan given by absolute path.\n- Assert, with 'git merge-base --is-ancestor', that the commit is an ancestor of round 0's run branch.\n- Assert the user's HEAD sha and current branch are unchanged.\n- Assert the chain state records the base.\n- A bad sha throws, and no new branch or worktree exists afterwards.",
+      "deps": [],
+      "files": [
+        "src/auto/index.ts",
+        "src/auto/state.ts",
         "tests/auto.test.ts"
       ],
       "acceptance": [
-        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
-        "a fixed finding has a regression test on the real code path that fails without the fix",
-        "no existing assertion weakened or deleted"
+        "AutopilotOptions.startPoint makes round 0 start at the given commit (test with git merge-base --is-ancestor).",
+        "Without startPoint, behaviour is unchanged; all existing tests in tests/auto.test.ts and tests/auto-cli.test.ts pass.",
+        "The user's HEAD and current branch are unchanged after a chain started from another commit.",
+        "An unresolvable startPoint sha throws before any worktree or branch is created.",
+        "AutoSummary exposes chainId, reason, finalBranch, costUsd and rounds.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "Q2: queue engine for kalfa auto --queue, with stacking and --resume",
+      "details": "Governing spec: docs/QUEUE.md. Read Q2's 'kalfa auto --queue' steps 1-7 and the paragraph after them in full first. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nScope: status, journal events, REPORT.md and notify are a LATER task. Leave a hook option such as onQueueEvent?: (type, fields) => void, but do not implement them here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp git repos.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\nState, in src/queue/state.ts:\n- queueDir(cwd) is <cwd>/.kalfa/queue (STATE_DIR from src/state/dir.ts).\n- QueueState (zod) fields:\n  - version: 1, queueId, startedAt, baseSha, baseBranch\n  - goals: Goal[], the working copy (GoalSchema from src/queue/schema.ts)\n  - initialPlan?: {chainId, finalBranch?, endReason}\n  - current?: {goalId, phase: 'planning' | 'running', chainId?, planCommit?}\n  - costUsd, maxGoals?, maxCostUsd?\n  - endReason?: 'no_pending' | 'max_goals' | 'cost'\n  - lastStop?: {reason: 'provider_unavailable' | 'interrupted', detail}\n  - finishedAt?, finalBranch?\n- Save to .kalfa/queue/<queueId>.json with writeAtomic from src/auto/state.ts.\n- readQueues(cwd) returns queues newest first.\n- queueId = makeRunId() (src/state/store.ts).\n\nEngine: runQueue(opts: {cwd, config, configPath?, resume?, maxGoals?, maxCostUsd?, settings?: Partial<AutopilotConfig>, signal?, write?, onQueueEvent?, runChain?: typeof runAutopilot /* seam */, planGoal?: typeof planGoal /* seam */}).\n\n1. Start:\n   - Without --resume, refuse to start if an unfinished queue (no endReason) exists.\n   - Read kalfa.queue.json from the checkout with readQueue. Never write the checkout's copy.\n2. Initial plan:\n   - kalfa.plan.json in the checkout 'has not run' when it is not deep-equal to the plan snapshot of any chain from readChains(cwd) in src/auto/state.ts.\n   - If so, run it first via runChain with the default start point, record initialPlan, and use its finalBranch as the base for the first goal.\n   - Otherwise the first goal's base is the user's HEAD sha, with currentBranch as baseBranch.\n   - With no pending goals and no unrun plan, print 'queue: no pending goals' and end with 'no_pending'.\n3. Before each goal (the first pending one, in file order):\n   - Reload the config with loadConfig(cwd, configPath). If it no longer loads, keep the previous config and print 'kalfa.yaml no longer loads: <problem>; keeping the configuration the chain started with'.\n   - Mark the goal running with startedAt, set current = {goalId, phase:'planning'}, and save.\n4. Base for the goal: the finalBranch of the most recent earlier goal (or initialPlan) that has one; otherwise the queue's baseSha.\n5. Planning:\n   - Create a detached planning worktree: 'git worktree add --detach <worktreeRoot>/<queueId>-<goalId>-plan <base>' (worktreeRoot from src/runner/workspace.ts; reuse helpers in src/git/git.ts where they exist).\n   - Call planGoal with cwd set to that worktree.\n6. Planning outcomes:\n   - 'invalid', or 'unavailable' with fatal false: the goal is failed with the reason and finishedAt. Remove the planning worktree and move on to the next goal.\n   - 'unavailable' with fatal true: put the goal back to pending and clear startedAt. Set lastStop {reason:'provider_unavailable'}, save, and stop. The queue is resumable.\n   - 'planned':\n     - Write kalfa.plan.json and the working-copy kalfa.queue.json (this goal running) into the planning worktree.\n     - git add exactly those two paths and commit them with the message 'kalfa: plan goal <id>'. Record planCommit.\n     - Set phase to running and call runChain({cwd, config, planPath: <absolute kalfa.plan.json in the planning worktree>, startPoint: {sha: planCommit, baseBranch}, settings, signal}).\n   - The user's checkout and branches are never edited.\n7. When the chain ends:\n   - Record chainId, finalBranch, endReason, costUsd and finishedAt on the goal.\n   - converged, max_rounds, stalled and cost make the goal 'done'. Anything else makes it 'failed' with reason 'chain ended <reason>'.\n   - On interrupted or provider_unavailable, stop resumably: set lastStop and keep current.\n   - Otherwise continue with the next goal.\n   - Remove the planning worktree after the chain returns ('git worktree remove --force', then 'git worktree prune'), unless the queue stopped resumably mid-chain.\n8. Stop conditions:\n   - No pending goal: endReason 'no_pending'.\n   - --max-goals reached, counting goals this queue started: endReason 'max_goals'.\n   - --max-cost: before each goal, stop with endReason 'cost' if queue costUsd (planning plus chains) >= max. Also pass each chain settings.max_cost_usd = the remaining budget, or any already-set limit if that is lower.\n   - An aborted signal: lastStop 'interrupted', resumable.\n   - queue.finalBranch is the last goal finalBranch that still exists.\n9. Resume ('kalfa auto --queue --resume'):\n   - Load the newest unfinished queue.\n   - If current.phase is 'running' and its chain is unfinished, call runChain({resume: true}).\n   - If current.phase is 'planning', remove any leftover planning worktree and replan.\n   - Then continue.\n\nCLI (src/cli/auto.ts):\n- Add '--queue' and '--max-goals <n>' (a positive integer).\n- With --queue, --max-cost applies to the whole queue, and --max-rounds and --fix-severity apply to each chain.\n- --resume is allowed with --queue. --plan conflicts with --queue.\n- Without --queue, nothing changes.\n- Extend the test in tests/auto-cli.test.ts that asserts 'auto --help' lists every flag.\n- Add the two options to EXCLUDED in src/panel/commands.ts so tests/panel-commands.test.ts passes. The panel task adds them to the catalog later.\n\nTests in tests/queue-engine.test.ts, with a real temp git repo, the planGoal seam (or a stub invoker), and either real runAutopilot with the stubbed-Runner options() pattern from tests/auto.test.ts or the runChain seam:\n- Two goals run in order and stack: the first builds on HEAD, and the second's plan commit has the first's final branch as an ancestor.\n- The user's checkout is untouched: HEAD sha, branch, kalfa.queue.json bytes and git status.\n- An invalid plan fails its goal, and the next goal runs.\n- A fatal planner failure stops the queue with that goal still pending. --resume then finishes it.\n- --max-goals 1 stops after one goal.\n- The plan commit's message is 'kalfa: plan goal G1', and the commit changes exactly kalfa.plan.json and kalfa.queue.json.",
+      "deps": [
+        "T4",
+        "T5"
+      ],
+      "files": [
+        "src/queue/engine.ts",
+        "src/queue/state.ts",
+        "src/cli/auto.ts",
+        "src/panel/commands.ts",
+        "tests/auto-cli.test.ts",
+        "tests/queue-engine.test.ts"
+      ],
+      "acceptance": [
+        "kalfa auto --queue works through pending goals in order. Each goal is planned non-interactively in a detached worktree of its base and run as an autopilot chain starting from its 'kalfa: plan goal <id>' commit.",
+        "Goals stack: each goal's base is the previous goal's final branch, and the first goal's base is the user's HEAD (test with git merge-base --is-ancestor).",
+        "The user's checkout (HEAD, branch, kalfa.queue.json bytes, status) is unchanged by a queue (test).",
+        "An invalid plan fails its goal and the queue moves on. A fatal planner failure stops the queue resumably, and --resume completes it (tests).",
+        "Queue state is saved atomically to .kalfa/queue/<queueId>.json, and --max-goals and --max-cost stop the queue.",
+        "auto --help lists --queue and --max-goals, and the existing auto tests pass.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "Q2: queue status, journal events, REPORT.md and the queue_end notify",
+      "details": "Governing spec: docs/QUEUE.md. Read Q2's 'Report and status' in full first. The queue engine is runQueue in src/queue/engine.ts, with state in .kalfa/queue/<queueId>.json (src/queue/state.ts); fill in the hook points it left. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals (including 'no journal changes') do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp dirs.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\n1. Journal:\n   - Use the Journal class in src/journal/journal.ts (constructor (cwd, runId, stateDir, redactor, onEvent?); method event(type, fields)), with runId = queueId.\n   - Emit 'queue_start' with {queueId, goals: <pending count>}.\n   - Emit 'queue_goal' with {queueId, goalId, phase} at every transition. phase is planning, running, done or failed.\n   - Emit 'queue_end' with {queueId, reason, done, failed, costUsd, finalBranch}. It is emitted once, when the queue ends or stops resumably; for a resumable stop, reason is the stop reason.\n   - Add describe() cases for the three types in src/cli/watch.ts (~390), for example 'queue <id> · goal G2 · running' and 'queue <id> ended · <reason> · <n> done, <m> failed · <branch>'.\n   - Make watch's catch-up always show 'queue_' events, as it already does for 'auto_' events (~359).\n2. REPORT.md: src/queue/report.ts writeQueueReport(cwd, state) writes .kalfa/queue/<queueId>/REPORT.md whenever the queue ends or stops resumably. It contains:\n   - a title with the queueId and the reason;\n   - one line per goal: id, status, rounds, cost, end reason (and the failure reason), and the goal text;\n   - 'Final branch: <branch>', how to take it (git switch or git merge), and a statement that it holds every done goal's work because goals stack;\n   - for each goal that ran a chain, a relative link to .kalfa/auto/<chainId>/REPORT.md.\n   The engine prints 'Queue report: <path>'.\n3. Notify: src/cli/notify.ts already lets 'auto_end' always fire (~54-60). Add 'queue_end' the same way.\n   - Fire it once, at queue end, never per goal.\n   - The payload carries queueId, reason, done and failed counts, costUsd, finalBranch and reportPath.\n   - KALFA_EVENT is queue_end.\n4. Status: in src/cli/status.ts showStatus, when an unfinished queue exists (the newest from readQueues with no endReason):\n   - Print 'queue <queueId> · goal <id> (<n> of <m>) · <phase>', where n is the current goal's 1-based position and m the total number of goals.\n   - 'status --json' adds queue: {queueId, goalId, position, total, phase, costUsd, lastStop?}.\n   - With no unfinished queue, the output is unchanged.\n\nTests:\n- A stubbed queue run writes REPORT.md with one line per goal, the final branch and links to each chain report.\n- The journal has queue_start, the queue_goal phases in order, and exactly one queue_end.\n- notify runs exactly once with event queue_end. Use the patterns in tests/notify.test.ts: a cross-platform command via process.execPath that writes stdin to a file in the temp dir.\n- status text and --json show the queue for a fabricated unfinished queue, and nothing for a finished one.\n- watch describe() renders the three new event types.",
+      "deps": [
+        "T6"
+      ],
+      "files": [
+        "src/queue/engine.ts",
+        "src/queue/report.ts",
+        "src/cli/status.ts",
+        "src/cli/watch.ts",
+        "src/cli/notify.ts",
+        "tests/queue-report.test.ts",
+        "tests/status-liveness.test.ts",
+        "tests/notify.test.ts",
+        "tests/watch.test.ts"
+      ],
+      "acceptance": [
+        "The journal gets queue_start, queue_goal (planning, running, done, failed), and exactly one queue_end with reason, done and failed counts, cost and final branch (test).",
+        ".kalfa/queue/<queueId>/REPORT.md lists every goal with status, rounds, cost and end reason, names the final branch and how to take it, and links each chain report (test).",
+        "notify.command runs once at queue end, with KALFA_EVENT=queue_end (test).",
+        "kalfa status prints 'queue <id> · goal <G> (<n> of <m>) · <phase>' and status --json has a queue object while a queue is unfinished; otherwise the output is unchanged (test).",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "Q2: panel queue commands in the catalog, GET /api/queue and a Queue view",
+      "details": "Governing spec: docs/QUEUE.md. Read Q2's 'Panel' in full first, and ADRs 0025-0040 in docs/adr/ for the panel's rules. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- No innerHTML, no network beyond the panel API, no new dependencies, design tokens only.\n- Verify with vitest only.\n- Tests must pass on Windows and Ubuntu.\n- Never weaken an existing assertion.\n\n1. Catalog (src/panel/commands.ts):\n   - The existing 'auto' entry (~216-246) is mutating and dangerous:true, and is already detached via jobs.ts:194 command==='auto'.\n   - Give it the options 'queue' (boolean, --queue) and 'maxGoals' (number, --max-goals, min 1). Remove those two from EXCLUDED, where the engine task put them. 'plan' conflicts with 'queue'.\n   - Add an optional field path?: string[] to CatalogCommand. buildArgv (~351) uses it in place of [id] when present.\n   - Add the entry {id:'queue-add', path:['queue','add'], argument: goal, option spec (string, --spec), mutating:true, dangerous:true}. jobs.ts already refuses a dangerous command without confirm:true.\n   - Keep queue list, remove and skip in EXCLUDED.\n   - Update tests/panel-commands.test.ts so its walk of the commander program maps the 'queue add' subcommand to 'queue-add'.\n2. Read route: add src/panel/data/queue.ts and {method:'GET', path:'/api/queue'} in createDataRoutes (src/panel/data.ts ~54-165).\n   - Use the Field<T> = T | null | Problem convention (src/panel/data/field.ts, ADR 0030).\n   - The response is {queue: Field<QueueView>, file: Field<Queue>}.\n   - queue is the newest .kalfa/queue/<id>.json, read through confine() from src/panel/data/paths.ts.\n   - QueueView = {queueId, endReason?, lastStop?, costUsd, finalBranch?, current?, goals: [{id, goal, status, finalBranch?, costUsd?, endReason?, reason?, chainId?, reportAvailable}]}. reportAvailable is whether .kalfa/auto/<chainId>/REPORT.md exists; that report is served by the existing /api/auto/:chainId/report.\n   - file is the repo's kalfa.queue.json: null when absent, a problem when malformed.\n3. UI:\n   - Add {id:'queue', label:'Queue'} to VIEWS in src/panel/ui/js/lib/routes.js.\n   - Create src/panel/ui/js/views/queue.js. It exports render({api, store, segments, navigate}) returning {el, update?, destroy?}, built only with h() and mount() from dom.js.\n   - Register it in MODULES in js/main.js.\n   - List goals with id, goal, a status pill (existing status tokens and classes), branch, and cost formatted with lib/format.js.\n   - Each goal with reportAvailable gets a link that shows that chain's report, reusing the panel's existing autopilot report display.\n   - With no queue, show an empty state with text and a link to the commands view for queue-add.\n   - CSS uses css/tokens.css variables only.\n\nTests:\n- tests/panel-data.test.ts, with the tests/panel-repo.ts helpers (temp, put, panel(cwd).get): /api/queue with no queue (null), with a fabricated queue state, and with a malformed queue state (problem). A queue file path containing '..' is never read.\n- tests/panel-commands.test.ts: the new entries and the queue-add argv.\n- tests/panel-ui-views.test.ts, with tests/panel-dom-stub.ts: the queue view renders with goals and with no queue.\n- The static no-innerHTML checks keep passing.",
+      "deps": [
+        "T7"
+      ],
+      "files": [
+        "src/panel/commands.ts",
+        "src/panel/data.ts",
+        "src/panel/data/queue.ts",
+        "src/panel/ui/js/lib/routes.js",
+        "src/panel/ui/js/main.js",
+        "src/panel/ui/js/views/queue.js",
+        "src/panel/ui/css/views.css",
+        "tests/panel-commands.test.ts",
+        "tests/panel-data.test.ts",
+        "tests/panel-ui-views.test.ts"
+      ],
+      "acceptance": [
+        "The catalog has auto --queue and --max-goals, and a confirmed, dangerous queue-add entry that produces argv starting 'queue add'; tests/panel-commands.test.ts passes.",
+        "GET /api/queue returns the newest queue state as Field values (null, value or problem), read via confine() (tests).",
+        "A Queue view appears in the nav, lists goals with status, branch and cost, and links each goal's chain report (panel-ui-views test with the DOM stub).",
+        "The new UI code has no innerHTML, outerHTML or insertAdjacentHTML, and its colours come only from design tokens.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json)",
+      "details": "Governing spec: docs/QUEUE.md. Read Q3 in full first. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goal 'no retention, pruning or cleanup' does NOT apply; Q3 asks for exactly that.\nScope:\n- The isolation.gc config and automatic collection are a later task.\n- Anything about queues is a later task; do not import src/queue/.\n- planGc must take protectedRunIds?: Set<string>, so a later task can protect more runs.\nGeneral rules for this task:\n- Verify with vitest only, in temp dirs.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\nFacts:\n- The current run is .kalfa/state.json (readRunRecord in src/state/store.ts). Archived runs are .kalfa/runs/<id>/state.json (runDir in src/state/dir.ts). A run is finished when its record has finishedAt.\n- The lock is .kalfa/run.lock: readLock, isRunLive and isProcessAlive in src/state/lock.ts.\n- Chains: readChains(cwd) in src/auto/state.ts. A chain without endReason is unfinished.\n- worktreeRoot(repo, isolation) and worktreePathFor(...) are in src/runner/workspace.ts. Task worktrees are under '<run worktree>.tasks/' (src/runner/lanes.ts ~110). If a run record stores its worktree path, use that path.\n\nBuild src/gc/gc.ts:\n- planGc(cwd, config, {keep = 3, olderThanDays?, artifacts = false, now?, protectedRunIds?}) returns {candidates: [{runId, finishedAt, paths: [{kind: 'worktree' | 'task-worktree' | 'artifacts', path, bytes, skip?}]}], kept: [{runId, why}]}.\n- applyGc(plan) returns, per path, 'removed' or 'skipped: <why>'.\n\nRules:\n1. Candidates are finished runs that are none of these:\n   - the current run;\n   - a run held by a live lock;\n   - a run in an unfinished chain;\n   - a run in protectedRunIds.\n2. Sort finished runs newest first and keep the newest 'keep'. With olderThanDays, only runs finished before now minus that many days are candidates.\n3. Compute sizes by walking with lstat, never following links.\n4. Path safety:\n   - realpath every existing path.\n   - It must be inside realpath(worktreeRoot) or realpath(<cwd>/.kalfa).\n   - Otherwise skip it as 'resolves outside the worktree root and state directory'.\n5. A run worktree with uncommitted changes is skipped as 'uncommitted changes'. Check with the parsed git status helper in src/git/git.ts. A task worktree of a finished run is removed even if dirty.\n6. Removal:\n   - Run 'git worktree remove --force <path>', then 'git worktree prune' (from cwd).\n   - A directory under the root that is not a registered worktree is removed with rmSync recursive, and only after the inside-root check.\n7. With --artifacts, remove .kalfa/runs/<id>/artifacts/ for the same runs. Never remove state.json.\n8. Never delete a branch.\n\nCLI: src/cli/gc.ts exports addGcCommand(program), registered in buildProgram, for 'kalfa gc [--keep <n>] [--older-than <days>] [--artifacts] [--yes] [--json]'.\n- Without --yes: list what would be removed, per run, with the total space it frees (for example 'would free 1.2 GB'), then print 'nothing deleted; pass --yes to remove'.\n- With --yes: remove, and print the result for each path.\n- With --json: print the plan or the results as JSON.\n- Add 'gc' to EXCLUDED in src/panel/commands.ts.\n- Add a README command-table row for kalfa gc (~lines 474-494).\n\nTests use a temp git repo with isolation.dir inside the temp dir, fabricated state files, and real 'git worktree add' worktrees:\n- A dry run deletes nothing.\n- --keep and --older-than (with now injected) select the right runs.\n- The current run, a live-locked run (isAlive injected) and a run in an unfinished chain are never touched.\n- A dirty run worktree is skipped and listed.\n- A dirty task worktree of a finished run is removed.\n- --artifacts removes artifacts/ and keeps state.json.\n- A path that resolves outside the roots is refused and its target is untouched. Create the link with fs.symlinkSync(target, path, 'junction').\n- No branch is deleted: compare 'git branch --list' before and after.",
+      "deps": [],
+      "files": [
+        "src/gc/gc.ts",
+        "src/cli/gc.ts",
+        "src/cli/program.ts",
+        "src/panel/commands.ts",
+        "README.md",
+        "tests/gc.test.ts"
+      ],
+      "acceptance": [
+        "kalfa gc without --yes deletes nothing, and reports the candidates and the space they would free (test).",
+        "--keep (default 3) and --older-than select the right finished runs (test).",
+        "The current run, a live-locked run and the runs of an unfinished chain are never candidates (test).",
+        "A dirty run worktree is skipped and listed; a task worktree of a finished run is removed even if dirty (test).",
+        "--artifacts removes .kalfa/runs/<id>/artifacts/ and keeps state.json (test).",
+        "A path that resolves outside the worktree root and state dir is refused (test with a junction or symlink), and no branch is ever deleted.",
+        "The README has a kalfa gc command-table row, and the panel and operator-docs tests pass.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "Q3: isolation.gc defaults and automatic collection at chain end",
+      "details": "Governing spec: docs/QUEUE.md. Read Q3's bullet 'Optional isolation.gc in kalfa.yaml' in full first. src/gc/gc.ts (planGc, applyGc) and src/cli/gc.ts already exist. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its 'no new config keys' rule does NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp git repos.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\n1. In src/config/schema.ts, add an optional isolation.gc as a strict object: {keep?: positive integer, older_than_days?: positive number, artifacts?: boolean, auto?: boolean (default false)}. Configs without it must load unchanged.\n2. kalfa gc takes its defaults from isolation.gc keep, older_than_days and artifacts. Command-line flags win.\n3. In runAutopilot (src/auto/index.ts, end() ~378-420):\n   - When isolation.gc.auto is true and the chain really ended (endReason set, not an interruption), run planGc and then applyGc with the configured defaults, as if --yes were given, after REPORT.md is written.\n   - Print one line: 'gc: removed <n> worktrees, freed <size>'.\n   - A gc error is printed as a warning and never changes the chain's result or exit code.\n\nTests:\n- The repository's own kalfa.yaml and a config without gc both parse. isolation.gc absent means auto is false.\n- gc defaults come from the config, and flags override them.\n- A stubbed autopilot chain (the tests/auto.test.ts pattern) with isolation.gc {auto: true, keep: 0} removes the worktrees of older, finished, fabricated runs at chain end and keeps every branch. With auto absent, nothing is removed.\n- A gc failure, injected through a seam, does not change the AutoSummary reason.",
+      "deps": [
+        "T9"
+      ],
+      "files": [
+        "src/config/schema.ts",
+        "src/cli/gc.ts",
+        "src/auto/index.ts",
+        "tests/gc.test.ts",
+        "tests/auto.test.ts"
+      ],
+      "acceptance": [
+        "isolation.gc {keep, older_than_days, artifacts, auto} is optional, and old configs load unchanged (test).",
+        "kalfa gc takes its defaults from isolation.gc, and flags override them (test).",
+        "With isolation.gc.auto true, a chain that ends (not one that is interrupted) runs gc with --yes semantics. With the default (false), nothing is collected (test).",
+        "A gc failure at chain end is a warning and does not change the chain's result.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "Q3 with Q2: gc protects unfinished queues and runs at queue end",
+      "details": "Governing spec: docs/QUEUE.md. Read Q3, in particular 'not part of an unfinished chain or queue' and 'at chain and queue end'. planGc in src/gc/gc.ts has a protectedRunIds option. The queue engine is src/queue/engine.ts, with state in .kalfa/queue/<queueId>.json (readQueues in src/queue/state.ts). docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp git repos.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\n1. planGc protects every run of an unfinished queue (one without endReason): the runs of each goal's chain, and of initialPlan's chain. Find each chain by its chainId in readChains and take chain.runs[].runId.\n2. A queue's planning worktrees (<root>/<queueId>-<goalId>-plan) are never removed while that queue is unfinished. Once the queue has ended, any that still exist are candidates: kind 'worktree', no runId, with the same inside-root checks.\n3. Chain-end gc inside runAutopilot therefore never removes the worktrees of earlier goals while their queue runs. This follows from rule 1; check it with a test.\n4. When a queue ends (endReason set) and isolation.gc.auto is true, runQueue runs gc once (--yes semantics) after REPORT.md is written. A failure is a warning only, as at chain end.\n\nTests:\n- A fabricated unfinished queue whose goals' chains have finished runs: gc does not list those runs. Once the queue has an endReason, they are candidates.\n- A queue run with isolation.gc.auto true removes old worktrees only at queue end, after the report is written.",
+      "deps": [
+        "T10",
+        "T7"
+      ],
+      "files": [
+        "src/gc/gc.ts",
+        "src/queue/engine.ts",
+        "tests/gc.test.ts",
+        "tests/queue-engine.test.ts"
+      ],
+      "acceptance": [
+        "Runs that belong to an unfinished queue (every goal's chain) are never gc candidates (test).",
+        "A queue's planning worktrees are protected while the queue is unfinished.",
+        "With isolation.gc.auto true, gc runs once at queue end, after REPORT.md, and a failure there is only a warning (test).",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "Q5: autopilot reloads kalfa.yaml before each round",
+      "details": "Governing spec: docs/QUEUE.md. Read Q5's first bullet in full first. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp git repos.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\nFacts: src/cli/auto.ts:77 calls loadConfig(cwd, opts.config) once, and runAutopilot (src/auto/index.ts) uses opts.config for every round. The CLI flags become settings (max_rounds, fix_severity, max_cost_usd) at auto.ts:78-81.\n\nChange:\n1. Add configPath?: string to AutopilotOptions: the explicit -c path, or undefined. Pass it from the CLI.\n2. Decide once, at chain start, whether to reload: reload when configPath is set, or when findConfigPath(cwd) (src/config/load.ts) exists. Otherwise never reload. This keeps existing tests that pass an in-memory ConfigSchema.parse(...) config unaffected.\n3. When reloading, call loadConfig(cwd, opts.configPath) at the start of every round: in advance(), before executeRound builds the Runner and before any per-round use of config. cwd is the user's checkout, not the worktree.\n   - If it loads, use it for this round (agents, gates, policy, notify and so on).\n   - If it throws, including because the file was deleted, keep the previous configuration. Print exactly 'kalfa.yaml no longer loads: <problem>; keeping the configuration the chain started with' (problem = the error message), and journal 'config_reload_failed' {path, problem} on the round's journal.\n4. Command-line settings win. Autopilot settings are computed once at chain start, from config.autopilot plus opts.settings, and saved in chain state. Never recompute them from a reloaded file.\n\nTests use the tests/auto.test.ts helpers, a real kalfa.yaml in the temp repo, and configPath:\n- A two-round chain whose kalfa.yaml changes agents.builder.model between rounds (edit it from the stubbed run or followup seam) uses the new builder in round 2. Assert on the agent passed to makeInvoker.\n- If kalfa.yaml becomes invalid YAML before round 2, the old builder is kept, the exact message is printed, and config_reload_failed is journaled.\n- --max-rounds from the command line still wins over an edited autopilot.max_rounds.",
+      "deps": [],
+      "files": [
+        "src/auto/index.ts",
+        "src/cli/auto.ts",
+        "tests/auto.test.ts"
+      ],
+      "acceptance": [
+        "Each autopilot round reloads kalfa.yaml from the checkout, and the next round uses an edited builder (test).",
+        "A config that no longer loads keeps the previous one, prints 'kalfa.yaml no longer loads: <problem>; keeping the configuration the chain started with', and journals config_reload_failed (test).",
+        "Command-line --max-rounds, --fix-severity and --max-cost still win over the reloaded file (test).",
+        "Existing tests with in-memory configs pass unchanged.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T13",
+      "title": "Q5: kalfa auto --resume prints a resume line, not a stale end line",
+      "details": "Governing spec: docs/QUEUE.md. Read Q5's second bullet in full first. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, using stubbed agents and temp git repos.\n- Never run kalfa run or kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Relative imports in src/ end in .js.\n- No new dependencies.\n- Never weaken an existing assertion.\n\nLikely cause, from reading the code:\n- On resume, runAutopilot (src/auto/index.ts ~422-424) handles a chain that has no lastStop, whose phase is 'followup' or whose active round is 'running', by calling end('interrupted', 'The previous invocation exited before recording a stop.', false).\n- end() emits an 'auto_end' event.\n- src/cli/auto.ts onChainEvent (~124-129) prints describe(event) for auto_end. describe() is in src/cli/watch.ts ~407 and renders 'autopilot <id> ended · interrupted'.\nVerify this, and look for any other path that prints a previous session's auto_end or a round's run summary as an end.\n\nFix:\n1. On resume, record the inherited interruption in chain state (lastStop). Do not emit auto_end and do not notify.\n2. Before the round starts, print once: 'resuming chain <chainId> at round <n> (<phase>), last stopped: <reason>'.\n   - n is the active round number, numbered as elsewhere in the output.\n   - phase is chain.phase.\n   - reason is the lastStop reason, or 'the previous invocation exited before recording a stop'.\n3. Only an auto_end emitted by this invocation is rendered as an end.\n4. A chain that really ends in this invocation still prints its end line and notifies once.\n\nTests: resume an interrupted chain, in both cases (an explicit lastStop, and no lastStop with the round running):\n- via runAutopilot, capturing write and onChainEvent;\n- via the CLI, with capture() in tests/auto-cli.test.ts.\nIn both, the output contains the resume line and no 'ended ·' line before the round starts. When the chain then finishes, it prints exactly one end line.",
+      "deps": [],
+      "files": [
+        "src/auto/index.ts",
+        "src/cli/auto.ts",
+        "tests/auto.test.ts",
+        "tests/auto-cli.test.ts"
+      ],
+      "acceptance": [
+        "kalfa auto --resume prints 'resuming chain <id> at round <n> (<phase>), last stopped: <reason>' (test).",
+        "For the inherited interruption, no 'ended · interrupted' line and no auto_end event appear before the round starts (test for both resume cases).",
+        "A chain that ends in the same invocation still prints one end line and notifies once.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T14",
+      "title": "Q6 finding F6.2: History keeps the landing logs of a killed runner",
+      "details": "Governing spec: docs/QUEUE.md. Read Q6 in full first. Handle finding 20261207-095021:F6.2:1 (major) as a follow-up does: verify it, then either fix it with a regression test or reject it with an ADR, and record the outcome in kalfa.findings.json. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only.\n- Tests must pass on Windows and Ubuntu.\n- Never weaken an existing assertion.\n- No innerHTML.\n\nThe finding:\n- Source: the review of run 20261207-095021, task F6.2, attempt 1.\n- The code, src/panel/ui/js/views/history.js ~98-101:\n  function currentFiles(files, events, taskId, attempt, results) { if ((results['landing-gates'] ?? []).length > 0 || !attemptSettlement(events, taskId, attempt).executed) return files; return (files ?? []).filter((f) => attemptRelative(f.path).split('/')[0] !== 'landing-gates'); }\n- The problem: currentFiles hides genuine landing logs whenever the journal shows an attempt start but no aggregate landing result. If the runner is killed before it emits landing_gates, the filter makes those logs unavailable.\n- The reviewer's suggestion: keep the logs cited by a landing command_started event in the reconciled execution, and add a regression test.\n- ADR 0120 explains why the filter exists: stale landing logs from an earlier execution of the same attempt must stay hidden. Do not regress that.\n\nFix:\n- Keep a 'landing-gates/...' file when the current execution of that attempt has a landing gate start event citing it, even without a landing result.\n- Still hide landing logs that the current execution does not cite.\n- Find the exact event names in src/runner (grep for 'command_started' and 'landing') and in history.js.\n\nRegression test in tests/panel-ui-history.test.ts (with tests/panel-dom-stub.ts):\n- A journal with an attempt start and a landing command_started for gate 'test', but no landing_gates result: the landing-gates/test log is listed.\n- The existing stale-log test (from ADR 0120) still passes.\n\nLedger: this finding is NOT in kalfa.findings.json yet. Append an entry to findings[], keeping the file's formatting:\n- id '20261207-095021:F6.2:1', round 7, runId '20261207-095021', task 'F6.2', attempt 1\n- severity 'major', file 'src/panel/ui/js/views/history.js', line 99\n- message: the problem above, in one sentence; suggestion: the suggestion above\n- status 'fixed', test 'tests/panel-ui-history.test.ts > <describe> > <it>'\nIf verification shows it is not a bug, use status 'rejected' and adr '<number>' instead, and write that ADR under docs/adr/ with the next free number.",
+      "deps": [],
+      "files": [
+        "src/panel/ui/js/views/history.js",
+        "tests/panel-ui-history.test.ts",
+        "kalfa.findings.json"
+      ],
+      "acceptance": [
+        "A landing gate log cited by the current execution is shown even when no landing_gates result was journaled. The regression test fails before the fix and passes after.",
+        "Stale landing logs from an earlier execution stay hidden (the existing ADR 0120 test passes).",
+        "kalfa.findings.json has an entry 20261207-095021:F6.2:1 with status fixed and the test name, or status rejected with an ADR.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T15",
+      "title": "Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix",
+      "details": "Governing spec: docs/QUEUE.md. Read Q6 in full first. Handle finding 20261207-095021:F6.3:1 (major) as a follow-up does: verify it, then either fix it with a regression test or reject it with an ADR, and record the outcome in kalfa.findings.json. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only, in temp dirs.\n- Never run kalfa auto.\n- Tests must pass on Windows and Ubuntu.\n- Never weaken an existing assertion.\n- Do not change anything under src/.\n\nThe finding:\n- Source: the review of run 20261207-095021, task F6.3, attempt 1, about tests/auto.test.ts ~916.\n- The test is 'quotes a custom plan path containing spaces in the current round zero's resume command' (~901-922).\n- The problem: the test still passes after the fixture fix is reverted, because it never puts '%' in the fixture's original parent directory.\n- The reviewer's suggestion: on Windows, put the fixture repo under a parent containing '%' before pausing.\n\nBackground:\n- On win32, shellArg in src/auto/index.ts ~202-209 returns undefined for paths containing $, a backtick, %, !, a double quote, or curly quotes.\n- missingPlanMessage (~171-186) then falls back to telling the user to edit the snapshot instead of printing a resume command.\n- The test rewrites the chain's planPath (~915-916) to resolve(sep, 'kalfa-fixtures', 'my plans', 'custom plan.json'), so the assertion does not depend on the temp dir.\n- With an ordinary temp dir, the original path renders fine anyway, so that substitution is never exercised.\n\nFix:\n- Create this test's repo under a parent directory whose name contains '%', for example mkdtempSync(join(tmpdir(), 'kalfa 100%-')). Do this on every platform, and clean the directory up afterwards.\n- Keep the substitution.\n- Then temporarily revert the substitution locally. On win32 the test must now fail. State what you observed in your report; on POSIX '%' is not special, so say so.\n\nLedger: this finding is NOT in kalfa.findings.json yet. Append an entry, keeping the file's formatting:\n- id '20261207-095021:F6.3:1', round 7, runId '20261207-095021', task 'F6.3', attempt 1\n- severity 'major', file 'tests/auto.test.ts', line 916\n- message: the problem above, in one sentence; suggestion: the suggestion above\n- status 'fixed', test 'tests/auto.test.ts > <describe> > <it>'\nIf verification shows the finding is wrong, use status 'rejected' with an ADR instead.",
+      "deps": [],
+      "files": [
+        "tests/auto.test.ts",
+        "kalfa.findings.json"
+      ],
+      "acceptance": [
+        "The spaced-plan resume test builds its repo under a parent directory whose name contains '%', and keeps the planPath substitution.",
+        "The report states that reverting the substitution makes the test fail on Windows.",
+        "kalfa.findings.json has an entry 20261207-095021:F6.3:1 with status fixed and the test name, or status rejected with an ADR.",
+        "Nothing under src/ changes, and npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T16",
+      "title": "Q6 finding F1.5:3: no literal NUL bytes in src/followup/followup.ts",
+      "details": "Governing spec: docs/QUEUE.md. Read Q6 in full first. Handle finding 20261206-153903:F1.5:3 (minor) as a follow-up does. Its entry already exists in kalfa.findings.json with status 'open'. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only.\n- Tests must pass on Windows and Ubuntu.\n- Never weaken an existing assertion.\n\nThe problem:\n- src/followup/followup.ts has literal NUL characters inside the string literals used as join separators for slot keys, such as [task, attempt, position].join(<NUL>). They are around lines 809, 814, 822 and 825. The ledger's line number, 759, is stale.\n- Because of them, ripgrep treats the file as binary.\n\nFix:\n- Replace each literal NUL character inside those string literals with the six-character escape sequence: a backslash, then u0000. The runtime string stays identical.\n- An editor may not show the bytes. The safest method is a one-off node script: read the file as utf8, replace every String.fromCharCode(0) with the six characters, and write it back. Then confirm that no 0x00 byte remains.\n- Change nothing else in the file.\n\nRegression test, tests/source-text.test.ts:\n- Read every .ts file under src/ as a Buffer.\n- Assert that none contains a 0x00 byte, naming the offending files in the failure message.\n- It must fail before the fix and pass after.\n- The existing followup tests must pass unchanged; they prove the separator behaves the same.\n\nLedger: update the existing entry '20261206-153903:F1.5:3' to status 'fixed', set test to 'tests/source-text.test.ts > <describe> > <it>', and correct line to the first changed line. Keep every other field and the file's formatting.",
+      "deps": [],
+      "files": [
+        "src/followup/followup.ts",
+        "tests/source-text.test.ts",
+        "kalfa.findings.json"
+      ],
+      "acceptance": [
+        "src/followup/followup.ts contains no 0x00 byte, and its separators are written as backslash-u0000 escapes with the same runtime value.",
+        "tests/source-text.test.ts asserts that no .ts file under src/ contains a NUL byte.",
+        "The existing followup tests pass unchanged.",
+        "Ledger entry 20261206-153903:F1.5:3 has status fixed and the test name.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T17",
+      "title": "Q6 finding F1.8:2: correct ADR 0096 on the stop acknowledgement TTL",
+      "details": "Governing spec: docs/QUEUE.md. Read Q6 in full first. Handle finding 20261206-153903:F1.8:2 (minor) as a follow-up does. Its entry already exists in kalfa.findings.json with status 'open'. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only.\n- Never weaken an existing assertion.\n- Do not change code behaviour.\n\nThe finding:\n- ADR 0096 (docs/adr/0096-*.md, ~lines 32-34) says: 'Under ADR 0090, an acknowledgement is pruned after AUTO_STOP_ACK_TTL_MS. After that, an old stale lock is reported without a resume hint.' That implies an acknowledgement becomes unreadable once the TTL passes.\n- What the code actually does:\n  - src/auto/stop.ts sets AUTO_STOP_ACK_TTL_MS to 300 s.\n  - readAutoStopAck only checks existsSync; there is no age check.\n  - pruneAutoStopAcks is called only from requestAutoStop, and only the live-owner path calls that (src/runner/stop.ts ~299).\n  - The stale branch (src/runner/stop.ts ~272-290) reads the acknowledgement without pruning.\n- So an old acknowledgement keeps producing the resume hint until a later live stop request prunes it.\n- The reviewer's suggestion: document that the stale branch stops suggesting resume only once a later stop request has pruned the acknowledgement.\n\nVerify those code facts yourself, then fix the ADR text only:\n- State that the TTL is applied only when a later live stop request prunes acknowledgements.\n- State that the stale branch checks only that the acknowledgement exists.\n- State that an acknowledgement older than the TTL therefore still produces the resume hint until such a prune happens.\n- Keep the ADR's decision and structure. Add a short dated correction note if the ADR format has one.\n\nLedger: update entry '20261206-153903:F1.8:2' to status 'fixed'. A documentation fix needs no test field. If src/followup/ledger.ts or the existing fixed entries require one, say so in your report. Keep the file's formatting.",
+      "deps": [],
+      "files": [
+        "docs/adr/0096-*.md",
+        "kalfa.findings.json"
+      ],
+      "acceptance": [
+        "ADR 0096 no longer claims the acknowledgement becomes unreadable after AUTO_STOP_ACK_TTL_MS, and accurately describes that it is pruned only by a later stop request.",
+        "No source code under src/ changes.",
+        "Ledger entry 20261206-153903:F1.8:2 has status fixed.",
+        "npm run typecheck and npm test pass."
+      ]
+    },
+    {
+      "id": "T18",
+      "title": "Q4: README sections for the planner setting, the goal queue and kalfa gc",
+      "details": "Governing spec: docs/QUEUE.md. Read Q4 in full first. It documents what Q1-Q5 built. docs/SPEC.md is an older spec (R1-R6) that is already implemented. Its non-goals do NOT apply here.\nGeneral rules for this task:\n- Verify with vitest only.\n- Never weaken an existing assertion.\n- Describe only real behaviour. Read configuredPlannerAgent in src/plan/generate.ts, src/queue/, src/cli/queue.ts, src/gc/gc.ts, src/cli/gc.ts, isolation.gc in src/config/schema.ts, and each command's --help. Invent no options.\n\n1. Near the Configuration section, document agents.planner:\n   - It has the same schema as the other agents.\n   - The default is a read-only claude planner (40 turns, 15 minutes), with --model applied.\n   - A codex planner always runs with sandbox read-only.\n   - kalfa plan, kalfa spec, replanning and the queue all use it.\n   - A provider failure is reported as 'planner unavailable: <provider>: <message>'.\n   - kalfa doctor shows the planner and checks its CLI.\n2. A new section 'Leaving a list of goals overnight', placed right after the autopilot section. It covers:\n   - the kalfa.queue.json format and the queue add, list, remove and skip commands;\n   - kalfa auto --queue: an optional hand-made plan first, non-interactive planning, the 'kalfa: plan goal <id>' commit, stacking on the previous goal's final branch, the done and failed rules, the --max-goals and --max-cost stop conditions, and --resume;\n   - that the checked-out queue file is never edited, and progress lives in .kalfa/queue/;\n   - REPORT.md, the status line, the queue_end notify event and the panel's Queue view.\n3. A 'kalfa gc' section near Known limitations, covering:\n   - dry run by default, and --keep, --older-than, --artifacts, --yes and --json;\n   - what is protected, the path checks, and that branches are never deleted;\n   - the isolation.gc defaults and its auto setting.\n   In Known limitations, replace 'Worktrees are never pruned' and 'Artifacts are never pruned' with what gc does and does not do: it never deletes branches or state.json, and runs on its own only when isolation.gc.auto is true.\n4. Check that the command table has rows for the queue commands and gc; earlier tasks added them. Fix their wording if needed.\n5. Extend tests/operator-docs.test.ts to assert that the README:\n   - contains the heading 'Leaving a list of goals overnight';\n   - mentions 'agents.planner' and 'kalfa gc';\n   - has command-table rows for kalfa queue add and kalfa gc;\n   - no longer contains 'Worktrees are never pruned' or 'Artifacts are never pruned'.",
+      "deps": [
+        "T2",
+        "T8",
+        "T11",
+        "T12",
+        "T13"
+      ],
+      "files": [
+        "README.md",
+        "tests/operator-docs.test.ts"
+      ],
+      "acceptance": [
+        "The README documents agents.planner near Configuration, has a 'Leaving a list of goals overnight' section after the autopilot section, and has a kalfa gc section near Known limitations.",
+        "'Worktrees are never pruned' and 'Artifacts are never pruned' are replaced with what gc does and does not do.",
+        "The command table has rows for the queue commands and gc.",
+        "tests/operator-docs.test.ts asserts all of the above and passes.",
+        "npm run typecheck and npm test pass."
       ]
     }
   ]
