@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
 **Status:** in progress
 
-0/18 done · 18 pending · $0.0000
+0/18 done · 1 running · 17 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: Q1: kalfa plan, kalfa spec and replanning use the configured agents.planner | pending | 0 | — | — |
+| 1 | `[~]` T1: Q1: kalfa plan, kalfa spec and replanning use the configured agents.planner | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: Q1: report planner provider failures as 'planner unavailable: <provider>: <message>' | pending | 0 | — | — |
 | 3 | `[ ]` T3: Q2: kalfa.queue.json schema and kalfa queue add/list/remove/skip | pending | 0 | — | — |
 | 4 | `[ ]` T4: Q2: non-interactive planning of one queued goal | pending | 0 | — | — |
