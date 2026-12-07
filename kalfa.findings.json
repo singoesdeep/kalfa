@@ -2142,6 +2142,66 @@
       "suggestion": "Account for landing results when reconciling open executions even when the lane gates match. Add a regression where the stopped execution journalled a successful landing check and the rerun passed without running that check.",
       "status": "fixed",
       "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > does not show an earlier open execution's passed landing gates beside a rerun's Passed record that skipped them (20261207-082935:F4.3:2)"
+    },
+    {
+      "id": "20261207-091207:F5.1:1",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.1",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 204,
+      "message": "The Windows recovery command can still corrupt a valid plan path. JavaScript's `\\s` matches U+FEFF, so a filename containing U+FEFF and a caret takes the quoted-command branch. Windows PowerShell 5.1 passes that argument without quotes, and cmd.exe strips the caret.",
+      "suggestion": "Use a conservative set of whitespace characters verified to preserve quotes through the batch shim. Add a Windows resume regression with U+FEFF and a caret in the filename and an absolute fixture path with no ordinary spaces.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-091207:F5.3:1",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.3",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 215,
+      "message": "History can still show an older record’s failed gates in place of a resumed execution’s passing gates. If another attempt has two saved records and only one journalled end, `left.settled.length === 0` prevents accepting the resumed attempt even when each reread confirms it had no new start. Unrelated journal activity can exhaust the retries, at which point both attempts are marked stale.",
+      "suggestion": "Reconcile each attempt independently so a confirmed open execution keeps its journal results while other attempts are retried. Add a regression with a persistent mismatch on a second task and unrelated events arriving between reads.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-091207:F5.3:2",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.3",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 380,
+      "message": "The F4.3:2 fix drops the earlier landing results from the journal, but History still shows the earlier landing check if it wrote a log. The runner reuses the same artifact directory when an attempt number repeats, and History builds a `landing-gates/` entry from the leftover files even when the reconciled execution skipped landing checks. The new regression exercises only a landing check that left no files.",
+      "suggestion": "Keep earlier landing logs out of the rerun’s artifact list when the reconciled journal shows they belong to the interrupted execution. Extend the regression to leave a landing gate log on disk before the rerun.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-091207:F5.4:1",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.4",
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 833,
+      "message": "The existing spaced-plan test still fails when the Windows temporary directory contains `%`. Its `toContain` assertion requires a `kalfa run ... --plan` command, but production returns snapshot recovery because the absolute plan path contains `%`.",
+      "suggestion": "Put the spaced-plan test under a controlled shell-safe parent and retain its quoted-command assertion. Keep the percent-path fixture to check snapshot recovery.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-091207:F5.4:2",
+      "round": 6,
+      "runId": "20261207-091207",
+      "task": "F5.4",
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 764,
+      "message": "The new POSIX regression cases can pass with the old assertion. `const moved = join(root, dir, 'repo')` retains the inherited temporary directory, so if `TMPDIR` contains a space, both the old and new assertions expect quotes in all three cases. The new helper also copies production's shell classification, so the fixtures do not independently specify the expected output.",
+      "suggestion": "Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
+      "status": "open"
     }
   ]
 }
