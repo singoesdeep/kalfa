@@ -311,6 +311,12 @@ export const EXCLUDED: readonly Exclusion[] = [
     command: 'panel',
     reason: 'the panel is already running; starting another from inside it serves nothing',
   },
+  // The panel's `queue add` entry and Queue view come with the panel part of
+  // docs/QUEUE.md Q2; until then the whole command group is left out.
+  {
+    command: 'queue',
+    reason: 'the panel does not manage the goal queue yet',
+  },
 ];
 
 export class ArgvError extends Error {

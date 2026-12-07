@@ -131,6 +131,8 @@ this index before starting work; open only the records that bear on it.
 | [0121](./0121-plan-and-spec-read-only-the-default-kalfa-yaml.md) | `kalfa plan` and `kalfa spec` read only the default kalfa.yaml, with no `--config` option | accepted | T1 |
 | [0122](./0122-doctor-requires-the-planner-cli-including-the-default-claude.md) | Doctor requires the planner's CLI, which is claude when `agents.planner` is unset | accepted | T1 |
 | [0123](./0123-planner-unavailable-is-raised-by-the-planner-loops-without-retry.md) | Planner loops stop on the first provider failure, and the replan planner carries its provider name | accepted | T2 |
+| [0124](./0124-queue-commands-use-the-queue-file-in-the-current-directory.md) | The queue commands use `kalfa.queue.json` in the current directory, with no search for a repository root | accepted | T3 |
+| [0125](./0125-validate-the-queue-before-every-write.md) | Validate the queue against its schema before every write, and write through a temp file and rename | accepted | T3 |
 
 ## Superseding a decision
 

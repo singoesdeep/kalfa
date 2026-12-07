@@ -52,6 +52,13 @@ Read these diffs first.
 
 `git show 69be8d38`
 
+### T3: Q2: kalfa.queue.json schema and kalfa queue add/list/remove/skip
+
+- `tests/panel-commands.test.ts`
+- `tests/queue-file.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

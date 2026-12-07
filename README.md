@@ -488,6 +488,10 @@ stays).
 | `kalfa run --verbose` | Print every command, tool call and gate line as it happens |
 | `kalfa run --jsonl` | Emit the structured event stream on stdout; prose moves to stderr |
 | `kalfa auto` | Run the plan and follow up on review findings until the chain stops. Resume an unfinished chain with `--resume` |
+| `kalfa queue add "<goal>" [--spec <path>]` | Append a pending goal to `kalfa.queue.json` and print its id. Calls no agents, runs no git |
+| `kalfa queue list [--json]` | Show the queued goals with their status, spec, chain, branch and cost |
+| `kalfa queue remove <id>` | Remove a goal that is still pending |
+| `kalfa queue skip <id>` | Mark a pending goal skipped |
 | `kalfa stop` | Stop the active run or autopilot chain and leave it resumable |
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
@@ -728,7 +732,8 @@ unless every one of these holds. Each is tested.
   command is spawned as the same `node` and the same kalfa entry point the
   panel runs on, with no shell, so nothing the page sends is ever interpreted
   by one. The panel's live view replaces `status --watch`, `run --jsonl`
-  and `auto --jsonl`. The catalog also excludes `panel` itself.
+  and `auto --jsonl`. The catalog also excludes `panel` itself, and `queue`
+  itself for now: the panel does not manage the goal queue yet.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
   (unless it is a dry run), `auto`, `stop`, and anything with `--force` or
   `--new` are refused unless the request says it was confirmed. Only one of
