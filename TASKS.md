@@ -45,6 +45,13 @@ Read these diffs first.
 
 `git show fa080db2`
 
+### T2: Q1: report planner provider failures as 'planner unavailable: <provider>: <message>'
+
+- `tests/generate.test.ts`
+- `tests/replan.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

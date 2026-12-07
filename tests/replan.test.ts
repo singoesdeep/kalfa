@@ -8,6 +8,7 @@ import { PlanSchema, type Plan } from '../src/plan/schema.js';
 import {
   extractNonGoals,
   replanAgent,
+  requestRevision,
   validateRevision,
   type ReplanInput,
 } from '../src/plan/replan.js';
@@ -469,6 +470,50 @@ describe('resuming a replanned run', () => {
     rmSync(join(repo, '.kalfa', 'runs', 'testrun', 'plan.rev-1.json'));
     const two = setup({ tasks: THREE, builder: builder.agent });
     await expect(two.runner.run()).rejects.toThrow(/active plan .* is missing/);
+  });
+});
+
+describe('requesting a revision from an unavailable planner', () => {
+  const plan = PlanSchema.parse({ version: 1, goal: 'g', tasks: [{ id: 'T1', title: 'one' }] });
+  const input: ReplanInput = {
+    plan,
+    trigger: plan.tasks[0]!,
+    reason: 'no attempt passed',
+    done: [],
+    settled: [],
+    usedIds: ['T1'],
+  };
+
+  it('stops at the first provider failure and names the provider, not the revision', async () => {
+    const failed = (): AgentRun => ({
+      text: '',
+      ok: false,
+      error: 'Not logged in',
+      providerFailure: { kind: 'fatal', message: 'Not logged in' },
+      costUsd: 0,
+      costKnown: true,
+      durationMs: 1,
+    });
+    const { agent, prompts } = scripted([failed, answer(GOOD_REVISION)], 'planner');
+
+    const result = await requestRevision(agent, input, { cwd: repo, maxTries: 3 });
+
+    expect(result.revision).toBeUndefined();
+    expect(result.error).toBe('planner unavailable: claude: Not logged in');
+    expect(result.error!.startsWith('planner unavailable: ')).toBe(true);
+    expect(result.error).not.toContain('did not produce a valid revision');
+    expect(result.tries).toBe(1);
+    expect(prompts).toHaveLength(1);
+  });
+
+  it('still repairs a failed run that is not a provider failure', async () => {
+    const failed = (): AgentRun => ({ text: '', ok: false, error: 'exit 1', costUsd: 0, costKnown: true, durationMs: 1 });
+    const { agent, prompts } = scripted([failed], 'planner');
+
+    const result = await requestRevision(agent, input, { cwd: repo, maxTries: 2 });
+
+    expect(result.error).toContain('did not produce a valid revision in 2 tries');
+    expect(prompts).toHaveLength(2);
   });
 });
 

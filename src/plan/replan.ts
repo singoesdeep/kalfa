@@ -12,7 +12,7 @@ import type { StateStore } from '../state/store.js';
 import * as git from '../git/git.js';
 import type { ReplanChange, ReplanRecord } from '../types.js';
 import { formatDepWarnings } from './deps.js';
-import { configuredPlannerAgent, extractJson, formatValidationErrors } from './generate.js';
+import { configuredPlannerAgent, extractJson, formatValidationErrors, plannerUnavailableMessage } from './generate.js';
 import { PlanSchema, TaskSchema, topoOrder, type Plan, type Task } from './schema.js';
 
 /**
@@ -389,7 +389,7 @@ export interface RequestResult {
  * errors go back verbatim, at most `maxTries` times, then give up.
  */
 export async function requestRevision(
-  planner: Pick<AgentInvoker, 'invoke'>,
+  planner: Pick<AgentInvoker, 'invoke' | 'provider'>,
   input: ReplanInput,
   opts: { cwd: string; signal?: AbortSignal; maxTries?: number; onTry?: (attempt: number, errors?: string) => void },
 ): Promise<RequestResult> {
@@ -417,6 +417,10 @@ export async function requestRevision(
     costUsd += run.costUsd;
     if (run.costKnown === false) costKnown = false;
 
+    // A provider failure is not a bad revision: asking again cannot fix it.
+    if (run.providerFailure) {
+      return { error: plannerUnavailableMessage(planner.provider, run.providerFailure), tries, costUsd, costKnown };
+    }
     if (!run.ok) {
       repair = run.error ?? 'the planner process failed';
       continue;
@@ -561,7 +565,7 @@ export interface ReplanHost {
   journal: Journal;
   signal?: AbortSignal;
   /** The planner, built on first use. Undefined means none is available. */
-  planner: () => Pick<AgentInvoker, 'invoke' | 'label'> | undefined;
+  planner: () => Pick<AgentInvoker, 'invoke' | 'label' | 'provider'> | undefined;
   trigger: Task;
   reason: string;
   detail?: string;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentInvoker } from '../agents/provider.js';
+import type { ProviderFailure } from '../agents/provider-failure.js';
 import { AgentSchema, type AgentConfig, type KalfaConfig } from '../config/schema.js';
 import { PlanSchema, type Plan } from './schema.js';
 
@@ -242,6 +243,26 @@ export class PlanGenerationError extends Error {
   }
 }
 
+/** The one line that says the planner's provider, not the plan, is the problem. */
+export function plannerUnavailableMessage(provider: string, failure: ProviderFailure): string {
+  return `planner unavailable: ${provider}: ${failure.message}`;
+}
+
+/**
+ * The planner's provider failed (docs/AUTOPILOT.md A0): logged out, out of
+ * quota, unreachable. Repairing the prompt cannot fix that, so no retry.
+ */
+export class PlannerUnavailableError extends PlanGenerationError {
+  constructor(
+    readonly provider: string,
+    readonly failure: ProviderFailure,
+    lastOutput?: string,
+  ) {
+    super(plannerUnavailableMessage(provider, failure), lastOutput);
+    this.name = 'PlannerUnavailableError';
+  }
+}
+
 export async function askQuestions(
   planner: AgentInvoker,
   goal: string,
@@ -254,6 +275,7 @@ export async function askQuestions(
     ...(signal ? { signal } : {}),
   });
 
+  if (run.providerFailure) throw new PlannerUnavailableError(planner.provider, run.providerFailure, run.text);
   if (!run.ok) throw new PlanGenerationError(run.error ?? 'planner failed', run.text);
 
   const parsed = QuestionsPayload.safeParse(extractJson(run.text));
@@ -284,6 +306,7 @@ export async function generatePlan(
     costUsd += run.costUsd;
     lastOutput = run.text;
 
+    if (run.providerFailure) throw new PlannerUnavailableError(planner.provider, run.providerFailure, run.text);
     if (!run.ok) {
       repair = run.error ?? 'the planner process failed';
       continue;

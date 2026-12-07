@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { AgentInvoker } from '../agents/provider.js';
-import { extractJson, PlanGenerationError, type Answer } from '../plan/generate.js';
+import { extractJson, PlanGenerationError, PlannerUnavailableError, type Answer } from '../plan/generate.js';
 
 /**
  * PRD and SPEC.
@@ -139,6 +139,7 @@ export async function generateSpec(
     costUsd += run.costUsd;
     lastOutput = run.text;
 
+    if (run.providerFailure) throw new PlannerUnavailableError(planner.provider, run.providerFailure, run.text);
     if (!run.ok) {
       repair = run.error ?? 'the planner process failed';
       continue;
