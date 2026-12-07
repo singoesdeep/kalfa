@@ -72,6 +72,12 @@ Read these diffs first.
 
 `git show 3e055b49`
 
+### F2.8: Review findings in tests (1)
+
+- `tests/stop.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

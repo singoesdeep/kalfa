@@ -1868,7 +1868,8 @@
       "line": 302,
       "message": "The regression test exercises the real stale-lock branch and fails against the old exit code, but it never saves the terminal autopilot result described in its comment. Its only scenario setup is `autoLock()`, so the test would still pass if `stopRun` rejected a missing chain but incorrectly suggested resuming a saved terminal chain.",
       "suggestion": "Use `saveChain` to persist a terminal chain for the stale lock's run before calling `stop`, and retain the existing assertions.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/stop.test.ts > kalfa stop with a stale autopilot lock > does not suggest resuming a chain whose dead owner recorded no interruption"
     },
     {
       "id": "20261206-153903:F1.8:2",

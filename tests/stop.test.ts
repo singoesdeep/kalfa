@@ -16,6 +16,7 @@ import {
   type KillEffects,
   type TreeKill,
 } from '../src/runner/stop.js';
+import { readChains, saveChain, type ChainState } from '../src/auto/state.js';
 import { requestAutoStop, watchAutoStop } from '../src/auto/stop.js';
 import { ensureStateDir } from '../src/state/dir.js';
 import { acquireLock, type LockInfo } from '../src/state/lock.js';
@@ -300,6 +301,37 @@ describe('kalfa stop with a stale autopilot lock', () => {
     // Autopilot saved a terminal result and died without releasing its lock:
     // no stop was ever acknowledged, so there is nothing to resume.
     autoLock();
+    const ended: ChainState = {
+      chainId: RUN_ID,
+      startedAt: '2026-12-01T12:28:08.421Z',
+      settings: { fix_severity: 'major', max_rounds: 6, stall_rounds: 2, max_cost_usd: null },
+      maxFindingsPerTask: 5,
+      branchTemplate: 'kalfa/{runId}',
+      baseCommit: 'a'.repeat(40),
+      planPath: 'kalfa.plan.json',
+      runs: [{
+        runId: RUN_ID,
+        branch: `kalfa/${RUN_ID}`,
+        startPoint: 'a'.repeat(40),
+        worktree: join(dir, 'wt'),
+        status: 'finished',
+        costUsd: 0,
+        done: 1,
+        blocked: [],
+        protected: [],
+        raised: 0,
+        fixed: 0,
+        rejected: 0,
+        open: { blocker: 0, major: 0, minor: 0 },
+        openAtThreshold: 0,
+        openIds: [],
+      }],
+      residual: [],
+      phase: 'ended',
+      endReason: 'converged',
+    };
+    saveChain(dir, ended);
+    expect(readChains(dir)).toEqual([ended]);
     const kills: number[] = [];
     const { code, out } = await stop({
       treeKill: { kill: async (pid) => void kills.push(pid) },
@@ -313,6 +345,7 @@ describe('kalfa stop with a stale autopilot lock', () => {
     expect(kills).toEqual([]);
     expect(existsSync(lockPath())).toBe(true);
     expect(journalEvents()).toEqual([]);
+    expect(readChains(dir)).toEqual([ended]);
   });
 
   it('suggests resuming when the dead owner acknowledged a stop before leaving its lock', async () => {
