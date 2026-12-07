@@ -33,6 +33,12 @@ Read these diffs first.
 
 `git show c4b2a2ee`
 
+### F3.2: Review findings in src/auto (2)
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

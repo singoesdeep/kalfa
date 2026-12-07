@@ -432,6 +432,35 @@ describe('autopilot', () => {
     expect(git('log', '-1', '--format=%s', first.branch)).toBe(`kalfa: follow up review findings of run ${first.runId}`);
   });
 
+  it('settles a worktree once when resuming a follow-up that recorded no stop', async () => {
+    const controller = new AbortController();
+    const opts = options(undefined, { isolation: { keep: false } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      followup: (args) => {
+        const code = followup(args);
+        controller.abort();
+        return code;
+      },
+    });
+    const first = chain().runs[0]!;
+    expect(chain().phase).toBe('followup');
+    // Simulate a process that died before recording its stop.
+    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+    const saved = JSON.parse(read(chainFile));
+    delete saved.lastStop;
+    writeFileSync(chainFile, JSON.stringify(saved));
+
+    const settled: [string, boolean][] = [];
+    const resumed = await runAutopilot({
+      ...opts, resume: true, onWorktreeSettled: (runId, kept) => settled.push([runId, kept]),
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 1 });
+    expect(existsSync(first.worktree)).toBe(false);
+    expect(settled.filter(([runId]) => runId === first.runId)).toEqual([[first.runId, false]]);
+    expect(settled).toHaveLength(2);
+  });
+
   it('uses the completed run when interruption precedes the follow-up checkpoint', async () => {
     const controller = new AbortController();
     const opts = options();
@@ -658,6 +687,21 @@ describe('autopilot', () => {
     expect(resumed.reason).toBe('interrupted');
     expect(resumed.detail).toContain('has no saved copy of its initial plan');
     expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${custom}`);
+  });
+
+  it("quotes a custom plan path containing spaces in the current round zero's resume command", async () => {
+    const custom = join(cwd, 'my plans', 'custom plan.json');
+    mkdirSync(dirname(custom), { recursive: true });
+    writePlan('T1', 'T2');
+    writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+    const opts = options(() => []);
+    const paused = await pauseAfterT1({ ...opts, planPath: 'my plans/custom plan.json' });
+    stripChainPlan(paused.chainId);
+
+    const resumed = await runAutopilot({ ...opts, resume: true });
+    const quoted = process.platform === 'win32' ? `"${custom}"` : `'${custom}'`;
+    expect(resumed.reason).toBe('interrupted');
+    expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${quoted}`);
   });
 
   it('points an archived legacy round zero back to kalfa auto --resume, which keeps its task state', async () => {

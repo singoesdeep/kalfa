@@ -1906,7 +1906,8 @@
       "line": 170,
       "message": "The current-checkpoint recovery command inserts the custom plan path directly after `--plan`. A valid path containing spaces, such as `C:\\My Repo\\plans\\custom.json`, is split into multiple arguments, so the suggested command fails to resume the run.",
       "suggestion": "Render the plan path as a single shell-safe argument, or use the same snapshot-edit and `kalfa auto --resume` instructions for both checkpoint locations. Cover a custom plan path containing spaces.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > quotes a custom plan path containing spaces in the current round zero's resume command"
     },
     {
       "id": "20261207-055613:F2.3:2",
@@ -1930,7 +1931,8 @@
       "line": 379,
       "message": "When resuming a chain left in `followup` without a recorded stop, the recovery call to `end('interrupted')` reports the existing worktree as settled. The same invocation then resumes the follow-up and can remove that worktree, firing the callback again with `kept: false`. A caller using the first notification as the final result can publish a path that autopilot then removes.",
       "suggestion": "Skip settlement when recording an inherited interruption while the current invocation will continue the chain. Report settlement after cleanup or when the current invocation actually stops.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > settles a worktree once when resuming a follow-up that recorded no stop"
     },
     {
       "id": "20261207-055613:F2.5:1",

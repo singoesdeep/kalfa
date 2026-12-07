@@ -1,6 +1,6 @@
 # 0100. Print a round's evidence locations after autopilot reports what cleanup did to its worktree
 
-- **Status:** accepted
+- **Status:** superseded by 0107
 - **Task:** F2.4
 - **Reversal cost:** moderate
 

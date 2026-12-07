@@ -107,12 +107,14 @@ this index before starting work; open only the records that bear on it.
 | [0097](./0097-walk-link-targets-raw-on-posix-and-canonicalize-traversed-parents.md) | Walk link targets component by component on POSIX, lexically on Windows, and canonicalize every traversed parent | accepted | F2.1 |
 | [0098](./0098-start-codex-stderr-diagnostics-at-the-line-where-the-match-begins.md) | Start a Codex stderr diagnostic at the line where the winning pattern's match begins | superseded by 0105 | F2.2 |
 | [0099](./0099-recover-and-save-a-legacy-chains-round-zero-plan.md) | Recover a legacy chain's round-zero plan from revision zero, save every recovered plan, and keep the snapshot out of the panel | accepted | F2.3 |
-| [0100](./0100-print-round-locations-after-autopilot-reports-worktree-cleanup.md) | Print a round's evidence locations after autopilot reports what cleanup did to its worktree | accepted | F2.4 |
+| [0100](./0100-print-round-locations-after-autopilot-reports-worktree-cleanup.md) | Print a round's evidence locations after autopilot reports what cleanup did to its worktree | superseded by 0107 | F2.4 |
 | [0101](./0101-compare-legacy-entry-messages-through-the-adr-renumber-map.md) | Compare a legacy entry's message with the collected finding's exactly or through the attempt's ADR renumber map | accepted | F2.5 |
 | [0102](./0102-redact-a-key-the-whole-line-pass-redacted-when-masking-a-journal-event.md) | Redact a journal key in the masked event unless the whole-line match took the whole field | accepted | F2.6 |
 | [0103](./0103-treat-an-execution-the-task-restarted-past-as-interrupted.md) | Treat an attempt's execution as interrupted when the task restarts at a lower attempt before it ends | accepted | F2.7 |
 | [0104](./0104-read-the-journal-before-the-run-in-history.md) | Read the run's journal before its state in History, and cache the pair as one snapshot | accepted | F2.7 |
 | [0105](./0105-match-codex-stderr-diagnostics-in-multiline-mode.md) | Match Codex stderr diagnostics against the whole stream in multiline mode | accepted | F3.1 |
+| [0106](./0106-quote-printed-command-arguments-for-the-platform-shell.md) | Quote a path in a printed recovery command for the platform's shell | accepted | F3.2 |
+| [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | accepted | F3.2 |
 
 ## Superseding a decision
 

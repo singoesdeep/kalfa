@@ -173,13 +173,23 @@ function missingPlanMessage(cwd: string, chain: ChainState, round: AutoRound, is
     `may no longer be the plan run ${round.runId} started with`;
   if (isCurrent) {
     // `kalfa run` reads its plan from --plan, which defaults to kalfa.plan.json.
-    const plan = resolve(cwd, PLAN_FILE) === resolve(cwd, chain.planPath) ? '' : ` --plan ${chain.planPath}`;
+    const plan = resolve(cwd, PLAN_FILE) === resolve(cwd, chain.planPath) ? '' : ` --plan ${shellArg(chain.planPath)}`;
     return `${problem}; once that plan is restored there, resume the run with kalfa run --run-id ${round.runId}${plan}`;
   }
   // The run's state is archived, and only an autopilot resume restores an archive.
   const file = join(autoDir(cwd), `${chain.chainId}.json`);
   return `${problem}, and its task state is archived where only kalfa auto --resume restores it; ` +
     `put that plan in the "plan" field of ${file}, then run kalfa auto --resume`;
+}
+
+/**
+ * One argument of a command printed for the operator to paste (ADR 0106):
+ * double quotes on Windows, which cmd.exe and PowerShell both honour and
+ * filenames cannot contain; POSIX single quotes elsewhere.
+ */
+function shellArg(arg: string): string {
+  if (process.platform === 'win32') return /^[A-Za-z0-9_@%+=:,.\\/-]+$/.test(arg) ? arg : `"${arg}"`;
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 async function executeRound(
@@ -339,7 +349,10 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       }
       settled(round);
     };
-    const end = async (reason: EndReason, detail?: string): Promise<AutoSummary> => {
+    // `settle` is false when this invocation records an inherited interruption
+    // and then continues the chain: the worktree is not final yet, and the end
+    // that actually stops this invocation reports it.
+    const end = async (reason: EndReason, detail?: string, settle = true): Promise<AutoSummary> => {
       interruptionSaved = false;
       const final = chain.runs.findLast((run) => git.branchExists(cwd, run.branch));
       const reportPath = join(autoDir(cwd), chain.chainId, 'REPORT.md');
@@ -376,7 +389,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       if (warning) write(`kalfa: ${warning}\n`);
       if (final) {
         if (reason !== 'interrupted') clean(final);
-        else settled(final);
+        else if (settle) settled(final);
       }
       if (result.detail) write(`${result.detail}\n`);
       write(`Autopilot report: ${reportPath}\n`);
@@ -384,7 +397,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     };
 
     if (opts.resume && !chain.lastStop && (chain.phase === 'followup' || active.status === 'running')) {
-      await end('interrupted', 'The previous invocation exited before recording a stop.');
+      await end('interrupted', 'The previous invocation exited before recording a stop.', false);
     }
     if (chain.lastStop && !stopRequest.signal.aborted) {
       delete chain.lastStop;
