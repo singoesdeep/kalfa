@@ -146,6 +146,9 @@ const SETTLED = new Set(['task_done', 'task_landed', 'task_landed_over_review', 
  * otherwise, but only when the record can be the latest execution's: the
  * journal shows no execution of the attempt, or shows the latest one ended
  * (ADR 0095). A record from an earlier execution is not the running one's.
+ * A boundary for a lower attempt number before the latest execution ended
+ * means the task was restarted (resume starts again at attempt 1) and that
+ * execution was interrupted: nothing after it settles it (ADR 0103).
  */
 export function attemptGateResults(events, taskId, attempt, record) {
   const n = Number(attempt);
@@ -157,6 +160,8 @@ export function attemptGateResults(events, taskId, attempt, record) {
   // Whether the journal shows an execution of this attempt, and whether the latest one has ended.
   let executed = false;
   let settled = false;
+  // Whether the task restarted before the latest execution ended.
+  let abandoned = false;
   for (const e of events ?? []) {
     if (!e || e.taskId !== taskId) continue;
     if (e.type === 'task_worktree') worktreeAttempt = Number(e.attempt);
@@ -164,6 +169,7 @@ export function attemptGateResults(events, taskId, attempt, record) {
       if (e.type === 'task_worktree' || e.type === 'attempt_start') {
         executed = true;
         settled = false;
+        abandoned = false;
         delete out.gates;
         delete out['landing-gates'];
         // Keep the setup already collected for the first builder start on this cut.
@@ -175,8 +181,10 @@ export function attemptGateResults(events, taskId, attempt, record) {
         out['landing-gates'] = namedGateResults(e.results);
       }
     }
-    const later = (e.type === 'task_worktree' || e.type === 'attempt_start') && Number(e.attempt) > n;
-    if (executed && (SETTLED.has(e.type) || later || (e.type === 'task_blocked' && started))) {
+    const boundary = e.type === 'task_worktree' || e.type === 'attempt_start';
+    const later = boundary && Number(e.attempt) > n;
+    if (executed && !settled && boundary && Number(e.attempt) < n) abandoned = true;
+    if (executed && !abandoned && (SETTLED.has(e.type) || later || (e.type === 'task_blocked' && started))) {
       settled = true;
     }
     if (e.type === 'setup_finished') {

@@ -1842,7 +1842,8 @@
       "line": 179,
       "message": "History lets attempt 1’s completion restore stale gates for an interrupted attempt 2. The new settlement check accepts any terminal event for the task, regardless of which attempt produced it. If attempt 2 previously recorded a landing failure, a later execution of attempt 2 was interrupted before writing its record, and the next resume succeeds on attempt 1, History shows the old landing failure on the interrupted attempt 2 again.",
       "suggestion": "Track the current task execution across resumes and only accept settlement evidence for the attempt it belongs to. Add a History regression that completes attempt 1 after an interrupted execution of attempt 2.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps an interrupted execution of attempt 2 unsettled when a later resume completes attempt 1 (20261206-153903:F1.7:1)"
     },
     {
       "id": "20261206-153903:F1.7:2",
@@ -1854,7 +1855,8 @@
       "line": 234,
       "message": "History can apply a stale record even when the terminal event is for the correct attempt. It fetches run state and journal events independently, so the state request can capture the previous execution’s record just before the runner writes the replacement, while the journal request captures the new execution’s completion. The new settlement check then accepts the old record and can show its landing failure beside the successful execution.",
       "suggestion": "Read the journal and attempt record as a consistent snapshot or validate their versions before using persisted gates. Add a regression that supplies the older state response alongside the newer journal response.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > reads the journal before the run, so a record saved between the two reads is not taken as the settled one (20261206-153903:F1.7:2)"
     },
     {
       "id": "20261206-153903:F1.8:1",

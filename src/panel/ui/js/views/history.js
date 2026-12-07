@@ -22,8 +22,7 @@ export function render({ api, store, segments, navigate }) {
   const el = h('div', { class: 'view view--history' });
   let seg = segments;
   let ticket = 0;
-  const details = new Map();
-  const journals = new Map();
+  const snapshots = new Map();
 
   const fail = (err, title, actions = []) => {
     if (err.status === 401) return null;
@@ -79,28 +78,38 @@ export function render({ api, store, segments, navigate }) {
     );
   }
 
-  async function loadRun(runId) {
-    if (!details.has(runId)) details.set(runId, api.get(`/api/runs/${encodeURIComponent(runId)}`));
-    try {
-      return await details.get(runId);
-    } catch (err) {
-      details.delete(runId);
-      throw err;
-    }
-  }
-
   /**
-   * The run's journal events, for the gate results no file carries (ADR 0048).
-   * A journal that cannot be read leaves the attempt record as the only source.
+   * The run's detail and its journal events, for the gate results no file
+   * carries (ADR 0048), read as one snapshot: the journal first, then the run.
+   * The runner saves an attempt's record before it journals how the attempt
+   * ended, so a run read after the journal holds every record the journal's
+   * events vouch for (ADR 0104). A journal that cannot be read leaves the
+   * attempt record as the only source, and is not kept: the next draw reads
+   * both again rather than pair a newer journal with this run.
    */
-  async function loadEvents(runId) {
-    if (!journals.has(runId)) journals.set(runId, api.get(`/api/journal?runId=${encodeURIComponent(runId)}`).then((res) => (res.events ?? []).map((e) => e.event)));
-    try {
-      return await journals.get(runId);
-    } catch {
-      journals.delete(runId);
-      return [];
+  function loadSnapshot(runId) {
+    if (!snapshots.has(runId)) {
+      const snapshot = (async () => {
+        let events;
+        let journalOk = true;
+        try {
+          const res = await api.get(`/api/journal?runId=${encodeURIComponent(runId)}`);
+          events = (res.events ?? []).map((e) => e.event);
+        } catch {
+          events = [];
+          journalOk = false;
+        }
+        const run = await api.get(`/api/runs/${encodeURIComponent(runId)}`);
+        if (!journalOk && snapshots.get(runId) === snapshot) snapshots.delete(runId);
+        return { run, events };
+      })();
+      snapshots.set(runId, snapshot);
     }
+    const pending = snapshots.get(runId);
+    return pending.catch((err) => {
+      if (snapshots.get(runId) === pending) snapshots.delete(runId);
+      throw err;
+    });
   }
 
   /** Plan titles for the current run's tasks (the run detail carries ids only). */
@@ -118,7 +127,7 @@ export function render({ api, store, segments, navigate }) {
     let run;
     let events;
     try {
-      [run, events] = await Promise.all([loadRun(runId), loadEvents(runId)]);
+      ({ run, events } = await loadSnapshot(runId));
     } catch (err) {
       if (my !== ticket) return;
       mount(el, crumbs(h('a', { href: routeHash('history') }, 'History'), h('span', { class: 'mono' }, runId)), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
@@ -231,7 +240,7 @@ export function render({ api, store, segments, navigate }) {
     let run;
     let events;
     try {
-      [run, events] = await Promise.all([loadRun(runId), loadEvents(runId)]);
+      ({ run, events } = await loadSnapshot(runId));
     } catch (err) {
       if (my === ticket) mount(el, top(), fail(err, err.status === 404 ? 'No such run' : 'Cannot read this run', [h('a', { class: 'btn', href: routeHash('history') }, 'All runs')]));
       return;
@@ -326,8 +335,7 @@ export function render({ api, store, segments, navigate }) {
     const [runId, taskId, attemptNo, fileId] = seg;
     // A run page always reads afresh; attempt pages of the same run reuse it.
     if (runId && (!taskId || !attemptNo)) {
-      details.delete(runId);
-      journals.delete(runId);
+      snapshots.delete(runId);
     }
     if (!runId) drawList(my);
     else if (!taskId || !attemptNo) drawRun(my, runId);

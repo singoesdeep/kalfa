@@ -1,6 +1,6 @@
 # 0095. Apply an attempt record's gate results only when the journal shows the latest execution ended
 
-- **Status:** accepted
+- **Status:** superseded by 0103
 - **Task:** F1.7
 - **Reversal cost:** trivial
 

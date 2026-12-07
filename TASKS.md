@@ -66,6 +66,12 @@ Read these diffs first.
 
 `git show 639cea93`
 
+### F2.7: Review findings in src/panel (2)
+
+- `tests/panel-ui-history.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
