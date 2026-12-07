@@ -764,12 +764,15 @@ function idTail(entry: Pick<LedgerEntry, 'id' | 'runId' | 'task'>): { attempt?: 
  * a finding cites after an early follow-up recorded it. Any other difference,
  * a port or a year included, is a different finding (ADR 0101). The entry's
  * file may also be the earlier collector's misreading of the finding's
- * stored path (ADR 0108).
+ * stored path (ADR 0108), but only when `legacyPath` allows it: callers
+ * consult that reading only when no finding matches the canonical path
+ * (ADR 0113).
  */
 function sameFinding(
   entry: LedgerEntry,
   finding: RunFindings['findings'][number],
   collected: Pick<RunFindings, 'renumbered' | 'legacyFiles'>,
+  legacyPath: boolean,
 ): boolean {
   const map = collected.renumbered?.[finding.task]?.[finding.attempt] ?? [];
   const legacyFile = collected.legacyFiles?.[finding.id];
@@ -780,7 +783,7 @@ function sameFinding(
     entry.severity === finding.severity &&
     ((entry.file === undefined ? undefined : canonicalPlanPath(entry.file)) ===
       (finding.file === undefined ? undefined : canonicalPlanPath(finding.file)) ||
-      (legacyFile !== undefined && entry.file === legacyFile)) &&
+      (legacyPath && legacyFile !== undefined && entry.file === legacyFile)) &&
     entry.line === finding.line &&
     sameMessage
   );
@@ -811,9 +814,16 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
     const key = [f.task, position].join(' ');
     atSlot.set(key, [...(atSlot.get(key) ?? []), f]);
   }
+  // The earlier collector's path reading identifies a legacy entry's finding
+  // only when no finding at its position matches the canonical path (ADR 0113).
+  const readsAs = (entry: LedgerEntry, position: string, f: RunFindings['findings'][number]): boolean => {
+    if (sameFinding(entry, f, collected, false)) return true;
+    if (!sameFinding(entry, f, collected, true)) return false;
+    return !(atSlot.get([entry.task, position].join(' ')) ?? []).some((g) => sameFinding(entry, g, collected, false));
+  };
   const legacyAttempt = (entry: LedgerEntry, position: string): number | undefined => {
     const attempts = new Set((atSlot.get([entry.task, position].join(' ')) ?? [])
-      .filter((f) => sameFinding(entry, f, collected))
+      .filter((f) => readsAs(entry, position, f))
       .map((f) => f.attempt));
     return attempts.size === 1 ? [...attempts][0] : undefined;
   };
@@ -844,7 +854,7 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
     if (!owner || owner.runId !== collected.runId) return f;
     const ownerAttempt = attemptOf(owner);
     // A legacy owner no single attempt claims is this finding only if it reads as it.
-    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : sameFinding(owner, f, collected);
+    const same = ownerAttempt !== undefined ? ownerAttempt === f.attempt : readsAs(owner, position, f);
     return same ? f : { ...f, id: `${collected.runId}:${f.task}:a${f.attempt}:${position}` };
   });
 }

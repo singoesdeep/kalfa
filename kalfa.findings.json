@@ -2049,7 +2049,8 @@
       "line": 816,
       "message": "The legacy path fallback can hide a new blocker. Suppose a fixed ledger entry without an attempt records `/src/panel/a.ts`. An earlier attempt reported that literal absolute path, and the final attempt reports `.//src/panel/a.ts` at the same position with the same severity, line, and message. The new comparison matches both attempts, so reconciliation loses the earlier attempt’s unique match. The final finding then inherits the fixed ID and is skipped, while the earlier finding is re-added as open.",
       "suggestion": "Use the legacy spelling as a fallback only when it identifies a single attempt and no canonical path match exists. Add a landed-over-review regression that keeps the earlier absolute-path finding fixed and gives the final repository-relative finding its own open ID.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/followup.test.ts > F4.2: a legacy /src/panel/a.ts entry when an earlier attempt reported that absolute path > keeps the earlier absolute-path finding fixed and gives the final .//src/panel/a.ts finding its own open id"
     },
     {
       "id": "20261207-072609:F3.5:1",

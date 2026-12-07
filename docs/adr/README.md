@@ -120,6 +120,7 @@ this index before starting work; open only the records that bear on it.
 | [0110](./0110-reread-history-snapshots-when-the-run-holds-records-the-journal-has-not-started.md) | Reread History's journal and run while the run holds more records for a settled attempt than the journal shows ended executions of it | accepted | F3.5 |
 | [0111](./0111-treat-task-start-as-a-restart-boundary-for-settlement.md) | Treat `task_start` as the start of a new task execution when deciding whether an attempt settled | accepted | F3.5 |
 | [0112](./0112-give-the-snapshot-edit-when-no-windows-shell-takes-the-plan-path-literally.md) | Give the snapshot-edit recovery when no Windows shell takes the plan path literally | accepted | F4.1 |
+| [0113](./0113-consult-the-legacy-path-reading-only-when-no-canonical-path-match-exists.md) | Consult the earlier collector's path reading only when no finding at the position matches the canonical path | accepted | F4.2 |
 
 ## Superseding a decision
 
