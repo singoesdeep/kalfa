@@ -1999,6 +1999,78 @@
       "suggestion": "Use task_start to end the previous task execution's eligibility for settlement. Accept task_blocked as settlement only when the builder started in that same task execution. Add a History regression for a resume blocked before its first builder start.",
       "status": "fixed",
       "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps an interrupted execution unsettled when a serial resume is blocked before its first builder start (20261207-055613:F2.7:2)"
+    },
+    {
+      "id": "20261207-072609:F3.2:1",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.2",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 191,
+      "message": "The Windows recovery command still changes valid plan paths. PowerShell expands `$HOME` inside the double quotes emitted for `C:\\My Repo\\plans\\custom $HOME.json`, so `--plan` receives a different path. In cmd.exe, `%NAME%` can expand even inside double quotes.",
+      "suggestion": "Use the snapshot-edit and `kalfa auto --resume` instructions when the path cannot be rendered literally in both Windows shells. Cover a Windows plan path containing spaces and a shell expansion character.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-072609:F3.2:2",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.2",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 392,
+      "message": "A resumed follow-up can still settle the same round twice if a stop arrives just after cleanup. If the settlement callback aborts the invocation, the next iteration stops before the new round creates its branch. The final `end()` then selects the previous round again and repeats the callback.",
+      "suggestion": "Track which run IDs have settled during the invocation. Add a regression that aborts from the resumed round's cleanup callback and checks that the round is reported once.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-072609:F3.2:3",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.2",
+      "severity": "major",
+      "file": "src/auto/index.ts",
+      "line": 176,
+      "message": "Quoting the absolute plan path breaks the existing custom-plan test when the system temporary directory contains spaces. The fixture uses `tmpdir()`, and the assertion at `tests/auto.test.ts:689` still requires the full path to appear unquoted after `--plan`.",
+      "suggestion": "Make the existing test expect the complete argument with the quoting its fixture path requires. Preserve the exact path and the rest of the command in the assertion.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-072609:F3.3:1",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.3",
+      "severity": "major",
+      "file": "src/followup/followup.ts",
+      "line": 816,
+      "message": "The legacy path fallback can hide a new blocker. Suppose a fixed ledger entry without an attempt records `/src/panel/a.ts`. An earlier attempt reported that literal absolute path, and the final attempt reports `.//src/panel/a.ts` at the same position with the same severity, line, and message. The new comparison matches both attempts, so reconciliation loses the earlier attempt’s unique match. The final finding then inherits the fixed ID and is skipped, while the earlier finding is re-added as open.",
+      "suggestion": "Use the legacy spelling as a fallback only when it identifies a single attempt and no canonical path match exists. Add a landed-over-review regression that keeps the earlier absolute-path finding fixed and gives the final repository-relative finding its own open ID.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-072609:F3.5:1",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.5",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 37,
+      "message": "History caches a mixed snapshot when the first journal read shows an unsettled execution. If the runner stops after journalling failed gates but before saving the record, and a resume saves a Passed record for the same attempt between History's two reads, the `s.settled` condition skips validation. The view then shows the new Passed outcome alongside the old execution's failed gates.",
+      "suggestion": "Recheck the journal when an unsettled execution has more records than the ended executions account for. Add a History regression with failed gates in the first journal response and a successful rerun saved before the run response.",
+      "status": "open"
+    },
+    {
+      "id": "20261207-072609:F3.5:2",
+      "round": 4,
+      "runId": "20261207-072609",
+      "task": "F3.5",
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 156,
+      "message": "History still renders a pair it has detected as inconsistent if the journal reread fails or the retry limit is reached. Those branches only disable caching, so `return { run, events: (journal ?? []).map((e) => e.event) }` can still show the newer Passed record with the older execution's landing failure on the current draw.",
+      "suggestion": "When retries cannot resolve a detected mismatch, omit the stale journal results for the affected attempt and leave the snapshot uncached. Add a regression where the journal reread fails after the run response contains the newer record.",
+      "status": "open"
     }
   ]
 }
