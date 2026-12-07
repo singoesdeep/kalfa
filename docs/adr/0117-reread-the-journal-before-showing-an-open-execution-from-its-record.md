@@ -1,6 +1,6 @@
 # 0117. Reread the journal before showing an open execution from its record, and keep its journal results when no new execution of the attempt started
 
-- **Status:** accepted
+- **Status:** superseded by 0119
 - **Task:** F5.3
 - **Reversal cost:** trivial
 

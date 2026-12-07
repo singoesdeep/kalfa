@@ -2166,7 +2166,8 @@
       "line": 215,
       "message": "History can still show an older record’s failed gates in place of a resumed execution’s passing gates. If another attempt has two saved records and only one journalled end, `left.settled.length === 0` prevents accepting the resumed attempt even when each reread confirms it had no new start. Unrelated journal activity can exhaust the retries, at which point both attempts are marked stale.",
       "suggestion": "Reconcile each attempt independently so a confirmed open execution keeps its journal results while other attempts are retried. Add a regression with a persistent mismatch on a second task and unrelated events arriving between reads.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > keeps a resumed execution's journalled gates while another task's records never agree with a busy journal (20261207-091207:F5.3:1)"
     },
     {
       "id": "20261207-091207:F5.3:2",
@@ -2178,7 +2179,8 @@
       "line": 380,
       "message": "The F4.3:2 fix drops the earlier landing results from the journal, but History still shows the earlier landing check if it wrote a log. The runner reuses the same artifact directory when an attempt number repeats, and History builds a `landing-gates/` entry from the leftover files even when the reconciled execution skipped landing checks. The new regression exercises only a landing check that left no files.",
       "suggestion": "Keep earlier landing logs out of the rerun’s artifact list when the reconciled journal shows they belong to the interrupted execution. Extend the regression to leave a landing gate log on disk before the rerun.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > does not list an interrupted execution's landing gate log beside a rerun's Passed record that skipped the landing check (20261207-091207:F5.3:2)"
     },
     {
       "id": "20261207-091207:F5.4:1",

@@ -30,6 +30,12 @@ Read these diffs first.
 
 `git show b7f05bcb`
 
+### F6.2: Review findings in src/panel (2)
+
+- `tests/panel-ui-history.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

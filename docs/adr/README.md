@@ -124,8 +124,10 @@ this index before starting work; open only the records that bear on it.
 | [0114](./0114-show-an-attempt-history-cannot-reconcile-from-its-record-alone.md) | Show an attempt History cannot reconcile from its record alone, and detect a newer record on an open execution by its gate results | superseded by 0117 | F4.3 |
 | [0115](./0115-give-the-snapshot-edit-for-whitespace-free-paths-with-cmd-metacharacters.md) | Give the snapshot-edit recovery for a whitespace-free Windows plan path holding a cmd.exe metacharacter | accepted | F5.1 |
 | [0116](./0116-keep-a-legacy-owner-id-only-on-a-canonical-match-when-no-attempt-claims-it.md) | Keep an unclaimed legacy owner's id only on a canonical path match | accepted | F5.2 |
-| [0117](./0117-reread-the-journal-before-showing-an-open-execution-from-its-record.md) | Reread the journal before showing an open execution from its record, and keep its journal results when no new execution of the attempt started | accepted | F5.3 |
+| [0117](./0117-reread-the-journal-before-showing-an-open-execution-from-its-record.md) | Reread the journal before showing an open execution from its record, and keep its journal results when no new execution of the attempt started | superseded by 0119 | F5.3 |
 | [0118](./0118-count-only-space-and-tab-as-whitespace-that-keeps-windows-quotes.md) | Count only a space or a tab as the whitespace that keeps a Windows plan path's quotes | accepted | F6.1 |
+| [0119](./0119-reconcile-each-history-attempt-on-its-own.md) | Reconcile each attempt on its own in History's snapshot loop, so an attempt that never agrees does not make a confirmed open execution stale | accepted | F6.2 |
+| [0120](./0120-hide-landing-gate-logs-the-reconciled-journal-does-not-vouch-for.md) | List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it | accepted | F6.2 |
 
 ## Superseding a decision
 
