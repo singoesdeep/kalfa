@@ -2010,7 +2010,8 @@
       "line": 191,
       "message": "The Windows recovery command still changes valid plan paths. PowerShell expands `$HOME` inside the double quotes emitted for `C:\\My Repo\\plans\\custom $HOME.json`, so `--plan` receives a different path. In cmd.exe, `%NAME%` can expand even inside double quotes.",
       "suggestion": "Use the snapshot-edit and `kalfa auto --resume` instructions when the path cannot be rendered literally in both Windows shells. Cover a Windows plan path containing spaces and a shell expansion character.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > gives the snapshot edit for a current round zero whose plan path (custom $HOME.json) no Windows shell takes literally"
     },
     {
       "id": "20261207-072609:F3.2:2",
@@ -2022,7 +2023,8 @@
       "line": 392,
       "message": "A resumed follow-up can still settle the same round twice if a stop arrives just after cleanup. If the settlement callback aborts the invocation, the next iteration stops before the new round creates its branch. The final `end()` then selects the previous round again and repeats the callback.",
       "suggestion": "Track which run IDs have settled during the invocation. Add a regression that aborts from the resumed round's cleanup callback and checks that the round is reported once.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > settles a resumed follow-up round once when its settlement callback stops the invocation"
     },
     {
       "id": "20261207-072609:F3.2:3",
@@ -2034,7 +2036,8 @@
       "line": 176,
       "message": "Quoting the absolute plan path breaks the existing custom-plan test when the system temporary directory contains spaces. The fixture uses `tmpdir()`, and the assertion at `tests/auto.test.ts:689` still requires the full path to appear unquoted after `--plan`.",
       "suggestion": "Make the existing test expect the complete argument with the quoting its fixture path requires. Preserve the exact path and the rest of the command in the assertion.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > names --plan for a custom plan when the temporary directory holding the repository has spaces"
     },
     {
       "id": "20261207-072609:F3.3:1",

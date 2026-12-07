@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -461,6 +461,37 @@ describe('autopilot', () => {
     expect(settled).toHaveLength(2);
   });
 
+  it('settles a resumed follow-up round once when its settlement callback stops the invocation', async () => {
+    const controller = new AbortController();
+    const opts = options(undefined, { isolation: { keep: false } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      followup: (args) => {
+        const code = followup(args);
+        controller.abort();
+        return code;
+      },
+    });
+    const first = chain().runs[0]!;
+    expect(paused.reason).toBe('interrupted');
+    expect(chain().phase).toBe('followup');
+
+    const stop = new AbortController();
+    const settled: [string, boolean][] = [];
+    const resumed = await runAutopilot({
+      ...opts, resume: true, signal: stop.signal,
+      onWorktreeSettled: (runId, kept) => {
+        settled.push([runId, kept]);
+        stop.abort();
+      },
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'interrupted' });
+    expect(chain().runs).toHaveLength(2);
+    expect(git('branch', '--list', chain().runs[1]!.branch)).toBe('');
+    expect(existsSync(first.worktree)).toBe(false);
+    expect(settled).toEqual([[first.runId, false]]);
+  });
+
   it('uses the completed run when interruption precedes the follow-up checkpoint', async () => {
     const controller = new AbortController();
     const opts = options();
@@ -681,7 +712,19 @@ describe('autopilot', () => {
     expect(readRunRecord(cwd)?.tasks.X1).toBeUndefined();
   });
 
-  it('names --plan when a legacy chain\'s current round zero started from a custom plan', async () => {
+  /**
+   * The printed recovery command ends with `--plan` and the exact path: bare when it
+   * holds only characters every shell takes literally, otherwise in the platform's quotes.
+   */
+  const expectPlanArgument = (detail: string | undefined, runId: string, path: string): void => {
+    const windows = process.platform === 'win32';
+    const plain = windows ? /^[A-Za-z0-9_.:\\/-]+$/ : /^[A-Za-z0-9_.:/-]+$/;
+    const quoted = windows ? `"${path}"` : `'${path.replace(/'/g, `'\\''`)}'`;
+    const expected = `kalfa run --run-id ${runId} --plan ${plain.test(path) ? path : quoted}`;
+    expect(detail?.slice(-expected.length)).toBe(expected);
+  };
+
+  const namesCustomPlan = async (): Promise<void> => {
     const custom = join(cwd, 'plans', 'custom.json');
     mkdirSync(dirname(custom), { recursive: true });
     writePlan('T1', 'T2');
@@ -693,8 +736,42 @@ describe('autopilot', () => {
     const resumed = await runAutopilot({ ...opts, resume: true });
     expect(resumed.reason).toBe('interrupted');
     expect(resumed.detail).toContain('has no saved copy of its initial plan');
-    expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${custom}`);
+    expectPlanArgument(resumed.detail, paused.chainId, custom);
+  };
+
+  it('names --plan when a legacy chain\'s current round zero started from a custom plan', namesCustomPlan);
+
+  it('names --plan for a custom plan when the temporary directory holding the repository has spaces', async () => {
+    const spaced = join(root, 'Temp Dir', 'repo');
+    mkdirSync(dirname(spaced));
+    renameSync(cwd, spaced);
+    cwd = spaced;
+    await namesCustomPlan();
   });
+
+  it.each(['custom $HOME.json', 'custom %PATH%.json'])(
+    'gives the snapshot edit for a current round zero whose plan path (%s) no Windows shell takes literally',
+    async (name) => {
+      const custom = join(cwd, 'My Repo plans', name);
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: `My Repo plans/${name}` });
+      stripChainPlan(paused.chainId);
+
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain('has no saved copy of its initial plan');
+      if (process.platform === 'win32') {
+        const file = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+        expect(resumed.detail).not.toContain('--plan');
+        expect(resumed.detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
+      } else {
+        expectPlanArgument(resumed.detail, paused.chainId, custom);
+      }
+    },
+  );
 
   it("quotes a custom plan path containing spaces in the current round zero's resume command", async () => {
     const custom = join(cwd, 'my plans', 'custom plan.json');

@@ -1,6 +1,6 @@
 # 0106. Quote a path in a printed recovery command for the platform's shell
 
-- **Status:** accepted
+- **Status:** superseded by 0112
 - **Task:** F3.2
 - **Reversal cost:** trivial
 

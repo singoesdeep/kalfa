@@ -171,24 +171,34 @@ function initialPlan(cwd: string, chain: ChainState, round: AutoRound): Plan {
 function missingPlanMessage(cwd: string, chain: ChainState, round: AutoRound, isCurrent: boolean): string {
   const problem = `autopilot chain ${chain.chainId} has no saved copy of its initial plan, and ${chain.planPath} ` +
     `may no longer be the plan run ${round.runId} started with`;
+  const file = join(autoDir(cwd), `${chain.chainId}.json`);
+  const snapshot = `put that plan in the "plan" field of ${file}, then run kalfa auto --resume`;
   if (isCurrent) {
     // `kalfa run` reads its plan from --plan, which defaults to kalfa.plan.json.
-    const plan = resolve(cwd, PLAN_FILE) === resolve(cwd, chain.planPath) ? '' : ` --plan ${shellArg(chain.planPath)}`;
+    const arg = resolve(cwd, PLAN_FILE) === resolve(cwd, chain.planPath) ? '' : shellArg(chain.planPath);
+    // A path no Windows shell can take literally gets the snapshot edit instead (ADR 0112).
+    if (arg === undefined) return `${problem}; ${snapshot}`;
+    const plan = arg ? ` --plan ${arg}` : '';
     return `${problem}; once that plan is restored there, resume the run with kalfa run --run-id ${round.runId}${plan}`;
   }
   // The run's state is archived, and only an autopilot resume restores an archive.
-  const file = join(autoDir(cwd), `${chain.chainId}.json`);
-  return `${problem}, and its task state is archived where only kalfa auto --resume restores it; ` +
-    `put that plan in the "plan" field of ${file}, then run kalfa auto --resume`;
+  return `${problem}, and its task state is archived where only kalfa auto --resume restores it; ${snapshot}`;
 }
 
 /**
- * One argument of a command printed for the operator to paste (ADR 0106):
- * double quotes on Windows, which cmd.exe and PowerShell both honour and
- * filenames cannot contain; POSIX single quotes elsewhere.
+ * One argument of a command printed for the operator to paste (ADRs 0106, 0112):
+ * POSIX single quotes outside Windows. On Windows, double quotes, which cmd.exe
+ * and PowerShell both honour and filenames cannot contain; but inside them
+ * PowerShell still expands `$` and backquotes (and treats typographic quotes
+ * as quotes) and cmd.exe expands `%` and, with delayed expansion, `!`. An
+ * argument holding one of those has no literal rendering for both shells, and
+ * the result is undefined.
  */
-function shellArg(arg: string): string {
-  if (process.platform === 'win32') return /^[A-Za-z0-9_@%+=:,.\\/-]+$/.test(arg) ? arg : `"${arg}"`;
+function shellArg(arg: string): string | undefined {
+  if (process.platform === 'win32') {
+    if (/^[A-Za-z0-9_.:\\/-]+$/.test(arg)) return arg;
+    return /[$`%!"\u2018-\u201E]/.test(arg) ? undefined : `"${arg}"`;
+  }
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -335,7 +345,14 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     const selected = (entry: LedgerEntry): boolean =>
       (entry.landedOverReview || SEVERITY_RANK[entry.severity] >= SEVERITY_RANK[chain.settings.fix_severity]) &&
       chain.runs.some((run) => run.runId === entry.runId);
-    const settled = (round: AutoRound): void => opts.onWorktreeSettled?.(round.runId, existsSync(round.worktree));
+    // A round settles at most once per invocation (ADR 0107): a stop raised by the
+    // settlement callback itself must not make end() report the same round again.
+    const settledRuns = new Set<string>();
+    const settled = (round: AutoRound): void => {
+      if (settledRuns.has(round.runId)) return;
+      settledRuns.add(round.runId);
+      opts.onWorktreeSettled?.(round.runId, existsSync(round.worktree));
+    };
     const clean = (round: AutoRound): void => {
       if (!config.isolation.keep && existsSync(round.worktree)) {
         let warning: string | undefined;
