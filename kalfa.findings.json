@@ -1816,7 +1816,8 @@
       "line": 210,
       "message": "The fallback can expose a key that the previous implementation redacted. When one rule breaks JSON syntax and another matches a key only in the context of its original value, masking that value removes the context. I verified that HEAD writes `{\"[redacted]\":123}` for the affected entry, while this change writes `{\"privateKey\":\"[redacted]\"}` to both journal outputs.",
       "suggestion": "Carry key redaction into the reconstructed event before masking the associated value. Add a journal regression with a contextual key rule and a separate rule that forces the fallback.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F2.6: the fallback keeps what the whole-line pass did to keys > keeps a key redacted when its rule matches only in the context of the original value"
     },
     {
       "id": "20261206-153903:F1.6:2",
@@ -1828,7 +1829,8 @@
       "line": 210,
       "message": "The masking pass silently drops untouched JSON properties named `__proto__`. Assigning such a key to a plain object invokes its inherited setter. I verified that HEAD preserves the property in a nested object when an unrelated field forces the fallback, while this change drops it.",
       "suggestion": "Construct the masked object with `Object.fromEntries` or another method that defines each key as an own data property.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/journal-redact.test.ts > F2.6: the fallback keeps what the whole-line pass did to keys > keeps an untouched nested __proto__ property when an unrelated field forces the fallback"
     },
     {
       "id": "20261206-153903:F1.7:1",

@@ -1,6 +1,6 @@
 # 0093. Mask every value the whole-line redaction covered before redacting a journal event finer
 
-- **Status:** accepted
+- **Status:** superseded by 0102
 - **Task:** F1.6
 - **Reversal cost:** moderate
 

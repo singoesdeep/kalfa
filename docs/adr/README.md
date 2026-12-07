@@ -100,7 +100,7 @@ this index before starting work; open only the records that bear on it.
 | [0090](./0090-keep-autopilot-stop-acknowledgements-until-they-expire.md) | Keep autopilot stop acknowledgements readable until they expire | accepted | F1.3 |
 | [0091](./0091-match-legacy-ledger-entries-to-attempts-by-content.md) | Match ledger entries without an attempt to the collected finding they read as | accepted | F1.5 |
 | [0092](./0092-refuse-an-archive-older-than-the-runs-landings.md) | Refuse a run's archive when the journal shows a landing over review that the archive lacks | accepted | F1.5 |
-| [0093](./0093-mask-values-the-whole-line-redaction-covered-before-redacting-finer.md) | Mask every value the whole-line redaction covered before redacting a journal event finer | accepted | F1.6 |
+| [0093](./0093-mask-values-the-whole-line-redaction-covered-before-redacting-finer.md) | Mask every value the whole-line redaction covered before redacting a journal event finer | superseded by 0102 | F1.6 |
 | [0094](./0094-detect-in-place-journal-rewrites-by-a-checkpoint.md) | Detect journal rewrites in place by re-checking the last consumed bytes, and hold an unfinished line as bytes | accepted | F1.7 |
 | [0095](./0095-apply-attempt-record-gates-only-to-a-settled-execution.md) | Apply an attempt record's gate results only when the journal shows the latest execution ended | accepted | F1.7 |
 | [0096](./0096-require-an-acknowledgement-before-suggesting-resume-for-a-stale-autopilot-lock.md) | Require the owner's acknowledgement before `kalfa stop` suggests resuming over a stale autopilot lock | accepted | F1.8 |
@@ -109,6 +109,7 @@ this index before starting work; open only the records that bear on it.
 | [0099](./0099-recover-and-save-a-legacy-chains-round-zero-plan.md) | Recover a legacy chain's round-zero plan from revision zero, save every recovered plan, and keep the snapshot out of the panel | accepted | F2.3 |
 | [0100](./0100-print-round-locations-after-autopilot-reports-worktree-cleanup.md) | Print a round's evidence locations after autopilot reports what cleanup did to its worktree | accepted | F2.4 |
 | [0101](./0101-compare-legacy-entry-messages-through-the-adr-renumber-map.md) | Compare a legacy entry's message with the collected finding's exactly or through the attempt's ADR renumber map | accepted | F2.5 |
+| [0102](./0102-redact-a-key-the-whole-line-pass-redacted-when-masking-a-journal-event.md) | Redact a journal key in the masked event unless the whole-line match took the whole field | accepted | F2.6 |
 
 ## Superseding a decision
 

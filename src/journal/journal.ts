@@ -128,8 +128,9 @@ export type EventRedactor = Pick<Redactor, 'redact' | 'redactWithCoverage'>;
  * The serialized line is redacted whole first, as before. Only when that
  * breaks JSON syntax — a pattern matched quotes, a colon or a brace — does
  * redaction go finer. Every value the whole-line pass touched is masked to
- * `[redacted]` first, along with the value of any key it touched, so no later
- * step can restore what a match covered (ADR 0093). The finer pass then
+ * `[redacted]` first, along with the value of any key it touched — and the
+ * key itself unless the match took the whole field — so no later step can
+ * restore what a match covered (ADRs 0093 and 0102). The finer pass then
  * redacts each value, then each `"key":value` pair, in its own serialized
  * form, and a pair whose match still crosses syntax keeps its key with the
  * value replaced by `[redacted]`. A match spanning several fields leaves only
@@ -159,17 +160,18 @@ type SpannedNode =
 
 /**
  * The event parsed back from `serialized`, with every primitive whose text
- * intersects a covered range replaced by `[redacted]`, and the whole value of
- * every entry whose key intersects one. If the offsets cannot be trusted
+ * intersects a covered range replaced by `[redacted]`, and each entry whose key
+ * intersects one masked as `mask` describes. If the offsets cannot be trusted
  * because re-serializing does not reproduce the line, every value is masked.
  */
 function maskCovered(serialized: string, covered: Array<[number, number]>): JournalEvent {
   const plain = JSON.parse(serialized) as unknown;
   const { text, node } = spanned(plain, 0);
-  const hit = text === serialized
-    ? ([start, end]: [number, number]) => covered.some(([a, b]) => a < end && start < b)
-    : () => true;
-  return mask(node, hit) as JournalEvent;
+  const everything: Array<[number, number]> = [[0, serialized.length + 1]];
+  const hits: Hits = text === serialized
+    ? ([start, end]) => covered.filter(([a, b]) => a < end && start < b)
+    : () => everything;
+  return mask(node, hits) as JournalEvent;
 }
 
 function spanned(value: unknown, offset: number): { text: string; node: SpannedNode } {
@@ -202,14 +204,40 @@ function spanned(value: unknown, offset: number): { text: string; node: SpannedN
   return { text, node: { kind: 'leaf', span: [offset, offset + text.length], value } };
 }
 
-function mask(node: SpannedNode, hit: (span: [number, number]) => boolean): unknown {
-  if (node.kind === 'leaf') return hit(node.span) ? REDACTED : node.value;
-  if (node.kind === 'array') return node.items.map((item) => mask(item, hit));
+/** The covered ranges that intersect `span`. */
+type Hits = (span: [number, number]) => Array<[number, number]>;
+
+/**
+ * Mask `node` by what the whole-line pass covered (ADRs 0093 and 0102). A
+ * match that consumed an entry's whole key and went on past it was about the
+ * field: the key is kept and its value masked. Any other match touching the
+ * key redacted the key's own text, so the key becomes `[redacted]`; its value
+ * is masked whole only when such a match also reached it.
+ */
+function mask(node: SpannedNode, hits: Hits): unknown {
+  if (node.kind === 'leaf') return hits(node.span).length > 0 ? REDACTED : node.value;
+  if (node.kind === 'array') return node.items.map((item) => mask(item, hits));
   const out: Record<string, unknown> = {};
   for (const { key, span, node: item } of node.entries) {
-    out[key] = hit(span) ? REDACTED : mask(item, hit);
+    const onKey = hits(span);
+    if (onKey.length === 0) {
+      defineEntry(out, key, mask(item, hits));
+      continue;
+    }
+    const [start, end] = span;
+    const keepsKey = onKey.every(([a, b]) => a <= start && b > end);
+    const reachesValue = onKey.some(([, b]) => b > end);
+    defineEntry(out, keepsKey ? key : REDACTED, reachesValue ? REDACTED : mask(item, hits));
   }
   return out;
+}
+
+/**
+ * Set `key` as an own data property. Plain assignment would run the
+ * inherited `__proto__` setter and drop a JSON property of that name.
+ */
+function defineEntry(out: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
 function parses(text: string): boolean {
@@ -239,11 +267,11 @@ function redactJson(value: unknown, redact: (text: string) => string): unknown {
     const pair = `{${JSON.stringify(key)}:${JSON.stringify(inner)}}`;
     const redactedPair = redact(pair);
     if (redactedPair === pair) {
-      out[key] = inner;
+      defineEntry(out, key, inner);
     } else if (parses(redactedPair)) {
-      Object.assign(out, JSON.parse(redactedPair));
+      for (const [k, v] of Object.entries(JSON.parse(redactedPair) as Record<string, unknown>)) defineEntry(out, k, v);
     } else {
-      out[String(redactJson(key, redact))] = REDACTED;
+      defineEntry(out, String(redactJson(key, redact)), REDACTED);
     }
   }
   return out;
