@@ -1,6 +1,6 @@
 # 0098. Start a Codex stderr diagnostic at the line where the winning pattern's match begins
 
-- **Status:** accepted
+- **Status:** superseded by 0105
 - **Task:** F2.2
 - **Reversal cost:** trivial
 

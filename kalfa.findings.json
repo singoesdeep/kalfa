@@ -1893,7 +1893,8 @@
       "line": 71,
       "message": "The full-stream match can skip a valid status diagnostic and its retry hint. For stderr `Reconnecting...\\n503 Service Unavailable\\nRetry after 2 minutes\\nHTTP error 503`, HEAD reports `503 Service Unavailable` and waits two minutes. The patch reports `HTTP error 503` and loses the retry hint because the bare-status alternative's `^` anchor only matches at the start of the stream.",
       "suggestion": "Preserve line-start matching for the bare-status alternative when locating the earliest Codex stderr diagnostic. Add a runner regression that checks the selected message and retry interval when a bare status precedes a later HTTP error summary.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/provider-unavailable.test.ts: reports a bare Codex stderr status line and its retry hint before a later HTTP error summary"
     },
     {
       "id": "20261207-055613:F2.3:1",

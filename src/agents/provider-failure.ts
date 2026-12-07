@@ -57,7 +57,9 @@ export function codexProviderFailure(stdout: string, stderr: string): ProviderFa
   for (const { kind, pattern } of PROVIDER_FAILURE_PATTERNS) {
     const event = errors.find((message) => pattern.test(message));
     if (event !== undefined) return { kind, message: event };
-    if (pattern.test(stderr)) return { kind, message: fromMatchingLine(stderr, pattern) };
+    // `m`: a line-anchored alternative (a bare `503 Service Unavailable`) matches on any stderr line.
+    const lines = new RegExp(pattern.source, `${pattern.flags}m`);
+    if (lines.test(stderr)) return { kind, message: fromMatchingLine(stderr, lines) };
   }
   return undefined;
 }

@@ -294,6 +294,18 @@ it('reports a Codex stderr status diagnostic that wraps across lines, not the li
     .toMatchObject({ message: 'HTTP error', waitMs: 2 * minute });
 });
 
+it('reports a bare Codex stderr status line and its retry hint before a later HTTP error summary', async () => {
+  const { runner, journal } = codexFailureHarness(
+    3, ['Reconnecting...'], 'Reconnecting...\n503 Service Unavailable\nRetry after 2 minutes\nHTTP error 503',
+  );
+
+  const summary = await runner.run();
+
+  expect(summary.stoppedEarly).toBe('provider unavailable: codex: 503 Service Unavailable');
+  expect(journal.read().filter((event) => event.type === 'provider_wait')[0])
+    .toMatchObject({ message: '503 Service Unavailable', waitMs: 2 * minute });
+});
+
 it('schedules a zone-less Codex ISO reset in the runner local zone', async () => {
   vi.stubEnv('TZ', 'America/Los_Angeles');
   const { runner, journal } = codexFailureHarness(4, ['Usage limit reached. Resets at 2026-12-05T08:04:00']);
