@@ -618,15 +618,21 @@ describe('job limits', () => {
       // Cork the real HTTP response so the queued bytes are independent of OS socket buffer sizes.
       response.cork();
       const chunk = 'x'.repeat(64 * 1024);
-      const chunksToFill = Math.floor(limit / chunk.length) - 2;
+      // The keep-alive case leaves room for a sample frame and a fill frame both longer than the sample chunk.
+      const chunksToFill = Math.floor(limit / chunk.length) - (trigger === 'keep-alive' ? 3 : 2);
       for (let i = 0; i < chunksToFill; i++) child.stdout!.write(chunk);
 
       if (trigger === 'keep-alive') {
         // Measure the frame overhead at this sequence length and fill exactly to the limit.
+        // Node 20 counts each HTTP chunk's hexadecimal length prefix in writableLength, so the
+        // sample and the fill must have prefixes of the same width: both between 64 KiB and 1 MiB.
         const before = response.writableLength;
         child.stdout!.write(chunk);
         const overhead = response.writableLength - before - chunk.length;
-        child.stdout!.write('x'.repeat(limit - response.writableLength - overhead));
+        const fill = limit - response.writableLength - overhead;
+        expect(fill).toBeGreaterThan(chunk.length);
+        expect(fill).toBeLessThan(0x100000 - overhead);
+        child.stdout!.write('x'.repeat(fill));
         expect(response.writableLength).toBe(limit);
         vi.advanceTimersByTime(15_000);
       } else {

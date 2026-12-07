@@ -84,6 +84,14 @@ Read these diffs first.
 
 `git show f43bc1df`
 
+### F1.9: Review findings in tests (3)
+
+- `tests/operator-docs.test.ts`
+- `tests/panel-jobs.test.ts`
+- `tests/panel-ui-static.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

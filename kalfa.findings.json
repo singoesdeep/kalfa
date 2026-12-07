@@ -1609,7 +1609,8 @@
       "line": 629,
       "message": "The keep-alive regression fails on Node 20, which CI uses, before the timer fires. Node 20 includes each HTTP chunk’s hexadecimal length prefix in the queued byte count. The 64 KiB sample has a five-digit prefix, but the shorter fill write has a four-digit prefix, so `expect(response.writableLength).toBe(limit)` is off by one byte even with the fix. [Node 20 HTTP write implementation](https://raw.githubusercontent.com/nodejs/node/v20.x/lib/_http_outgoing.js#L904-L910)",
       "suggestion": "Use a sample frame with the same encoded length-prefix width as the fill frame. Keep the assertion that the stream remains open through the fill and disconnects on the next keep-alive.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-jobs.test.ts > job limits > disconnects a paused job stream when the keep-alive crosses the backlog limit"
     },
     {
       "id": "20261206-001551:P1.6:1",
@@ -1647,7 +1648,8 @@
       "line": 586,
       "message": "The standalone-option regression bypasses the README validation it is meant to protect. It calls `standalonePanelOptions` on an isolated sentence and repeats the Commander lookup. Restoring the old prefix matcher in the README check would still leave the new regression green.",
       "suggestion": "Run the actual README validator against fixture text containing `--port 0`, `--port=0`, `--port2`, and `--port_foo`. Use the same section selection, option extraction, and Commander lookup for both the fixture and the real README.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > P6: the panel is documented > the README standalone-option check rejects option names that only start with a real option"
     },
     {
       "id": "20261206-001551:P1.9:2",
@@ -1659,7 +1661,8 @@
       "line": 30,
       "message": "The expanded declaration regex backtracks exponentially on escaped property names when the value fails to match. A valid custom property with 17 repetitions of the CSS escape `\\61` and a brace-delimited value took about five seconds to scan locally.",
       "suggestion": "Extend the original identifier character class to cover digits and underscores. If escaped identifiers are needed, consume escapes deterministically and add coverage for an escaped name followed by a brace-delimited value.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/panel-ui-static.test.ts > panel UI: CSS > scans an escaped custom-property name followed by a brace-delimited value in linear time"
     }
   ]
 }

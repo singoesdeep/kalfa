@@ -42,11 +42,11 @@ const PACKAGE = JSON.parse(
 ) as Record<string, unknown>;
 
 /** The README section that starts at `## <title>`, up to the next `## ` heading. */
-function readmeSection(title: string): string {
-  const start = README.search(new RegExp(`^## ${title}\\r?$`, 'm'));
+function readmeSection(title: string, readme: string = README): string {
+  const start = readme.search(new RegExp(`^## ${title}\\r?$`, 'm'));
   expect(start).toBeGreaterThanOrEqual(0);
-  const end = README.indexOf('\n## ', start + 1);
-  return README.slice(start, end === -1 ? undefined : end);
+  const end = readme.indexOf('\n## ', start + 1);
+  return readme.slice(start, end === -1 ? undefined : end);
 }
 
 /** The block comment at the top of git.ts, before the first export. */
@@ -499,6 +499,33 @@ describe('SPEC R6: package contents', () => {
 const standalonePanelOptions = (text: string): string[] =>
   [...text.matchAll(/`(--[a-z][^\s=`]*)[^`\n]*`/g)].map((m) => m[1]!);
 
+/**
+ * The standalone options a README attributes to `kalfa panel`, and those of
+ * them the real commander `panel` command does not have.
+ *
+ * A standalone option is a backtick span that starts with the option, as in
+ * "suggests `--port`". It belongs to `kalfa panel` in the lead of "The
+ * panel", whose subject is the command itself, and in any paragraph, list
+ * item or table row that names `kalfa panel`. Options of commands the panel
+ * launches are written in the subsections after the lead (`--force`,
+ * `--new`), and are not checked here.
+ */
+function standalonePanelOptionCheck(readme: string): { flags: string[]; unknown: string[] } {
+  const panel = buildProgram().commands.find((c) => c.name() === 'panel');
+  expect(panel).toBeDefined();
+  const real = new Set(panel!.options.map((o) => o.long));
+  const section = readmeSection('The panel', readme);
+  const subsection = section.indexOf('\n### ');
+  expect(subsection).toBeGreaterThan(0);
+  const lead = section.slice(0, subsection);
+  // Paragraphs, with each list item and each table row its own unit.
+  const paragraphs = readme.split(/\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-*]|\d+\.)\s)|\r?\n(?=[ \t]*\|)/).filter((p) =>
+    p.includes('`kalfa panel'),
+  );
+  const flags = [lead, ...paragraphs].flatMap(standalonePanelOptions);
+  return { flags, unknown: flags.filter((flag) => !real.has(flag)) };
+}
+
 describe('P6: the panel is documented', () => {
   const servers: PanelServer[] = [];
 
@@ -599,26 +626,31 @@ describe('P6: the panel is documented', () => {
   });
 
   it('only attributes standalone options to kalfa panel that the real panel command has', () => {
-    const panel = buildProgram().commands.find((c) => c.name() === 'panel');
-    expect(panel).toBeDefined();
-    const real = new Set(panel!.options.map((o) => o.long));
-    // A standalone option is a backtick span that starts with the option, as
-    // in "suggests `--port`". It belongs to `kalfa panel` in the lead of
-    // "The panel", whose subject is the command itself, and in any paragraph,
-    // list item or table row that names `kalfa panel`. Options of commands the panel launches are
-    // written in the subsections after the lead (`--force`, `--new`), and are
-    // not checked here.
-    const section = readmeSection('The panel');
-    const subsection = section.indexOf('\n### ');
-    expect(subsection).toBeGreaterThan(0);
-    const lead = section.slice(0, subsection);
-    // Paragraphs, with each list item and each table row its own unit.
-    const paragraphs = README.split(/\r?\n[ \t]*\r?\n|\r?\n(?=[ \t]*(?:[-*]|\d+\.)\s)|\r?\n(?=[ \t]*\|)/).filter((p) =>
-      p.includes('`kalfa panel'),
-    );
-    const flags = [lead, ...paragraphs].flatMap(standalonePanelOptions);
+    const { flags, unknown } = standalonePanelOptionCheck(README);
     expect(flags).toContain('--port');
-    for (const flag of flags) expect(real.has(flag), `kalfa panel ${flag}`).toBe(true);
+    for (const flag of flags) expect(unknown.includes(flag), `kalfa panel ${flag}`).toBe(false);
+  });
+
+  it('the README standalone-option check rejects option names that only start with a real option', () => {
+    const fixture = [
+      '# kalfa',
+      '',
+      '## The panel',
+      '',
+      'The panel listens on `--port 0`, `--port=0` or `--port2`.',
+      '',
+      '### Jobs',
+      '',
+      'Commands it starts keep their own options, such as `--force`.',
+      '',
+      '## Elsewhere',
+      '',
+      'Start `kalfa panel` with `--port_foo`.',
+      '',
+    ].join('\n');
+    const { flags, unknown } = standalonePanelOptionCheck(fixture);
+    expect(flags).toEqual(['--port', '--port', '--port2', '--port_foo']);
+    expect(unknown).toEqual(['--port2', '--port_foo']);
   });
 
   it('checks complete standalone option names before whitespace or equals', () => {

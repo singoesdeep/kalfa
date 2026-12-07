@@ -26,8 +26,12 @@ const stripCssComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//
 function declarationValues(css: string): Array<{ property: string; value: string }> {
   const out: Array<{ property: string; value: string }> = [];
   const body = stripCssComments(css);
-  // Declarations live between `{` or `;` and the next `;` or `}`.
-  const re = /[{;]\s*((?:[-_a-zA-Z0-9\u0080-\uFFFF]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^\r\n\f]))+)\s*:\s*([^;{}]+)(?=[;}])/g;
+  // Declarations live between `{` or `;` and the next `;` or `}`. A CSS escape is
+  // consumed one way only: a hex escape takes its whole run of up to six digits
+  // (fewer only when no hex digit follows), and any other escape is a non-hex
+  // character, so a name that fails to become a declaration cannot backtrack
+  // through every way of splitting its escapes.
+  const re = /[{;]\s*((?:[-_a-zA-Z0-9\u0080-\uFFFF]|\\(?:(?:[0-9a-fA-F]{1,5}(?![0-9a-fA-F])|[0-9a-fA-F]{6})(?:\r\n|[ \t\r\n\f])?|[^\r\n\f0-9a-fA-F]))+)\s*:\s*([^;{}]+)(?=[;}])/g;
   for (const m of body.matchAll(re)) out.push({ property: m[1]!, value: m[2]!.trim() });
   return out;
 }
@@ -215,6 +219,23 @@ describe('panel UI: CSS', () => {
       '--local-2: var(--color-text, rebeccapurple) (rebeccapurple)',
     ]);
     expect(colourViolations('a{--local_2: var(--color-text)}')).toEqual([]);
+  });
+
+  it('scans an escaped custom-property name followed by a brace-delimited value in linear time', () => {
+    const name = `--${'\\61'.repeat(17)}`;
+    const css = `a{${name}: {x}; color: red}`;
+    const started = performance.now();
+    const violations = colourViolations(css);
+    const elapsed = performance.now() - started;
+    expect(violations).toEqual(['color: red (red)']);
+    expect(elapsed).toBeLessThan(500);
+    // Escaped names still parse as declarations, a hex escape with its trailing space included.
+    expect(declarationValues(`a{${name}: x; --\\61 b: y; --a\\:b: z; --\\1234567: w}`)).toEqual([
+      { property: name, value: 'x' },
+      { property: '--\\61 b', value: 'y' },
+      { property: '--a\\:b', value: 'z' },
+      { property: '--\\1234567', value: 'w' },
+    ]);
   });
 
   it('no pixel literal outside tokens.css except hairlines', () => {
