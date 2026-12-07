@@ -186,18 +186,22 @@ function missingPlanMessage(cwd: string, chain: ChainState, round: AutoRound, is
 }
 
 /**
- * One argument of a command printed for the operator to paste (ADRs 0106, 0112):
+ * One argument of a command printed for the operator to paste (ADRs 0106, 0112, 0115):
  * POSIX single quotes outside Windows. On Windows, double quotes, which cmd.exe
  * and PowerShell both honour and filenames cannot contain; but inside them
  * PowerShell still expands `$` and backquotes (and treats typographic quotes
  * as quotes) and cmd.exe expands `%` and, with delayed expansion, `!`. An
  * argument holding one of those has no literal rendering for both shells, and
- * the result is undefined.
+ * the result is undefined. So is one without whitespace that holds a cmd.exe
+ * metacharacter (ADR 0115): PowerShell drops the quotes from a whitespace-free
+ * argument when it runs npm's `kalfa.cmd` shim, and cmd.exe then consumes `^`
+ * or acts on `&`, `|`, `<`, `>` or a parenthesis.
  */
 function shellArg(arg: string): string | undefined {
   if (process.platform === 'win32') {
     if (/^[A-Za-z0-9_.:\\/-]+$/.test(arg)) return arg;
-    return /[$`%!"\u2018-\u201E]/.test(arg) ? undefined : `"${arg}"`;
+    if (/[$`%!"\u2018-\u201E]/.test(arg)) return undefined;
+    return !/\s/.test(arg) && /[\^&|<>()]/.test(arg) ? undefined : `"${arg}"`;
   }
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }

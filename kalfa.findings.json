@@ -2088,7 +2088,8 @@
       "line": 200,
       "message": "The Windows recovery command can still change a valid path when PowerShell resolves `kalfa` to the npm batch shim. For a path such as `C:\\repo\\plans\\pre^fix.json`, the new code adds double quotes, but Windows PowerShell drops them when passing a whitespace-free argument to the shim. `cmd.exe` then consumes the caret. I verified this behavior with the installed `npm.cmd` shim.",
       "suggestion": "Use the snapshot-edit recovery for caret-containing paths and other paths that survive PowerShell parsing but change at the batch-shim boundary. Add a Windows regression with a custom plan path that contains a caret and no spaces.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > gives the snapshot edit for a whitespace-free plan path (%s) cmd.exe changes at the npm shim on Windows"
     },
     {
       "id": "20261207-082935:F4.1:2",

@@ -1,6 +1,6 @@
 # 0112. Give the snapshot-edit recovery when no Windows shell takes the plan path literally
 
-- **Status:** accepted
+- **Status:** superseded by 0115
 - **Task:** F4.1
 - **Reversal cost:** trivial
 

@@ -16,6 +16,19 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 3 | `[ ]` F5.3: Review findings in src/panel (2) | pending | 0 | — | — |
 | 4 | `[ ]` F5.4: Review findings in tests (1) | pending | 0 | — | — |
 
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### F5.1: Review findings in src/auto (1)
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
+
 ## Next
 
 - `kalfa run --run-id 20261207-091207` — retry what is unfinished; done tasks are skipped

@@ -773,6 +773,31 @@ describe('autopilot', () => {
     },
   );
 
+  it.each(['pre^fix.json', 'a&b.json', 'x(1).json'])(
+    'gives the snapshot edit for a whitespace-free plan path (%s) cmd.exe changes at the npm shim on Windows',
+    async (name) => {
+      const custom = join(cwd, 'plans', name);
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: `plans/${name}` });
+      stripChainPlan(paused.chainId);
+
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain('has no saved copy of its initial plan');
+      // PowerShell keeps the double quotes only around an argument with whitespace.
+      if (process.platform === 'win32' && !/\s/.test(custom)) {
+        const file = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+        expect(resumed.detail).not.toContain('--plan');
+        expect(resumed.detail).toContain(`put that plan in the "plan" field of ${file}, then run kalfa auto --resume`);
+      } else {
+        expectPlanArgument(resumed.detail, paused.chainId, custom);
+      }
+    },
+  );
+
   it("quotes a custom plan path containing spaces in the current round zero's resume command", async () => {
     const custom = join(cwd, 'my plans', 'custom plan.json');
     mkdirSync(dirname(custom), { recursive: true });
