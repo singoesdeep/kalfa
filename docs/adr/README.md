@@ -160,6 +160,8 @@ this index before starting work; open only the records that bear on it.
 | [0150](./0150-goal-spec-is-checked-and-read-at-its-native-real-path.md) | A goal's spec is checked for containment at its native real path before anything else, and read from that path | accepted | F1.6 |
 | [0151](./0151-a-planner-provider-stop-carries-the-planner-diagnostic-on-provider-paused.md) | A replan planner's provider stop keeps the run stop and carries the `planner unavailable` diagnostic on `ProviderPaused` | accepted | F1.7 |
 | [0152](./0152-a-missing-queue-lock-is-retried-and-never-removed.md) | A missing queue lock is retried at once and never removed; only a lock read as stale twice is removed | accepted | F1.1 |
+| [0153](./0153-add-one-internal-validation-package-for-zod-compatible-issues.md) | Add one `internal/validation` package that every Go schema uses to reproduce zod's issues | accepted | T1 |
+| [0154](./0154-unrecognized-keys-are-listed-integer-keys-first-then-sorted.md) | Unrecognized keys are listed integer-like keys first, then sorted, because a Go map has no insertion order | accepted | T1 |
 
 ## Superseding a decision
 
