@@ -7,15 +7,15 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-214933` · branch `kalfa/20261208-214933` · started 2026-12-08T18:49:33.572Z
 **Status:** in progress
 
-3/9 done · 1 running · 5 pending · $19.9621
+4/9 done · 1 running · 4 pending · $25.8417
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: Go parity tests for config loading, plan loading and kalfa validate text against testdata/parity | done | 1 | `9569cfee` | $1.7976 |
 | 2 | `[x]` T2: internal/state: state directory helpers and the Redactor, recovered from stash f53694a | done | 1 | `e7c790a4` | $8.1806 |
 | 3 | `[x]` T3: internal/state: run record types and the state.json schema with migrations, recovered from stash f53694a | done | 1 | `47f82cb6` | $9.9840 |
-| 4 | `[~]` T4: internal/state: StateStore with atomic writes, cost totals, ancestor chain cost, and the state parity test | running | 0 | — | $0.0000 |
-| 5 | `[ ]` T5: internal/state: run lock with exclusive hard-link publish and process liveness on Linux and Windows | pending | 0 | — | — |
+| 4 | `[x]` T4: internal/state: StateStore with atomic writes, cost totals, ancestor chain cost, and the state parity test | done | 1 | `758f7fbc` | $5.8796 |
+| 5 | `[~]` T5: internal/state: run lock with exclusive hard-link publish and process liveness on Linux and Windows | running | 0 | — | $0.0000 |
 | 6 | `[ ]` T6: internal/journal: the journal file, BLOCKED.md entries and JSON-preserving event redaction | pending | 0 | — | — |
 | 7 | `[ ]` T7: internal/journal: one-line event descriptions (describe) and the journal parity test | pending | 0 | — | — |
 | 8 | `[ ]` T8: internal/plan: findings ledger schema (kalfa.findings.json) and queue file schema (kalfa.queue.json) with read/write | pending | 0 | — | — |
