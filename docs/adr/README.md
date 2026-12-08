@@ -171,6 +171,9 @@ this index before starting work; open only the records that bear on it.
 | [0161](./0161-add-one-internal-jsstr-package-for-javascript-string-semantics.md) | Add one `internal/jsstr` package that every Go port uses for JavaScript string and number formatting semantics | accepted | T1 |
 | [0162](./0162-shared-runtime-types-live-in-internal-types-and-state-reuses-them.md) | The shared runtime shapes of `src/types.ts` and `ProviderFailure` live in `internal/types`, and `internal/state` reuses them | accepted | T1 |
 | [0163](./0163-process-table-helpers-from-runner-stop-live-in-internal-process.md) | `parseProcessTable`, `descendantsOf` and `listProcesses` from `src/runner/stop.ts` live in `internal/process` | accepted | T1 |
+| [0164](./0164-checked-tree-path-treats-every-windows-reparse-point-as-a-link.md) | `CheckedTreePath` treats every Windows reparse point as a symbolic link and reads the link count with a syscall per platform | accepted | T2 |
+| [0165](./0165-the-go-git-runner-has-no-output-size-cap.md) | The Go git runner captures output without the TypeScript's 32 MiB cap | accepted | T2 |
+| [0166](./0166-files-changed-since-keeps-the-typescript-trim-of-nul-separated-output.md) | `FilesChangedSince` keeps the TypeScript's trim of its NUL-separated output | accepted | T2 |
 
 ## Superseding a decision
 
