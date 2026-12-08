@@ -23,7 +23,7 @@ import (
 // branch', 'keeps state in the main checkout and never gives the worktree a
 // .kalfa', 'leaves uncommitted user changes out of the run, and in place',
 // 'writes BLOCKED.md and parks failed work in the worktree, not the
-// checkout'. describe('worktree: setup') is left for them too, whole.
+// checkout'. describe('worktree: setup') is in setup_test.go.
 func TestWorktreeWhereTheRunHappens(t *testing.T) {
 	t.Run("creates the worktree outside the repository, on the run branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)

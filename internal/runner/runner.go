@@ -28,14 +28,17 @@ type Options struct {
 	// Where the work happens: every git command, gate, agent, TASKS.md,
 	// BLOCKED.md and docs/adr. Empty means Cwd (isolation mode none).
 	WorkDir string
-	// G3:setup
-	// Setup and SetupTimeoutMs are added with isolation.setup.
-	Config   config.Config
-	Plan     plan.Plan
-	PlanPath string
-	RunID    string
-	Store    *state.StateStore
-	Journal  *journal.Journal
+	// Commands to run once in WorkDir before the first task, e.g. `npm ci`.
+	// A failure returns a *SetupError before any agent is spent.
+	Setup []string
+	// Per-command ceiling for Setup; 0 means 30 minutes.
+	SetupTimeoutMs int
+	Config         config.Config
+	Plan           plan.Plan
+	PlanPath       string
+	RunID          string
+	Store          *state.StateStore
+	Journal        *journal.Journal
 	// Where per-attempt evidence is written. Nil — as tests do — the runner
 	// still runs and simply cites nothing.
 	Artifacts *state.ArtifactStore
@@ -264,8 +267,13 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 		return RunSummary{}, errParallel
 	}
 
-	// G3:setup
-	// isolation.setup runs here, before anything is committed.
+	// Before anything is committed: a setup that leaves files git does not
+	// ignore would otherwise have them swept into the first commit.
+	if len(r.opts.Setup) > 0 {
+		if err := r.runSetup(r.opts.Setup); err != nil {
+			return RunSummary{}, err
+		}
+	}
 
 	// Scaffold the decision record directory and its index before any task
 	// runs, so the first worker has somewhere to write and something to read.

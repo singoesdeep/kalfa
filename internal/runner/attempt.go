@@ -141,7 +141,12 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			return "", err
 		}
 		ctx.attemptHead = headBefore
-		artifactsDir := r.artifactsDir(task.ID, attempt)
+		artifactsDir, err := r.artifactsDir(task.ID, attempt)
+		if err != nil {
+			return "", err
+		}
+		// ctx.lastEvidence is this same list in the TypeScript; here it is
+		// re-pointed after every append.
 		evidence := []string{}
 		ctx.previousEvidence = ctx.lastEvidence
 		ctx.lastArtifactsDir = artifactsDir
@@ -160,7 +165,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 
 		if attempt > 1 && len(feedback) > 0 {
 			// The cause cites the previous attempt's directory as well.
-			causedBy := r.artifactsDir(task.ID, attempt-1)
+			causedBy, err := r.artifactsDir(task.ID, attempt-1)
+			if err != nil {
+				return "", err
+			}
 			reasons := make([]string, len(feedback))
 			for i, f := range feedback {
 				firstLine := ""
@@ -197,9 +205,14 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		} else {
 			prompt = prompts.RetryPrompt(task, attempt, feedback, prior, gateCommands, adr.AdrInstructions(next, task.ID))
 		}
-		// G3:artifacts
-		// With observability.capture_prompts the prompt is written to
-		// builder.prompt.md and cited as evidence.
+		if cfg.Observability.CapturePrompts && r.opts.Artifacts != nil {
+			ref, err := r.opts.Artifacts.Write(task.ID, attempt, "builder.prompt.md", prompt)
+			if err != nil {
+				return "", err
+			}
+			evidence = append(evidence, ref.Path)
+			ctx.lastEvidence = evidence
+		}
 
 		if err := r.phase(task.ID, attempt, state.PhaseBuilder, r.builder.Label()); err != nil {
 			return "", err
@@ -216,8 +229,20 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if err := r.noteCost(run.Quality()); err != nil {
 			return "", err
 		}
-		// G3:artifacts
-		// The report is written to builder.report.md and cited as evidence.
+		var reportPath *string
+		if r.opts.Artifacts != nil {
+			report := run.Text
+			if report == "" {
+				report = "(the worker produced no final message)\n"
+			}
+			ref, err := r.opts.Artifacts.Write(task.ID, attempt, "builder.report.md", report)
+			if err != nil {
+				return "", err
+			}
+			reportPath = &ref.Path
+			evidence = append(evidence, ref.Path)
+			ctx.lastEvidence = evidence
+		}
 
 		done := fields{}.add("taskId", task.ID).add("attempt", attempt).add("ok", run.Ok).add("costUsd", run.CostUsd).
 			add("durationMs", run.DurationMs).add("toolCalls", run.toolCalls).add("toolEventsSupported", run.ToolEventsSupported).
@@ -230,9 +255,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			add("ok", run.Ok).add("costUsd", run.CostUsd).add("durationMs", run.DurationMs).add("toolCalls", run.toolCalls).
 			add("toolEventsSupported", run.ToolEventsSupported).ptr("stdoutPath", run.StdoutPath).
 			ptr("stderrPath", run.StderrPath).ptr("toolEventsPath", run.ToolEventsPath).
-			// G3:artifacts
-			// reportPath is the builder.report.md reference.
-			ptr("error", run.Error).add("summary", jsstr.Slice(run.Text, 0, 2000))
+			ptr("reportPath", reportPath).ptr("error", run.Error).add("summary", jsstr.Slice(run.Text, 0, 2000))
 		if err := r.event("agent_done", journalled...); err != nil {
 			return "", err
 		}
@@ -271,8 +294,15 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 			feedback = []types.Feedback{{Kind: "agent", Source: r.builder.Label(), Detail: detail}}
 			ctx.lastFeedback = feedback
-			// G3:artifacts
-			// decision.json records agent_failed and retry or block.
+			next := "block"
+			if attempt < maxAttempts && ctx.costStop == nil {
+				next = "retry"
+			}
+			if err := r.recordDecision(task.ID, attempt, decision{
+				Outcome: state.OutcomeAgentFailed, Next: next, Reason: &detail, Evidence: evidence,
+			}); err != nil {
+				return "", err
+			}
 			continue
 		}
 
@@ -316,8 +346,12 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 					"created or modified. Implement the task by editing files on disk.",
 			}}
 			ctx.lastFeedback = feedback
-			// G3:artifacts
-			// decision.json records the unchanged tree.
+			reason := "the working tree was unchanged relative to the last commit"
+			if err := r.recordDecision(task.ID, attempt, decision{
+				Outcome: state.OutcomeAgentFailed, Next: retryOrBlock(attempt, maxAttempts), Reason: &reason, Evidence: evidence,
+			}); err != nil {
+				return "", err
+			}
 			continue
 		}
 
@@ -330,14 +364,20 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if err := r.phase(task.ID, attempt, state.PhaseCollectingDiff, ""); err != nil {
 			return "", err
 		}
-		// G3:artifacts
-		// The diff is captured to diff.patch and diff.stat.txt here.
+		// Captured before the gates, because a gate is allowed to write files
+		// and the diff the reviewer is shown is the one that matters.
+		if err := r.captureDiff(ctx, task.ID, attempt, &evidence); err != nil {
+			return "", err
+		}
+		ctx.lastEvidence = evidence
 
 		gateResults := []types.GateResult{}
 		if len(taskGates) > 0 {
-			// G3:artifacts
-			// The gate observer (command events, output, sinks) is passed here.
-			gateResults = gates.RunGates(r.ctx, taskGates, cwd, nil)
+			var observerErr error
+			gateResults = gates.RunGates(r.ctx, taskGates, cwd, r.gateObserver(ctx, task.ID, attempt, "gates", &observerErr))
+			if observerErr != nil {
+				return "", observerErr
+			}
 		}
 		ctx.lastGateResults = gateResults
 		for _, g := range gateResults {
@@ -379,8 +419,20 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				feedback[i] = types.Feedback{Kind: "gate", Source: g.Name, Detail: detail}
 			}
 			ctx.lastFeedback = feedback
-			// G3:artifacts
-			// decision.json records the failed gates.
+			reasons := make([]string, len(failed))
+			cited := make([]decisionGate, len(failed))
+			for i, g := range failed {
+				reasons[i] = g.Name + " exited " + strconv.Itoa(g.ExitCode)
+				cited[i] = decisionGate{Name: g.Name, Command: g.Command, ExitCode: g.ExitCode,
+					StdoutPath: g.StdoutPath, StderrPath: g.StderrPath}
+			}
+			reason := strings.Join(reasons, ", ")
+			if err := r.recordDecision(task.ID, attempt, decision{
+				Outcome: state.OutcomeGateFailed, Next: retryOrBlock(attempt, maxAttempts), Reason: &reason,
+				Gates: cited, Evidence: evidence,
+			}); err != nil {
+				return "", err
+			}
 			continue
 		}
 
@@ -416,8 +468,11 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if err := record(state.OutcomePassed, gateResults); err != nil {
 			return "", err
 		}
-		// G3:artifacts
-		// decision.json records the commit.
+		if err := r.recordDecision(task.ID, attempt, decision{
+			Outcome: state.OutcomePassed, Next: "commit", Evidence: evidence,
+		}); err != nil {
+			return "", err
+		}
 		return r.completeTask(task, attempt, adrsBefore, ctx)
 	}
 
@@ -453,15 +508,42 @@ func nonEmpty(p *string) *string {
 	return p
 }
 
-// invokeBuilder runs the builder with what it does reported as it happens:
-// its command line and pid, its stderr, its tool calls. A builder that
-// could not be started is a failed attempt, not the end of the run; only a
-// provider stop is returned as an error.
+// invokeBuilder runs the builder with everything it does written down as it
+// happens: its command line and pid the moment it exists, its streams
+// persisted while they arrive, and its tool calls as individual events. A
+// builder that could not be started is a failed attempt, not the end of the
+// run; only a provider stop is returned as an error.
 func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, prompt string, evidence *[]string, maxBudgetUsd *float64) (builderRun, error) {
-	// G3:artifacts
-	// builder.stdout.log, builder.stderr.log and builder.tools.jsonl sinks
-	// are opened here, written as output arrives, and cited as evidence.
-	_ = evidence
+	var stdout, stderr, tools *state.ArtifactSink
+	if artifacts := r.opts.Artifacts; artifacts != nil {
+		var err error
+		if stdout, err = artifacts.Sink(taskID, attempt, "builder.stdout.log"); err != nil {
+			return builderRun{}, err
+		}
+		if stderr, err = artifacts.Sink(taskID, attempt, "builder.stderr.log"); err != nil {
+			return builderRun{}, err
+		}
+		if tools, err = artifacts.Sink(taskID, attempt, "builder.tools.jsonl"); err != nil {
+			return builderRun{}, err
+		}
+	}
+	// The sinks' paths, in the order every builder event cites them.
+	withPaths := func(fs fields) fields {
+		if stdout != nil {
+			fs = fs.add("stdoutPath", stdout.Path)
+		}
+		if stderr != nil {
+			fs = fs.add("stderrPath", stderr.Path)
+		}
+		return fs
+	}
+	closeAll := func() {
+		for _, sink := range []*state.ArtifactSink{stdout, stderr, tools} {
+			if sink != nil {
+				sink.Close()
+			}
+		}
+	}
 	started := time.Now()
 	toolCalls := 0
 	label := r.builder.Label()
@@ -479,11 +561,18 @@ func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, pro
 			if info.Pid != 0 {
 				fs = fs.add("pid", info.Pid)
 			}
-			if err := r.commandStart(fs); err != nil && spawnErr == nil {
+			if err := r.commandStart(withPaths(fs)); err != nil && spawnErr == nil {
 				spawnErr = err
 			}
 		},
 		OnOutput: func(stream, chunk string) {
+			if stream == "stdout" {
+				if stdout != nil {
+					stdout.Write(chunk)
+				}
+			} else if stderr != nil {
+				stderr.Write(chunk)
+			}
 			// The builder's stdout is a JSONL transcript; only stderr is worth
 			// echoing raw.
 			if stream == "stderr" {
@@ -493,6 +582,12 @@ func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, pro
 		},
 		OnToolEvent: func(tool types.ToolEvent) {
 			toolCalls++
+			if tools != nil {
+				line, err := compactJSON(toolLine{At: tool.At, Name: tool.Name, Detail: tool.Detail, TaskID: taskID, Attempt: attempt})
+				if err == nil {
+					tools.Write(line + "\n")
+				}
+			}
 			r.emit(Event{Type: "tool_event", Fields: fields{}.add("taskId", taskID).add("attempt", attempt).add("tool", tool)})
 		},
 	}
@@ -502,6 +597,7 @@ func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, pro
 	if err != nil {
 		// A builder that could not be spawned at all still leaves a trace,
 		// and the run treats it as a failed attempt rather than dying.
+		closeAll()
 		if jerr := r.commandEnd(end.add("ok", false).add("durationMs", sinceMs(started))); jerr != nil {
 			return builderRun{}, jerr
 		}
@@ -520,10 +616,42 @@ func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, pro
 		}, nil
 	}
 	if spawnErr != nil {
+		closeAll()
 		return builderRun{}, spawnErr
 	}
-	if err := r.commandEnd(end.add("ok", run.Ok).add("durationMs", sinceMs(started))); err != nil {
+	if err := r.commandEnd(withPaths(end.add("ok", run.Ok).add("durationMs", sinceMs(started)))); err != nil {
+		closeAll()
 		return builderRun{}, err
 	}
+
+	if stdout != nil {
+		*evidence = append(*evidence, stdout.Close().Path)
+	}
+	if stderr != nil {
+		*evidence = append(*evidence, stderr.Close().Path)
+	}
+	if tools != nil {
+		ref := tools.Close()
+		if toolCalls > 0 {
+			*evidence = append(*evidence, ref.Path)
+			run.ToolEventsPath = &ref.Path
+		}
+	}
+	if stdout != nil {
+		path := stdout.Path
+		run.StdoutPath = &path
+	}
+	if stderr != nil {
+		path := stderr.Path
+		run.StderrPath = &path
+	}
 	return builderRun{AgentRun: run, toolCalls: toolCalls}, nil
+}
+
+// retryOrBlock is `attempt < max_attempts ? 'retry' : 'block'`.
+func retryOrBlock(attempt, maxAttempts int) string {
+	if attempt < maxAttempts {
+		return "retry"
+	}
+	return "block"
 }

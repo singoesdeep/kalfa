@@ -117,9 +117,10 @@ func (r *Runner) completeTask(task plan.Task, attempt, adrsBefore int, ctx *task
 		return "", err
 	}
 	adrsWritten := float64(max(0, count-adrsBefore))
-	// G3:artifacts
-	// artifactsDir is this attempt's artifact directory.
-	artifactsDir := r.artifactsDir(task.ID, attempt)
+	artifactsDir, err := r.artifactsDir(task.ID, attempt)
+	if err != nil {
+		return "", err
+	}
 
 	if !r.opts.Config.Policy.CommitPerTask {
 		if err := r.markTaskDone(task.ID, func(t *state.TaskRecord) { t.AdrsWritten = &adrsWritten }); err != nil {
@@ -186,13 +187,4 @@ func (r *Runner) skipTask(task plan.Task, unmet []string) error {
 	r.emit(Event{Type: "task_done", Fields: fields{}.add("taskId", task.ID).add("status", string(state.TaskSkipped)).
 		add("reason", reason)})
 	return nil
-}
-
-// artifactsDir is the repo-relative artifact directory of an attempt, or ""
-// when artifacts are disabled.
-func (r *Runner) artifactsDir(taskID string, attempt int) string {
-	// G3:artifacts
-	// store.rel(store.attemptDir(taskID, attempt)) when Options.Artifacts is set.
-	_, _ = taskID, attempt
-	return ""
 }

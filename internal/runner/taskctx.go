@@ -1,6 +1,9 @@
 package runner
 
-import "github.com/singoesdeep/kalfa/internal/types"
+import (
+	"github.com/singoesdeep/kalfa/internal/gates"
+	"github.com/singoesdeep/kalfa/internal/types"
+)
 
 // costStop is a cost ceiling that stopped a task mid-way. Scope "run" also
 // stops the run once the task has been blocked; "task" stops only that task.
@@ -28,9 +31,10 @@ type taskContext struct {
 	lastEvidence     []string
 	// The attempt before the current one, so a retry can cite what caused it.
 	previousEvidence []string
-	// G3:artifacts
-	// gateSinks is added with the gate observer.
-	costStop *costStop
+	// Sinks handed to the running gate, so its start event can name their
+	// paths.
+	gateSinks map[string]*gates.GateSinks
+	costStop  *costStop
 	// What the block reported, handed to the planner if it replans.
 	blockDetail string
 	// G3:review
@@ -46,5 +50,6 @@ func newTaskContext(dir string) *taskContext {
 		lastGateResults:  []types.GateResult{},
 		lastEvidence:     []string{},
 		previousEvidence: []string{},
+		gateSinks:        map[string]*gates.GateSinks{},
 	}
 }
