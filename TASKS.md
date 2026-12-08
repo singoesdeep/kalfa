@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
 **Status:** in progress
 
-4/12 done · 1 running · 7 pending · $25.0029+
+5/12 done · 1 running · 6 pending · $33.5885+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -18,8 +18,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` T2: internal/git: git runner, status, commits, stash, diffs, worktrees, branches, rebase and checked tree paths | done | 1 | `c573ddb3` | $6.0029 |
 | 3 | `[x]` T3: internal/gates: running gates with timeouts, aborts, tree kill, bounded drain and output sinks | done | 1 | `51c43b58` | $8.5190 |
 | 4 | `[x]` T4: internal/gates: protected paths, glob matching and the reviewer callout | done | 1 | `1e727694` | $6.3964 |
-| 5 | `[~]` T5: internal/agents: invoker seam, provider failure classification and reset-time hints | running | 0 | — | $0.0000 |
-| 6 | `[ ]` T6: internal/agents: claude and codex argument building, cmd.exe quoting, budgets, token usage and price estimates | pending | 0 | — | — |
+| 5 | `[x]` T5: internal/agents: invoker seam, provider failure classification and reset-time hints | done | 1 | `8a90a9e9` | $8.5857 |
+| 6 | `[~]` T6: internal/agents: claude and codex argument building, cmd.exe quoting, budgets, token usage and price estimates | running | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: internal/agents: claude result and stream parsing, tool events, abort descriptions and codex outcomes | pending | 0 | — | — |
 | 8 | `[ ]` T8: internal/agents: runProcess and the claude/codex AgentInvoker with scratch dirs, budget kill and missing-CLI handling | pending | 0 | — | — |
 | 9 | `[ ]` T9: internal/prompts: the autonomy contract, task, retry and review prompts and the review output schema, byte-identical, with parity goldens | pending | 0 | — | — |
