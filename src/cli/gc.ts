@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { existsSync } from 'node:fs';
 import { findConfigPath, loadConfig } from '../config/load.js';
-import { applyGc, formatBytes, planGc, type GcOptions, type GcPlan } from '../gc/gc.js';
+import { applyGc, formatBytes, gcDefaults, planGc, type GcOptions, type GcPlan } from '../gc/gc.js';
 
 export interface GcCliOptions {
   keep?: string;
@@ -19,9 +19,10 @@ export function addGcCommand(program: Command): void {
   program
     .command('gc')
     .description('Remove worktrees (and with --artifacts, artifacts) of finished runs; lists only, unless --yes')
-    .option('--keep <n>', 'keep the newest n finished runs', '3')
-    .option('--older-than <days>', 'only runs that finished more than this many days ago')
-    .option('--artifacts', "also remove each run's .kalfa/runs/<id>/artifacts/")
+    .option('--keep <n>', 'keep the newest n finished runs (default: isolation.gc.keep, else 3)')
+    .option('--older-than <days>', 'only runs that finished more than this many days ago (default: isolation.gc.older_than_days)')
+    .option('--artifacts', "also remove each run's .kalfa/runs/<id>/artifacts/ (default: isolation.gc.artifacts)")
+    .option('--no-artifacts', 'keep artifacts even when isolation.gc.artifacts is true')
     .option('--yes', 'remove; without it gc only lists what it would remove')
     .option('--json', 'print the plan or the results as JSON')
     .action((opts: GcCliOptions) => {
@@ -41,12 +42,15 @@ export function runGc(
   write: (text: string) => void,
   seams: Pick<GcOptions, 'now' | 'isAlive' | 'protectedRunIds'> = {},
 ): void {
-  const keep = parseCount('--keep', opts.keep ?? '3');
-  const olderThanDays = opts.olderThan === undefined ? undefined : parseDays(opts.olderThan);
   // Without a kalfa.yaml the default worktree root applies; a kalfa.yaml
   // that does not load fails the command (it may move the root).
   const isolation = existsSync(findConfigPath(cwd)) ? loadConfig(cwd).config.isolation : { dir: null };
-  const plan = planGc(cwd, { isolation }, { keep, olderThanDays, artifacts: opts.artifacts ?? false, ...seams });
+  // isolation.gc supplies the defaults; a flag given on the command line wins.
+  const defaults = gcDefaults('gc' in isolation ? isolation.gc : undefined);
+  const keep = opts.keep !== undefined ? parseCount('--keep', opts.keep) : defaults.keep ?? 3;
+  const olderThanDays = opts.olderThan !== undefined ? parseDays(opts.olderThan) : defaults.olderThanDays;
+  const artifacts = opts.artifacts ?? defaults.artifacts ?? false;
+  const plan = planGc(cwd, { isolation }, { keep, olderThanDays, artifacts, ...seams });
 
   if (!opts.yes) {
     if (opts.json) {

@@ -102,6 +102,13 @@ Read these diffs first.
 
 `git show 8fc3670f`
 
+### T10: Q3: isolation.gc defaults and automatic collection at chain end
+
+- `tests/auto.test.ts`
+- `tests/gc.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

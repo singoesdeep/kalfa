@@ -318,6 +318,25 @@ export const IsolationSchema = z
      * crashed, so it can still be resumed).
      */
     keep: z.boolean().default(true),
+    /**
+     * Defaults for `kalfa gc`, whose flags win over them, and, with
+     * `auto: true`, a collection with `--yes` semantics when an autopilot
+     * chain ends (never when it is interrupted). Absent, nothing changes:
+     * `kalfa gc` keeps its built-in defaults and nothing is collected.
+     */
+    gc: z
+      .object({
+        /** Keep the newest n finished runs (`--keep`). 0 keeps none beyond those gc always protects. */
+        keep: z.number().int().nonnegative().optional(),
+        /** Only runs that finished more than this many days ago (`--older-than`). */
+        older_than_days: z.number().nonnegative().optional(),
+        /** Also remove each run's artifacts directory (`--artifacts`). */
+        artifacts: z.boolean().optional(),
+        /** Collect at the end of every autopilot chain. */
+        auto: z.boolean().default(false),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

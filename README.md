@@ -492,7 +492,7 @@ stays).
 | `kalfa queue list [--json]` | Show the queued goals with their status, spec, chain, branch and cost |
 | `kalfa queue remove <id>` | Remove a goal that is still pending |
 | `kalfa queue skip <id>` | Mark a pending goal skipped |
-| `kalfa gc [--keep <n>] [--older-than <days>] [--artifacts] [--yes] [--json]` | List the worktrees (and with `--artifacts`, the artifacts) of finished runs beyond the newest `--keep` (default 3) and the space they would free. Deletes only with `--yes`; never the current, locked or unfinished-chain runs, a dirty run worktree, `state.json` or a branch |
+| `kalfa gc [--keep <n>] [--older-than <days>] [--artifacts] [--yes] [--json]` | List the worktrees (and with `--artifacts`, the artifacts) of finished runs beyond the newest `--keep` (default `isolation.gc.keep`, else 3) and the space they would free. Deletes only with `--yes`; never the current, locked or unfinished-chain runs, a dirty run worktree, `state.json` or a branch |
 | `kalfa stop` | Stop the active run or autopilot chain and leave it resumable |
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
@@ -1503,6 +1503,12 @@ isolation:
   setup: ["npm ci"]           # run once in a fresh worktree, before the first task
   setup_timeout_ms: 1800000   # per setup command
   keep: true                  # keep the worktree after the run; the branch is always kept
+  # gc:                       # optional; defaults for `kalfa gc` (its flags win)
+  #   keep: 3                 # keep the newest n finished runs
+  #   older_than_days: 14     # only runs finished longer ago than this
+  #   artifacts: false        # also remove .kalfa/runs/<id>/artifacts/
+  #   auto: false             # true: collect with --yes semantics when an autopilot
+  #                           # chain ends (not when interrupted); a gc failure is a warning
 ```
 
 `kalfa init` fills `setup` from the lockfile it finds: `package-lock.json` →

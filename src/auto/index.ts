@@ -9,6 +9,7 @@ import {
 import { LEDGER_FILE, readLedger, type LedgerEntry } from '../followup/ledger.js';
 import * as git from '../git/git.js';
 import { checkedTreePath } from '../git/tree-path.js';
+import { collectGarbage, formatBytes, gcDefaults } from '../gc/gc.js';
 import { Journal, type JournalEvent } from '../journal/journal.js';
 import { loadRevision, revisionPaths } from '../plan/replan.js';
 import { PlanSchema, type Plan } from '../plan/schema.js';
@@ -53,6 +54,8 @@ export interface AutopilotOptions {
   onWorktreeSettled?: (runId: string, kept: boolean) => void;
   run?: (options: RunnerOptions) => Promise<RunSummary>;
   followup?: typeof followup;
+  /** Test seam: the collection `isolation.gc.auto` runs when a chain ends. */
+  collectGarbage?: typeof collectGarbage;
 }
 
 /** A run stop that autopilot records as an interruption; its worktree is kept for resume. */
@@ -429,6 +432,20 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       if (final) {
         if (reason !== 'interrupted') clean(final);
         else if (settle) settled(final);
+      }
+      // isolation.gc.auto: collect what finished runs left, as `kalfa gc --yes`
+      // would, once the chain has really ended. A failure is a warning only;
+      // the chain's result is already decided.
+      if (reason !== 'interrupted' && config.isolation.gc?.auto) {
+        try {
+          const collect = opts.collectGarbage ?? collectGarbage;
+          const totals = collect(cwd, config, gcDefaults(config.isolation.gc));
+          write(`gc: removed ${totals.worktrees} worktrees, freed ${formatBytes(totals.freedBytes)}
+`);
+        } catch (err) {
+          write(`kalfa: warning: gc failed: ${errorMessage(err)}
+`);
+        }
       }
       if (result.detail) write(`${result.detail}\n`);
       write(`Autopilot report: ${reportPath}\n`);

@@ -198,6 +198,45 @@ export function applyGc(plan: GcPlan): GcResult[] {
   return results;
 }
 
+/** `isolation.gc` as the options it supplies defaults for. */
+export function gcDefaults(
+  gc: Pick<NonNullable<IsolationConfig['gc']>, 'keep' | 'older_than_days' | 'artifacts'> | undefined,
+): Pick<GcOptions, 'keep' | 'olderThanDays' | 'artifacts'> {
+  return {
+    ...(gc?.keep !== undefined ? { keep: gc.keep } : {}),
+    ...(gc?.older_than_days !== undefined ? { olderThanDays: gc.older_than_days } : {}),
+    ...(gc?.artifacts !== undefined ? { artifacts: gc.artifacts } : {}),
+  };
+}
+
+export interface GcTotals {
+  /** Run and task worktrees removed. */
+  worktrees: number;
+  /** Bytes the plan measured for every path that was removed. */
+  freedBytes: number;
+  results: GcResult[];
+}
+
+/** Plan and apply in one step, as `kalfa gc --yes` does, with the totals of what went. */
+export function collectGarbage(
+  cwd: string,
+  config: { isolation: Pick<IsolationConfig, 'dir'> },
+  options: GcOptions = {},
+): GcTotals {
+  const plan = planGc(cwd, config, options);
+  const results = applyGc(plan);
+  const bytes = new Map<string, number>();
+  for (const c of plan.candidates) for (const p of c.paths) bytes.set(JSON.stringify([c.runId, p.kind, p.path]), p.bytes);
+  let worktrees = 0;
+  let freedBytes = 0;
+  for (const r of results) {
+    if (r.result !== 'removed') continue;
+    if (r.kind !== 'artifacts') worktrees++;
+    freedBytes += bytes.get(JSON.stringify([r.runId, r.kind, r.path])) ?? 0;
+  }
+  return { worktrees, freedBytes, results };
+}
+
 /** Bytes under `path`, by lstat: links are counted as themselves and never followed. */
 export function pathBytes(path: string): number {
   const stat = lstatSync(path, { throwIfNoEntry: false });

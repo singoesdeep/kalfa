@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { runGc } from '../src/cli/gc.js';
+import { loadConfig } from '../src/config/load.js';
+import { ConfigSchema, IsolationSchema } from '../src/config/schema.js';
 import { OUTSIDE_ROOTS, UNCOMMITTED, applyGc, planGc, type GcPlan } from '../src/gc/gc.js';
 import { STATE_SCHEMA_VERSION } from '../src/state/schema.js';
 
@@ -301,5 +304,63 @@ describe('kalfa gc', () => {
     expect(results.map((r) => r.result)).toEqual(['removed']);
     expect(existsSync(dir)).toBe(false);
     expect(branches()).toBe(before);
+  });
+});
+
+describe('isolation.gc', () => {
+  const minimal = 'agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n';
+
+  it('is optional: the repository kalfa.yaml and a config without it load, and absent means no auto collection', () => {
+    const own = loadConfig(process.cwd()).config;
+    expect(own.isolation.gc?.auto ?? false).toBe(false);
+
+    writeFileSync(join(repo, 'kalfa.yaml'), minimal, 'utf8');
+    const { config: loaded } = loadConfig(repo);
+    expect(loaded.isolation.gc).toBeUndefined();
+    expect(loaded.isolation.gc?.auto ?? false).toBe(false);
+    expect(loaded).toEqual(ConfigSchema.parse(parseYaml(minimal)));
+
+    expect(IsolationSchema.parse({ gc: {} }).gc).toEqual({ auto: false });
+    expect(IsolationSchema.parse({ gc: { keep: 0, older_than_days: 1.5, artifacts: true, auto: true } }).gc)
+      .toEqual({ keep: 0, older_than_days: 1.5, artifacts: true, auto: true });
+    expect(() => IsolationSchema.parse({ gc: { keep: 1.5 } })).toThrow();
+    expect(() => IsolationSchema.parse({ gc: { keep: -1 } })).toThrow();
+    expect(() => IsolationSchema.parse({ gc: { older_than_days: -1 } })).toThrow();
+    expect(() => IsolationSchema.parse({ gc: { kep: 1 } })).toThrow();
+  });
+
+  it('supplies the defaults of kalfa gc, and command-line flags win over it', () => {
+    makeRun('20261101-000001', { finishedAt: day(30), artifacts: true });
+    makeRun('20261101-000002', { finishedAt: day(20), artifacts: true });
+    makeRun('20261101-000003', { finishedAt: day(5), artifacts: true });
+    makeRun('20261101-000004', { finishedAt: day(1), artifacts: true });
+    writeFileSync(
+      join(repo, 'kalfa.yaml'),
+      `${minimal}isolation:\n  dir: ../wt\n  gc:\n    keep: 1\n    older_than_days: 10\n    artifacts: true\n`,
+      'utf8',
+    );
+    const plan = (opts: Parameters<typeof runGc>[1]): GcPlan => {
+      const out: string[] = [];
+      runGc(repo, { ...opts, json: true }, (t) => out.push(t), { now: NOW, isAlive: dead });
+      return JSON.parse(out.join('')) as GcPlan;
+    };
+    const kinds = (p: GcPlan): string[] => [...new Set(p.candidates.flatMap((c) => c.paths.map((x) => x.kind)))].sort();
+
+    // From the config: keep 1, older than 10 days, with artifacts.
+    const fromConfig = plan({});
+    expect(candidateIds(fromConfig)).toEqual(['20261101-000001', '20261101-000002']);
+    expect(kinds(fromConfig)).toEqual(['artifacts', 'worktree']);
+
+    // Each flag overrides its key.
+    expect(candidateIds(plan({ keep: '3' }))).toEqual(['20261101-000001']);
+    expect(candidateIds(plan({ olderThan: '25' }))).toEqual(['20261101-000001']);
+    expect(candidateIds(plan({ olderThan: '0' }))).toEqual(['20261101-000001', '20261101-000002', '20261101-000003']);
+    expect(kinds(plan({ artifacts: false }))).toEqual(['worktree']);
+
+    // Without isolation.gc the built-in defaults hold: keep 3, no age limit, no artifacts.
+    writeFileSync(join(repo, 'kalfa.yaml'), `${minimal}isolation:\n  dir: ../wt\n`, 'utf8');
+    const builtIn = plan({});
+    expect(candidateIds(builtIn)).toEqual(['20261101-000001']);
+    expect(kinds(builtIn)).toEqual(['worktree']);
   });
 });

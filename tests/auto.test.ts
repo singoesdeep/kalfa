@@ -9,10 +9,12 @@ import { readChains } from '../src/auto/state.js';
 import { loadConfig } from '../src/config/load.js';
 import { ConfigSchema } from '../src/config/schema.js';
 import { followup } from '../src/followup/followup.js';
+import { collectGarbage } from '../src/gc/gc.js';
 import { readLedger, writeLedger } from '../src/followup/ledger.js';
 import { Journal } from '../src/journal/journal.js';
 import { writeRevision } from '../src/plan/replan.js';
 import { Runner, type RunnerOptions } from '../src/runner/runner.js';
+import { STATE_SCHEMA_VERSION } from '../src/state/schema.js';
 import { readRunRecord } from '../src/state/store.js';
 import type { AgentRun, ReviewFinding } from '../src/types.js';
 import { showStatus } from '../src/cli/status.js';
@@ -1082,5 +1084,82 @@ describe('autopilot', () => {
     })).rejects.toThrow('generated path contains a symbolic link');
     expect(readdirSync(target)).toEqual(['REPORT.md']);
     expect(read(join(target, 'REPORT.md'))).toBe('user content\n');
+  });
+});
+
+describe('isolation.gc.auto at chain end', () => {
+  /** An older, finished run fabricated beside the chain: a real worktree on its own branch, and its archived state. */
+  function fabricateRun(id: string): string {
+    const worktree = join(root, '.kalfa-worktrees', 'repo', id);
+    git('worktree', 'add', '-q', '-b', `kalfa/${id}`, worktree, 'HEAD');
+    const runDir = join(cwd, '.kalfa', 'runs', id);
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(join(runDir, 'state.json'), JSON.stringify({
+      schemaVersion: STATE_SCHEMA_VERSION, runId: id, startedAt: '2020-01-01T00:00:00Z', finishedAt: '2020-01-01T01:00:00Z',
+      planPath: 'kalfa.plan.json', branch: `kalfa/${id}`, isolation: 'worktree', worktree, tasks: {},
+    }));
+    return worktree;
+  }
+  const kalfaBranches = (): string[] => git('branch', '--list', 'kalfa/*', '--format=%(refname:short)').split('\n').filter(Boolean);
+
+  it('removes the worktrees of older finished runs once the chain ends, and keeps every branch', async () => {
+    const old = ['20200101-000001', '20200101-000002'].map(fabricateRun);
+    const out: string[] = [];
+    const result = await runAutopilot({
+      ...options(() => [], { isolation: { gc: { auto: true, keep: 0 } } }), write: (text) => out.push(text),
+    });
+
+    expect(result.reason).toBe('converged');
+    for (const worktree of old) expect(existsSync(worktree)).toBe(false);
+    // The chain's own run is the current run, which gc never touches.
+    expect(existsSync(chain().runs[0]!.worktree)).toBe(true);
+    expect(kalfaBranches()).toEqual(expect.arrayContaining(['kalfa/20200101-000001', 'kalfa/20200101-000002', chain().runs[0]!.branch]));
+    expect(out.join('')).toMatch(/^gc: removed 2 worktrees, freed \d+(\.\d)? (B|KB|MB)$/m);
+    // REPORT.md was written before the collection, and gc did not change it.
+    expect(report(result)).toMatch(/^# converged/);
+  });
+
+  it('collects nothing when isolation.gc is absent or auto is not set', async () => {
+    const old = fabricateRun('20200101-000001');
+    const out: string[] = [];
+    const absent = await runAutopilot({ ...options(() => []), write: (text) => out.push(text) });
+    expect(absent.reason).toBe('converged');
+    expect(existsSync(old)).toBe(true);
+
+    const unset = await runAutopilot({ ...options(() => [], { isolation: { gc: { keep: 0 } } }), write: (text) => out.push(text) });
+    expect(unset.reason).toBe('converged');
+    expect(existsSync(old)).toBe(true);
+    expect(out.join('')).not.toContain('gc:');
+  });
+
+  it('does not collect when the chain is interrupted', async () => {
+    const old = fabricateRun('20200101-000001');
+    const controller = new AbortController();
+    const collect = vi.fn(collectGarbage);
+    const opts = options(undefined, { isolation: { gc: { auto: true, keep: 0 } } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal, collectGarbage: collect,
+      followup: (args) => {
+        const code = followup(args);
+        controller.abort();
+        return code;
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    expect(collect).not.toHaveBeenCalled();
+    expect(existsSync(old)).toBe(true);
+  });
+
+  it('reports a gc failure as a warning and keeps the chain result', async () => {
+    const out: string[] = [];
+    const result = await runAutopilot({
+      ...options(() => [], { isolation: { gc: { auto: true } } }), write: (text) => out.push(text),
+      collectGarbage: () => {
+        throw new Error('disk on fire');
+      },
+    });
+    expect(result.reason).toBe('converged');
+    expect(out.join('')).toContain('kalfa: warning: gc failed: disk on fire');
+    expect(chain().endReason).toBe('converged');
   });
 });
