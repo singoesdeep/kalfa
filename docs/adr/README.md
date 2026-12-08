@@ -211,6 +211,9 @@ this index before starting work; open only the records that bear on it.
 | [0201](./0201-chain-state-structs-follow-runtime-key-order.md) | Chain state structs write keys in the TypeScript's runtime insertion order, keep unknown keys in `Extra`, and refuse values they cannot hold | accepted | T9 |
 | [0202](./0202-provider-wait-lives-in-internal-agents.md) | `ProviderWait` lives in `internal/agents`, not `internal/runner` | accepted | T2 |
 | [0203](./0203-provider-wait-is-safe-for-concurrent-calls.md) | `ProviderWait` is safe for concurrent calls: a mutex, a check-and-set stop, and a shutdown context derived from the run's | accepted | T2 |
+| [0204](./0204-replanning-lives-in-internal-planning.md) | Replanning and the planner helpers live in a new `internal/planning` package, not in `internal/plan` | accepted | T3 |
+| [0205](./0205-extract-json-decodes-with-encoding-json-into-plain-values.md) | `ExtractJSON` decodes with `encoding/json` into plain values, and reports "none" with a boolean | accepted | T3 |
+| [0206](./0206-replan-prompt-detail-cut-keeps-the-typescript-surrogate-split.md) | `ReplanPrompt` cuts the block detail at 6000 UTF-16 units and keeps the TypeScript's split surrogate pair | accepted | T3 |
 
 ## Superseding a decision
 
