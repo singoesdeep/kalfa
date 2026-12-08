@@ -185,6 +185,8 @@ this index before starting work; open only the records that bear on it.
 | [0175](./0175-price-for-looks-up-own-keys-only.md) | `PriceFor` looks up only the pricing tables' own keys, not `Object.prototype` names | accepted | T6 |
 | [0176](./0176-parse-claude-result-reads-non-string-fields-as-empty.md) | `ParseClaudeResult` reads a non-string `result` as `""`, a non-number cost as 0, a non-string `subtype` as its `String()`, and ignores a non-string `session_id` | accepted | T7 |
 | [0177](./0177-tool-events-from-a-json-null-line-panics.md) | `ToolEventsFromLine` panics on a line that is JSON `null`, as the TypeScript throws | accepted | T7 |
+| [0178](./0178-run-process-settles-through-waitdelay-and-ignores-a-context-done-before-spawn.md) | `RunProcess` settles through `exec.Cmd.WaitDelay`, kills on a later cancel, and leaves a process whose context was done before it started running | accepted | T8 |
+| [0179](./0179-remove-scratch-retries-in-its-own-loop.md) | `RemoveScratch` retries in its own loop: one attempt plus five retries 200ms apart | accepted | T8 |
 
 ## Superseding a decision
 
