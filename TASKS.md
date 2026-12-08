@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-123741` · branch `kalfa/20261208-123741` · started 2026-12-08T09:37:41.857Z
 **Status:** in progress
 
-5/8 done · 1 running · 2 pending · $11.5966
+6/8 done · 1 running · 1 pending · $17.4618
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -16,8 +16,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 3 | `[x]` F1.3: Review findings in src/cli (5) | done | 1 | `4480f3c7` | $5.4370 |
 | 4 | `[x]` F1.4: Review findings in src/gc (2) | done | 1 | `fceeeebb` | $2.3183 |
 | 5 | `[x]` F1.5: Review findings in src/plan (1) | done | 1 | `bbbd14d9` | $1.2467 |
-| 6 | `[~]` F1.6: Review findings in src/queue (5) | running | 0 | — | $0.0000 |
-| 7 | `[ ]` F1.7: Review findings in src/runner (1) | pending | 0 | — | — |
+| 6 | `[x]` F1.6: Review findings in src/queue (5) | done | 1 | `e58182b5` | $5.8653 |
+| 7 | `[~]` F1.7: Review findings in src/runner (1) | running | 0 | — | $0.0000 |
 | 8 | `[ ]` F1.8: Review findings in tests (1) | pending | 0 | — | — |
 
 ## Tests and checks were modified
@@ -62,7 +62,7 @@ Read these diffs first.
 - `tests/queue-file.test.ts`
 - `tests/queue-plan-goal.test.ts`
 
-(not committed — the work is in the stash)
+`git show e58182b5`
 
 
 ## Next
