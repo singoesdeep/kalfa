@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "goal": "Go port G1 (docs/GOPORT.md): port the config, state, journal and plan packages to Go with their tests, and add scripts/parity.mjs and the first parity tests (config loading, validation messages, state round-trips, event descriptions). Each task fits one 45-minute builder attempt.",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "internal/validation issue helpers and internal/plan schema, topo order and dependency analysis",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md first; it is authoritative. The Go module is already at the repo root (go.mod: module github.com/singoesdeep/kalfa, go 1.25, with an ignore directive for node_modules and dist). Use only the standard library plus gopkg.in/yaml.v3 (and github.com/spf13/cobra, which is not needed here). Validation is hand-written; do not add a schema library. Build every path with path/filepath. gofmt everything: the gates run `node scripts/gofmt-check.mjs`, `go vet ./...` and `go test ./...` after the npm gates. Do NOT modify anything under src/, tests/, package.json or kalfa.yaml. The TypeScript code is the specification: port behaviour and message text exactly. Where the TS has a bug, port it as is, add a `// TODO(port): <ADR title>` comment and an ADR in docs/adr/ (use the next free number and copy the file-name and heading format of the existing ADRs there). Port test cases one by one as Go subtests (t.Run) named with the original it(...) string. A case that cannot apply gets a comment saying why. Never weaken an assertion. Tests use t.TempDir(), not a real .kalfa/.\n\nThis task:\n(1) Create package internal/validation (internal/validation/validation.go). Every Go schema reproduces zod's error output, and several packages (plan, config, state) need the same helpers, so they live here. Record an ADR saying this one helper package is added beyond the one-package-per-src-dir layout. It provides: `type Issue struct { Path []string; Message string }`; `FormatIssues(issues []Issue, path string) string`, which reproduces formatIssues in src/config/load.ts exactly (`<path> is not valid:\\n` then one `  <path joined with '.' or '(root)'>: <message>` line per issue, joined by '\\n', with array indices as decimal path segments); `FormatValidationErrors(issues []Issue) string`, which reproduces formatValidationErrors in src/plan/generate.ts (read it; src/queue/file.ts uses it); and constructors that produce zod v3's exact default messages. Confirm each one by running small `npx tsx -e \"...\"` snippets against zod in node_modules rather than from memory: 'Required'; 'Expected string, received number' (zod type names: string, number, boolean, object, array, null, undefined, integer, float); \"Invalid enum value. Expected 'a' | 'b', received 'c'\"; \"Unrecognized key(s) in object: 'x', 'y'\"; 'Number must be greater than 0'; 'Number must be greater than or equal to 1'; 'Number must be less than or equal to N'; 'Expected integer, received float'; 'String must contain at least 1 character(s)'; 'Array must contain at least 1 element(s)'. zod reports ALL issues, in schema traversal order (object keys in schema declaration order), and does not stop at the first. Include a value-kind helper that maps decoded JSON/YAML values (map[string]any, []any, string, float64, bool, nil) to zod's 'received' names.\n(2) Port src/plan/schema.ts to internal/plan/schema.go: Task and Plan structs whose JSON field order and names match the zod schema (TS writes with JSON.stringify in schema key order); `ParsePlan(raw any) (Plan, []validation.Issue)`, which applies every default, refine and superRefine (duplicate ids, unknown deps, cycles and so on) with the exact custom messages and paths from schema.ts; and `TopoOrder(plan) []Task`, with the same tie-breaking as topoOrder. Optional fields that zod leaves undefined must stay absent when marshalled (pointer or omitempty), never null and never zero values.\n(3) Port src/plan/deps.ts to internal/plan/deps.go: AnalyseDeps (UnsharedDep, DepAnalysis including the cascade map) and FormatDepWarnings(plan, indent) with byte-identical lines.\nTests: port tests/plan.test.ts and tests/deps.test.ts completely into internal/plan/schema_test.go and deps_test.go, plus the TaskSchema cases in tests/contract.test.ts if any of them test schema behaviour. Add internal/validation/validation_test.go covering FormatIssues, including the '(root)' case and an array-index path.",
+      "deps": [],
+      "files": [
+        "internal/validation/validation.go",
+        "internal/validation/validation_test.go",
+        "internal/plan/schema.go",
+        "internal/plan/schema_test.go",
+        "internal/plan/deps.go",
+        "internal/plan/deps_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./... and go test ./... pass; node scripts/gofmt-check.mjs passes",
+        "Every it(...) in tests/plan.test.ts and tests/deps.test.ts has a Go subtest of the same name, or a comment explaining why it cannot apply",
+        "FormatIssues output for a two-issue error matches the TS format '<path> is not valid:\\n  a.b: msg\\n  (root): msg'",
+        "ParsePlan reports every issue (not just the first) with zod's exact messages and dotted paths",
+        "Marshalling a parsed plan omits fields the input did not have, and keys appear in schema declaration order",
+        "An ADR in docs/adr/ records the internal/validation helper package",
+        "No files under src/ or tests/ are changed"
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "internal/config: kalfa.yaml schema, defaults and validation",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md first; it is authoritative. Module github.com/singoesdeep/kalfa at the repo root. Use only the standard library plus gopkg.in/yaml.v3; validation is hand-written. Build paths with path/filepath. gofmt everything. Gates: npm typecheck/test/build, `node scripts/gofmt-check.mjs`, `go vet ./...`, `go test ./...`. Do NOT modify src/, tests/, package.json or kalfa.yaml. Port behaviour and messages exactly. A TS bug is ported as is with a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...) and are never weakened.\n\nThe package internal/validation already exists: Issue{Path []string; Message string}, FormatIssues, FormatValidationErrors and helpers that build zod's default messages. Use them for every issue.\n\nThis task ports src/config/schema.ts (about 560 lines) to internal/config/schema.go, which may be split into agent.go, policy.go and so on:\n- Every sub-schema: ProviderSchema ('claude'|'codex'); AgentSchema with all its fields and its per-provider refines; GateSchema; PolicySchema, including on_review_churn, parallel, max_run_cost_usd, max_task_cost_usd, max_chain_cost_usd, deny_commands, protected_paths, the followup settings and every other field; ObservabilitySchema (artifacts, capture_prompts, redact_patterns, and how invalid regexes are reported, which may involve invalidPatterns from src/state/redact.ts: port that small function here, or check how schema.ts validates redact_patterns, and keep the message identical); NotifySchema; IsolationSchema, including gc; PriceSchema; AutopilotSchema; the top-level ConfigSchema with agents.builder, reviewer and planner.\n- Every default value exactly, including defaults that depend on other fields.\n- applyReviewerDefaults(raw) as a pre-parse transform on the decoded map, plus the constants DEFAULT_DENY_COMMANDS, DEFAULT_PRICING, CLAUDE_REVIEWER_ALLOWED_TOOLS, CLAUDE_REVIEWER_DISALLOWED_TOOLS, CLAUDE_REVIEWER_TOOLS, DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK and SEVERITY_RANK.\n- schema.ts imports DEFAULT_PROTECTED_PATHS from src/gates/protected.ts. Copy that constant verbatim into internal/config with a comment saying internal/gates (G2) must re-export this one rather than define a second copy.\nAPI: `func Parse(raw any) (Config, []validation.Issue)`, where raw is the value yaml.v3 decodes into `any` (map[string]any and so on). Note that YAML integers decode to int in yaml.v3, so treat int and float64 alike as 'number', and give integer checks zod's 'Expected integer, received float'. Issue order and messages must match zod. Check them by running `npx tsx -e` snippets that call ConfigSchema.safeParse on a handful of bad inputs and print issue paths and messages. Config structs carry json tags in schema key order, so `--json` output and the later parity tests can marshal them.\nDo not port src/config/init.ts or src/config/templates.ts (starter files for `kalfa init`). Record an ADR saying they move with the `init` command in G5. Do not write the file loader (load.ts); a later task does that.\nTests in internal/config/schema_test.go: port every case that exercises ConfigSchema, AgentSchema, PolicySchema, NotifySchema, IsolationSchema, GateSchema, DEFAULT_PRICING, DEFAULT_DENY_COMMANDS or applyReviewerDefaults directly. Look in tests/ceiling.test.ts, tests/gc.test.ts, tests/notify.test.ts, tests/planner-config.test.ts, tests/claude-args.test.ts, tests/codex-cost.test.ts, tests/reviewer-setup.test.ts, tests/gates.test.ts and tests/followup.test.ts. Port only the schema-level cases and name them after their it(...). Also add a test that the repository's own kalfa.yaml parses with zero issues and parallel == 1.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/config/schema.go",
+        "internal/config/schema_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "The repo's kalfa.yaml parses with no issues; policy.parallel == 1, max_run_cost_usd == 200, on_review_churn == 'land'",
+        "An empty config ({} or with only agents.builder) produces the same defaults as ConfigSchema.parse; the test asserts every default field",
+        "Invalid inputs give zod-identical issue paths and messages (at least: missing agents.builder, a bad provider enum, a non-integer max_attempts, an unknown key if the schema is strict)",
+        "Schema-level it(...) cases from the listed TS test files are ported under the same names",
+        "DEFAULT_PROTECTED_PATHS is copied with a comment naming its TS source"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "internal/config: loading kalfa.yaml and plan files with exact error messages",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library plus gopkg.in/yaml.v3 only. Paths via path/filepath. gofmt. Do NOT modify src/, tests/, package.json or kalfa.yaml. Port behaviour and messages byte for byte. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...).\n\nThese already exist: internal/validation (Issue, FormatIssues), internal/plan (ParsePlan(raw any) (Plan, []validation.Issue), TopoOrder) and internal/config (Parse(raw any) (Config, []validation.Issue) plus all defaults).\n\nPort src/config/load.ts (71 lines) to internal/config/load.go:\n- `type ConfigError struct { Message, Path string }` with Error() returning Message.\n- `FindConfigPath(cwd, explicit string) string`: an explicit path is resolved against cwd, otherwise the first of kalfa.yaml or kalfa.yml that exists, otherwise cwd/kalfa.yaml. filepath.Abs/Join stand in for node's path.resolve.\n- `LoadConfig(cwd, explicit string) (Config, string, error)` with the messages 'no config at <path> — run `kalfa init` to write a starter one' (the dash is U+2014), '<path> is not valid YAML: <parser message>', and FormatIssues(issues, path).\n- `LoadPlan(cwd, planPath string) (plan.Plan, string, error)`: 'no plan at <path>'; parse as JSON when the path ends in .json and as YAML otherwise; '<path> could not be parsed: <message>'; FormatIssues on schema failure.\nParser messages: the text after 'is not valid YAML: ' and 'could not be parsed: ' comes from the node yaml and JSON.parse libraries and cannot be byte-identical in Go. Keep the prefix exact, use the Go parser's message after it, and record this in an ADR as an exception to the byte-for-byte rule. Decode YAML into `any` with yaml.v3 and normalise it (map[string]interface{} keys, int vs float) to the shapes Parse expects. A YAML document that is empty or only comments decodes to nil, which zod reports as root 'Required' or 'Expected object, received null'. Check with `npx tsx -e` what loadConfig gives for an empty file and match it.\nTests in internal/config/load_test.go: port the loadConfig and loadPlan cases from tests/reviewer-setup.test.ts, tests/gc.test.ts, tests/auto.test.ts and tests/followup.test.ts that test loading itself (not the runner logic around it), named after their it(...). Add cases for a missing config (exact message), kalfa.yml fallback, explicit relative path, invalid YAML (prefix only), a schema error (full FormatIssues text), loading a .json plan, a .yaml plan, a missing plan and a schema-invalid plan. Use t.TempDir().",
+      "deps": [
+        "T2"
+      ],
+      "files": [
+        "internal/config/load.go",
+        "internal/config/load_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "A missing config returns exactly 'no config at <abs path> — run `kalfa init` to write a starter one'",
+        "kalfa.yml is found when kalfa.yaml is absent; with neither present the reported path ends in kalfa.yaml",
+        "A schema-invalid config's error equals FormatIssues output, starting '<path> is not valid:\\n  '",
+        "A plan path ending in .json is parsed as JSON and any other path as YAML",
+        "An ADR records that third-party parser message text after the fixed prefix is exempt from byte parity"
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "internal/state: state dir helpers, redaction, run record types and state.json schema",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library plus gopkg.in/yaml.v3 only. Paths via path/filepath, never '/' by hand. gofmt. Do NOT modify src/, tests/, package.json or kalfa.yaml. Port behaviour, messages and file formats exactly. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...), never weakened, and use t.TempDir().\n\ninternal/validation exists (Issue, FormatIssues, zod message helpers). Use it for state schema issues.\n\nPort into package internal/state:\n(1) src/state/dir.ts to dir.go: STATE_DIR '.kalfa', EnsureStateDir (port exactly what it creates, such as a .gitignore inside, with the same content), RunDir, IsStatePath, IsStateEntry, RepoRelative. RepoRelative must produce forward-slash output if the TS does: check and port what it does on Windows.\n(2) src/state/redact.ts to redact.go: Redactor (the secret-looking environment-variable masking, well-known credential regexes, user redact_patterns, redact and redactWithCoverage returning RedactionResult) and InvalidPatterns. JS regex to Go RE2: port every built-in pattern. If a pattern uses a feature RE2 lacks (lookaround or backreferences), rewrite it to match the same strings, add a `// TODO(port):` comment and record an ADR. For user patterns, InvalidPatterns reports a pattern that compiles in JS but not in Go as invalid; note that in the same ADR.\n(3) The run record types from src/types.ts (RunRecord, TaskRecord, AttemptRecord, ReplanRecord, TaskStatus, cost fields with the estimate/unknown semantics, Phase) to types.go. Give them json tags in the exact key order the TS writes and the same optional-vs-null behaviour; read src/state/store.ts to see what is written.\n(4) src/state/schema.ts to schema.go: STATE_SCHEMA_VERSION = 2, StateProblem kinds, StateError, RunRecordSchema as hand-written validation including migration of older versions, LoadedState, ParseState(raw, path), ReadStateFile(path) (nil when the file is missing) and RemedyFor(problem), with identical messages.\nTests: port tests/statedir.test.ts fully; the Redactor and invalidPatterns cases of tests/observability.test.ts; tests/state-schema.test.ts cases that only use parseState, readStateFile or remedyFor (store-dependent cases come in a later task: leave a comment naming them). Add a test that tests/fixtures/state/interrupted-run.state.json, read through filepath.Join(\"..\", \"..\", \"tests\", \"fixtures\", \"state\", ...), loads through ReadStateFile with no problem and with the task statuses and costs that file contains.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/state/dir.go",
+        "internal/state/redact.go",
+        "internal/state/types.go",
+        "internal/state/schema.go",
+        "internal/state/dir_test.go",
+        "internal/state/redact_test.go",
+        "internal/state/schema_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "Every it(...) in tests/statedir.test.ts has a same-named Go subtest",
+        "Redactor and invalidPatterns cases from tests/observability.test.ts are ported",
+        "tests/fixtures/state/interrupted-run.state.json loads via ReadStateFile, and the test asserts its run id, task statuses and cost fields",
+        "STATE_SCHEMA_VERSION == 2; StateError and RemedyFor messages match schema.ts verbatim",
+        "Any JS-to-RE2 regex rewrite has a TODO(port) comment and an ADR"
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "internal/state: StateStore with atomic writes, cost totals and chain cost",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library only here. Paths via path/filepath. gofmt. Do NOT modify src/, tests/, package.json or kalfa.yaml. Port behaviour and file formats exactly: JSON written by Go must parse with the TS schemas and vice versa. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...), never weakened, with t.TempDir().\n\nThese already exist in internal/state: dir.go (STATE_DIR, EnsureStateDir, RunDir, RepoRelative), types.go (RunRecord, TaskRecord, AttemptRecord, ReplanRecord with json tags), schema.go (ParseState, ReadStateFile, StateError, STATE_SCHEMA_VERSION).\n\nPort:\n(1) src/state/store.ts to internal/state/store.go: StateStore with every public method (create or load, task status transitions, attempts, replans, cost recording and totals with estimate/unknown semantics, so that a run with an unknown-cost attempt reports a floor, and whatever else it exposes). Port the atomic write exactly: write a temp file next to state.json, then rename. On Windows, os.Rename onto an existing file works in Go, but if the TS retries on EPERM/EBUSY, port the retry. The serialisation must be byte-identical to the TS: same key order, the same 2-space indent if JSON.stringify(x, null, 2) is used, and a trailing newline if the TS adds one. Use json.MarshalIndent and SetEscapeHTML(false), because JSON.stringify does not escape <, > or &. Also port ReadRunRecord(cwd, stateDir) and MakeRunId(now): format identical, in local time if the TS uses local getters.\n(2) src/state/chain.ts to internal/state/chain.go: AncestorCost, RecordCostUsd, ReadAncestorState and AncestorCost(cwd, parentRunId, stateDir).\nTests: the remaining cases of tests/state-schema.test.ts that need StateStore or readRunRecord; the cases in tests/chain-cost.test.ts that test ancestorCost, recordCostUsd or readRunRecord directly (runner-driven cases wait for G3: add a comment listing them); the StateStore-only cases in tests/ceiling.test.ts if any. Add a round-trip test: load tests/fixtures/state/interrupted-run.state.json (via filepath.Join(\"..\", \"..\", \"tests\", \"fixtures\", \"state\")) into a StateStore in a temp dir, save it without changes, and assert the written bytes parse back to an equal record, then assert the cost totals.",
+      "deps": [
+        "T4"
+      ],
+      "files": [
+        "internal/state/store.go",
+        "internal/state/chain.go",
+        "internal/state/store_test.go",
+        "internal/state/chain_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "state.json is written via temp file plus rename; a test checks that no temp file remains after save",
+        "JSON output uses the TS indentation and key order and does not HTML-escape '<', '>' or '&'",
+        "A run with an attempt of unknown cost reports the same estimate/unknown flags as the TS StateStore",
+        "AncestorCost sums parent-chain costs as tests/chain-cost.test.ts expects",
+        "The interrupted-run fixture loads, saves and reloads to an equal record"
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "internal/state: run lock with exclusive acquire and liveness checks",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library only. Paths via path/filepath. gofmt. Must work on Linux and Windows. Do NOT modify src/, tests/, package.json or kalfa.yaml. Port behaviour, messages and the lock file format exactly. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...), never weakened, with t.TempDir().\n\ninternal/state already has dir.go with EnsureStateDir(cwd, stateDir) and STATE_DIR.\n\nPort src/state/lock.ts to internal/state/lock.go: LockInfo (same JSON keys and order), LockError, ReadLock (returns nil for missing or unreadable as the TS does), MalformedLockError, ReadLockStrict, IsProcessAlive(pid), IsRunLive, AcquireOptions and AcquireLock(cwd, opts), which returns a release function (plus whatever extra members the TS return type has, as a struct). The exclusive create is O_CREATE|O_EXCL, matching the TS 'wx' flag. Port the stale-lock takeover, the partial-write handling and every error message exactly.\nIsProcessAlive: on Unix use syscall.Kill(pid, 0) and treat EPERM as alive, as node's process.kill(pid, 0) does. On Windows use OpenProcess with PROCESS_QUERY_LIMITED_INFORMATION and GetExitCodeProcess == STILL_ACTIVE (259) through the golang.org/x/sys-free syscall package (syscall.OpenProcess and syscall.GetExitCodeProcess exist in the standard library on Windows). Put the two in lock_unix.go and lock_windows.go with build tags.\nTests: port tests/lock.test.ts, tests/lock-exclusive.test.ts, tests/lock-partial-write.test.ts and the isRunLive cases of tests/status-liveness.test.ts. Add a test that tests/fixtures/state/stale.run.lock (via filepath.Join(\"..\", \"..\", \"tests\", \"fixtures\", \"state\", \"stale.run.lock\")) copied into a temp .kalfa/ is read by ReadLock and judged not live, and that AcquireLock takes it over. For 'a live pid' use os.Getpid(); for a dead one, follow the TS tests (for example a pid that cannot exist).",
+      "deps": [
+        "T4"
+      ],
+      "files": [
+        "internal/state/lock.go",
+        "internal/state/lock_unix.go",
+        "internal/state/lock_windows.go",
+        "internal/state/lock_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./... and go test ./... pass on Linux and Windows (build tags compile on both); gofmt-check passes",
+        "Every it(...) in tests/lock.test.ts, lock-exclusive.test.ts and lock-partial-write.test.ts has a same-named Go subtest or a reasoned skip comment",
+        "A second AcquireLock while the first is held returns a LockError with the TS message",
+        "The stale.run.lock fixture is detected as not live and is taken over",
+        "IsProcessAlive(os.Getpid()) is true",
+        "No dependency beyond the standard library is added"
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "internal/journal: events, journal file, redaction and one-line event descriptions",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library only. Paths via path/filepath. gofmt. Do NOT modify src/, tests/, package.json or kalfa.yaml. Port behaviour, text and the journal file format exactly: JSON lines written by Go must parse in TS and vice versa. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...), never weakened, with t.TempDir().\n\ninternal/state already exists: EnsureStateDir, RunDir, STATE_DIR, Redactor (redact and redactWithCoverage) and the Phase type in types.go.\n\nPort:\n(1) src/journal/journal.ts to internal/journal/journal.go: JournalEvent (same JSON keys and order; free-form extra fields must round-trip, so model the event as an ordered key/value structure, or as known fields plus an ordered extras list, and say which in a code comment), the Journal type with its append and read methods, the file location and line format, EventRedactor, and RedactEvent(event, redactor) string. journal.ts imports checkedTreePath from src/git/tree-path.ts. Port that one small function into internal/journal with a comment saying internal/git (G2) must use this one rather than define a second copy, or put it in internal/git/treepath.go if it has no other dependencies. Choose one and record the choice in an ADR. JSON encoding must not HTML-escape (SetEscapeHTML(false)) and must match JSON.stringify spacing (compact, one event per line).\n(2) The function describe(event) in src/cli/watch.ts (from about line 406), which gives the one-line text each event renders as, to internal/journal/describe.go as `Describe(ev Event) (string, bool)`, where false means the TS returns undefined. Port every event type branch and its exact text, including helpers it calls in watch.ts. Do not port the rest of watch.ts.\nTests: port tests/journal-redact.test.ts fully. Port the describe(...) cases in tests/watch.test.ts (only those that call describe directly; the rest wait for G5, and a comment names them). Add a table test with at least one event of every type that describe handles, asserting the exact string. Add a round-trip test: append events with extra fields, read them back, and compare bytes.",
+      "deps": [
+        "T4"
+      ],
+      "files": [
+        "internal/journal/journal.go",
+        "internal/journal/describe.go",
+        "internal/journal/journal_test.go",
+        "internal/journal/describe_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "Every it(...) in tests/journal-redact.test.ts has a same-named Go subtest",
+        "Describe covers every event type branch of describe() in src/cli/watch.ts, and a table test asserts one exact line per branch",
+        "Events with fields Describe does not know survive append and read unchanged, in key order",
+        "Journal lines are compact JSON with no HTML escaping, one event per line",
+        "An ADR records where checkedTreePath lives"
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "internal/plan: findings ledger and queue file schemas, read/write and queue lock",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library only. Paths via path/filepath. gofmt. Do NOT modify src/, tests/, package.json, kalfa.yaml, kalfa.queue.json or kalfa.findings.json. Port behaviour, messages and file formats exactly. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...), never weakened, with t.TempDir().\n\nThese already exist: internal/validation (Issue, FormatIssues, FormatValidationErrors, zod message helpers); internal/plan (ParsePlan and friends); internal/state (STATE_DIR, EnsureStateDir, and AcquireLock/IsProcessAlive in lock.go).\n\ndocs/GOPORT.md puts 'the findings ledger and queue file schemas' in internal/plan for G1. Do that (record an ADR noting that internal/queue and internal/followup in G4 will import them from here):\n(1) src/followup/ledger.ts to internal/plan/ledger.go: LEDGER_FILE 'kalfa.findings.json', FindingStatus, LedgerEntry, Ledger, LedgerError, LedgerPath, ReadLedger, RenderLedger (exact text: indentation and trailing newline), WriteLedger, MergeIntoLedger, RoundFor, REOPEN_LINE_WINDOW and ReopenedEntry. ledger.ts imports citesAdr from src/adr/adr.ts. Port just that function into internal/plan with a comment that internal/adr (G3) must use this copy.\n(2) src/queue/schema.ts to internal/plan/queue.go: QUEUE_FILE, GoalStatus, IsRepoRelativePath, Goal and Queue validation with exact messages. Also src/queue/file.ts: QueueFileError, QueuePath, ReadQueue (error messages using FormatValidationErrors exactly as file.ts does), WriteQueue (same serialisation), NextGoalId, QueueLockPath, QUEUE_LOCK_TIMEOUT_MS = 10000, and WithQueueLock with the same lock-file mechanics and timeout message. Use O_EXCL create and the same polling interval.\nTests: port tests/queue-file.test.ts fully, and tests/queue-lock-race.test.ts as far as it tests withQueueLock (use goroutines or a child `go test` helper process where the TS spawns processes; note it if adapted). Port the ledger cases from tests/followup.test.ts that call readLedger, mergeIntoLedger, roundFor or reopenedEntry directly. Add tests that the repository's own kalfa.queue.json and kalfa.findings.json (via filepath.Join(\"..\", \"..\", ...)) parse with no issues and that WriteQueue and WriteLedger reproduce their bytes exactly.",
+      "deps": [
+        "T1",
+        "T6"
+      ],
+      "files": [
+        "internal/plan/ledger.go",
+        "internal/plan/queue.go",
+        "internal/plan/ledger_test.go",
+        "internal/plan/queue_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "Every it(...) in tests/queue-file.test.ts has a same-named Go subtest",
+        "The repo's kalfa.queue.json and kalfa.findings.json parse, and re-serialise byte-identically",
+        "ReadQueue on an invalid queue returns the same message text as src/queue/file.ts",
+        "WithQueueLock serialises two concurrent callers and times out with the TS message after QUEUE_LOCK_TIMEOUT_MS",
+        "An ADR records that the ledger and queue file live in internal/plan"
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "internal/state: chain state and queue state readers/writers",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library only. Paths via path/filepath. gofmt. Do NOT modify src/, tests/, package.json or kalfa.yaml. Port behaviour and file formats exactly: Go-written JSON must parse with the TS zod schemas and vice versa. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests named after the original it(...), never weakened, with t.TempDir().\n\nThese already exist: internal/state (STATE_DIR, EnsureStateDir, MakeRunId in store.go, atomic write in store.go); internal/plan (Goal and GoalStatus in queue.go); internal/validation.\n\nPort:\n(1) From src/auto/state.ts, only the chain state: the ChainState type and its schema, readChains, writeAtomic, and the chain state file location and format, into internal/state/chainstate.go. If store.go already has an atomic write helper, make writeAtomic share it, but keep the bytes identical to what the TS writeAtomic produces. Read src/auto/state.ts and port only those pieces; the autopilot logic is G4.\n(2) src/queue/state.ts to internal/state/queuestate.go: QueueEndReason ('no_pending'|'max_goals'|'cost'), QueueStopReason ('provider_unavailable'|'interrupted'), QueueState with its validation (it embeds Goal from internal/plan), QueueDir, SaveQueueState, NewQueueId(cwd, now) (same format and collision handling) and ReadQueues (same ordering, and the same skipping of unreadable files).\nRecord an ADR saying chain and queue state readers and writers live in internal/state per docs/GOPORT.md G1, and that internal/auto and internal/queue (G4) use them.\nTests: port the cases in tests/auto.test.ts, tests/queue-engine.test.ts and tests/queue-report.test.ts that directly test readChains, writeAtomic, saveQueueState, newQueueId or readQueues; the engine-driven cases wait for G4 (list them in a comment). Add round-trip tests: a ChainState and a QueueState built in Go, written and read back equal; and a hand-written JSON fixture in TS shape (copy the shape from the zod schema) that loads.",
+      "deps": [
+        "T5",
+        "T8"
+      ],
+      "files": [
+        "internal/state/chainstate.go",
+        "internal/state/queuestate.go",
+        "internal/state/chainstate_test.go",
+        "internal/state/queuestate_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "ReadChains and ReadQueues return records in the same order as the TS functions for the same directory",
+        "NewQueueId produces ids in the TS format and does not reuse an existing queue directory",
+        "Writing then reading ChainState and QueueState gives equal values; JSON uses the TS key order and indentation",
+        "An ADR records the placement in internal/state"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "`kalfa validate` report text and wave formatting in Go",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md. Module github.com/singoesdeep/kalfa. Standard library only. gofmt. Do NOT modify src/, tests/, package.json or kalfa.yaml. Every output line must match the TypeScript byte for byte, except paths. TS bugs get a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format). Tests are Go subtests, never weakened.\n\nThese already exist: internal/config (Config with every field, LoadConfig, LoadPlan, ConfigError); internal/plan (Plan, Task, TopoOrder, AnalyseDeps, FormatDepWarnings).\n\nThe `kalfa validate` action lives in src/cli/program.ts (the .command('validate') block, roughly lines 101-213). It prints the config section (builder and reviewer with models, the acceptEdits warning, the same-vendor warning, gates, protected, evidence, notify, autopilot), then the plan section (goal, numbered execution order with '  <- deps' and '   [N skipped if it blocks]'), the dependency warnings, the waves from formatWaves(plan, parallel, '    ') prefixed with '  ', the per-worktree setup line, and finally '\\nok\\n'. Port it as `func RenderValidate(cfg Config, cfgPath string, p plan.Plan, planPath string) string` in internal/config/validate.go. config may import plan; plan must not import config. Port its helpers too:\n- waves(plan) and formatWaves(plan, parallel, indent) from src/runner/lanes.ts (about lines 414-460) into internal/plan/waves.go as Waves and FormatWaves, with a comment that internal/runner (G3) must use these.\n- sameVendorWarning(config) from src/doctor/doctor.ts (line 290) into internal/config/vendor.go as SameVendorWarning, returning detail and lines, with a comment that internal/doctor (G4) must use it.\nStrings use U+2014 dashes and backticks exactly as in the source; String(i+1).padStart(2) becomes fmt.Sprintf(\"%2d\"). notify.command.slice(0, 60) slices UTF-16 code units in JS; slice by UTF-16 units in Go too (unicode/utf16) and test it with a non-ASCII command.\nTests: internal/plan/waves_test.go ports the waves and formatWaves cases from tests/parallel.test.ts (only those that call them directly). internal/config/validate_test.go builds configs and plans in t.TempDir() and asserts the full report text for: the repo's own kalfa.yaml plus a 3-task plan with a diamond dependency; a config with no gates and no reviewer; an acceptEdits builder; a same-vendor reviewer; parallel: 2 with an isolation.setup. Produce each expected string by running the TS once (for example `npx tsx src/cli/main.ts validate -c <cfg> -p <plan>` in a temp dir) and pasting the output into the test with the path replaced by a placeholder.",
+      "deps": [
+        "T3"
+      ],
+      "files": [
+        "internal/config/validate.go",
+        "internal/config/vendor.go",
+        "internal/plan/waves.go",
+        "internal/plan/waves_test.go",
+        "internal/config/validate_test.go"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass",
+        "RenderValidate output equals the TS `kalfa validate` stdout byte for byte (paths substituted) for the five scenarios listed",
+        "The text ends with '\\nok\\n'",
+        "Waves and FormatWaves cases ported from tests/parallel.test.ts pass",
+        "internal/plan does not import internal/config (go vet / build proves no cycle)",
+        "Notify command truncation counts UTF-16 units like JS slice(0, 60)"
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "scripts/parity.mjs: generate TypeScript golden outputs into testdata/parity",
+      "details": "Read docs/GOPORT.md, section 'Parity tests'. Create scripts/parity.mjs, an ES module run by Node through tsx (already a devDependency), which imports the TypeScript sources directly from ../src/... .ts. Add the npm script \"parity\": \"tsx scripts/parity.mjs\" to package.json. This is the ONLY permitted change to package.json; do not touch dependencies. The script must be deterministic: sort directory listings, use no timestamps, and replace absolute paths in outputs with the literal placeholder '<PATH>'. It walks hand-written INPUT files under testdata/parity/ and writes a golden next to each input. Create these inputs (at least the counts given) and their goldens:\n(a) testdata/parity/config/<case>/kalfa.yaml, at least 12 cases: minimal (only agents.builder), the repo's full kalfa.yaml copied verbatim, codex builder with pricing, reviewer defaults applied (claude reviewer with no tools set), isolation.gc settings, policy.on_review_churn, parallel 3, cost ceilings, custom deny_commands, redact_patterns including one invalid regex, an empty file, invalid YAML, and 5+ schema-error cases (bad enum, missing builder, negative max_attempts, wrong types, unknown key). Golden: <case>/expected.json = {\"ok\":true,\"config\":<parsed config>} or {\"ok\":false,\"error\":\"<ConfigError message with path replaced>\"} from loadConfig(caseDir). For the invalid-YAML case store only the error prefix up to and including 'is not valid YAML: ' in a field \"errorPrefix\".\n(b) testdata/parity/plan/<case>/kalfa.plan.json, 8+ cases (valid linear, diamond, cycle, unknown dep, duplicate id, missing fields, empty tasks, a plan with dependency warnings). Golden expected.json: {\"ok\":true,\"plan\":...,\"order\":[ids],\"depWarnings\":[...]} or {\"ok\":false,\"error\":...} from loadPlan, topoOrder and formatDepWarnings.\n(c) testdata/parity/validate/<case>/ with kalfa.yaml plus kalfa.plan.json, 3+ cases. Golden expected.txt is the stdout of the validate command's text. Capture it by running `node --import tsx src/cli/main.ts validate -c <cfg> -p <plan>` (or `npx tsx src/cli/main.ts ...`) with cwd = the case dir and replacing the absolute path with <PATH>.\n(d) testdata/parity/state/: copy tests/fixtures/state/interrupted-run.state.json and add 2+ hand-written state files (one older schema version that parseState migrates, one with unknown-cost attempts). Golden <name>.expected.json = {\"loaded\":<LoadedState as readStateFile returns it, path replaced>,\"rewritten\":\"<exact text StateStore writes after load+save>\",\"costUsd\":recordCostUsd(record)}. Write it through a StateStore in an os.tmpdir() directory, never the real .kalfa/.\n(e) testdata/parity/journal/events.jsonl with 25+ events covering every event type handled by describe() in src/cli/watch.ts. Golden: describe.expected.json, an array of {\"index\":i,\"line\":<describe(event) or null>}.\nAdd testdata/parity/README.md explaining how to regenerate (`npm run parity`) and the rule that a Go difference is a failing test, never a regenerated golden, unless an ADR says the golden is wrong. Run `npm run parity` and commit the generated goldens. Running it twice must produce no git diff. The npm gates (typecheck, vitest, build) must stay green. Check that vitest does not pick up scripts/ or testdata/ (vitest.config.ts) and that tsc's include does not cover scripts/*.mjs.",
+      "deps": [],
+      "files": [
+        "scripts/parity.mjs",
+        "package.json",
+        "testdata/parity/README.md",
+        "testdata/parity/config/",
+        "testdata/parity/plan/",
+        "testdata/parity/validate/",
+        "testdata/parity/state/",
+        "testdata/parity/journal/"
+      ],
+      "acceptance": [
+        "`npm run parity` exits 0, and a second run leaves `git status --porcelain testdata/parity` empty",
+        "At least 12 config cases, 8 plan cases, 3 validate cases, 3 state files and 25 journal events exist, each with a committed golden",
+        "Goldens contain no absolute machine paths (only <PATH>) and no timestamps produced at generation time",
+        "package.json gains only the 'parity' script",
+        "npm run typecheck, npm test and npm run build still pass"
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "Go parity tests against testdata/parity goldens",
+      "details": "Rules for the whole Go port. Read docs/GOPORT.md, section 'Parity tests'. Module github.com/singoesdeep/kalfa. Standard library only. Paths via path/filepath. gofmt. Do NOT modify src/, tests/, package.json, scripts/parity.mjs or anything under testdata/parity/. A difference between Go output and a golden is a failing test that you fix in the Go code, never by editing the golden. If a golden is genuinely wrong (the TS has a bug), the Go code still reproduces it, with a `// TODO(port):` comment and an ADR in docs/adr/ (next free number, existing format).\n\nThese already exist: internal/config (LoadConfig, LoadPlan, ConfigError, RenderValidate), internal/plan (TopoOrder, FormatDepWarnings), internal/state (ReadStateFile, StateStore, RecordCostUsd), internal/journal (Event, Describe). testdata/parity/README.md describes the inputs and goldens written by scripts/parity.mjs. Read it and the script to learn the exact golden shapes.\n\nWrite one parity test per package, each walking its testdata dir from the package directory via filepath.Join(\"..\", \"..\", \"testdata\", \"parity\", ...) and running one subtest per case named after the case directory or file:\n- internal/config/parity_test.go: for each testdata/parity/config/<case>, LoadConfig(caseDir, \"\"). Compare either the config (marshal to JSON, then compare as decoded generic values so map key order is irrelevant, but number and null/absent differences are caught) or the error string after replacing the absolute path with <PATH>. For an errorPrefix golden, assert only the prefix. For testdata/parity/plan/<case>, use LoadPlan, TopoOrder ids and FormatDepWarnings. For testdata/parity/validate/<case>, use RenderValidate and compare bytes against expected.txt after path substitution. Normalise Windows separators in substituted paths only, nothing else.\n- internal/state/parity_test.go: for each state input, copy it into a temp .kalfa/runs/<id>/state.json, ReadStateFile it and compare with 'loaded'; load it into a StateStore, save, and compare the written file bytes exactly with 'rewritten'; compare RecordCostUsd with costUsd.\n- internal/journal/parity_test.go: decode events.jsonl line by line, call Describe and compare with describe.expected.json (null means ok == false).\nRun `go test ./...` and fix every mismatch in the Go packages (internal/config, internal/plan, internal/state, internal/journal), keeping their existing tests green. Line endings: open goldens in binary mode; if git autocrlf could convert them on Windows, add a testdata/parity/.gitattributes? No: you may not edit testdata/parity. Instead normalise CRLF to LF when reading goldens and note this in a comment.",
+      "deps": [
+        "T3",
+        "T5",
+        "T7",
+        "T9",
+        "T10",
+        "T11"
+      ],
+      "files": [
+        "internal/config/parity_test.go",
+        "internal/state/parity_test.go",
+        "internal/journal/parity_test.go",
+        "internal/config/",
+        "internal/plan/",
+        "internal/state/",
+        "internal/journal/",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "go vet ./..., go test ./... and gofmt-check pass on the final commit",
+        "Every case directory or file under testdata/parity/config, plan, validate, state and journal is exercised by a named Go subtest; a test fails if a case has no golden",
+        "No file under testdata/parity/ or scripts/ is modified in this task's diff",
+        "State parity compares the rewritten state.json bytes exactly",
+        "Any intentional divergence is covered by an ADR plus a TODO(port) comment, never by a golden edit"
+      ]
+    }
+  ]
+}

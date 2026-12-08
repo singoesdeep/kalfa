@@ -5,7 +5,9 @@
       "id": "G1",
       "goal": "Go port G1 (docs/GOPORT.md): config, state, journal and plan packages in Go, ported with their tests, plus scripts/parity.mjs and the first parity tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "running",
+      "costUsd": 1.2083888,
+      "startedAt": "2026-12-08T11:54:26.891Z"
     },
     {
       "id": "G2",
