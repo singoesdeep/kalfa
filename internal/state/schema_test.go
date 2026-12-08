@@ -18,8 +18,8 @@ import (
 // in TypeScript drive ReadStateFile instead, which is what those wrap, and
 // the store half of them comes with the store.
 //
-// Not ported here, because they construct a StateStore (the next task, the
-// state store port):
+// Not ported here, because they construct a StateStore; store_test.go ports
+// them:
 //   - the costEstimated field: "round-trips through the store without a migration"
 //   - reading state written by an older kalfa: "resumes the old run without
 //     repeating the task it already finished", "writes the migrated record

@@ -58,3 +58,38 @@ func TestStringifyRejectsWhatJSONParseRejects(t *testing.T) {
 		}
 	}
 }
+
+// Every want below was printed by node for
+// JSON.stringify(JSON.parse(in), null, indent).
+func TestStringifyIndent(t *testing.T) {
+	cases := []struct{ name, in, indent, want string }{
+		{"empty object", `{}`, "  ", `{}`},
+		{"empty array", `[]`, "  ", `[]`},
+		{"nesting, with empty containers inline",
+			`{"a":{},"b":[],"c":[1,{"d":null}]}`, "  ",
+			"{\n  \"a\": {},\n  \"b\": [],\n  \"c\": [\n    1,\n    {\n      \"d\": null\n    }\n  ]\n}"},
+		{"integer-like keys first",
+			`{"b":1,"2":"x","a":[2]}`, "  ",
+			"{\n  \"2\": \"x\",\n  \"b\": 1,\n  \"a\": [\n    2\n  ]\n}"},
+		{"no HTML escaping, U+2028 raw, JavaScript numbers",
+			`{"k":"<&>\u2028","n":1e21}`, "  ",
+			"{\n  \"k\": \"<&>\u2028\",\n  \"n\": 1e+21\n}"},
+		{"tab indent", `[[[]]]`, "\t", "[\n\t[\n\t\t[]\n\t]\n]"},
+		{"empty indent is minified", `{"a":[1]}`, "", `{"a":[1]}`},
+		{"a scalar", `7`, "  ", `7`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := StringifyIndent(json.RawMessage(c.in), c.indent)
+			if err != nil {
+				t.Fatalf("StringifyIndent(%s) error %v", c.in, err)
+			}
+			if got != c.want {
+				t.Fatalf("StringifyIndent(%s) = %q, want %q", c.in, got, c.want)
+			}
+		})
+	}
+	if got, err := StringifyIndent(json.RawMessage(`{"a":1,}`), "  "); err == nil {
+		t.Errorf("StringifyIndent of invalid JSON = %q, want an error", got)
+	}
+}

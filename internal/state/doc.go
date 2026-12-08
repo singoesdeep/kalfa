@@ -3,7 +3,9 @@
 // the Redactor that masks secrets in everything Kalfa writes down
 // (src/state/redact.ts), and the run record that state.json holds: its types
 // (from src/types.ts) and its schema, version stamp and migrations
-// (src/state/schema.ts).
+// (src/state/schema.ts); and StateStore, which owns state.json and writes it
+// atomically (src/state/store.ts), with the ancestor chain cost that adds up
+// what earlier runs spent (src/state/chain.ts).
 //
 // Lengths and offsets that the TypeScript measures in UTF-16 code units are
 // measured the same way here, through internal/jsstr.

@@ -199,3 +199,72 @@ func writeString(b *strings.Builder, s string) {
 	}
 	b.WriteByte('"')
 }
+
+// StringifyIndent is JSON.stringify(JSON.parse(raw), null, indent): raw
+// re-serialised with each nesting level on its own lines, indented by indent.
+//
+// Keys, numbers and strings are written as Stringify writes them. As in
+// JavaScript, an empty object or array stays "{}" or "[]", a key is followed
+// by ": ", and there is no trailing newline. An empty indent gives Stringify's
+// minified text.
+//
+// raw that JSON.parse would reject returns an error.
+func StringifyIndent(raw json.RawMessage, indent string) (string, error) {
+	if !json.Valid(raw) {
+		return "", errors.New("jsstr: invalid JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	value, err := decodeOrdered(dec)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if indent == "" {
+		writeValue(&b, value)
+	} else {
+		writeIndented(&b, value, indent, "")
+	}
+	return b.String(), nil
+}
+
+// writeIndented writes value as JSON.stringify with a gap of indent writes
+// it, at a nesting level whose own indentation is prefix.
+func writeIndented(b *strings.Builder, value any, indent, prefix string) {
+	inner := prefix + indent
+	switch v := value.(type) {
+	case []any:
+		if len(v) == 0 {
+			b.WriteString("[]")
+			return
+		}
+		b.WriteString("[\n")
+		for i, item := range v {
+			if i > 0 {
+				b.WriteString(",\n")
+			}
+			b.WriteString(inner)
+			writeIndented(b, item, indent, inner)
+		}
+		b.WriteString("\n" + prefix + "]")
+	case orderedObject:
+		keys := jsKeyOrder(v)
+		if len(keys) == 0 {
+			b.WriteString("{}")
+			return
+		}
+		b.WriteString("{\n")
+		for i, k := range keys {
+			if i > 0 {
+				b.WriteString(",\n")
+			}
+			b.WriteString(inner)
+			writeString(b, k)
+			b.WriteString(": ")
+			writeIndented(b, v.values[k], indent, inner)
+		}
+		b.WriteString("\n" + prefix + "}")
+	default:
+		writeValue(b, value)
+	}
+}

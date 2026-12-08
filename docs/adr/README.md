@@ -197,6 +197,8 @@ this index before starting work; open only the records that bear on it.
 | [0187](./0187-run-user-redact-patterns-with-go-regexp-and-skip-what-either-dialect-rejects.md) | Run user redact patterns with Go's `regexp`, and skip and report any pattern either dialect rejects | accepted | T2 |
 | [0188](./0188-run-record-structs-keep-schema-key-order-and-passthrough-fields.md) | Run record structs write keys in schema order, keep passed-through keys in an ordered `Extra`, and keep task insertion order | accepted | T3 |
 | [0189](./0189-port-landed-over-review-key-stripping-as-written.md) | Port `landedOverReview`'s key stripping as written, as a known TypeScript bug | accepted | T3 |
+| [0190](./0190-state-store-mutations-return-the-write-error.md) | `StateStore` mutations return the write's error, and `Unset` refuses keys outside its three | accepted | T4 |
+| [0191](./0191-state-store-serialises-its-methods-with-a-mutex.md) | `StateStore` serialises its methods with a mutex; the pointers `Run` and `Task` return are the caller's to guard | accepted | T4 |
 
 ## Superseding a decision
 
