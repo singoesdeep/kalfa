@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-151318` · branch `kalfa/20261208-151318` · started 2026-12-08T12:13:18.795Z
 **Status:** in progress
 
-3/12 done · 1 blocked · 3 skipped · 5 pending · $34.1889
+3/12 done · 1 blocked · 4 skipped · 4 pending · $34.1889
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 5 | `[-]` T5: internal/state: StateStore with atomic writes, cost totals and chain cost | skipped | 0 | — | $0.0000 |
 | 6 | `[-]` T6: internal/state: run lock with exclusive acquire and liveness checks | skipped | 0 | — | $0.0000 |
 | 7 | `[-]` T7: internal/journal: events, journal file, redaction and one-line event descriptions | skipped | 0 | — | $0.0000 |
-| 8 | `[ ]` T8: internal/plan: findings ledger and queue file schemas, read/write and queue lock | pending | 0 | — | — |
+| 8 | `[-]` T8: internal/plan: findings ledger and queue file schemas, read/write and queue lock | skipped | 0 | — | $0.0000 |
 | 9 | `[ ]` T9: internal/state: chain state and queue state readers/writers | pending | 0 | — | — |
 | 10 | `[ ]` T10: `kalfa validate` report text and wave formatting in Go | pending | 0 | — | — |
 | 11 | `[ ]` T11: scripts/parity.mjs: generate TypeScript golden outputs into testdata/parity | pending | 0 | — | — |
@@ -48,6 +48,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 
 - **Status:** skipped
 - **Reason:** dependencies not satisfied: T4
+
+### T8: internal/plan: findings ledger and queue file schemas, read/write and queue lock
+
+- **Status:** skipped
+- **Reason:** dependencies not satisfied: T6
 
 
 ## Next
