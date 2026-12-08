@@ -194,6 +194,7 @@ this index before starting work; open only the records that bear on it.
 | [0184](./0184-format-discarded-keeps-the-typescript-surrogate-split-at-90-units.md) | `FormatDiscarded` cuts at 90 UTF-16 units and keeps the TypeScript's split surrogate pair | accepted | T10 |
 | [0185](./0185-review-cuts-keep-the-typescript-surrogate-split.md) | `InlineDiff` and the unparseable-output error cut at UTF-16 units and keep the TypeScript's split surrogate pair | accepted | T11 |
 | [0186](./0186-agents-parity-goldens-use-named-cases-and-a-fixed-shape-with-null-for-absent.md) | Agents parity goldens use named cases in sections, a fixed result shape with null for every absent optional, and a fixed clock | accepted | T12 |
+| [0187](./0187-run-user-redact-patterns-with-go-regexp-and-skip-what-either-dialect-rejects.md) | Run user redact patterns with Go's `regexp`, and skip and report any pattern either dialect rejects | accepted | T2 |
 
 ## Superseding a decision
 
