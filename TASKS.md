@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-214933` · branch `kalfa/20261208-214933` · started 2026-12-08T18:49:33.572Z
 **Status:** in progress
 
-7/9 done · 1 running · 1 pending · $46.1427
+8/9 done · 1 running · $51.8194
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -18,10 +18,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 5 | `[x]` T5: internal/state: run lock with exclusive hard-link publish and process liveness on Linux and Windows | done | 1 | `c180351e` | $6.2227 |
 | 6 | `[x]` T6: internal/journal: the journal file, BLOCKED.md entries and JSON-preserving event redaction | done | 1 | `c559a8a1` | $8.0693 |
 | 7 | `[x]` T7: internal/journal: one-line event descriptions (describe) and the journal parity test | done | 1 | `cf76a7ba` | $6.0089 |
-| 8 | `[~]` T8: internal/plan: findings ledger schema (kalfa.findings.json) and queue file schema (kalfa.queue.json) with read/write | running | 0 | — | $0.0000 |
-| 9 | `[ ]` T9: internal/state: autopilot chain state, queue state readers/writers and the queue lock | pending | 0 | — | — |
+| 8 | `[x]` T8: internal/plan: findings ledger schema (kalfa.findings.json) and queue file schema (kalfa.queue.json) with read/write | done | 1 | `6d9ef757` | $5.6767 |
+| 9 | `[~]` T9: internal/state: autopilot chain state, queue state readers/writers and the queue lock | running | 0 | — | $0.0000 |
 
 ## Next
 
-- `kalfa run --run-id 20261208-214933` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
