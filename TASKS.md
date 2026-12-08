@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Go port G1 (docs/GOPORT.md): port the config, state, journal and plan packages to Go with their tests, and add scripts/parity.mjs and the first parity tests (config loading, validation messages, state round-trips, event descriptions). Each task fits one 45-minute builder attempt.
 
 **Run:** `20261208-151318` · branch `kalfa/20261208-151318` · started 2026-12-08T12:13:18.795Z
-**Status:** in progress
+**Finished:** 2026-12-08T14:07:08.619Z
 
 5/12 done · 1 blocked · 6 skipped · $45.1942
 
