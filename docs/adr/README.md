@@ -165,6 +165,7 @@ this index before starting work; open only the records that bear on it.
 | [0155](./0155-config-init-and-templates-move-with-the-init-command-in-g5.md) | `src/config/init.ts` and `src/config/templates.ts` move to Go with the `init` command in G5, not with `internal/config` | accepted | T2 |
 | [0156](./0156-config-structs-keep-absent-optionals-as-nil.md) | Config structs keep absent optionals as nil pointers and nil slices, integers as `int`, and expose one `Parse` per sub-schema | accepted | T2 |
 | [0157](./0157-check-redact-patterns-with-a-hand-written-v8-regexp-syntax-checker.md) | Check `observability.redact_patterns` with a hand-written V8 RegExp syntax checker, not Go's `regexp` | accepted | T2 |
+| [0158](./0158-parser-messages-after-the-fixed-prefix-are-exempt-from-byte-parity.md) | Parser messages after the loader's fixed prefix come from Go's parsers and are exempt from byte parity | accepted | T3 |
 
 ## Superseding a decision
 
