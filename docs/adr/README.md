@@ -156,6 +156,7 @@ this index before starting work; open only the records that bear on it.
 | [0146](./0146-queue-edits-hold-a-pid-lock-file-from-read-to-rename.md) | `queue add`, `remove` and `skip` hold an exclusive pid lock file in `.kalfa/` from their read to their rename | accepted | F1.3 |
 | [0147](./0147-reject-the-repository-root-search-finding-for-queue-commands.md) | Reject the finding that the queue commands must search for the repository root, and keep ADR 0124 | accepted | F1.3 |
 | [0148](./0148-reject-the-duplicate-config-reload-message-finding-in-queue-mode.md) | Reject the duplicate config-reload message finding in queue mode, and keep both reload points printing | accepted | F1.3 |
+| [0149](./0149-gc-refuses-a-path-reached-through-a-link-below-its-root.md) | gc refuses a path reached through a link below its root, and reads the run lock strictly | accepted | F1.4 |
 
 ## Superseding a decision
 

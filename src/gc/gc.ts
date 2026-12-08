@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { IsolationConfig } from '../config/schema.js';
 import { readChains } from '../auto/state.js';
 import { readQueues } from '../queue/state.js';
@@ -8,7 +8,7 @@ import * as git from '../git/git.js';
 import { worktreePathFor, worktreeRoot } from '../runner/workspace.js';
 import { tasksRootFor } from '../runner/lanes.js';
 import { STATE_DIR } from '../state/dir.js';
-import { isProcessAlive, readLock } from '../state/lock.js';
+import { isProcessAlive, readLockStrict } from '../state/lock.js';
 import { readStateFile } from '../state/schema.js';
 import { readRunRecord } from '../state/store.js';
 import type { RunRecord } from '../types.js';
@@ -72,6 +72,7 @@ export interface GcOptions {
 export const OUTSIDE_ROOTS = 'resolves outside the worktree root and state directory';
 export const UNCOMMITTED = 'uncommitted changes';
 export const NOT_QUEUE_OWNED = 'not a planning worktree its queue created';
+export const THROUGH_LINK = 'reached through a link';
 /** The marker a queue writes into a planning worktree's git admin dir (ADR 0132). */
 const QUEUE_OWNER_FILE = 'kalfa-queue-owner';
 
@@ -83,11 +84,11 @@ export function planGc(cwd: string, config: { isolation: Pick<IsolationConfig, '
   const now = options.now ?? new Date();
   const isAlive = options.isAlive ?? isProcessAlive;
 
-  // Protection is fail-closed: an unreadable current state or chain file
-  // throws here, before anything is chosen (ADR 0138).
+  // Protection is fail-closed: an unreadable current state, chain file or
+  // run lock throws here, before anything is chosen (ADR 0138).
   const current = readRunRecord(repo, STATE_DIR);
   const chains = readChains(repo, STATE_DIR);
-  const lock = readLock(repo, STATE_DIR);
+  const lock = readLockStrict(repo, STATE_DIR);
   const liveLockRun = lock && isAlive(lock.pid) ? lock.runId : undefined;
   const chainOf = new Map<string, string>();
   for (const chain of chains) {
@@ -207,6 +208,10 @@ export function applyGc(plan: GcPlan): GcResult[] {
       // Checked again: the plan may be old, and a link may have appeared.
       if (!strictlyInsideRoots(plan.roots, entry.path)) {
         result(`skipped: ${OUTSIDE_ROOTS}`);
+        continue;
+      }
+      if (!reachedWithoutLinks(plan.roots, entry.path)) {
+        result(`skipped: ${THROUGH_LINK}`);
         continue;
       }
       try {
@@ -356,6 +361,7 @@ function runPaths(
  */
 function describe(kind: GcPathKind, path: string, roots: string[], registered: string[]): GcPath {
   if (!strictlyInsideRoots(roots, path)) return { kind, path, bytes: 0, skip: OUTSIDE_ROOTS };
+  if (!reachedWithoutLinks(roots, path)) return { kind, path, bytes: 0, skip: THROUGH_LINK };
   if (kind === 'worktree' && isRegistered(registered, path)) {
     try {
       // Planning writes nothing: no index refresh in the worktree.
@@ -433,6 +439,43 @@ function strictlyInsideRoots(roots: string[], path: string): boolean {
     const rel = relative(root, target);
     return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
   });
+}
+
+/**
+ * Is `path` reached from its root without passing through a link or junction?
+ * Containment alone would let `<root>/<a>` lead to `<root>/<b>`, another run's
+ * worktree, and gc would hand that to `git worktree remove --force`.
+ *
+ * Walks up from `path`: every component below the root must not be a link.
+ * The root itself may be one (a configured `isolation.dir` can be), unless the
+ * link sits inside a root, as a link from `<root>/x` back to `<root>` does.
+ */
+function reachedWithoutLinks(roots: string[], path: string): boolean {
+  const start = resolve(path);
+  let cur = start;
+  for (;;) {
+    let target: string;
+    let isLink: boolean;
+    try {
+      target = real(cur);
+      isLink = lstatSync(cur).isSymbolicLink();
+    } catch {
+      return false;
+    }
+    if (cur !== start && roots.includes(target)) {
+      if (!isLink) return true;
+      try {
+        const parent = real(dirname(cur));
+        return !roots.some((root) => parent === root || strictlyInsideRoots([root], parent));
+      } catch {
+        return false;
+      }
+    }
+    if (isLink) return false;
+    const parent = dirname(cur);
+    if (parent === cur) return false;
+    cur = parent;
+  }
 }
 
 function registeredWorktrees(repo: string): string[] {

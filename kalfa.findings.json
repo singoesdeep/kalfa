@@ -2478,7 +2478,8 @@
       "line": 163,
       "message": "Containment only refuses paths that resolve outside the roots. A link under the worktree root that resolves to another run's registered worktree passes the check, and applyGc then runs `git worktree remove --force` on it, which could remove a kept or protected run's worktree. It needs a planted link or a tampered state.json; worktree paths are otherwise always <root>/<runId>.",
       "suggestion": "Skip an entry whose lstat is a symbolic link or junction, or whose real path differs from its resolved path, instead of handing it to git.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/gc.test.ts > kalfa gc > refuses a link under the root that leads to another run's worktree, and leaves that worktree registered; re-checks for links at removal: a run worktree swapped for a link to a kept worktree after planning is refused"
     },
     {
       "id": "20261207-110428:T9:2",
@@ -2491,7 +2492,8 @@
       "line": 82,
       "message": "ADR 0138 says gc reads the lock fail-closed, but planGc uses readLock, which treats a corrupt run.lock as no lock. The practical effect is small, because a live run is normally the unfinished current run and is kept anyway.",
       "suggestion": "Use readLockStrict and let the malformed-lock error propagate, or correct the ADR wording.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/gc.test.ts > kalfa gc > fails closed on a malformed run lock: nothing is planned or removed"
     }
   ]
 }

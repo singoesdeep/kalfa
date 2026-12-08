@@ -7,7 +7,8 @@ import { parse as parseYaml } from 'yaml';
 import { runGc } from '../src/cli/gc.js';
 import { loadConfig } from '../src/config/load.js';
 import { ConfigSchema, IsolationSchema } from '../src/config/schema.js';
-import { NOT_QUEUE_OWNED, OUTSIDE_ROOTS, UNCOMMITTED, applyGc, planGc, type GcPlan } from '../src/gc/gc.js';
+import { NOT_QUEUE_OWNED, OUTSIDE_ROOTS, THROUGH_LINK, UNCOMMITTED, applyGc, collectGarbage, planGc, type GcPlan } from '../src/gc/gc.js';
+import { MalformedLockError } from '../src/state/lock.js';
 import { STATE_SCHEMA_VERSION } from '../src/state/schema.js';
 
 /**
@@ -292,6 +293,61 @@ describe('kalfa gc', () => {
     symlinkSync(outside, dir, 'junction');
     expect(applyGc(plan)[0]!.result).toBe(`skipped: ${OUTSIDE_ROOTS}`);
     expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('keep me\n');
+  });
+
+  it("refuses a link under the root that leads to another run's worktree, and leaves that worktree registered", () => {
+    const kept = makeRun('20261101-000002', { finishedAt: day(8) });
+    makeRun('20261101-000001', { finishedAt: day(9), noWorktree: true });
+    const link = join(wtRoot, '20261101-000001');
+    symlinkSync(kept, link, 'junction');
+    const before = branches();
+
+    const plan = planGc(repo, config, {
+      keep: 0,
+      now: NOW,
+      isAlive: dead,
+      protectedRunIds: new Set(['20261101-000002']),
+    });
+    expect(candidateIds(plan)).toEqual(['20261101-000001']);
+    const entry = plan.candidates[0]!.paths.find((p) => p.kind === 'worktree')!;
+    expect(entry.skip).toBe(THROUGH_LINK);
+    expect(entry.bytes).toBe(0);
+
+    expect(applyGc(plan)).toEqual([
+      { runId: '20261101-000001', kind: 'worktree', path: entry.path, result: `skipped: ${THROUGH_LINK}` },
+    ]);
+    expect(existsSync(join(kept, 'seed.txt'))).toBe(true);
+    expect(gitIn(repo, ['worktree', 'list', '--porcelain'])).toContain('20261101-000002');
+    expect(branches()).toBe(before);
+  });
+
+  it('re-checks for links at removal: a run worktree swapped for a link to a kept worktree after planning is refused', () => {
+    const kept = makeRun('20261101-000002', { finishedAt: day(8) });
+    makeRun('20261101-000001', { finishedAt: day(9), noWorktree: true });
+    const dir = join(wtRoot, '20261101-000001');
+    mkdirSync(dir);
+    const plan = planGc(repo, config, {
+      keep: 0,
+      now: NOW,
+      isAlive: dead,
+      protectedRunIds: new Set(['20261101-000002']),
+    });
+    expect(plan.candidates[0]!.paths[0]!.skip).toBeUndefined();
+
+    rmSync(dir, { recursive: true });
+    symlinkSync(kept, dir, 'junction');
+    expect(applyGc(plan)[0]!.result).toBe(`skipped: ${THROUGH_LINK}`);
+    expect(existsSync(join(kept, 'seed.txt'))).toBe(true);
+    expect(gitIn(repo, ['worktree', 'list', '--porcelain'])).toContain('20261101-000002');
+  });
+
+  it('fails closed on a malformed run lock: nothing is planned or removed', () => {
+    const run = makeRun('20261101-000001', { finishedAt: day(9) });
+    writeFileSync(join(repo, '.kalfa', 'run.lock'), '{"pid": 4242', 'utf8');
+
+    expect(() => planGc(repo, config, { keep: 0, now: NOW, isAlive: () => true })).toThrow(MalformedLockError);
+    expect(() => collectGarbage(repo, config, { keep: 0, now: NOW, isAlive: () => true })).toThrow(MalformedLockError);
+    expect(existsSync(run)).toBe(true);
   });
 
   it('removes a leftover directory under the root that git does not list as a worktree, and keeps every branch', () => {
