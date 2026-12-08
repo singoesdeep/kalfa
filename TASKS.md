@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-214933` · branch `kalfa/20261208-214933` · started 2026-12-08T18:49:33.572Z
 **Status:** in progress
 
-0/9 done · 9 pending · $0.0000
+0/9 done · 1 running · 8 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: Go parity tests for config loading, plan loading and kalfa validate text against testdata/parity | pending | 0 | — | — |
+| 1 | `[~]` T1: Go parity tests for config loading, plan loading and kalfa validate text against testdata/parity | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: internal/state: state directory helpers and the Redactor, recovered from stash f53694a | pending | 0 | — | — |
 | 3 | `[ ]` T3: internal/state: run record types and the state.json schema with migrations, recovered from stash f53694a | pending | 0 | — | — |
 | 4 | `[ ]` T4: internal/state: StateStore with atomic writes, cost totals, ancestor chain cost, and the state parity test | pending | 0 | — | — |
