@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "goal": "Ship the importer — with ünïcode and a 🚀 in it",
+  "tasks": [
+    { "id": "A", "title": "Schema" },
+    { "id": "10", "title": "Integer-like ten", "deps": ["A"] },
+    { "id": "2", "title": "Integer-like two", "deps": ["A"] },
+    { "id": "B", "title": "Parser", "deps": ["A"] },
+    { "id": "C", "title": "Skipped after B", "deps": ["B"] },
+    { "id": "D", "title": "Running in a lane" },
+    { "id": "E", "title": "Running without a worktree" },
+    { "id": "F", "title": "Stopped by the ceiling" },
+    { "id": "G", "title": "Conflicted on landing" },
+    { "id": "H", "title": "Reverted after landing" },
+    { "id": "I", "title": "Only skipped gates" },
+    { "id": "J", "title": "One blocking finding" },
+    { "id": "K", "title": "Three blocking findings" },
+    { "id": "L", "title": "Reviewer unreadable" },
+    { "id": "M", "title": "Worker failed" },
+    { "id": "N", "title": "Never started" },
+    { "id": "a-very-long-task-id", "title": "Pending, wide id" }
+  ]
+}

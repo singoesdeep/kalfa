@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "runId": "r",
+  "startedAt": "2026-12-03T00:00:00.000Z",
+  "finishedAt": "2026-12-03T05:00:00.000Z",
+  "planPath": "kalfa.plan.json",
+  "activePlan": { "path": ".kalfa/runs/r/plan.rev-1.json", "revision": 1 },
+  "tasks": {
+    "T1": { "id": "T1", "status": "blocked", "attempts": [], "reason": "nope", "costUsd": 0.1, "durationMs": 1 },
+    "T1b": { "id": "T1b", "status": "done", "attempts": [], "commit": "b1b1b1b1b1b1", "adrsWritten": 1, "costUsd": 0.2, "durationMs": 1 },
+    "T1c": { "id": "T1c", "status": "running", "attempts": [], "costUsd": 0, "durationMs": 0 },
+    "T2": { "id": "T2", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "agent_failed" }
+    ], "reason": "worker", "blockedBranch": "kalfa/r-T2", "protectedPaths": ["tests/two.test.ts"], "adrsWritten": 3, "costUsd": 0.1, "durationMs": 5 },
+    "T3": { "id": "T3", "status": "blocked", "attempts": [], "reason": "no branch here", "adrsWritten": 1, "costUsd": 0, "durationMs": 0 },
+    "OLD": { "id": "OLD", "status": "skipped", "attempts": [], "reason": "dependency T1 did not complete", "costUsd": 0, "durationMs": 0 }
+  },
+  "replans": [
+    {
+      "revision": 1,
+      "at": "2026-12-03T01:00:00.000Z",
+      "trigger": { "id": "T1", "title": "one", "reason": "nope" },
+      "outcome": "revised",
+      "summary": "made it smaller",
+      "changes": [
+        { "kind": "split", "task": "T1", "into": ["T1b", "T1c"], "why": "too big" },
+        { "kind": "remove_dep", "task": "T2", "dep": "T1", "why": "never needed it" },
+        { "kind": "drop", "task": "OLD", "why": "obsolete" }
+      ],
+      "retired": [{ "id": "T1", "title": "one" }, { "id": "OLD", "title": "the old one" }, { "id": "GONE", "title": "never ran" }],
+      "warnings": ["T1c depends on T1b but shares no files with it"],
+      "planFile": ".kalfa/runs/r/plan.rev-1.json",
+      "rationaleFile": ".kalfa/runs/r/plan.rev-1.md",
+      "tries": 2,
+      "costUsd": 0.2
+    },
+    {
+      "revision": 2,
+      "at": "2026-12-03T02:00:00.000Z",
+      "trigger": { "id": "T2", "title": "two" },
+      "outcome": "failed",
+      "changes": [],
+      "error": "the planner returned no JSON\nsecond line is not shown",
+      "tries": 3,
+      "costUsd": 0.1
+    },
+    {
+      "revision": 3,
+      "at": "2026-12-03T03:00:00.000Z",
+      "trigger": { "id": "T3", "title": "three" },
+      "outcome": "failed",
+      "changes": [],
+      "retired": [{ "id": "T1", "title": "one again" }],
+      "tries": 1,
+      "costUsd": 0.05
+    },
+    {
+      "revision": 4,
+      "at": "2026-12-03T04:00:00.000Z",
+      "trigger": { "id": "T3", "title": "three" },
+      "outcome": "revised",
+      "changes": [{ "kind": "edit", "task": "T3", "why": "clarified" }],
+      "tries": 1,
+      "costUsd": 0
+    }
+  ]
+}

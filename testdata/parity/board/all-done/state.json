@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "runId": "20261204-120000",
+  "startedAt": "2026-12-04T12:00:00.000Z",
+  "finishedAt": "2026-12-04T14:00:00.000Z",
+  "planPath": "kalfa.plan.json",
+  "branch": "kalfa/20261204-120000",
+  "tasks": {
+    "T3": { "id": "T3", "status": "done", "attempts": [], "commit": "33333333abc", "adrsWritten": 0, "costUsd": 0.2, "durationMs": 1 },
+    "T1": { "id": "T1", "status": "done", "attempts": [], "commit": "11111111abc", "adrsWritten": 0, "costUsd": 0.1, "durationMs": 1 },
+    "T2": { "id": "T2", "status": "done", "attempts": [], "commit": "22222222abc", "costUsd": 0.3, "durationMs": 1 }
+  },
+  "replans": []
+}

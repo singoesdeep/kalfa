@@ -1,0 +1,5 @@
+{
+  "board": "# Tasks\n\nWritten by Kalfa. Regenerated on every status change — edits here are lost.\n\n**Goal:** Add rate limiting\n\n**Run:** `20261201-090000` · started 2026-12-01T09:00:00.000Z\n**Status:** in progress\n\n0/3 done · 3 pending · $0.0000\n\n| # | Task | Status | Attempts | Commit | Cost |\n|---|---|---|---|---|---|\n| 1 | `[ ]` T1: Limiter | pending | 0 | — | — |\n| 2 | `[ ]` T2: Wire it up | pending | 0 | — | — |\n| 3 | `[ ]` T3: Docs | pending | 0 | — | — |\n\n## Next\n\n- `kalfa run --run-id 20261201-090000` — retry what is unfinished; done tasks are skipped\n- Fix the plan first if a task blocked because it was wrong, not because it was hard\n",
+  "plain": "  [ ] T1  pending   Limiter\n  [ ] T2  pending   Wire it up\n  [ ] T3  pending   Docs",
+  "plainInterrupted": "  [ ] T1  pending   Limiter\n  [ ] T2  pending   Wire it up\n  [ ] T3  pending   Docs"
+}

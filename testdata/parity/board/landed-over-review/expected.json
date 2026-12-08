@@ -1,0 +1,5 @@
+{
+  "board": "# Tasks\n\nWritten by Kalfa. Regenerated on every status change — edits here are lost.\n\n**Goal:** Harden the parser\n\n**Run:** `20261205-080000` · started 2026-12-05T08:00:00.000Z\n**Finished:** 2026-12-05T09:00:00.000Z\n\n2/2 done · $2.5000\n\n| # | Task | Status | Attempts | Commit | Cost |\n|---|---|---|---|---|---|\n| 1 | `[x]` P1: Fuzz it | done | 0 | `p1p1p1p1` | $1.0000 |\n| 2 | `[x]` P2: Fix what it finds | done, landed over review (2 blocking) | 2 | `p2p2p2p2` | $1.5000 |\n\n## Landed over review\n\n### P2: Fix what it finds\n\n2 unresolved blocking finding(s). Evidence in `.kalfa/runs/20261205-080000/artifacts/P2/` under the original checkout.\n\n- src/parse.ts:10 unchecked index\n- src/parse.ts:40 swallowed error\n\n\n## Next\n\n- Run `kalfa followup --run-id 20261205-080000` to plan work on the unresolved review findings.\n",
+  "plain": "  [x] P1  done      p1p1p1p1  Fuzz it\n  [x] P2  done      p2p2p2p2  (2 attempts)  [landed over review, 2 blocking]  Fix what it finds",
+  "plainInterrupted": "  [x] P1  done      p1p1p1p1  Fuzz it\n  [x] P2  done      p2p2p2p2  (2 attempts)  [landed over review, 2 blocking]  Fix what it finds"
+}

@@ -25,7 +25,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ConfigError, loadConfig, loadPlan } from '../src/config/load.ts';
-import { TaskSchema, topoOrder } from '../src/plan/schema.ts';
+import { PlanSchema, TaskSchema, topoOrder } from '../src/plan/schema.ts';
+import { renderBoard, renderBoardPlain } from '../src/board/board.ts';
 import { formatDepWarnings } from '../src/plan/deps.ts';
 import { readStateFile } from '../src/state/schema.ts';
 import { StateStore } from '../src/state/store.ts';
@@ -434,6 +435,26 @@ function adr() {
   counted('adr cases', n);
 }
 
+// (j) board: renderBoard and renderBoardPlain over a parsed plan and state
+function boardCases() {
+  const root = join(PARITY, 'board');
+  const cases = caseDirs(root);
+  for (const name of cases) {
+    const dir = join(root, name);
+    const plan = PlanSchema.parse(JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')));
+    const loaded = readStateFile(join(dir, 'state.json'));
+    if (!loaded) throw new Error(`board ${name}: no state read`);
+    const run = loaded.record;
+    const golden = {
+      board: renderBoard(plan, run),
+      plain: renderBoardPlain(plan, run),
+      plainInterrupted: renderBoardPlain(plan, run, { interrupted: true }),
+    };
+    writeGolden(join(dir, 'expected.json'), json(golden), [dir]);
+  }
+  counted('board cases', cases.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -444,3 +465,4 @@ prompts();
 review();
 agents();
 adr();
+boardCases();

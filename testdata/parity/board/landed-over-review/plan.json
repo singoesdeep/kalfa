@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "goal": "Harden the parser",
+  "tasks": [
+    { "id": "P1", "title": "Fuzz it" },
+    { "id": "P2", "title": "Fix what it finds", "deps": ["P1"] }
+  ]
+}
