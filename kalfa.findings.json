@@ -2514,7 +2514,8 @@
       "line": 106,
       "message": "The queue lock can be broken on the ordinary release path, with no crashed holder. In `withQueueLock`, `lockHolder` returns `{ text: '', stale: true }` when the lock file is missing (ENOENT), which is just a normal release. A waiter that gets ENOENT on both reads passes `again.stale && again.text === holder.text` and runs `rmSync(path, { force: true })`. If a third process creates the lock with `openSync(path, 'wx')` between that second read and the `rmSync`, the waiter deletes a live lock and then takes its own, so two edits run at once — the lost update finding T3:1 is meant to prevent. ADR 0146's statement that a real conflict \"needs a crashed holder and two concurrent edits at once\" is wrong for this path. Found by reading the code; I could not run a parallel `queue add` check (the command was denied), and no test in the diff runs two real lock holders against each other.",
       "suggestion": "When the lock file is missing, retry the exclusive create without removing anything (for example have `lockHolder` report a separate `missing` state and `continue`). Only `rmSync` a lock whose text was actually read and judged stale. Correct the race description in ADR 0146 to match.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-lock-race.test.ts > withQueueLock when the lock is released while a waiter reads it > never removes a lock another edit created after the release, so two edits do not run at once"
     },
     {
       "id": "20261208-123741:F1.3:2",

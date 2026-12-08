@@ -13,6 +13,19 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 |---|---|---|---|---|---|
 | 1 | `[~]` F1.1: Review findings in src/queue (1) | running | 0 | — | $0.0000 |
 
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### F1.1: Review findings in src/queue (1)
+
+- `tests/queue-lock-race.test.ts`
+
+(not committed — the work is in the stash)
+
+
 ## Next
 
 - Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.

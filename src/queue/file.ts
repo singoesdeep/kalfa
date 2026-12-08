@@ -108,10 +108,14 @@ export function withQueueLock<T>(cwd: string, body: () => T): T {
       }
     }
     const holder = lockHolder(path);
+    // Released between the create and the read: retry the create, and remove nothing.
+    if (holder.missing) continue;
     if (holder.stale) {
       // Re-read just before removing, so a lock a live process took in between is left alone.
+      // Only a lock whose text was read and judged stale both times is removed: a missing
+      // file is a normal release, and removing "it" could delete a lock created since.
       const again = lockHolder(path);
-      if (again.stale && again.text === holder.text) rmSync(path, { force: true });
+      if (!again.missing && again.stale && again.text === holder.text) rmSync(path, { force: true });
       continue;
     }
     if (Date.now() >= deadline) {
@@ -122,13 +126,16 @@ export function withQueueLock<T>(cwd: string, body: () => T): T {
   }
 }
 
-/** The lock file's text and whether its owner is gone. An unreadable pid counts as stale once the file is older than the timeout. */
-function lockHolder(path: string): { text: string; stale: boolean } {
+/**
+ * The lock file's text and whether its owner is gone. An unreadable pid counts as stale once the
+ * file is older than the timeout. A file that is not there is `missing`: its holder released it.
+ */
+function lockHolder(path: string): { missing: boolean; text: string; stale: boolean } {
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { text: '', stale: true }; // released: retry now
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { missing: true, text: '', stale: false }; // released: retry now
     throw err;
   }
   const pid = Number(text.trim());
@@ -139,9 +146,9 @@ function lockHolder(path: string): { text: string; stale: boolean } {
     } catch {
       age = 0;
     }
-    return { text, stale: age > QUEUE_LOCK_TIMEOUT_MS };
+    return { missing: false, text, stale: age > QUEUE_LOCK_TIMEOUT_MS };
   }
-  return { text, stale: !processAlive(pid) };
+  return { missing: false, text, stale: !processAlive(pid) };
 }
 
 function processAlive(pid: number): boolean {
