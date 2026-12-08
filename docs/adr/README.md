@@ -214,6 +214,8 @@ this index before starting work; open only the records that bear on it.
 | [0204](./0204-replanning-lives-in-internal-planning.md) | Replanning and the planner helpers live in a new `internal/planning` package, not in `internal/plan` | accepted | T3 |
 | [0205](./0205-extract-json-decodes-with-encoding-json-into-plain-values.md) | `ExtractJSON` decodes with `encoding/json` into plain values, and reports "none" with a boolean | accepted | T3 |
 | [0206](./0206-replan-prompt-detail-cut-keeps-the-typescript-surrogate-split.md) | `ReplanPrompt` cuts the block detail at 6000 UTF-16 units and keeps the TypeScript's split surrogate pair | accepted | T3 |
+| [0207](./0207-adr-renumbering-map-is-a-slice-of-string-pairs.md) | `ApplyAdrRenumbering` takes `[]AdrRenumbering`, a slice of `{From, To}` string pairs, for both the file-name and the bare-number map | accepted | T1 |
+| [0208](./0208-adr-instructions-keep-the-platform-separator-and-the-golden-writes-docs-adr.md) | `AdrInstructions` keeps the TypeScript's mixed `docs\adr/` on Windows, and the adr parity golden writes `ADR_DIR` as `docs/adr` | accepted | T1 |
 
 ## Superseding a decision
 
