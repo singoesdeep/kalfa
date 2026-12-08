@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
 **Status:** in progress
 
-2/12 done · 1 running · 9 pending · $10.0875+
+3/12 done · 1 running · 8 pending · $18.6065+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -16,8 +16,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: internal/jsstr, internal/types and internal/process: JavaScript string helpers, shared runtime shapes, tree kill and shell spawning | done | 2 | `88f9389e` | $4.0845 |
 | 2 | `[x]` T2: internal/git: git runner, status, commits, stash, diffs, worktrees, branches, rebase and checked tree paths | done | 1 | `c573ddb3` | $6.0029 |
-| 3 | `[~]` T3: internal/gates: running gates with timeouts, aborts, tree kill, bounded drain and output sinks | running | 0 | — | $0.0000 |
-| 4 | `[ ]` T4: internal/gates: protected paths, glob matching and the reviewer callout | pending | 0 | — | — |
+| 3 | `[x]` T3: internal/gates: running gates with timeouts, aborts, tree kill, bounded drain and output sinks | done | 1 | `51c43b58` | $8.5190 |
+| 4 | `[~]` T4: internal/gates: protected paths, glob matching and the reviewer callout | running | 0 | — | $0.0000 |
 | 5 | `[ ]` T5: internal/agents: invoker seam, provider failure classification and reset-time hints | pending | 0 | — | — |
 | 6 | `[ ]` T6: internal/agents: claude and codex argument building, cmd.exe quoting, budgets, token usage and price estimates | pending | 0 | — | — |
 | 7 | `[ ]` T7: internal/agents: claude result and stream parsing, tool events, abort descriptions and codex outcomes | pending | 0 | — | — |
