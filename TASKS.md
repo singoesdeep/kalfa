@@ -7,12 +7,12 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-151318` · branch `kalfa/20261208-151318` · started 2026-12-08T12:13:18.795Z
 **Status:** in progress
 
-0/12 done · 1 running · 11 pending · $0.0000
+1/12 done · 1 running · 10 pending · $6.1637
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` T1: internal/validation issue helpers and internal/plan schema, topo order and dependency analysis | running | 0 | — | $0.0000 |
-| 2 | `[ ]` T2: internal/config: kalfa.yaml schema, defaults and validation | pending | 0 | — | — |
+| 1 | `[x]` T1: internal/validation issue helpers and internal/plan schema, topo order and dependency analysis | done | 1 | `94eb8039` | $6.1637 |
+| 2 | `[~]` T2: internal/config: kalfa.yaml schema, defaults and validation | running | 0 | — | $0.0000 |
 | 3 | `[ ]` T3: internal/config: loading kalfa.yaml and plan files with exact error messages | pending | 0 | — | — |
 | 4 | `[ ]` T4: internal/state: state dir helpers, redaction, run record types and state.json schema | pending | 0 | — | — |
 | 5 | `[ ]` T5: internal/state: StateStore with atomic writes, cost totals and chain cost | pending | 0 | — | — |
