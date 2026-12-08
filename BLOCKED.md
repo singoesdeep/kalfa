@@ -61,3 +61,7 @@ ABANDONED WORK: parked in stash f53694a743d90d113eac8d289f3bc4deb41caa38
 ## T6: internal/state: run lock with exclusive acquire and liveness checks
 - **When:** 2026-12-08T13:40:35.046Z
 - **Reason:** dependencies not satisfied: T4
+
+## T7: internal/journal: events, journal file, redaction and one-line event descriptions
+- **When:** 2026-12-08T13:40:35.215Z
+- **Reason:** dependencies not satisfied: T4
