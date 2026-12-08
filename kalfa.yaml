@@ -27,15 +27,29 @@ agents:
   # vitest (the sandbox denies reading the worktree's parent directories), so
   # only the test gate runs the suite.
 
+  # Reviewer switched to claude on 2026-12-08: codex kept failing (hours-long
+  # outages on 2026-12-07). Same vendor as the builder, so it is weaker review;
+  # switch back when codex is reliable again:
+  #   reviewer: { provider: codex, sandbox: read-only, timeout_ms: 900000 }
   reviewer:
-    provider: codex
-    sandbox: read-only        # the reviewer reads the diff; it must not edit
+    provider: claude
+    model: fable              # a different model from the builder (opus)
+    # dontAsk: anything not allowed below is denied rather than prompted for.
+    permission_mode: dontAsk
+    max_turns: 40
     timeout_ms: 900000
-    # codex reports tokens, not dollars: its cost is ESTIMATED from the
-    # `pricing` table below and shown as ~$x.
-    #
-    # If you use claude as the reviewer instead, Kalfa makes it read-only by
-    # default (see `kalfa init` without codex on PATH for that config).
+    # Read-only, mechanically: no edit tools, no MCP servers.
+    tools: [Read, Grep, Glob, Bash]
+    strict_mcp_config: true
+    allowed_tools:
+      - Read
+      - Grep
+      - Glob
+      - "Bash(git diff:*)"
+      - "Bash(git log:*)"
+      - "Bash(git show:*)"
+      - "Bash(git status:*)"
+    disallowed_tools: [Edit, Write, MultiEdit, NotebookEdit]
 
 # Gates are what replaces your approval. They must be deterministic and
 # non-interactive — anything that opens a pager or reads stdin will hang.
