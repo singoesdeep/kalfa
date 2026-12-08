@@ -105,6 +105,20 @@ describe('event descriptions', () => {
     expect(line).toContain('godot --headless --run-tests');
   });
 
+  it('renders a queue\'s start, goal phases and end', () => {
+    expect(describeEvent({ at: 'now', runId: 'q1', type: 'queue_start', queueId: 'q1', goals: 3 }))
+      .toBe('queue q1 started · 3 pending goal(s)');
+    expect(describeEvent({ at: 'now', runId: 'q1', type: 'queue_goal', queueId: 'q1', goalId: 'G2', phase: 'running' }))
+      .toBe('queue q1 · goal G2 · running');
+    expect(describeEvent({
+      at: 'now', runId: 'q1', type: 'queue_goal', queueId: 'q1', goalId: 'G3', phase: 'failed', reason: 'the plan did not validate',
+    })).toBe('queue q1 · goal G3 · failed — the plan did not validate');
+    expect(describeEvent({
+      at: 'now', runId: 'q1', type: 'queue_end', queueId: 'q1', reason: 'no_pending', done: 2, failed: 1, costUsd: 1.5,
+      finalBranch: 'kalfa/20261207-120000',
+    })).toBe('queue q1 ended · no_pending · 2 done, 1 failed · kalfa/20261207-120000');
+  });
+
   it('says nothing for events that add nothing', () => {
     expect(describeEvent({ at: 'now', runId: 'r1', type: 'artifact_failed' })).toBeUndefined();
   });

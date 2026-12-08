@@ -6,6 +6,7 @@ import { readRunRecord } from '../state/store.js';
 import { StateError, remedyFor } from '../state/schema.js';
 import { isProcessAlive, isRunLive, readLock } from '../state/lock.js';
 import { readChains } from '../auto/state.js';
+import { readQueues } from '../queue/state.js';
 import { costLabel, renderBoardPlain } from '../board/board.js';
 import { PHASE_LABEL, type Phase, type RunRecord } from '../types.js';
 
@@ -84,8 +85,12 @@ export async function watchRun(opts: WatchOptions): Promise<number> {
   const runId = initial.runId;
   const chain = readChains(opts.cwd, stateDir).find((candidate) => candidate.runs.some((round) => round.runId === runId));
   const chainRuns = new Set(chain?.runs.map((round) => round.runId));
+  // The queue this chain runs a goal (or the initial plan) for, if any: its
+  // queue_* events belong to what is being watched.
+  const queueId = chain ? queueOf(opts.cwd, chain.chainId) : undefined;
   let autoEnd: unknown;
   const matches = (event: JournalEvent): boolean => {
+    if (queueId && event.type.startsWith('queue_') && event.queueId === queueId) return true;
     if (!chain) return event.runId === runId;
     if (event.chainId === chain.chainId) {
       if (event.type === 'auto_round') chainRuns.add(event.runId);
@@ -357,7 +362,8 @@ class TransitionPrinter {
       // it actually is rather than only what happens next.
       for (const [index, event] of this.caughtUp.entries()) {
         if (index < this.caughtUp.length - 5 &&
-            !event.type.startsWith('auto_') && !event.type.startsWith('provider_')) continue;
+            !event.type.startsWith('auto_') && !event.type.startsWith('queue_') &&
+            !event.type.startsWith('provider_')) continue;
         const line = describe(event);
         if (line) this.write(`  ${line}\n`);
       }
@@ -386,6 +392,16 @@ class TransitionPrinter {
   }
 }
 
+/** The queue whose goal or initial plan ran this chain, if any; an unreadable queue counts as none. */
+function queueOf(cwd: string, chainId: string): string | undefined {
+  try {
+    return readQueues(cwd).find((queue) => queue.initialPlan?.chainId === chainId ||
+      queue.goals.some((goal) => goal.chainId === chainId))?.queueId;
+  } catch {
+    return undefined;
+  }
+}
+
 /** One line for an event, or nothing when it adds no information. */
 export function describe(event: JournalEvent): string | undefined {
   const where = event.taskId
@@ -407,6 +423,14 @@ export function describe(event: JournalEvent): string | undefined {
     case 'auto_end':
       return `autopilot ${field('chainId')} ended · ${field('reason')}` +
         (field('finalBranch') ? ` · ${field('finalBranch')}` : '');
+    case 'queue_start':
+      return `queue ${field('queueId')} started · ${String(event['goals'])} pending goal(s)`;
+    case 'queue_goal':
+      return `queue ${field('queueId')} · goal ${field('goalId')} · ${field('phase')}` +
+        (field('reason') ? ` — ${(field('reason') ?? '').split('\n')[0]}` : '');
+    case 'queue_end':
+      return `queue ${field('queueId')} ended · ${field('reason')} · ` +
+        `${String(event['done'] ?? 0)} done, ${String(event['failed'] ?? 0)} failed · ${field('finalBranch') ?? 'no branch'}`;
     case 'run_start':
       return (
         `run started — ${String(event['total'] ?? '?')} tasks${event['branch'] ? ` on ${String(event['branch'])}` : ''}` +

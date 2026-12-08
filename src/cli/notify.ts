@@ -51,13 +51,15 @@ export interface NotifyPayload<Events = NotifyEvent> {
  * The returned string is a warning worth printing; undefined means it either
  * did not apply or worked.
  */
-export async function notify<T extends NotifyPayload<NotifyEvent | 'auto_end'>>(
+export async function notify<T extends NotifyPayload<NotifyEvent | 'auto_end' | 'queue_end'>>(
   config: NotifyConfig,
   payload: T,
   cwd: string,
 ): Promise<string | undefined> {
   if (!config.command) return undefined;
-  if (payload.event !== 'auto_end' && !config.on.includes(payload.event)) return undefined;
+  // The end of an autopilot chain or a queue always fires: it is the one
+  // moment an unattended night is over, whatever `on` lists for single runs.
+  if (payload.event !== 'auto_end' && payload.event !== 'queue_end' && !config.on.includes(payload.event)) return undefined;
 
   const body = JSON.stringify(payload, null, 2);
 

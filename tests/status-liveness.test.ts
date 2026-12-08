@@ -9,6 +9,7 @@ import { PlanSchema } from '../src/plan/schema.js';
 import { ensureStateDir } from '../src/state/dir.js';
 import { isRunLive } from '../src/state/lock.js';
 import { readRunRecord } from '../src/state/store.js';
+import { saveQueueState, type QueueState } from '../src/queue/state.js';
 
 /**
  * W2, part 1. The interrupted tohum run was killed by hand, and `kalfa status`
@@ -205,5 +206,56 @@ describe('status --watch uses the injected pid check', () => {
     expect(ticks).toBe(2);
     // R1 and R5 are still `running` in a finished record: interrupted, needs you.
     expect(code).toBe(WATCH_EXIT.needsYou);
+  });
+});
+
+describe('status while a queue is unfinished (docs/QUEUE.md Q2)', () => {
+  const fabricate = (overrides: Partial<QueueState> = {}): QueueState => {
+    const queue: QueueState = {
+      version: 1, queueId: '20261207-120000', startedAt: '2026-12-07T12:00:00.000Z',
+      baseSha: 'a'.repeat(40), baseBranch: 'main', costUsd: 1.25,
+      goals: [
+        { id: 'G1', goal: 'first', status: 'done', startedAt: '2026-12-07T12:00:01.000Z', chainId: '20261207-120001' },
+        { id: 'G2', goal: 'second', status: 'running', startedAt: '2026-12-07T12:10:00.000Z' },
+        { id: 'G3', goal: 'third', status: 'pending' },
+      ],
+      current: { goalId: 'G2', phase: 'running', chainId: '20261207-121000' },
+      ...overrides,
+    };
+    saveQueueState(dir, queue);
+    return queue;
+  };
+
+  it('prints the queue line and adds a queue object to --json', () => {
+    fabricate({ lastStop: { reason: 'interrupted', detail: 'killed' } });
+    const text = status(() => false);
+    expect(text.code).toBe(0);
+    expect(text.out).toContain(`run ${RUN_ID}`);
+    expect(text.out).toContain('queue 20261207-120000 · goal G2 (2 of 3) · running');
+
+    const json = status(() => false, true);
+    expect(json.code).toBe(0);
+    const parsed = JSON.parse(json.out) as Record<string, unknown>;
+    expect(parsed['runId']).toBe(RUN_ID);
+    expect(parsed['queue']).toEqual({
+      queueId: '20261207-120000', goalId: 'G2', position: 2, total: 3, phase: 'running', costUsd: 1.25,
+      lastStop: { reason: 'interrupted', detail: 'killed' },
+    });
+  });
+
+  it('shows the next pending goal between goals', () => {
+    fabricate({ current: undefined });
+    expect(status(() => false).out).toContain('queue 20261207-120000 · goal G3 (3 of 3) · pending');
+  });
+
+  it('leaves text and --json unchanged once the queue has ended', () => {
+    const before = { text: status(() => false).out, json: status(() => false, true).out };
+    fabricate({ current: undefined, endReason: 'no_pending', finishedAt: '2026-12-07T13:00:00.000Z' });
+    const text = status(() => false).out;
+    const json = status(() => false, true).out;
+    expect(text).toBe(before.text);
+    expect(text).not.toContain('queue ');
+    expect(json).toBe(before.json);
+    expect(JSON.parse(json)).not.toHaveProperty('queue');
   });
 });

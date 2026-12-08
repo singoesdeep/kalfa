@@ -8,10 +8,14 @@ import { loadConfig, loadPlan } from '../config/load.js';
 import type { AutopilotConfig, KalfaConfig } from '../config/schema.js';
 import { PLAN_FILE } from '../followup/followup.js';
 import * as git from '../git/git.js';
-import type { JournalEvent } from '../journal/journal.js';
+import { notify } from '../cli/notify.js';
+import { Journal, type JournalEvent } from '../journal/journal.js';
+import { STATE_DIR, repoRelative } from '../state/dir.js';
+import { Redactor } from '../state/redact.js';
 import { isInside, worktreeRoot } from '../runner/workspace.js';
 import { readQueue } from './file.js';
 import { planGoal } from './plan-goal.js';
+import { goalCounts, queueFinalBranch, startedGoals as queueStartedGoals, writeQueueReport } from './report.js';
 import { QUEUE_FILE, QueueSchema, type Goal } from './schema.js';
 import { newQueueId, readQueues, saveQueueState, type QueueEndReason, type QueueState, type QueueStopReason } from './state.js';
 
@@ -35,7 +39,10 @@ export interface QueueOptions {
   settings?: Partial<AutopilotConfig>;
   signal?: AbortSignal;
   write?: (text: string) => void;
-  /** Hook for status, journal, report and notify, which a later task builds on. */
+  /**
+   * Every queue event. All but `queue_stop` and a goal's return to `pending` are
+   * also journaled; `queue_end` carries a stop's reason.
+   */
   onQueueEvent?: (type: QueueEventType, fields: Record<string, unknown>) => void;
   /** Test seam. */
   runChain?: typeof runAutopilot;
@@ -83,7 +90,13 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
   const write = opts.write ?? ((text: string): void => { process.stdout.write(text); });
   const runChain = opts.runChain ?? runAutopilot;
   const plan = opts.planGoal ?? planGoal;
-  const emit = (type: QueueEventType, fields: Record<string, unknown>): void => opts.onQueueEvent?.(type, fields);
+  let journal: Journal | undefined;
+  const emit = (type: QueueEventType, fields: Record<string, unknown>): void => {
+    // A goal sent back to pending (a fatal planner outage) is not a journal phase:
+    // the queue's own queue_end, with reason provider_unavailable, says why it stopped.
+    if (type !== 'queue_stop' && fields['phase'] !== 'pending') journal?.event(type, fields);
+    opts.onQueueEvent?.(type, fields);
+  };
   const { signal } = opts;
   const withSignal = signal ? { signal } : {};
   let config = opts.config;
@@ -119,7 +132,11 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
   }
   const save = (): void => saveQueueState(cwd, state);
   save();
-  if (!opts.resume) emit('queue_start', { queueId: state.queueId, baseSha: state.baseSha, goals: state.goals.length });
+  journal = new Journal(cwd, state.queueId, STATE_DIR, new Redactor(config.observability.redact_patterns));
+  if (!opts.resume) {
+    const pending = state.goals.filter((goal) => goal.status === 'pending').length;
+    emit('queue_start', { queueId: state.queueId, baseSha: state.baseSha, goals: pending });
+  }
 
   const checkout = git.topLevel(cwd);
   const planWorktree = (goalId: string): string => {
@@ -192,9 +209,7 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
     writeFileSync(join(git.absoluteGitDir(path), OWNER_FILE), `${token}\n`, { flag: 'wx' });
   };
   /** Goals this queue moved out of pending, in the order it started them. */
-  const startedGoals = (): Goal[] => state.goals
-    .filter((goal) => goal.startedAt !== undefined && goal.startedAt >= state.startedAt)
-    .sort((a, b) => a.startedAt!.localeCompare(b.startedAt!));
+  const startedGoals = (): Goal[] => queueStartedGoals(state);
   const existingBranch = (branch?: string): string | undefined =>
     branch && git.branchExists(cwd, branch) ? branch : undefined;
   const base = (goal: Goal): { sha: string; branch: string } => {
@@ -225,16 +240,13 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
     return summary(reason, true, detail);
   };
   const finish = (reason: QueueEndReason): QueueSummary => {
-    const final = [...startedGoals()].reverse().map((goal) => existingBranch(goal.finalBranch)).find(Boolean)
-      ?? existingBranch(state.initialPlan?.finalBranch);
+    const final = queueFinalBranch(cwd, state);
     state.endReason = reason;
     state.finishedAt = new Date().toISOString();
     if (final) state.finalBranch = final;
     delete state.current;
     save();
-    const counts = { done: 0, failed: 0 };
-    for (const goal of startedGoals()) if (goal.status === 'done' || goal.status === 'failed') counts[goal.status] += 1;
-    emit('queue_end', { queueId: state.queueId, reason, ...counts, costUsd: state.costUsd, finalBranch: final });
+    const counts = goalCounts(state);
     if (reason === 'no_pending') write('queue: no pending goals\n');
     write(`queue ${state.queueId} ended · ${reason} · ${counts.done} done, ${counts.failed} failed` +
       `${final ? ` · final branch ${final}` : ''}\n`);
@@ -447,7 +459,34 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
     return runGoalChain(goal, chain !== undefined);
   };
 
-  try {
+  /**
+   * Once per invocation, when the queue ends or stops resumably: the report,
+   * `queue_end` in the journal, then `notify.command` with event `queue_end`.
+   */
+  let concluded = false;
+  const conclude = async (reason: QueueSummary['reason']): Promise<void> => {
+    if (concluded) return;
+    concluded = true;
+    const reportPath = writeQueueReport(cwd, state);
+    const finalBranch = state.finalBranch ?? queueFinalBranch(cwd, state);
+    const counts = goalCounts(state);
+    emit('queue_end', { queueId: state.queueId, reason, ...counts, costUsd: state.costUsd, finalBranch });
+    const warning = await notify(config.notify, {
+      event: 'queue_end', runId: state.queueId, queueId: state.queueId, reason, ...counts,
+      costUsd: state.costUsd, reportPath,
+      ...(finalBranch ? { finalBranch, branch: finalBranch } : {}),
+      paths: {
+        tasks: finalBranch ? `${finalBranch}:TASKS.md` : 'TASKS.md',
+        blocked: finalBranch ? `${finalBranch}:BLOCKED.md` : 'BLOCKED.md',
+        adrs: finalBranch ? `${finalBranch}:docs/adr/README.md` : 'docs/adr/README.md',
+        journal: repoRelative(cwd, journal!.path),
+      },
+    }, cwd);
+    if (warning) write(`kalfa: ${warning}\n`);
+    write(`Queue report: ${reportPath}\n`);
+  };
+
+  const drive = async (): Promise<QueueSummary> => {
     // A resumed queue whose initial chain never started still runs it before any goal.
     if (opts.resume && !state.initialPlan && startedGoals().length === 0) runInitialPlan = hasUnrunPlan(cwd);
     if (runInitialPlan) {
@@ -477,12 +516,24 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
       const stopped = await planAndRun(goal);
       if (stopped) return stopped;
     }
+  };
+
+  let result: QueueSummary;
+  try {
+    result = await drive();
   } catch (err) {
     // Whatever refused or broke mid-goal, the queue stays resumable from where it was.
     if (!state.endReason) {
       state.lastStop = { reason: 'interrupted', detail: errorMessage(err) };
       save();
     }
+    try {
+      await conclude(state.endReason ?? 'interrupted');
+    } catch (reportErr) {
+      write(`kalfa: could not report the queue's stop: ${errorMessage(reportErr)}\n`);
+    }
     throw err;
   }
+  await conclude(result.reason);
+  return result;
 }

@@ -141,6 +141,8 @@ this index before starting work; open only the records that bear on it.
 | [0131](./0131-a-queue-only-removes-planning-worktrees-git-lists-and-never-writes-through-links.md) | A queue only removes planning worktrees git lists, and never writes the plan through a link | accepted | T6 |
 | [0132](./0132-a-queue-proves-it-owns-a-planning-worktree-with-a-token-in-its-git-admin-dir.md) | A queue proves it owns a planning worktree with a token in its git admin dir | accepted | T6 |
 | [0133](./0133-a-queue-fails-a-goal-whose-planner-moved-head-in-its-planning-worktree.md) | A queue fails a goal whose planner moved HEAD in its planning worktree | accepted | T6 |
+| [0134](./0134-a-queue-concludes-once-per-invocation-including-a-thrown-stop.md) | A queue reports, journals `queue_end` and notifies once per invocation, at its single exit, including a stop by a thrown error | accepted | T7 |
+| [0135](./0135-status-and-watch-find-a-queue-from-its-saved-state.md) | `status` shows the newest unfinished queue, and `watch` follows the queue whose state names the watched chain | accepted | T7 |
 
 ## Superseding a decision
 
