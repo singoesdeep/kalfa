@@ -19,7 +19,7 @@ of this queue.
   `github.com/singoesdeep/kalfa`, the binary in `cmd/kalfa/`, everything
   else under `internal/<package>/`, one package per `src/<dir>` (same
   names: `config`, `state`, `journal`, `git`, `gates`, `agents`, `review`,
-  `runner`, ...). Go 1.24 or later in `go.mod`.
+  `runner`, ...). Go 1.25 or later in `go.mod` (its `ignore` directive keeps `go ./...` out of `node_modules`).
 - **Dependencies.** The standard library, plus only `gopkg.in/yaml.v3` (YAML)
   and `github.com/spf13/cobra` (CLI). Anything else needs an ADR explaining
   why the standard library cannot do it; validation is hand-written, not a
@@ -51,7 +51,7 @@ of this queue.
   Use `path/filepath`; never build a path with `/` by hand. Windows process
   trees are killed as a tree (as `src/process/` does).
 - **Gates.** `kalfa.yaml` already runs `go vet ./...` and `go test ./...`
-  after the Node gates. `gofmt -l .` must print nothing.
+  after the Node gates, and `node scripts/gofmt-check.mjs` (gofmt over `cmd/` and `internal/`).
 - **Decisions.** As the autonomy contract says: where this spec leaves a
   choice open, make it and record an ADR in `docs/adr/`.
 

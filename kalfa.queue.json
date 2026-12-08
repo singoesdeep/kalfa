@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "goals": [
+    {
+      "id": "G1",
+      "goal": "Go port G1 (docs/GOPORT.md): config, state, journal and plan packages in Go, ported with their tests, plus scripts/parity.mjs and the first parity tests. Keep each task to one builder attempt of at most 45 minutes.",
+      "spec": "docs/GOPORT.md",
+      "status": "pending"
+    },
+    {
+      "id": "G2",
+      "goal": "Go port G2 (docs/GOPORT.md): process, git, gates, agents (claude and codex providers), prompts and review packages in Go, ported with their tests and parity tests. Keep each task to one builder attempt of at most 45 minutes.",
+      "spec": "docs/GOPORT.md",
+      "status": "pending"
+    },
+    {
+      "id": "G3",
+      "goal": "Go port G3 (docs/GOPORT.md): the runner, board and adr packages in Go (sequential runner first, then parallel lanes and landing), ported with their tests, including resuming a run the TypeScript runner started. Keep each task to one builder attempt of at most 45 minutes.",
+      "spec": "docs/GOPORT.md",
+      "status": "pending"
+    },
+    {
+      "id": "G4",
+      "goal": "Go port G4 (docs/GOPORT.md): followup, auto, queue, gc, plan generation and doctor packages in Go, ported with their tests. Keep each task to one builder attempt of at most 45 minutes.",
+      "spec": "docs/GOPORT.md",
+      "status": "pending"
+    },
+    {
+      "id": "G5",
+      "goal": "Go port G5 (docs/GOPORT.md): the cmd/kalfa CLI with every command, flag, help text and exit code, the panel HTTP API in Go serving the embedded UI, and the end-to-end parity suite against the TypeScript CLI. Keep each task to one builder attempt of at most 45 minutes.",
+      "spec": "docs/GOPORT.md",
+      "status": "pending"
+    }
+  ]
+}

@@ -62,6 +62,13 @@ gates:
     run: npm test
   - name: build
     run: npm run build
+  # The Go port (docs/GOPORT.md).
+  - name: gofmt
+    run: node scripts/gofmt-check.mjs
+  - name: go-vet
+    run: go vet ./...
+  - name: go-test
+    run: go test ./...
 
 policy:
   max_attempts: 3             # attempts per task, including the first
