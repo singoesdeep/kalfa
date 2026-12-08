@@ -143,6 +143,8 @@ this index before starting work; open only the records that bear on it.
 | [0133](./0133-a-queue-fails-a-goal-whose-planner-moved-head-in-its-planning-worktree.md) | A queue fails a goal whose planner moved HEAD in its planning worktree | accepted | T6 |
 | [0134](./0134-a-queue-concludes-once-per-invocation-including-a-thrown-stop.md) | A queue reports, journals `queue_end` and notifies once per invocation, at its single exit, including a stop by a thrown error | accepted | T7 |
 | [0135](./0135-status-and-watch-find-a-queue-from-its-saved-state.md) | `status` shows the newest unfinished queue, and `watch` follows the queue whose state names the watched chain | accepted | T7 |
+| [0136](./0136-the-queue-view-serves-the-newest-queue-state-as-a-view-built-field-by-field.md) | `GET /api/queue` serves the newest queue state, finished or not, as a view built field by field | accepted | T8 |
+| [0137](./0137-queue-add-runs-as-a-piped-confirmed-job-not-detached.md) | The panel's `queue add` is a confirmed piped job; only `auto --queue` is detached | accepted | T8 |
 
 ## Superseding a decision
 

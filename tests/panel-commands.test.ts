@@ -11,6 +11,22 @@ import {
   type CatalogCommand,
 } from '../src/panel/commands.js';
 
+/** The catalog entry for a command's words: `queue add` is `queue-add`, a one-word command is its id. */
+const entryFor = (name: string): CatalogCommand | undefined =>
+  CATALOG.find((c) => (c.path ?? [c.id]).join(' ') === name);
+
+/**
+ * Every runnable command of the program with its words: a command group
+ * (`queue`) is walked into its subcommands (`queue add`), never listed itself.
+ */
+function leafCommands(program: Command): Array<{ name: string; cmd: Command }> {
+  const walk = (cmd: Command, prefix: string[]): Array<{ name: string; cmd: Command }> =>
+    cmd.commands.length
+      ? cmd.commands.flatMap((sub) => walk(sub, [...prefix, sub.name()]))
+      : [{ name: prefix.join(' '), cmd }];
+  return program.commands.flatMap((cmd) => walk(cmd, [cmd.name()]));
+}
+
 /**
  * Everything in the commander program that the catalog does not account
  * for, and everything in the catalog the program does not have. Only the
@@ -19,9 +35,9 @@ import {
  */
 function catalogGaps(program: Command): string[] {
   const gaps: string[] = [];
-  for (const cmd of program.commands) {
-    const name = cmd.name();
-    const entry = findCommand(name);
+  const leaves = leafCommands(program);
+  for (const { name, cmd } of leaves) {
+    const entry = entryFor(name);
     if (EXCLUDED.some((e) => e.command === name && e.flag === undefined)) {
       if (entry) gaps.push(`${name} is both excluded and catalogued`);
       continue;
@@ -56,10 +72,10 @@ function catalogGaps(program: Command): string[] {
     }
   }
   for (const entry of CATALOG) {
-    if (!program.commands.some((c) => c.name() === entry.id)) gaps.push(`catalog command ${entry.id} is not in the CLI`);
+    if (!leaves.some((c) => c.name === (entry.path ?? [entry.id]).join(' '))) gaps.push(`catalog command ${entry.id} is not in the CLI`);
   }
   for (const e of EXCLUDED) {
-    const cmd = program.commands.find((c) => c.name() === e.command);
+    const cmd = leaves.find((c) => c.name === e.command)?.cmd;
     if (!cmd) gaps.push(`excluded command ${e.command} is not in the CLI`);
     else if (e.flag && !cmd.options.some((o) => o.long === e.flag)) gaps.push(`excluded ${e.command} ${e.flag} is not in the CLI`);
   }
@@ -80,22 +96,40 @@ describe('the command catalog', () => {
 
   it('accounts for every deliberate panel exclusion with a reason', () => {
     expect(EXCLUDED.map((e) => `${e.command}${e.flag ? ` ${e.flag}` : ''}`).sort()).toEqual(
-      ['auto --jsonl', 'auto --max-goals', 'auto --queue', 'panel', 'queue', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
+      ['auto --jsonl', 'panel', 'queue list', 'queue remove', 'queue skip', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
     );
     for (const e of EXCLUDED) expect(e.reason.length).toBeGreaterThan(10);
   });
 
   it('lists the commands the spec names, and marks the mutating ones', () => {
     expect(CATALOG.map((c) => c.id).sort()).toEqual(
-      ['auto', 'contract', 'doctor', 'followup', 'init', 'plan', 'run', 'spec', 'status', 'stop', 'validate'].sort(),
+      ['auto', 'contract', 'doctor', 'followup', 'init', 'plan', 'queue-add', 'run', 'spec', 'status', 'stop', 'validate'].sort(),
     );
     expect(CATALOG.filter((c) => c.mutating).map((c) => c.id).sort()).toEqual(
-      ['auto', 'followup', 'init', 'plan', 'run', 'spec'].sort(),
+      ['auto', 'followup', 'init', 'plan', 'queue-add', 'run', 'spec'].sort(),
     );
     const run = findCommand('run')!;
     expect(run.options.map((o) => o.flag)).toEqual(
       expect.arrayContaining(['--dry-run', '--run-id', '--new', '--force', '--verbose', '--no-artifacts']),
     );
+  });
+
+  it('offers the goal queue: auto --queue and --max-goals, and a dangerous queue-add on the queue add subcommand', () => {
+    const auto = findCommand('auto')!;
+    expect(auto.options.find((o) => o.id === 'queue')).toMatchObject({ flag: '--queue', kind: 'boolean', conflicts: ['plan'] });
+    expect(auto.options.find((o) => o.id === 'maxGoals')).toMatchObject({ flag: '--max-goals', kind: 'number', min: 1 });
+    expect(auto.options.find((o) => o.id === 'resume')!.conflicts).toContain('maxGoals');
+    const add = findCommand('queue-add')!;
+    expect(add).toMatchObject({ path: ['queue', 'add'], mutating: true, dangerous: true, argument: { id: 'goal', required: true } });
+    expect(add.options.map((o) => [o.id, o.flag, o.kind])).toEqual([['spec', '--spec', 'string']]);
+    expect(findCommand('queue')).toBeUndefined();
+    expect(entryFor('queue add')).toBe(add);
+  });
+
+  it('maps the queue add subcommand to queue-add in the walk, and reports a queue subcommand the catalog lacks', () => {
+    const program = buildProgram();
+    program.commands.find((c) => c.name() === 'queue')!.command('clear').description('new').action(() => undefined);
+    expect(catalogGaps(program)).toEqual(['command queue clear has no catalog entry']);
   });
 });
 
@@ -172,6 +206,27 @@ describe('buildArgv', () => {
     expect(buildArgv('plan', { questions: 3, goal: 'make it' })).toEqual(['plan', '--questions', '3', '--', 'make it']);
   });
 
+  it('builds queue add argv from the queue-add entry, the goal after --', () => {
+    expect(buildArgv('queue-add', { goal: 'Add a dark theme' })).toEqual(['queue', 'add', '--', 'Add a dark theme']);
+    expect(buildArgv('queue-add', { goal: '--force me', spec: 'docs/THEME.md' })).toEqual([
+      'queue', 'add', '--spec', 'docs/THEME.md', '--', '--force me',
+    ]);
+    rejects('queue-add', {}, 'invalid_value');
+    rejects('queue-add', { goal: 'g', spec: '--json' }, 'invalid_value');
+    rejects('queue-add', { goal: 'g', json: true }, 'unknown_option');
+    rejects('queue', { goal: 'g' }, 'unknown_command');
+    rejects('queue-list', {}, 'unknown_command');
+  });
+
+  it('builds auto --queue argv and enforces its conflicts and the --max-goals bounds', () => {
+    expect(buildArgv('auto', { queue: true, maxGoals: 2, maxCost: 5 })).toEqual([
+      'auto', '--max-cost', '5', '--queue', '--max-goals', '2',
+    ]);
+    rejects('auto', { queue: true, plan: 'p.json' }, 'invalid_value');
+    rejects('auto', { resume: true, maxGoals: 1 }, 'invalid_value');
+    for (const maxGoals of [0, -1, 1.5, '2']) rejects('auto', { queue: true, maxGoals }, 'invalid_value');
+  });
+
   it('knows which invocations are dangerous', () => {
     expect(isDangerous('run', {})).toBe(true);
     expect(isDangerous('run', { dryRun: true })).toBe(false);
@@ -180,6 +235,8 @@ describe('buildArgv', () => {
     expect(isDangerous('stop', {})).toBe(true);
     expect(isDangerous('auto', {})).toBe(true);
     expect(isDangerous('auto', { resume: true })).toBe(true);
+    expect(isDangerous('auto', { queue: true })).toBe(true);
+    expect(isDangerous('queue-add', { goal: 'g' })).toBe(true);
     expect(isDangerous('init', { force: true })).toBe(true);
     expect(isDangerous('followup', { force: true })).toBe(true);
     expect(isDangerous('init', {})).toBe(false);
@@ -194,12 +251,15 @@ describe('buildArgv against the real commander program (parse only)', () => {
     const calls: Array<{ name: string; args: unknown[]; opts: Record<string, unknown> }> = [];
     const silent = { writeOut: () => undefined, writeErr: () => undefined };
     program.exitOverride().configureOutput(silent);
-    for (const cmd of program.commands) {
+    // Every command, subcommands included: a real action here (`queue add`) would write to the checkout.
+    const stub = (cmd: Command): void => {
       cmd.exitOverride().configureOutput(silent);
       cmd.action(function (this: Command) {
         calls.push({ name: this.name(), args: [...this.args], opts: this.opts() });
       });
-    }
+      cmd.commands.forEach(stub);
+    };
+    program.commands.forEach(stub);
     return { program, calls };
   }
 
@@ -232,7 +292,7 @@ describe('buildArgv against the real commander program (parse only)', () => {
         await program.parseAsync(buildArgv(command.id, values), { from: 'user' });
         expect(calls).toHaveLength(1);
         const call = calls[0]!;
-        expect(call.name).toBe(command.id);
+        expect(call.name).toBe((command.path ?? [command.id]).at(-1));
         if (typeof values['goal'] === 'string') expect(call.args).toEqual([values['goal']]);
         else expect(call.args).toEqual([]);
         for (const o of command.options) {

@@ -732,11 +732,13 @@ unless every one of these holds. Each is tested.
   command is spawned as the same `node` and the same kalfa entry point the
   panel runs on, with no shell, so nothing the page sends is ever interpreted
   by one. The panel's live view replaces `status --watch`, `run --jsonl`
-  and `auto --jsonl`. The catalog also excludes `panel` itself, and `queue`
-  itself, `auto --queue` and `auto --max-goals` for now: the panel does not
-  manage the goal queue yet.
+  and `auto --jsonl`. The catalog also excludes `panel` itself. Of the goal
+  queue it offers `queue add` and `auto --queue` (with `--max-goals`), and
+  leaves out `queue list` itself, which the Queue view replaces, and
+  `queue remove` itself and `queue skip` itself, which edit the queue file
+  and stay with the CLI.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
-  (unless it is a dry run), `auto`, `stop`, and anything with `--force` or
+  (unless it is a dry run), `auto`, `queue add`, `stop`, and anything with `--force` or
   `--new` are refused unless the request says it was confirmed. Only one of
   `run`, `auto`, `spec`, `plan`, `init` and `followup` may be active at a time.
 - **It tells the browser to trust nothing else.** Every response carries a

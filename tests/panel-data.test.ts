@@ -10,6 +10,7 @@ afterEach(() => vi.unstubAllEnvs());
 const ROUTES = [
   '/api/overview',
   '/api/auto',
+  '/api/queue',
   '/api/plan',
   '/api/config',
   '/api/doctor',
@@ -55,6 +56,7 @@ describe('read API in a repository with nothing in it', () => {
     expect(overview.chain).toBeNull();
     expect(overview.autopilot).toBeNull();
     expect((await p.get('/api/auto')).body).toBeNull();
+    expect((await p.get('/api/queue')).body).toEqual({ queue: null, file: null });
     expect(overview.repo.head).toBeNull();
 
     const plan = (await p.get('/api/plan')).body;
@@ -252,6 +254,89 @@ describe('autopilot read API', () => {
     expect(report.status).toBe(404);
     expect(report.text).not.toContain('outside the repository');
     expect((await p.get('/api/auto')).body.chainId).toBe(RUN_ID);
+  });
+});
+
+describe('queue read API', () => {
+  const QUEUE_ID = '20261207-110000';
+  const CHAIN = '20261207-110500';
+  const goals = [
+    { id: 'G1', goal: 'Add a dark theme', status: 'done', chainId: CHAIN, finalBranch: 'kalfa/20261207-111500', endReason: 'converged', costUsd: 1.5, startedAt: '2026-12-07T11:05:00Z' },
+    { id: 'G2', goal: 'Fix the login bug', status: 'failed', reason: 'the plan did not validate', costUsd: 0.25, startedAt: '2026-12-07T12:00:00Z' },
+    { id: 'G3', goal: 'Write the docs', status: 'pending' },
+  ];
+  const state = (queueId: string, extra: Record<string, unknown> = {}) => ({
+    version: 1, queueId, startedAt: '2026-12-07T11:00:00Z', baseSha: 'a'.repeat(40), baseBranch: 'main',
+    goals, costUsd: 1.75, ...extra,
+  });
+
+  it('serves the newest queue state as a view, with which goal reports the panel can show, and the queue file', async () => {
+    const cwd = temp('kalfa-panel-queue-');
+    put(cwd, '.kalfa/queue/20261201-090000.json', JSON.stringify(state('20261201-090000', { goals: [] })));
+    put(cwd, `.kalfa/queue/${QUEUE_ID}.json`, JSON.stringify(state(QUEUE_ID, {
+      endReason: 'no_pending', finalBranch: 'kalfa/20261207-111500', finishedAt: '2026-12-07T13:00:00Z',
+      current: { goalId: 'G3', phase: 'planning', planWorktree: { path: 'C:/elsewhere', token: 'secret-token' } },
+    })));
+    put(cwd, `.kalfa/auto/${CHAIN}.json`, JSON.stringify({ chainId: CHAIN, startedAt: '2026-12-07T11:05:00Z', phase: 'ended', endReason: 'converged', runs: [{ runId: CHAIN }] }));
+    put(cwd, `.kalfa/auto/${CHAIN}/REPORT.md`, '# Converged\n');
+    put(cwd, 'kalfa.queue.json', JSON.stringify({ version: 1, goals: [{ id: 'G1', goal: 'Add a dark theme', status: 'pending' }] }));
+    const p = await panel(cwd);
+    const body = (await p.get('/api/queue')).body;
+    expect(body.queue).toEqual({
+      queueId: QUEUE_ID,
+      endReason: 'no_pending',
+      costUsd: 1.75,
+      finalBranch: 'kalfa/20261207-111500',
+      current: { goalId: 'G3', phase: 'planning' },
+      goals: [
+        { id: 'G1', goal: 'Add a dark theme', status: 'done', chainId: CHAIN, finalBranch: 'kalfa/20261207-111500', endReason: 'converged', costUsd: 1.5, reportAvailable: true },
+        { id: 'G2', goal: 'Fix the login bug', status: 'failed', reason: 'the plan did not validate', costUsd: 0.25, reportAvailable: false },
+        { id: 'G3', goal: 'Write the docs', status: 'pending', reportAvailable: false },
+      ],
+    });
+    expect(JSON.stringify(body)).not.toContain('secret-token');
+    expect(body.file).toEqual({ version: 1, goals: [{ id: 'G1', goal: 'Add a dark theme', status: 'pending' }] });
+    // The report the view links to is the one the existing route serves.
+    expect((await p.get(`/api/auto/${CHAIN}/report`)).body.text).toBe('# Converged\n');
+  });
+
+  it('reports a malformed newest queue state and a malformed queue file as problems', async () => {
+    const cwd = temp('kalfa-panel-queue-');
+    put(cwd, '.kalfa/queue/20261201-090000.json', JSON.stringify(state('20261201-090000')));
+    put(cwd, `.kalfa/queue/${QUEUE_ID}.json`, '{"version": 1, "queueId": ');
+    put(cwd, 'kalfa.queue.json', JSON.stringify({ version: 1, goals: [{ id: 'nope', goal: '', status: 'pending' }] }));
+    const p = await panel(cwd);
+    const res = await p.get('/api/queue');
+    expect(res.status).toBe(200);
+    expect(res.body.queue.problem).toMatch(new RegExp(`^invalid queue state at \.kalfa/queue/${QUEUE_ID}\.json: `));
+    expect(res.body.file.problem).toMatch(/not a valid queue file/);
+
+    put(cwd, `.kalfa/queue/${QUEUE_ID}.json`, JSON.stringify(state('20261207-120000')));
+    expect((await p.get('/api/queue')).body.queue.problem).toBe(`invalid queue state at .kalfa/queue/${QUEUE_ID}.json`);
+  });
+
+  it("never reads a queue state or a chain report through a path with '..' or a redirected queue directory", async () => {
+    const cwd = temp('kalfa-panel-queue-');
+    const other = temp('kalfa-panel-other-');
+    // A goal whose chain id climbs out of .kalfa/auto: no report, though the climbed-to files exist.
+    const climbing = '../../outside';
+    put(cwd, 'outside.json', JSON.stringify({ chainId: climbing, runs: [] }));
+    put(cwd, 'outside/REPORT.md', 'outside the state directory');
+    put(cwd, `.kalfa/queue/${QUEUE_ID}.json`, JSON.stringify(state(QUEUE_ID, { goals: [{ id: 'G1', goal: 'g', status: 'done', chainId: climbing }] })));
+    // A state file named with '..' is not a queue state name, newer or not.
+    put(cwd, '.kalfa/queue/..99999999-999999.json', JSON.stringify(state('99999999-999999')));
+    const p = await panel(cwd);
+    const body = (await p.get('/api/queue')).body;
+    expect(body.queue.queueId).toBe(QUEUE_ID);
+    expect(body.queue.goals[0]).toMatchObject({ chainId: climbing, reportAvailable: false });
+
+    // The queue directory redirected out of the repository is never read.
+    const redirected = temp('kalfa-panel-queue-');
+    put(other, `${QUEUE_ID}.json`, JSON.stringify(state(QUEUE_ID)));
+    mkdirSync(join(redirected, '.kalfa'), { recursive: true });
+    symlinkSync(other, join(redirected, '.kalfa', 'queue'), 'junction');
+    const q = await panel(redirected);
+    expect((await q.get('/api/queue')).body).toEqual({ queue: null, file: null });
   });
 });
 

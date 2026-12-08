@@ -86,6 +86,15 @@ Read these diffs first.
 
 `git show f333c46b`
 
+### T8: Q2: panel queue commands in the catalog, GET /api/queue and a Queue view
+
+- `tests/panel-commands.test.ts`
+- `tests/panel-data.test.ts`
+- `tests/panel-ui-static.test.ts`
+- `tests/panel-ui-views.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

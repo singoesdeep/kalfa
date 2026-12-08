@@ -41,6 +41,11 @@ export interface CatalogArgument {
 
 export interface CatalogCommand {
   readonly id: string;
+  /**
+   * The command's words in argv when it is a subcommand (`['queue', 'add']`
+   * for `queue-add`); absent, the id is the one word.
+   */
+  readonly path?: readonly string[];
   readonly description: string;
   readonly options: readonly CatalogOption[];
   /** Free text passed as one argv element after `--`. */
@@ -58,6 +63,7 @@ export interface CatalogCommand {
 
 /** A command or option of the CLI the panel deliberately does not offer. */
 export interface Exclusion {
+  /** The command's words, space-separated for a subcommand (`queue list`). */
   readonly command: string;
   /** Absent: the whole command is excluded. */
   readonly flag?: string;
@@ -223,7 +229,7 @@ export const CATALOG: readonly CatalogCommand[] = [
       { ...PLAN_FILE, help: 'initial plan file (default: kalfa.plan.json)' },
       {
         id: 'resume', flag: '--resume', kind: 'boolean', default: false,
-        conflicts: ['plan', 'maxRounds', 'fixSeverity', 'maxCost'],
+        conflicts: ['plan', 'maxRounds', 'fixSeverity', 'maxCost', 'maxGoals'],
         help: 'continue the most recent unfinished chain using its saved plan and limits',
       },
       {
@@ -239,9 +245,29 @@ export const CATALOG: readonly CatalogCommand[] = [
         help: 'whole-chain cost ceiling in USD',
       },
       {
+        id: 'queue', flag: '--queue', kind: 'boolean', default: false,
+        conflicts: ['plan'],
+        help: 'plan and run each pending goal of kalfa.queue.json, each stacked on the last; --max-cost then caps the whole queue',
+      },
+      {
+        id: 'maxGoals', flag: '--max-goals', kind: 'number', min: 1, max: Number.MAX_SAFE_INTEGER,
+        help: 'with --queue: stop after starting this many goals',
+      },
+      {
         id: 'verbose', flag: '--verbose', kind: 'boolean', default: false,
         help: 'print every command, tool call and gate line as it happens',
       },
+    ],
+  },
+  {
+    id: 'queue-add',
+    path: ['queue', 'add'],
+    description: 'Append a pending goal to kalfa.queue.json and print its id',
+    mutating: true,
+    dangerous: true,
+    argument: { id: 'goal', required: true, help: 'the sentence the planner gets' },
+    options: [
+      { id: 'spec', flag: '--spec', kind: 'string', help: 'repository path to a document the planner must follow' },
     ],
   },
   {
@@ -307,26 +333,23 @@ export const EXCLUDED: readonly Exclusion[] = [
     flag: '--jsonl',
     reason: 'the panel has its own live view built on the journal; prose output is what the console shows',
   },
-  // `auto --queue` joins the catalog with the panel part of docs/QUEUE.md Q2.
-  {
-    command: 'auto',
-    flag: '--queue',
-    reason: 'the panel does not run the goal queue yet',
-  },
-  {
-    command: 'auto',
-    flag: '--max-goals',
-    reason: 'only meaningful with --queue, which the panel does not offer yet',
-  },
   {
     command: 'panel',
     reason: 'the panel is already running; starting another from inside it serves nothing',
   },
-  // The panel's `queue add` entry and Queue view come with the panel part of
-  // docs/QUEUE.md Q2; until then the whole command group is left out.
+  // `queue add` is catalogued as `queue-add`; the rest of the group edits or
+  // lists the file one goal at a time, which the Queue view does not offer.
   {
-    command: 'queue',
-    reason: 'the panel does not manage the goal queue yet',
+    command: 'queue list',
+    reason: 'the Queue view shows kalfa.queue.json and the queue state; a text listing adds nothing',
+  },
+  {
+    command: 'queue remove',
+    reason: 'the panel only appends goals; editing the queue file stays with the CLI',
+  },
+  {
+    command: 'queue skip',
+    reason: 'the panel only appends goals; editing the queue file stays with the CLI',
   },
 ];
 
@@ -361,7 +384,8 @@ function checkString(what: string, value: unknown): string {
 
 /**
  * Turn a command id and typed values into the argv that follows the CLI
- * entry: `[commandId, ...flags, '--', goal]`. Throws `ArgvError` for an
+ * entry: `[...words, ...flags, '--', goal]`, where the words are the
+ * entry's `path`, or its id. Throws `ArgvError` for an
  * unknown command or option, a value of the wrong type, a number out of
  * range, or a string value starting with `-`.
  */
@@ -371,7 +395,7 @@ export function buildArgv(commandId: string, values: unknown = {}): string[] {
   if (absent(values)) values = {};
   if (!isPlainObject(values)) throw new ArgvError('invalid_value', 'values must be an object');
 
-  const argv = [command.id];
+  const argv = [...(command.path ?? [command.id])];
   for (const key of Object.keys(values)) {
     if (key === command.argument?.id) continue;
     if (!command.options.some((o) => o.id === key)) {
@@ -442,7 +466,7 @@ export function buildArgv(commandId: string, values: unknown = {}): string[] {
 }
 
 /**
- * Whether running this needs `confirm: true`: `auto`, `stop`, `run` without
+ * Whether running this needs `confirm: true`: `auto`, `queue-add`, `stop`, `run` without
  * `--dry-run`, and anything with a dangerous option (`--force`, `--new`) set.
  * Call it on values `buildArgv` has accepted.
  */
