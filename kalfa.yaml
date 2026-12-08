@@ -118,7 +118,9 @@ policy:
   # call also gets --max-budget-usd set to what is left, so one runaway call
   # stops itself; a codex call is killed once its ESTIMATED cost passes it.
   max_run_cost_usd: 200.0    # the whole run; hitting it stops the run
-  max_task_cost_usd: 12.0     # one task, all attempts; hitting it blocks that task
+  # 25, not 12: on 2026-12-08 a G1 builder spent $8.66 and the reviewer ran out
+  # of what was left (--max-budget-usd), which blocked the task and 6 more.
+  max_task_cost_usd: 25.0     # one task, all attempts; hitting it blocks that task
 
   # Shell commands the claude builder is mechanically denied — passed to it as
   # permission deny rules, which hold even under bypassPermissions. These are
