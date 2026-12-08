@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Follow up the 19 open review finding(s) of run 20261207-110428 (round 1).
 
 **Run:** `20261208-123741` · branch `kalfa/20261208-123741` · started 2026-12-08T09:37:41.857Z
-**Status:** in progress
+**Finished:** 2026-12-08T11:25:04.200Z
 
-7/8 done · 1 running · $21.4463
+8/8 done · $22.0890
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 5 | `[x]` F1.5: Review findings in src/plan (1) | done | 1 | `bbbd14d9` | $1.2467 |
 | 6 | `[x]` F1.6: Review findings in src/queue (5) | done | 1 | `e58182b5` | $5.8653 |
 | 7 | `[x]` F1.7: Review findings in src/runner (1) | done | 1 | `e1e42afb` | $3.9844 |
-| 8 | `[~]` F1.8: Review findings in tests (1) | running | 0 | — | $0.0000 |
+| 8 | `[x]` F1.8: Review findings in tests (1) | done | 1 | `7d8b7b68` | $0.6427 |
 
 ## Tests and checks were modified
 
@@ -74,7 +74,7 @@ Read these diffs first.
 
 - `tests/planner-config.test.ts`
 
-(not committed — the work is in the stash)
+`git show 7d8b7b68`
 
 
 ## Next
