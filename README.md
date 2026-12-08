@@ -733,7 +733,8 @@ unless every one of these holds. Each is tested.
   panel runs on, with no shell, so nothing the page sends is ever interpreted
   by one. The panel's live view replaces `status --watch`, `run --jsonl`
   and `auto --jsonl`. The catalog also excludes `panel` itself, and `queue`
-  itself for now: the panel does not manage the goal queue yet.
+  itself, `auto --queue` and `auto --max-goals` for now: the panel does not
+  manage the goal queue yet.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
   (unless it is a dry run), `auto`, `stop`, and anything with `--force` or
   `--new` are refused unless the request says it was confirmed. Only one of

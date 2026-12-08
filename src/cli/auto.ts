@@ -2,12 +2,14 @@ import { InvalidArgumentError, Option, type Command } from 'commander';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROVIDER_UNAVAILABLE_PREFIX } from '../agents/provider-failure.js';
-import { runAutopilot, type EndReason } from '../auto/index.js';
+import { runAutopilot, type AutopilotOptions, type EndReason } from '../auto/index.js';
 import { loadConfig } from '../config/load.js';
 import type { AutopilotConfig } from '../config/schema.js';
 import * as git from '../git/git.js';
+import { runQueue, type QueueSummary } from '../queue/engine.js';
 import { Runner, type RunnerOptions, type RunSummary } from '../runner/runner.js';
-import { reviewHints, setupWarning, uncommittedChanges, uncommittedWarning } from '../runner/workspace.js';
+import { reviewHints, setupWarning, uncommittedChanges, uncommittedWarning, type Workspace } from '../runner/workspace.js';
+import type { JournalEvent } from '../journal/journal.js';
 import { createRenderer } from './render.js';
 import { writeRunStart, writeRunTotals } from './run-prose.js';
 import { describe } from './watch.js';
@@ -31,6 +33,22 @@ function parseRounds(value: string): number {
   return count;
 }
 
+function parsePositive(value: string): number {
+  const count = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(count) || count < 1) {
+    throw new InvalidArgumentError('expected a positive integer');
+  }
+  return count;
+}
+
+const QUEUE_EXIT_CODE: Record<QueueSummary['reason'], number> = {
+  no_pending: 0,
+  max_goals: 0,
+  cost: 0,
+  provider_unavailable: 1,
+  interrupted: 130,
+};
+
 function parseCost(value: string): number {
   const cost = Number(value);
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(cost)) {
@@ -48,6 +66,8 @@ interface AutoOptions {
   maxCost?: number;
   verbose?: boolean;
   jsonl?: boolean;
+  queue?: boolean;
+  maxGoals?: number;
 }
 
 export function addAutoCommand(program: Command): void {
@@ -56,11 +76,14 @@ export function addAutoCommand(program: Command): void {
     .option('-c, --config <path>', 'config file')
     .option('-p, --plan <path>', 'initial plan file (default: kalfa.plan.json)')
     .addOption(new Option('--resume', 'continue the most recent unfinished chain using its saved plan and limits')
-      .conflicts(['plan', 'maxRounds', 'fixSeverity', 'maxCost']))
+      .conflicts(['plan', 'maxRounds', 'fixSeverity', 'maxCost', 'maxGoals']))
     .option('--max-rounds <n>', 'maximum follow-up rounds after the initial run', parseRounds)
     .addOption(new Option('--fix-severity <blocker|major|minor>', 'lowest finding severity to follow up')
       .choices(['blocker', 'major', 'minor']))
     .option('--max-cost <usd>', 'whole-chain cost ceiling in USD', parseCost)
+    .addOption(new Option('--queue', 'plan and run each pending goal of kalfa.queue.json, each stacked on the last; --max-cost then caps the whole queue')
+      .conflicts(['plan']))
+    .option('--max-goals <n>', 'with --queue: stop after starting this many goals', parsePositive)
     .option('-v, --verbose', 'print every command, tool call and gate line as it happens')
     .option('--jsonl', 'emit structured events on stdout and send prose to stderr')
     .action(async (opts: AutoOptions) => {
@@ -74,11 +97,13 @@ export function addAutoCommand(program: Command): void {
       process.once('SIGINT', onSignal);
       process.once('SIGTERM', onSignal);
       try {
+        if (opts.maxGoals !== undefined && !opts.queue) throw new Error('--max-goals needs --queue');
         const { config } = loadConfig(cwd, opts.config);
         const settings: Partial<AutopilotConfig> = {};
         if (opts.maxRounds !== undefined) settings.max_rounds = opts.maxRounds;
         if (opts.fixSeverity !== undefined) settings.fix_severity = opts.fixSeverity;
-        if (opts.maxCost !== undefined) settings.max_cost_usd = opts.maxCost;
+        // With --queue, --max-cost is the whole queue's budget; the queue hands each chain what is left.
+        if (opts.maxCost !== undefined && !opts.queue) settings.max_cost_usd = opts.maxCost;
         // The same preflight warnings `kalfa run` gives: every round's worktree
         // starts from a commit, so uncommitted edits here never reach the agents.
         if (config.isolation.mode === 'worktree' && git.isRepo(cwd) && git.hasCommits(cwd)) {
@@ -113,42 +138,62 @@ export function addAutoCommand(program: Command): void {
           if (run.artifacts) write(`every attempt's full evidence is in ${run.artifacts.rel(run.artifacts.dir)}/artifacts/
 `);
         };
-        let result: Awaited<ReturnType<typeof runAutopilot>>;
+        const onChainEvent = (event: JournalEvent): void => {
+          if (opts.jsonl) process.stdout.write(`${JSON.stringify(event)}
+`);
+          if (event.type === 'auto_end') write(`${describe(event)}
+`);
+        };
+        const rendering = {
+          write,
+          onEvent: createRenderer({ verbose: Boolean(opts.verbose), jsonl: Boolean(opts.jsonl) }),
+          onChainEvent,
+          onRoundStart: (run: RunnerOptions, workspace: Workspace) => {
+            const missingSetup = setupWarned ? undefined : setupWarning(config.isolation.setup, workspace.workDir);
+            if (missingSetup) {
+              setupWarned = true;
+              write(missingSetup);
+            }
+            if (!opts.jsonl) writeRunStart(write, run, workspace);
+          },
+          onWorktreeSettled: settle,
+          run: async (run: RunnerOptions) => {
+            const startedAt = Date.now();
+            const summary = await new Runner(run).run();
+            writeRunTotals(write, summary, run.store.run, startedAt);
+            closing.set(run.runId, { workDir: run.workDir ?? cwd, print: closingLines(run, summary) });
+            return summary;
+          },
+        } satisfies Partial<AutopilotOptions>;
         try {
-          result = await runAutopilot({
+          if (opts.queue) {
+            const result = await runQueue({
+              cwd, config, settings, resume: Boolean(opts.resume), signal: controller.signal, write,
+              ...(opts.config ? { configPath: opts.config } : {}),
+              ...(opts.maxGoals !== undefined ? { maxGoals: opts.maxGoals } : {}),
+              ...(opts.maxCost !== undefined ? { maxCostUsd: opts.maxCost } : {}),
+              runChain: (chain) => runAutopilot({
+                ...chain, ...rendering,
+                onChainEvent: (event) => {
+                  chain.onChainEvent?.(event);
+                  onChainEvent(event);
+                },
+              }),
+            });
+            process.exitCode = QUEUE_EXIT_CODE[result.reason];
+            return;
+          }
+          const result = await runAutopilot({
             cwd, config, settings, resume: Boolean(opts.resume),
             ...(opts.plan ? { planPath: opts.plan } : {}),
             signal: controller.signal,
-            write,
-            onEvent: createRenderer({ verbose: Boolean(opts.verbose), jsonl: Boolean(opts.jsonl) }),
-            onChainEvent: (event) => {
-              if (opts.jsonl) process.stdout.write(`${JSON.stringify(event)}
-`);
-              if (event.type === 'auto_end') write(`${describe(event)}
-`);
-            },
-            onRoundStart: (run, workspace) => {
-              const missingSetup = setupWarned ? undefined : setupWarning(config.isolation.setup, workspace.workDir);
-              if (missingSetup) {
-                setupWarned = true;
-                write(missingSetup);
-              }
-              if (!opts.jsonl) writeRunStart(write, run, workspace);
-            },
-            onWorktreeSettled: settle,
-            run: async (run) => {
-              const startedAt = Date.now();
-              const summary = await new Runner(run).run();
-              writeRunTotals(write, summary, run.store.run, startedAt);
-              closing.set(run.runId, { workDir: run.workDir ?? cwd, print: closingLines(run, summary) });
-              return summary;
-            },
+            ...rendering,
           });
+          process.exitCode = EXIT_CODE[result.reason];
         } finally {
           // A round autopilot did not report on: what is on disk now is final.
           for (const [runId, { workDir }] of [...closing]) settle(runId, existsSync(workDir));
         }
-        process.exitCode = EXIT_CODE[result.reason];
       } catch (err) {
         process.stderr.write(`kalfa: ${err instanceof Error ? err.message : String(err)}\n`);
         process.exitCode = 1;

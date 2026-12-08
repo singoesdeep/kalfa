@@ -87,9 +87,40 @@ it('lists every flag in auto help', async () => {
   program.commands.find((command) => command.name() === 'auto')!
     .exitOverride().configureOutput({ writeOut: (chunk) => { out += chunk; } });
   await expect(program.parseAsync(['auto', '--help'], { from: 'user' })).rejects.toMatchObject({ code: 'commander.helpDisplayed' });
-  for (const flag of ['-c, --config', '-p, --plan', '--resume', '--max-rounds', '--fix-severity', '--max-cost', '-v, --verbose', '--jsonl']) {
+  for (const flag of ['-c, --config', '-p, --plan', '--resume', '--max-rounds', '--fix-severity', '--max-cost', '-v, --verbose', '--jsonl', '--queue', '--max-goals']) {
     expect(out).toContain(flag);
   }
+});
+
+it.each([
+  [['auto', '--queue', '--plan', 'other.json'], 'commander.conflictingOption'],
+  [['auto', '--queue', '--max-goals', '0'], 'commander.invalidArgument'],
+  [['auto', '--queue', '--resume', '--max-goals', '2'], 'commander.conflictingOption'],
+])('refuses %j', async (args, code) => {
+  const program = buildProgram();
+  program.commands.find((command) => command.name() === 'auto')!
+    .exitOverride().configureOutput({ writeErr: () => undefined });
+  await expect(program.parseAsync(args, { from: 'user' })).rejects.toMatchObject({ code });
+});
+
+it('refuses --max-goals without --queue', async () => {
+  const output = capture();
+  expect(await cli('auto', '--max-goals', '2')).toBe(1);
+  expect(output.stderr()).toContain('--max-goals needs --queue');
+  expect(readChains(cwd)).toEqual([]);
+});
+
+it('runs a queue through the CLI: the hand-made plan first, then ends with no pending goals', async () => {
+  const output = capture();
+  fakeAgents([]);
+  const head = git('rev-parse', 'HEAD');
+  expect(await cli('auto', '--queue')).toBe(0);
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe('converged');
+  const stdout = output.stdout();
+  expect(stdout).toContain(`round 0 · run ${chain!.chainId} · from ${head}`);
+  expect(stdout).toContain('queue: no pending goals');
+  expect(git('rev-parse', 'HEAD')).toBe(head);
 });
 
 it.each([

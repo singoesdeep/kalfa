@@ -136,6 +136,10 @@ this index before starting work; open only the records that bear on it.
 | [0126](./0126-plan-goal-counts-planner-spend-on-every-outcome.md) | `planGoal` counts the planner's spend itself, so failed outcomes report what was spent | accepted | T4 |
 | [0127](./0127-goal-spec-is-confined-to-the-worktree-by-resolved-and-real-path.md) | A goal's spec is confined to the planning worktree by resolved path and by real path | accepted | T4 |
 | [0128](./0128-a-chain-start-point-is-resolved-to-a-full-commit-sha-before-the-chain-exists.md) | A chain's given start point is resolved to a full commit sha before the chain exists, and its base branch is recorded as given | accepted | T5 |
+| [0129](./0129-a-queue-goal-stays-running-while-its-chain-can-resume.md) | A queued goal stays `running` while its chain can resume, and a failed goal's chain is never resumed | accepted | T6 |
+| [0130](./0130-a-queue-counts-only-goals-it-started-for-stacking-and-max-goals.md) | A queue counts only the goals it started, by `startedAt`, for stacking, `--max-goals` and its final branch | accepted | T6 |
+| [0131](./0131-a-queue-only-removes-planning-worktrees-git-lists-and-never-writes-through-links.md) | A queue only removes planning worktrees git lists, and never writes the plan through a link | accepted | T6 |
+| [0132](./0132-a-queue-proves-it-owns-a-planning-worktree-with-a-token-in-its-git-admin-dir.md) | A queue proves it owns a planning worktree with a token in its git admin dir | accepted | T6 |
 
 ## Superseding a decision
 

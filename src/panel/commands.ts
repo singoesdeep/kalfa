@@ -307,6 +307,17 @@ export const EXCLUDED: readonly Exclusion[] = [
     flag: '--jsonl',
     reason: 'the panel has its own live view built on the journal; prose output is what the console shows',
   },
+  // `auto --queue` joins the catalog with the panel part of docs/QUEUE.md Q2.
+  {
+    command: 'auto',
+    flag: '--queue',
+    reason: 'the panel does not run the goal queue yet',
+  },
+  {
+    command: 'auto',
+    flag: '--max-goals',
+    reason: 'only meaningful with --queue, which the panel does not offer yet',
+  },
   {
     command: 'panel',
     reason: 'the panel is already running; starting another from inside it serves nothing',
