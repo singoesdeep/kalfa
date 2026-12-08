@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
 **Status:** in progress
 
-13/18 done · 1 running · 4 pending · ~$57.7773+
+14/18 done · 1 running · 3 pending · ~$60.0895+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -30,8 +30,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 11 | `[x]` T11: Q3 with Q2: gc protects unfinished queues and runs at queue end | done | 1 | `11bfdc61` | $5.0428 |
 | 12 | `[x]` T12: Q5: autopilot reloads kalfa.yaml before each round | done | 1 | `fa857039` | $3.5587 |
 | 13 | `[x]` T13: Q5: kalfa auto --resume prints a resume line, not a stale end line | done | 1 | `f8cb3991` | $3.4552 |
-| 14 | `[~]` T14: Q6 finding F6.2: History keeps the landing logs of a killed runner | running | 0 | — | $0.0000 |
-| 15 | `[ ]` T15: Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix | pending | 0 | — | $0.0000 |
+| 14 | `[x]` T14: Q6 finding F6.2: History keeps the landing logs of a killed runner | done | 1 | `20e59e9f` | $2.3122 |
+| 15 | `[~]` T15: Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix | running | 0 | — | $0.0000 |
 | 16 | `[ ]` T16: Q6 finding F1.5:3: no literal NUL bytes in src/followup/followup.ts | pending | 0 | — | $0.0000 |
 | 17 | `[ ]` T17: Q6 finding F1.8:2: correct ADR 0096 on the stop acknowledgement TTL | pending | 0 | — | $0.0000 |
 | 18 | `[ ]` T18: Q4: README sections for the planner setting, the goal queue and kalfa gc | pending | 0 | — | $0.0000 |
@@ -133,7 +133,7 @@ Read these diffs first.
 
 - `tests/panel-ui-history.test.ts`
 
-(not committed — the work is in the stash)
+`git show 20e59e9f`
 
 
 ## Next
