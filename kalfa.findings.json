@@ -2313,7 +2313,8 @@
       "line": 1329,
       "message": "README step 6 says `--max-rounds` and `--fix-severity` \"apply to every goal's chain\", which overstates what happens after a resume. `--resume` conflicts with both flags (src/cli/auto.ts:78-79) and the queue state saves only `maxGoals` and `maxCostUsd`, so goals started after `kalfa auto --queue --resume` get the kalfa.yaml values, not the flags the queue started with. Everything else I checked in the README against src/queue, src/gc, src/cli, src/plan/generate.ts, doctor, status, notify and the config schema matched. The test change is purely additive (a new describe block; no existing assertion touched).",
       "suggestion": "Add a clause such as: \"given on the command line they are not saved with the queue, so goals started after `--resume` use the `kalfa.yaml` values\".",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > Q4: the planner, the queue and gc are documented > says --max-rounds and --fix-severity are not saved with a queue, as --resume refuses them and the queue state has no field for them"
     },
     {
       "id": "20261207-110428:T18:2",
@@ -2326,7 +2327,8 @@
       "line": 1423,
       "message": "The new autonomy-contract paragraph says gc removes worktrees \"but never a run worktree with uncommitted changes\". The gc section added in the same diff is more precise: a run worktree directory that git no longer lists is deleted recursively with no check for uncommitted changes (src/gc/gc.ts:228-229). The summary is slightly stronger than the behaviour.",
       "suggestion": "Qualify it, e.g. \"never a run worktree git still lists that has uncommitted changes\", or leave the detail to the `kalfa gc` section it already points to.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/operator-docs.test.ts > Q4: the planner, the queue and gc are documented > limits the autonomy contract's gc promise to run worktrees git still lists, as gc deletes an unlisted one without a dirty check"
     },
     {
       "id": "20261207-110428:T2:1",

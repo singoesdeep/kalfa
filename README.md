@@ -1326,7 +1326,9 @@ branch the goal builds on, and a goal whose spec is not there fails.
    `--max-goals <n>` goals have been started, or when the queue's spend has
    reached `--max-cost <usd>`. With `--queue`, `--max-cost` caps the whole
    queue, and each chain is given what is left of it (or its own cap, if that
-   is lower). `--max-rounds` and `--fix-severity` apply to every goal's chain.
+   is lower). `--max-rounds` and `--fix-severity` apply to every goal's chain
+   this invocation starts; given on the command line they are not saved with
+   the queue, so goals started after `--resume` use the `kalfa.yaml` values.
    Those three ends exit `0`.
 7. **What pauses it.** A chain that ends `interrupted` (Ctrl-C, `kalfa stop`)
    leaves its goal `running`; a chain that ends `provider_unavailable` fails
@@ -1420,8 +1422,8 @@ Nothing it does is unrecoverable through git.
 
 Cleaning up after finished runs is a separate step you ask for: `kalfa gc
 --yes`, or `isolation.gc.auto: true`. It removes the worktrees of finished
-runs with `git worktree remove --force`, but never a run worktree with
-uncommitted changes, never a branch, and never a run of an unfinished chain or
+runs with `git worktree remove --force`, but never a run worktree git still
+lists that has uncommitted changes, never a branch, and never a run of an unfinished chain or
 queue (see *`kalfa gc`*).
 
 The other exception is Kalfa's own scratch. With `policy.parallel` above 1,

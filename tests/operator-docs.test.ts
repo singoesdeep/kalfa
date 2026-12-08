@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { AGENT_SKILL, EXAMPLE_CONFIG, EXAMPLE_PLAN } from '../src/config/templates.js';
 import { ConfigSchema } from '../src/config/schema.js';
+import { QueueStateSchema } from '../src/queue/state.js';
 import { LEDGER_FILE, REOPEN_LINE_WINDOW } from '../src/followup/ledger.js';
 import { CHALLENGES_TITLE, DEFAULT_MAX_FOLLOWUP_ROUNDS, PLAN_FILE, readRunFindings } from '../src/followup/followup.js';
 import { DEFAULT_GRACE_MS } from '../src/runner/stop.js';
@@ -844,5 +845,24 @@ describe('Q4: the planner, the queue and gc are documented', () => {
     expect(README).toMatch(/^\| `kalfa queue remove <id>` \|/m);
     expect(README).toMatch(/^\| `kalfa queue skip <id>` \|/m);
     expect(README).toMatch(/^\| `kalfa gc[ `]/m);
+  });
+
+  it('says --max-rounds and --fix-severity are not saved with a queue, as --resume refuses them and the queue state has no field for them', () => {
+    const auto = buildProgram().commands.find((c) => c.name() === 'auto');
+    const resume = auto?.options.find((o) => o.long === '--resume') as unknown as { conflictsWith: string[] } | undefined;
+    expect(resume?.conflictsWith).toEqual(expect.arrayContaining(['maxRounds', 'fixSeverity']));
+    const saved = Object.keys(QueueStateSchema.shape);
+    expect(saved).toEqual(expect.arrayContaining(['maxGoals', 'maxCostUsd']));
+    for (const key of saved) expect(key).not.toMatch(/round|severity/i);
+
+    const section = flat(readmeSection('Leaving a list of goals overnight'));
+    expect(section).not.toContain("`--max-rounds` and `--fix-severity` apply to every goal's chain. ");
+    expect(section).toContain('given on the command line they are not saved with the queue, so goals started after `--resume` use the `kalfa.yaml` values');
+  });
+
+  it("limits the autonomy contract's gc promise to run worktrees git still lists, as gc deletes an unlisted one without a dirty check", () => {
+    const readme = flat(README);
+    expect(readme).not.toContain('but never a run worktree with uncommitted changes');
+    expect(readme).toContain('but never a run worktree git still lists that has uncommitted changes, never a branch');
   });
 });
