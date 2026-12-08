@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
 **Status:** in progress
 
-6/18 done · 1 running · 11 pending · ~$24.8380+
+7/18 done · 1 running · 10 pending · ~$27.6155+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -23,8 +23,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 4 | `[x]` T4: Q2: non-interactive planning of one queued goal | done | 1 | `d6f9512c` | $3.6731 |
 | 5 | `[x]` T5: Q2 prerequisite: runAutopilot can start a chain from a given commit | done | 1 | `7032a9eb` | $0.9435 |
 | 6 | `[x]` T6: Q2: queue engine for kalfa auto --queue, with stacking and --resume | done | 4 | `b990c17c` | $11.2777 |
-| 7 | `[~]` T7: Q2: queue status, journal events, REPORT.md and the queue_end notify | running | 1 | — | $1.5561 |
-| 8 | `[ ]` T8: Q2: panel queue commands in the catalog, GET /api/queue and a Queue view | pending | 0 | — | $0.0000 |
+| 7 | `[x]` T7: Q2: queue status, journal events, REPORT.md and the queue_end notify | done | 2 | `f333c46b` | $4.3336 |
+| 8 | `[~]` T8: Q2: panel queue commands in the catalog, GET /api/queue and a Queue view | running | 0 | — | $0.0000 |
 | 9 | `[ ]` T9: Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json) | pending | 0 | — | $0.0000 |
 | 10 | `[ ]` T10: Q3: isolation.gc defaults and automatic collection at chain end | pending | 0 | — | $0.0000 |
 | 11 | `[ ]` T11: Q3 with Q2: gc protects unfinished queues and runs at queue end | pending | 0 | — | $0.0000 |
@@ -84,7 +84,7 @@ Read these diffs first.
 
 - `tests/status-liveness.test.ts`
 
-(not committed — the work is in the stash)
+`git show f333c46b`
 
 
 ## Next
