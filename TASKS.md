@@ -5,9 +5,12 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Implement docs/QUEUE.md Q1-Q6 (configurable planner, a queue of goals run by kalfa auto --queue, kalfa gc, two autopilot fixes, four residual findings) and document it as Q4. The plan has 18 tasks, more than the usual 12, because the queue and the findings have to be split for each task to fit one builder attempt.
 
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
-**Status:** in progress
+**Finished:** 2026-12-08T04:43:50.825Z
 
-3/18 done · 1 running · 14 pending · ~$7.3876
+3/18 done · 15 pending · ~$9.1347+
+
+> Costs are a FLOOR, not a total (`+`): an agent reported neither its
+> cost nor token counts Kalfa could price, so its spend is missing here.
 
 > Costs marked `~` include ESTIMATES: codex reports tokens, not dollars,
 > and Kalfa priced them from a table (`pricing` in kalfa.yaml). Not a bill.
@@ -17,21 +20,21 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 1 | `[x]` T1: Q1: kalfa plan, kalfa spec and replanning use the configured agents.planner | done | 1 | `fa080db2` | $2.3599 |
 | 2 | `[x]` T2: Q1: report planner provider failures as 'planner unavailable: <provider>: <message>' | done | 1 | `69be8d38` | $2.2447 |
 | 3 | `[x]` T3: Q2: kalfa.queue.json schema and kalfa queue add/list/remove/skip | done | 1 | `fa0a189a` | $2.7830 |
-| 4 | `[~]` T4: Q2: non-interactive planning of one queued goal | running | 0 | — | $0.0000 |
-| 5 | `[ ]` T5: Q2 prerequisite: runAutopilot can start a chain from a given commit | pending | 0 | — | — |
-| 6 | `[ ]` T6: Q2: queue engine for kalfa auto --queue, with stacking and --resume | pending | 0 | — | — |
-| 7 | `[ ]` T7: Q2: queue status, journal events, REPORT.md and the queue_end notify | pending | 0 | — | — |
-| 8 | `[ ]` T8: Q2: panel queue commands in the catalog, GET /api/queue and a Queue view | pending | 0 | — | — |
-| 9 | `[ ]` T9: Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json) | pending | 0 | — | — |
-| 10 | `[ ]` T10: Q3: isolation.gc defaults and automatic collection at chain end | pending | 0 | — | — |
-| 11 | `[ ]` T11: Q3 with Q2: gc protects unfinished queues and runs at queue end | pending | 0 | — | — |
-| 12 | `[ ]` T12: Q5: autopilot reloads kalfa.yaml before each round | pending | 0 | — | — |
-| 13 | `[ ]` T13: Q5: kalfa auto --resume prints a resume line, not a stale end line | pending | 0 | — | — |
-| 14 | `[ ]` T14: Q6 finding F6.2: History keeps the landing logs of a killed runner | pending | 0 | — | — |
-| 15 | `[ ]` T15: Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix | pending | 0 | — | — |
-| 16 | `[ ]` T16: Q6 finding F1.5:3: no literal NUL bytes in src/followup/followup.ts | pending | 0 | — | — |
-| 17 | `[ ]` T17: Q6 finding F1.8:2: correct ADR 0096 on the stop acknowledgement TTL | pending | 0 | — | — |
-| 18 | `[ ]` T18: Q4: README sections for the planner setting, the goal queue and kalfa gc | pending | 0 | — | — |
+| 4 | `[ ]` T4: Q2: non-interactive planning of one queued goal | pending | 0 | — | $1.7471 |
+| 5 | `[ ]` T5: Q2 prerequisite: runAutopilot can start a chain from a given commit | pending | 0 | — | $0.0000 |
+| 6 | `[ ]` T6: Q2: queue engine for kalfa auto --queue, with stacking and --resume | pending | 0 | — | $0.0000 |
+| 7 | `[ ]` T7: Q2: queue status, journal events, REPORT.md and the queue_end notify | pending | 0 | — | $0.0000 |
+| 8 | `[ ]` T8: Q2: panel queue commands in the catalog, GET /api/queue and a Queue view | pending | 0 | — | $0.0000 |
+| 9 | `[ ]` T9: Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json) | pending | 0 | — | $0.0000 |
+| 10 | `[ ]` T10: Q3: isolation.gc defaults and automatic collection at chain end | pending | 0 | — | $0.0000 |
+| 11 | `[ ]` T11: Q3 with Q2: gc protects unfinished queues and runs at queue end | pending | 0 | — | $0.0000 |
+| 12 | `[ ]` T12: Q5: autopilot reloads kalfa.yaml before each round | pending | 0 | — | $0.0000 |
+| 13 | `[ ]` T13: Q5: kalfa auto --resume prints a resume line, not a stale end line | pending | 0 | — | $0.0000 |
+| 14 | `[ ]` T14: Q6 finding F6.2: History keeps the landing logs of a killed runner | pending | 0 | — | $0.0000 |
+| 15 | `[ ]` T15: Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix | pending | 0 | — | $0.0000 |
+| 16 | `[ ]` T16: Q6 finding F1.5:3: no literal NUL bytes in src/followup/followup.ts | pending | 0 | — | $0.0000 |
+| 17 | `[ ]` T17: Q6 finding F1.8:2: correct ADR 0096 on the stop acknowledgement TTL | pending | 0 | — | $0.0000 |
+| 18 | `[ ]` T18: Q4: README sections for the planner setting, the goal queue and kalfa gc | pending | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -58,6 +61,12 @@ Read these diffs first.
 - `tests/queue-file.test.ts`
 
 `git show fa0a189a`
+
+### T4: Q2: non-interactive planning of one queued goal
+
+- `tests/queue-plan-goal.test.ts`
+
+(not committed — the work is in the stash)
 
 
 ## Next
