@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Implement docs/QUEUE.md Q1-Q6 (configurable planner, a queue of goals run by kalfa auto --queue, kalfa gc, two autopilot fixes, four residual findings) and document it as Q4. The plan has 18 tasks, more than the usual 12, because the queue and the findings have to be split for each task to fit one builder attempt.
 
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
-**Finished:** 2026-12-08T04:43:50.825Z
+**Status:** in progress
 
 3/18 done · 15 pending · ~$9.1347+
 
