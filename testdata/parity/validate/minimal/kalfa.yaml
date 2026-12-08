@@ -1,0 +1,8 @@
+agents:
+  builder:
+    provider: claude
+gates:
+  - name: test
+    run: npm test
+policy:
+  review: false

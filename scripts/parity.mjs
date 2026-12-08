@@ -1,0 +1,208 @@
+// Generate the TypeScript golden outputs under testdata/parity/.
+//
+// Run with `npm run parity` (tsx), which lets this module import the
+// TypeScript sources directly. The Go port loads the same inputs and compares
+// its output with the goldens written here; see testdata/parity/README.md.
+//
+// Deterministic by construction: directory listings are sorted, nothing here
+// reads the clock, and every absolute path the code under test reports for an
+// input file is replaced as a whole by the literal `<PATH>`. A golden that
+// still contains a machine path after that is an error, not a golden.
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { ConfigError, loadConfig, loadPlan } from '../src/config/load.ts';
+import { topoOrder } from '../src/plan/schema.ts';
+import { formatDepWarnings } from '../src/plan/deps.ts';
+import { readStateFile } from '../src/state/schema.ts';
+import { StateStore } from '../src/state/store.ts';
+import { recordCostUsd } from '../src/state/chain.ts';
+import { describe } from '../src/cli/watch.ts';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const PARITY = join(REPO, 'testdata', 'parity');
+const PLACEHOLDER = '<PATH>';
+const YAML_ERROR = ' is not valid YAML: ';
+
+/** Subdirectories of `dir`, sorted by name. */
+function caseDirs(dir) {
+  return readdirSync(dir)
+    .filter((name) => statSync(join(dir, name)).isDirectory())
+    .sort();
+}
+
+/** Replace each absolute path, longest first, with `<PATH>`. */
+function scrub(text, paths) {
+  let out = text;
+  for (const path of [...paths].sort((a, b) => b.length - a.length)) {
+    out = out.split(path).join(PLACEHOLDER);
+  }
+  return out;
+}
+
+/** Refuse to write a golden that still names this machine. */
+function assertClean(text, where, extra = []) {
+  for (const path of [REPO, ...extra]) {
+    if (text.includes(path) || text.includes(path.replace(/\\/g, '\\\\'))) {
+      throw new Error(`${where}: golden still contains the absolute path ${path}`);
+    }
+  }
+}
+
+function writeGolden(path, text, extra = []) {
+  assertClean(text, path, extra);
+  writeFileSync(path, text, 'utf8');
+}
+
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+function counted(kind, n) {
+  process.stdout.write(`parity: ${n} ${kind}\n`);
+}
+
+// (a) config: loadConfig(caseDir)
+function configCases() {
+  const root = join(PARITY, 'config');
+  const cases = caseDirs(root);
+  for (const name of cases) {
+    const dir = join(root, name);
+    let result;
+    try {
+      const { config } = loadConfig(dir);
+      result = { ok: true, config };
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      const message = scrub(err.message, [err.path]);
+      const at = message.indexOf(YAML_ERROR);
+      // The parser's own text is exempt from byte parity (ADR 0158).
+      result = at >= 0
+        ? { ok: false, errorPrefix: message.slice(0, at + YAML_ERROR.length) }
+        : { ok: false, error: message };
+    }
+    writeGolden(join(dir, 'expected.json'), json(result), [dir]);
+  }
+  counted('config cases', cases.length);
+}
+
+// (b) plan: loadPlan, topoOrder, formatDepWarnings
+function planCases() {
+  const root = join(PARITY, 'plan');
+  const cases = caseDirs(root);
+  for (const name of cases) {
+    const dir = join(root, name);
+    let result;
+    try {
+      const { plan } = loadPlan(dir, 'kalfa.plan.json');
+      result = {
+        ok: true,
+        plan,
+        order: topoOrder(plan).map((task) => task.id),
+        depWarnings: formatDepWarnings(plan),
+      };
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      result = { ok: false, error: scrub(err.message, [err.path]) };
+    }
+    writeGolden(join(dir, 'expected.json'), json(result), [dir]);
+  }
+  counted('plan cases', cases.length);
+}
+
+// (c) validate: the CLI's stdout, run from the case directory
+function validateCases() {
+  const root = join(PARITY, 'validate');
+  const main = join(REPO, 'src', 'cli', 'main.ts');
+  const cases = caseDirs(root);
+  for (const name of cases) {
+    const dir = join(root, name);
+    const run = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', main, 'validate', '-c', 'kalfa.yaml', '-p', 'kalfa.plan.json'],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } },
+    );
+    if (run.status !== 0) {
+      throw new Error(`validate ${name} exited ${run.status}:\n${run.stderr}${run.error ?? ''}`);
+    }
+    const out = scrub(run.stdout, [resolve(dir, 'kalfa.yaml'), resolve(dir, 'kalfa.plan.json')]);
+    writeGolden(join(dir, 'expected.txt'), out, [dir]);
+  }
+  counted('validate cases', cases.length);
+}
+
+// (d) state: readStateFile, then a StateStore load + save in a temp directory
+function stateCases() {
+  const root = join(PARITY, 'state');
+  const inputs = readdirSync(root)
+    .filter((name) => name.endsWith('.state.json'))
+    .sort();
+  for (const file of inputs) {
+    const input = join(root, file);
+    const loaded = readStateFile(input);
+    if (!loaded) throw new Error(`${input}: no state read`);
+
+    const tmp = mkdtempSync(join(tmpdir(), 'kalfa-parity-'));
+    try {
+      mkdirSync(join(tmp, '.kalfa'), { recursive: true });
+      const statePath = join(tmp, '.kalfa', 'state.json');
+      copyFileSync(input, statePath);
+      // The record's own run id, so the store loads it instead of starting fresh.
+      const store = new StateStore(tmp, loaded.record.runId, loaded.record.planPath);
+      if (store.run.runId !== loaded.record.runId || store.run.startedAt !== loaded.record.startedAt) {
+        throw new Error(`${input}: StateStore did not load the record`);
+      }
+      // A no-op update: the store's one way to write its record back.
+      store.setRunMeta({});
+      const rewritten = scrub(readFileSync(statePath, 'utf8'), [tmp]);
+      const golden = {
+        loaded: JSON.parse(scrub(JSON.stringify(loaded), [input])),
+        rewritten,
+        costUsd: recordCostUsd(loaded.record),
+      };
+      writeGolden(join(root, file.replace(/\.state\.json$/, '.expected.json')), json(golden), [tmp]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  counted('state files', inputs.length);
+}
+
+// (e) journal: describe(event) for every line
+function journalCases() {
+  const root = join(PARITY, 'journal');
+  const events = readFileSync(join(root, 'events.jsonl'), 'utf8')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line));
+
+  // Every event type describe() handles must be covered by the input.
+  const watch = readFileSync(join(REPO, 'src', 'cli', 'watch.ts'), 'utf8');
+  const body = watch.slice(watch.indexOf('export function describe('));
+  const handled = [...body.matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]);
+  const seen = new Set(events.map((event) => event.type));
+  const missing = handled.filter((type) => !seen.has(type));
+  if (missing.length > 0) throw new Error(`events.jsonl has no event for: ${missing.join(', ')}`);
+
+  const lines = events.map((event, index) => ({ index, line: describe(event) ?? null }));
+  writeGolden(join(root, 'describe.expected.json'), json(lines));
+  counted('journal events', events.length);
+}
+
+if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
+configCases();
+planCases();
+validateCases();
+stateCases();
+journalCases();

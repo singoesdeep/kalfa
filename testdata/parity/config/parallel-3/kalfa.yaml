@@ -1,0 +1,17 @@
+agents:
+  builder:
+    provider: claude
+    permission_mode: bypassPermissions
+  reviewer:
+    provider: codex
+policy:
+  parallel: 3
+isolation:
+  setup: ["npm ci"]
+gates:
+  - name: test
+    run: npm test
+  - name: lint
+    run: npm run lint
+    required: false
+    timeout_ms: 60000

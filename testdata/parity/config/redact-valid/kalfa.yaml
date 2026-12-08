@@ -1,0 +1,13 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+observability:
+  capture_prompts: true
+  redact_patterns:
+    - "acme_[A-Za-z0-9]{20,}"
+    - "sk-[a-z]+"
+notify:
+  command: notify-send kalfa
+  on: [blocked]

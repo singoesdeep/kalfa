@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "goal": "Diamond-shaped dependencies",
+  "parentRunId": "20261201-152808",
+  "tasks": [
+    { "id": "D", "title": "Join", "deps": ["B", "C"], "files": ["src/b.ts", "src/c.ts"] },
+    { "id": "A", "title": "Root", "files": ["src/a.ts", "src/b.ts", "src/c.ts"] },
+    { "id": "C", "title": "Right", "deps": ["A"], "files": ["src/c.ts"] },
+    { "id": "B", "title": "Left", "deps": ["A"], "files": ["./src/B.ts"] }
+  ]
+}

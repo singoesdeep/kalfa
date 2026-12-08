@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "goal": "Fan-out with dependencies that share no files",
+  "tasks": [
+    { "id": "T1", "title": "Core", "files": ["src/core.ts"] },
+    { "id": "T2", "title": "API", "deps": ["T1"], "files": ["src/api.ts"] },
+    { "id": "T3", "title": "Docs", "deps": ["T1"], "files": ["docs/README.md"] },
+    { "id": "T4", "title": "UI", "deps": ["T2"], "files": ["src/ui.ts"] },
+    { "id": "T5", "title": "E2E", "deps": ["T4", "T3"], "files": ["tests/e2e.ts"] },
+    { "id": "T6", "title": "Bench", "deps": ["T1"], "files": ["bench/run.ts"] },
+    { "id": "T7", "title": "Release", "deps": ["T6"], "files": ["CHANGELOG.md"] }
+  ]
+}

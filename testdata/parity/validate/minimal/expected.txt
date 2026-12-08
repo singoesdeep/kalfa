@@ -1,0 +1,18 @@
+config  <PATH>
+  builder   claude
+  reviewer  (none — review disabled)
+  gates     test
+  protected 7 pattern(s) — test changes get flagged
+  evidence  per-attempt artifacts under .kalfa/runs/<run-id>/
+  notify    (none — you will have to watch with `kalfa status --watch`)
+  autopilot fix_severity=major max_rounds=6 stall_rounds=2 max_cost_usd=null
+
+plan    <PATH>
+  goal      One task
+  tasks     1, execution order:
+     1. T1: Do the thing
+
+  parallel schedule — every task depends on the one before; nothing could run at once:
+      wave 1: T1
+
+ok

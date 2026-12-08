@@ -1,0 +1,9 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+observability:
+  redact_patterns:
+    - "acme_[A-Za-z0-9]{20,}"
+    - "("

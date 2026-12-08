@@ -1,0 +1,10 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+gates:
+  - name: test
+    run: npm test
+  - name: test
+    run: npm run test:e2e

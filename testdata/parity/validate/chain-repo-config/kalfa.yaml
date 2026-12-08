@@ -1,0 +1,230 @@
+# kalfa.yaml — the operating envelope for an unattended run.
+#
+# The single most important property of this file: builder and reviewer should
+# be DIFFERENT vendors. A model reviewing its own output shares whatever
+# misunderstanding produced the bug.
+
+agents:
+  builder:
+    provider: claude
+    model: opus
+    # bypassPermissions, not acceptEdits: acceptEdits auto-approves edits but
+    # NOT Bash, so an unattended builder stops and asks before it can run your
+    # tests — and reports success while leaving the work unverified.
+    # policy.deny_commands below still holds under bypassPermissions.
+    permission_mode: bypassPermissions
+    max_turns: 120
+    timeout_ms: 2700000       # 45 min per attempt
+
+  # If the claude CLI's login expires (it did on 2026-12-05), a codex builder
+  # keeps things going:
+  #   builder:
+  #     provider: codex
+  #     sandbox: workspace-write
+  #     add_dirs: ['C:\Users\singo\AppData\Local\Temp']
+  #     timeout_ms: 2700000
+  # Inside codex's Windows sandbox it can run `npm run typecheck` but not
+  # vitest (the sandbox denies reading the worktree's parent directories), so
+  # only the test gate runs the suite.
+
+  # Reviewer switched to claude on 2026-12-08: codex kept failing (hours-long
+  # outages on 2026-12-07). Same vendor as the builder, so it is weaker review;
+  # switch back when codex is reliable again:
+  #   reviewer: { provider: codex, sandbox: read-only, timeout_ms: 900000 }
+  reviewer:
+    provider: claude
+    model: fable              # a different model from the builder (opus)
+    # dontAsk: anything not allowed below is denied rather than prompted for.
+    permission_mode: dontAsk
+    max_turns: 40
+    timeout_ms: 900000
+    # Read-only, mechanically: no edit tools, no MCP servers.
+    tools: [Read, Grep, Glob, Bash]
+    strict_mcp_config: true
+    allowed_tools:
+      - Read
+      - Grep
+      - Glob
+      - "Bash(git diff:*)"
+      - "Bash(git log:*)"
+      - "Bash(git show:*)"
+      - "Bash(git status:*)"
+    disallowed_tools: [Edit, Write, MultiEdit, NotebookEdit]
+
+# Gates are what replaces your approval. They must be deterministic and
+# non-interactive — anything that opens a pager or reads stdin will hang.
+# Order matters: the first required failure stops the rest, so put the fastest
+# and most fundamental check first.
+gates:
+  - name: typecheck
+    run: npm run typecheck
+  - name: test
+    run: npm test
+  - name: build
+    run: npm run build
+  # The Go port (docs/GOPORT.md).
+  - name: gofmt
+    run: node scripts/gofmt-check.mjs
+  - name: go-vet
+    run: go vet ./...
+  - name: go-test
+    run: go test ./...
+
+policy:
+  max_attempts: 3             # attempts per task, including the first
+  review: true
+  # Self-hosting: the gates (typecheck, the vitest suite) carry correctness.
+  # Majors are recorded for a follow-up round, not blocking.
+  blocking_severity: blocker  # blocker | major | minor
+  on_review_churn: land
+
+  # On the final attempt a blocking finding does not cost a retry, it costs
+  # the work — everything gets stashed. Reviewers are not oracles (one was
+  # observed inventing a blocker, then withdrawing it when asked again with
+  # nothing changed), so re-ask once before throwing the work away.
+  review_second_opinion: true
+
+  # Check a finding against git before it is allowed to block. A reviewer that
+  # reports "you weakened src/x.test.ts" when that file is not in the diff has
+  # been refuted by the one authority that cannot be argued with, so the
+  # finding is reported and discarded instead of costing the task an attempt.
+  # Findings about anything else — missing changes, behaviour — are untouched.
+  verify_review_claims: true
+
+  # Files a task should not normally be rewriting. Touching one is not
+  # forbidden — it is reported: the reviewer is told to verify the
+  # justification rather than accept it, and TASKS.md grows a section naming
+  # the change so you see it in the morning. Set to [] to disable.
+  protected_paths:
+    - "**/*.test.*"
+    - "**/*.spec.*"
+    - "**/test/**"
+    - "**/tests/**"
+    - "**/__tests__/**"
+    - "**/check.*"
+  commit_per_task: true       # one commit per task, so failure never loses work
+  branch: kalfa/{run_id}
+  use_current_branch: false
+  stash_failed_work: true     # park abandoned work; recover with `git stash list`
+  abort_after_consecutive_blocks: 3
+  # Independent tasks at once (tasks whose dependencies are all done). 1 runs
+  # the plan one task at a time. 2–3 is a good start: each running task gets its
+  # own worktree, runs isolation.setup in it (an `npm ci` per task), and lands
+  # on the run branch rebased onto whatever landed meanwhile — a conflict, or
+  # gates that fail on the combination, costs that task an attempt. Needs
+  # isolation.mode: worktree. `kalfa validate` shows how much your plan allows.
+  parallel: 1
+  # Cost ceilings, checked before every attempt and every review. Each claude
+  # call also gets --max-budget-usd set to what is left, so one runaway call
+  # stops itself; a codex call is killed once its ESTIMATED cost passes it.
+  max_run_cost_usd: 200.0    # the whole run; hitting it stops the run
+  max_task_cost_usd: 12.0     # one task, all attempts; hitting it blocks that task
+
+  # Shell commands the claude builder is mechanically denied — passed to it as
+  # permission deny rules, which hold even under bypassPermissions. These are
+  # the actions git cannot undo for you, or that leave the machine. [] disables.
+  # (A codex builder has no equivalent; its workspace-write sandbox has no
+  # network access by default, which is what stops a push there.)
+  deny_commands:
+    - "Bash(git push)"
+    - "Bash(git push:*)"
+    - "Bash(git reset --hard:*)"
+    - "Bash(git clean:*)"
+    - "Bash(git rebase:*)"
+    - "Bash(git filter-branch:*)"
+    - "Bash(git stash drop:*)"
+    - "Bash(git stash clear:*)"
+    - "Bash(cargo publish:*)"
+    - "Bash(npm publish:*)"
+    - "Bash(pnpm publish:*)"
+    - "Bash(yarn publish:*)"
+    - "Bash(rm -rf:*)"
+    # Self-hosting: the builder must not re-point the global kalfa or start or stop runs.
+    - "Bash(npm link)"
+    - "Bash(npm link:*)"
+    - "Bash(npm install -g:*)"
+    - "Bash(npm i -g:*)"
+    - "Bash(npm uninstall -g:*)"
+    - "Bash(kalfa run:*)"
+    - "Bash(kalfa stop:*)"
+    - "Bash(node dist/cli/main.js run:*)"
+    - "Bash(node dist/cli/main.js stop:*)"
+    - "Bash(kalfa auto)"
+    - "Bash(kalfa auto:*)"
+    - "Bash(node dist/cli/main.js auto:*)"
+    # The same again for PowerShell, which claude offers beside Bash on Windows.
+    - "PowerShell(git push)"
+    - "PowerShell(git push:*)"
+    - "PowerShell(git reset --hard:*)"
+    - "PowerShell(git clean:*)"
+    - "PowerShell(git rebase:*)"
+    - "PowerShell(git filter-branch:*)"
+    - "PowerShell(git stash drop:*)"
+    - "PowerShell(git stash clear:*)"
+    - "PowerShell(cargo publish:*)"
+    - "PowerShell(npm publish:*)"
+    - "PowerShell(pnpm publish:*)"
+    - "PowerShell(yarn publish:*)"
+    - "PowerShell(npm link)"
+    - "PowerShell(npm link:*)"
+    - "PowerShell(npm install -g:*)"
+    - "PowerShell(npm i -g:*)"
+    - "PowerShell(npm uninstall -g:*)"
+    - "PowerShell(kalfa run:*)"
+    - "PowerShell(kalfa stop:*)"
+    - "PowerShell(node dist/cli/main.js run:*)"
+    - "PowerShell(node dist/cli/main.js stop:*)"
+    - "PowerShell(kalfa auto)"
+    - "PowerShell(kalfa auto:*)"
+    - "PowerShell(node dist/cli/main.js auto:*)"
+
+# What the run writes down about itself. Every attempt gets a directory under
+# .kalfa/runs/<run-id>/artifacts/<task>/<attempt>/ holding the builder's
+# transcript, each gate's stdout and stderr, the diff the reviewer saw, its
+# complete findings, and the decision that followed. That is what makes a
+# blocking finding checkable in the morning instead of merely reported.
+observability:
+  artifacts: true
+  # Prompts embed task details and whatever the planner learned about your
+  # repository, and artifacts are made to be pasted into issues. Opt in.
+  capture_prompts: false
+  # Values of secret-looking environment variables and the well-known
+  # credential shapes are masked already; add your own patterns here.
+  redact_patterns: []
+  #  - "acme_[A-Za-z0-9]{20,}"
+
+# How you find out the run needs you. Kalfa owns no integrations — it runs one
+# command and hands it the run summary as JSON on stdin, with KALFA_* in the
+# environment for the one-liner case.
+notify:
+  # command: 'notify-send "kalfa: $KALFA_EVENT" "$KALFA_DONE done, $KALFA_BLOCKED blocked"'
+  # command: 'curl -sS -X POST -H "content-type: application/json" -d @- "$SLACK_WEBHOOK"'
+  on: [completed, blocked, failed]
+  timeout_ms: 30000
+
+# Where the run works. By default each run gets its own git worktree on its own
+# branch, OUTSIDE this repository, and the builder is pointed at that copy —
+# your checkout is never switched or edited, and you can keep working in it.
+# Uncommitted changes in your checkout are not part of the run: it starts from
+# your last commit. Run state stays here, in .kalfa/, so `kalfa status` works
+# from this checkout.
+isolation:
+  mode: worktree              # worktree | none (none = work in this checkout)
+  dir: null                   # default: ../.kalfa-worktrees/<repo-name>/<run-id>
+  # A worktree is a bare checkout: no node_modules, nothing git ignores. These
+  # run once in a fresh worktree before the first task; a failure stops the
+  # run before any agent is spent.
+  setup: ["npm ci"]
+  keep: true                  # keep the worktree after the run (the branch is always kept)
+
+# Prices for agents that report tokens instead of dollars (codex). Kalfa
+# multiplies token counts by these to ESTIMATE cost — shown as ~$x, never as a
+# bill. Keyed by model id; the provider name ("codex") prices the CLI's default
+# model when no model is set. Built-in estimates cover the common codex models
+# and will drift: set your own rates here. A model with no price is reported
+# as unknown (a $x+ floor), never guessed.
+pricing: {}
+#  codex:
+#    input_per_mtok: 1.25
+#    cached_input_per_mtok: 0.125
+#    output_per_mtok: 10

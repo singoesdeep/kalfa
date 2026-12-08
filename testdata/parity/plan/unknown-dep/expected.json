@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  (root): task \"B\" depends on unknown task \"Z\""
+}

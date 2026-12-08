@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "goal": "Unknown dependency",
+  "tasks": [
+    { "id": "A", "title": "a" },
+    { "id": "B", "title": "b", "deps": ["A", "Z"] }
+  ]
+}

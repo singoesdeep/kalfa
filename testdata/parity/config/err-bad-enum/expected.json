@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  agents.builder.provider: Invalid enum value. Expected 'claude' | 'codex', received 'gemini'\n  policy.blocking_severity: Invalid enum value. Expected 'blocker' | 'major' | 'minor', received 'critical'"
+}

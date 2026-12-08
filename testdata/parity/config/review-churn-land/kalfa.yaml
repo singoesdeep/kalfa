@@ -1,0 +1,10 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+    sandbox: read-only
+policy:
+  on_review_churn: land
+  blocking_severity: blocker
+  commit_per_task: true

@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  (root): task \"A\" depends on itself\n  (root): dependency cycle: A -> A"
+}

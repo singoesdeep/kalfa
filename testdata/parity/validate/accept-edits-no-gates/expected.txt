@@ -1,0 +1,28 @@
+config  <PATH>
+  builder   claude (sonnet)
+  warning:  builder uses permission_mode acceptEdits, which auto-approves
+            edits but NOT Bash. Unattended, it will stop and ask for approval
+            before it can run your tests, and report that as a finished task.
+            Use bypassPermissions, or list Bash in allowed_tools.
+  reviewer  claude (sonnet)
+  warning:  builder and reviewer are the same vendor (claude) — a same-vendor review is weaker.
+            They are also the same model (sonnet): the weakest case — the reviewer shares whatever misunderstanding produced the bug.
+            Use a different model for the reviewer at least (e.g. builder sonnet, reviewer opus); a different vendor is better if you have one.
+  gates     (none)
+  protected (none — a task can rewrite your tests unremarked)
+  warning:  no gates configured. Without machine checks, nothing verifies
+            the work but the reviewer. Add at least a typecheck and tests.
+  evidence  (off — a blocking finding will not be checkable against the diff it was about)
+  notify    on completed, failed — curl -sS -X POST -H "content-type: application/json" -d @- "
+  autopilot fix_severity=major max_rounds=2 stall_rounds=2 max_cost_usd=null
+
+plan    <PATH>
+  goal      Two independent tasks
+  tasks     2, execution order:
+     1. A: Alpha
+     2. B: Beta
+
+  parallel schedule — policy.parallel is 1, so these run one at a time; up to 2 could run at once:
+      wave 1: A, B
+
+ok

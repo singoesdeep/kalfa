@@ -1,0 +1,60 @@
+{"at":"2026-12-01T12:00:00.000Z","runId":"R0","type":"auto_start","chainId":"chain-1"}
+{"at":"2026-12-01T12:00:01.000Z","runId":"R1","type":"auto_round","chainId":"chain-1","round":1,"branch":"kalfa/R1"}
+{"at":"2026-12-01T12:00:02.000Z","runId":"R2","type":"auto_round","chainId":"chain-1","round":2,"branch":"kalfa/R2","parentRunId":"R1"}
+{"at":"2026-12-01T12:00:03.000Z","runId":"R1","type":"auto_followup","chainId":"chain-1","tasksPlanned":4}
+{"at":"2026-12-01T12:00:04.000Z","runId":"R2","type":"auto_end","chainId":"chain-1","reason":"clean"}
+{"at":"2026-12-01T12:00:05.000Z","runId":"R2","type":"auto_end","chainId":"chain-1","reason":"max_rounds","finalBranch":"kalfa/R2"}
+{"at":"2026-12-01T12:00:06.000Z","runId":"Q","type":"queue_start","queueId":"q-1","goals":3}
+{"at":"2026-12-01T12:00:07.000Z","runId":"Q","type":"queue_goal","queueId":"q-1","goalId":"G1","phase":"planning"}
+{"at":"2026-12-01T12:00:08.000Z","runId":"Q","type":"queue_goal","queueId":"q-1","goalId":"G2","phase":"failed","reason":"planner failed\nsecond line hidden"}
+{"at":"2026-12-01T12:00:09.000Z","runId":"Q","type":"queue_end","queueId":"q-1","reason":"done","done":2,"failed":1,"finalBranch":"kalfa/q-1"}
+{"at":"2026-12-01T12:00:10.000Z","runId":"Q","type":"queue_end","queueId":"q-1","reason":"stopped"}
+{"at":"2026-12-01T12:01:00.000Z","runId":"R1","type":"run_start","total":5,"branch":"kalfa/R1","worktree":"../wt/R1"}
+{"at":"2026-12-01T12:01:01.000Z","runId":"R1","type":"run_start"}
+{"at":"2026-12-01T12:01:02.000Z","runId":"R1","type":"setup_started","command":"npm ci"}
+{"at":"2026-12-01T12:01:03.000Z","runId":"R1","type":"setup_failed","error":"npm ERR! missing lockfile\nmore detail"}
+{"at":"2026-12-01T12:01:04.000Z","runId":"R1","type":"task_start","taskId":"T1","title":"Build the schema"}
+{"at":"2026-12-01T12:01:05.000Z","runId":"R1","type":"attempt_start","taskId":"T1","attempt":1}
+{"at":"2026-12-01T12:01:06.000Z","runId":"R1","type":"attempt_start","taskId":"T1"}
+{"at":"2026-12-01T12:01:07.000Z","runId":"R1","type":"phase","taskId":"T1","attempt":1,"phase":"builder"}
+{"at":"2026-12-01T12:01:08.000Z","runId":"R1","type":"phase","taskId":"T1","attempt":2,"phase":"second_opinion","detail":"asking again"}
+{"at":"2026-12-01T12:01:09.000Z","runId":"R1","type":"phase","taskId":"T1","attempt":2,"phase":"mystery"}
+{"at":"2026-12-01T12:01:10.000Z","runId":"R1","type":"command_started","taskId":"T1","attempt":1,"name":"test","command":"npm test"}
+{"at":"2026-12-01T12:01:11.000Z","runId":"R1","type":"command_started","taskId":"T1","attempt":1,"name":"lint"}
+{"at":"2026-12-01T12:01:12.000Z","runId":"R1","type":"command_finished","taskId":"T1","attempt":1,"name":"test","ok":true}
+{"at":"2026-12-01T12:01:13.000Z","runId":"R1","type":"command_finished","taskId":"T1","attempt":1,"name":"lint","ok":false}
+{"at":"2026-12-01T12:01:14.000Z","runId":"R1","type":"agent_done","taskId":"T1","attempt":1,"ok":true}
+{"at":"2026-12-01T12:01:15.000Z","runId":"R1","type":"agent_done","taskId":"T1","attempt":2,"ok":false}
+{"at":"2026-12-01T12:01:16.000Z","runId":"R1","type":"gates_done","taskId":"T1","attempt":1,"results":[{"name":"test","ok":true},{"name":"lint","ok":false,"skipped":true}]}
+{"at":"2026-12-01T12:01:17.000Z","runId":"R1","type":"gates_done","taskId":"T1","attempt":2,"results":[{"name":"test","ok":false},{"name":"build","ok":false}]}
+{"at":"2026-12-01T12:01:18.000Z","runId":"R1","type":"review_done","taskId":"T1","attempt":1,"blocking":2}
+{"at":"2026-12-01T12:01:19.000Z","runId":"R1","type":"review_done","taskId":"T1","attempt":2,"error":"reviewer returned unparseable output: the response did not contain a JSON object anywhere in its body at all"}
+{"at":"2026-12-01T12:01:20.000Z","runId":"R1","type":"review_claims_discarded","taskId":"T1","attempt":1,"findings":[{"id":"F1"},{"id":"F2"}]}
+{"at":"2026-12-01T12:01:21.000Z","runId":"R1","type":"agent_note","taskId":"T1","attempt":1,"name":"claude","note":"fell back to text output"}
+{"at":"2026-12-01T12:01:22.000Z","runId":"R1","type":"chain_ancestor_missing","ancestor":"R0"}
+{"at":"2026-12-01T12:01:23.000Z","runId":"R1","type":"retry_decision","taskId":"T1","attempt":1,"causedBy":".kalfa/runs/R1/artifacts/T1/1"}
+{"at":"2026-12-01T12:01:24.000Z","runId":"R1","type":"retry_decision","taskId":"T1","attempt":2}
+{"at":"2026-12-01T12:01:25.000Z","runId":"R1","type":"task_done","taskId":"T1","attempt":2,"commit":"73d326aa3af88032a81b8327ec4a57a1d904c6e8"}
+{"at":"2026-12-01T12:01:26.000Z","runId":"R1","type":"task_done","taskId":"T2"}
+{"at":"2026-12-01T12:01:27.000Z","runId":"R1","type":"task_blocked","taskId":"T3","attempt":3,"reason":"gates failed 3 times"}
+{"at":"2026-12-01T12:01:28.000Z","runId":"R1","type":"task_skipped","taskId":"T4","reason":"depends on blocked T3"}
+{"at":"2026-12-01T12:01:29.000Z","runId":"R1","type":"plan_revised","taskId":"T3","revision":1,"changes":[{"kind":"split"},{"kind":"drop"}]}
+{"at":"2026-12-01T12:01:30.000Z","runId":"R1","type":"plan_revised"}
+{"at":"2026-12-01T12:01:31.000Z","runId":"R1","type":"replan_failed","taskId":"T3"}
+{"at":"2026-12-01T12:01:32.000Z","runId":"R1","type":"task_worktree","taskId":"T5","attempt":1,"worktree":"../wt/R1.tasks/T5-1"}
+{"at":"2026-12-01T12:01:33.000Z","runId":"R1","type":"task_landed","taskId":"T5","attempt":1,"commit":"abcdef0123456789"}
+{"at":"2026-12-01T12:01:34.000Z","runId":"R1","type":"task_landed","taskId":"T6","attempt":1,"commit":"0123456789abcdef","over":["T5","T7"],"gatesRerun":true}
+{"at":"2026-12-01T12:01:35.000Z","runId":"R1","type":"task_landed","taskId":"T7","over":["T5"]}
+{"at":"2026-12-01T12:01:36.000Z","runId":"R1","type":"landing_conflict","taskId":"T8","attempt":1,"with":["T5","T6"]}
+{"at":"2026-12-01T12:01:37.000Z","runId":"R1","type":"landing_conflict","taskId":"T8","attempt":2}
+{"at":"2026-12-01T12:01:38.000Z","runId":"R1","type":"landing_reverted","taskId":"T9","attempt":1,"with":["T6"]}
+{"at":"2026-12-01T12:01:39.000Z","runId":"R1","type":"task_interrupted","taskId":"T9","attempt":2}
+{"at":"2026-12-01T12:01:40.000Z","runId":"R1","type":"task_restarted","taskId":"T9"}
+{"at":"2026-12-01T12:01:41.000Z","runId":"R1","type":"task_restarted","taskId":"T9","parkedBranch":"kalfa/R1-T9-parked"}
+{"at":"2026-12-01T12:01:42.000Z","runId":"R1","type":"lane_failed","taskId":"T10","error":"ENOENT: worktree vanished"}
+{"at":"2026-12-01T12:01:43.000Z","runId":"R1","type":"provider_wait","taskId":"T10","attempt":1,"provider":"claude","message":"rate limited","waitMs":90500,"retryAt":"2026-12-01T12:03:13.000Z"}
+{"at":"2026-12-01T12:01:44.000Z","runId":"R1","type":"provider_wait","provider":"codex","message":"outage","waitMs":60000}
+{"at":"2026-12-01T12:01:45.000Z","runId":"R1","type":"provider_unavailable","taskId":"T10","reason":"claude login expired"}
+{"at":"2026-12-01T12:01:46.000Z","runId":"R1","type":"provider_unavailable","reason":"codex is down"}
+{"at":"2026-12-01T12:01:47.000Z","runId":"R1","type":"task_retry_scheduled","taskId":"T10"}
+{"at":"2026-12-01T12:01:48.000Z","runId":"R1","type":"run_end"}

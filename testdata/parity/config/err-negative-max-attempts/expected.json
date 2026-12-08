@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  policy.max_attempts: Number must be greater than or equal to 1"
+}

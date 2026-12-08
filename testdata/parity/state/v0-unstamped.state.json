@@ -1,0 +1,63 @@
+{
+  "runId": "20260301-090000",
+  "startedAt": "2026-03-01T09:00:00.000Z",
+  "finishedAt": "2026-03-01T10:12:44.500Z",
+  "planPath": "kalfa.plan.json",
+  "branch": "kalfa/20260301-090000",
+  "baseCommit": "1111111111111111111111111111111111111111",
+  "tasks": {
+    "T1": {
+      "id": "T1",
+      "status": "done",
+      "attempts": [
+        {
+          "attempt": 1,
+          "agentCostUsd": 0.75,
+          "reviewCostUsd": 0.1,
+          "durationMs": 120000,
+          "gates": [
+            { "name": "test", "ok": true }
+          ],
+          "reviewFindings": 0,
+          "blockingFindings": 0,
+          "outcome": "passed"
+        }
+      ],
+      "costUsd": 0.85,
+      "durationMs": 120000,
+      "commit": "2222222222222222222222222222222222222222"
+    },
+    "T2": {
+      "id": "T2",
+      "status": "blocked",
+      "attempts": [
+        {
+          "attempt": 1,
+          "agentCostUsd": 1.2,
+          "outcome": "gate_failed",
+          "gates": [
+            { "name": "test", "ok": false, "exitCode": 1, "output": "1 failing" }
+          ]
+        },
+        {
+          "attempt": 2,
+          "agentCostUsd": 1.05,
+          "reviewCostUsd": 0.2,
+          "durationMs": 90000,
+          "reviewFindings": 2,
+          "blockingFindings": 1,
+          "outcome": "review_failed",
+          "futureField": { "kept": true }
+        }
+      ],
+      "reason": "review blocked twice",
+      "stashRef": "stash@{0}",
+      "costUsd": 2.45
+    },
+    "T3": {
+      "id": "T3",
+      "status": "skipped",
+      "reason": "depends on blocked T2"
+    }
+  }
+}
