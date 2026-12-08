@@ -181,6 +181,8 @@ this index before starting work; open only the records that bear on it.
 | [0171](./0171-provider-failure-regexes-are-rewritten-for-re2-token-by-token.md) | The provider-failure and reset-hint regexes are rewritten for RE2 token by token, with two accepted differences | accepted | T5 |
 | [0172](./0172-agents-embeds-the-time-zone-database-with-time-tzdata.md) | `internal/agents` imports `time/tzdata` so reset hints resolve IANA zones on every platform | accepted | T5 |
 | [0173](./0173-reset-hints-reimplement-date-parse-and-a-subset-of-intl-time-zones.md) | Reset hints reimplement V8's `Date.parse` for the ISO form and accept a subset of `Intl` time zone names | accepted | T5 |
+| [0174](./0174-claude-json-schema-argument-is-encoded-with-a-non-html-escaping-encoder.md) | `ClaudeArgs` encodes `--json-schema` with a non-HTML-escaping `json.Encoder` and panics when the schema cannot be encoded | accepted | T6 |
+| [0175](./0175-price-for-looks-up-own-keys-only.md) | `PriceFor` looks up only the pricing tables' own keys, not `Object.prototype` names | accepted | T6 |
 
 ## Superseding a decision
 
