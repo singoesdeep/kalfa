@@ -205,6 +205,8 @@ this index before starting work; open only the records that bear on it.
 | [0195](./0195-journal-methods-return-errors-and-decode-events-as-plain-maps.md) | `Journal` methods return their write errors, field values go through `encoding/json`, and events are decoded as plain maps | accepted | T6 |
 | [0196](./0196-describe-panics-where-the-typescript-describe-throws.md) | `Describe` panics where the TypeScript `describe` throws, with V8's message | accepted | T7 |
 | [0197](./0197-javascript-number-of-a-string-lives-in-jsstr.md) | JavaScript's `Number(string)` lives in `internal/jsstr` as `jsstr.Number` | accepted | T7 |
+| [0198](./0198-findings-ledger-and-queue-file-schemas-live-in-internal-plan.md) | The findings ledger and queue file schemas live in `internal/plan`, and G4's `internal/followup` and `internal/queue` import them from there | accepted | T8 |
+| [0199](./0199-ledger-passthrough-keys-are-a-jsstr-object-and-unsafe-integers-are-refused.md) | Ledger passthrough keys are kept in a `*jsstr.Object`, and ledger integers past `Number.MAX_SAFE_INTEGER` are refused | accepted | T8 |
 
 ## Superseding a decision
 
