@@ -218,6 +218,8 @@ this index before starting work; open only the records that bear on it.
 | [0208](./0208-adr-instructions-keep-the-platform-separator-and-the-golden-writes-docs-adr.md) | `AdrInstructions` keeps the TypeScript's mixed `docs\adr/` on Windows, and the adr parity golden writes `ADR_DIR` as `docs/adr` | accepted | T1 |
 | [0209](./0209-runner-realpath-uses-getfinalpathnamebyhandle-on-windows.md) | The runner's containment check resolves real paths with `GetFinalPathNameByHandleW` on Windows and `filepath.EvalSymlinks` elsewhere | accepted | T5 |
 | [0210](./0210-board-api-takes-the-run-record-and-reports-absence-with-a-boolean.md) | `internal/board` takes `*state.RunRecord` everywhere, reports "no caveat" with a boolean, and `WriteBoard` returns its error | accepted | T4 |
+| [0211](./0211-runner-api-is-options-new-and-run-with-a-context-and-ordered-events.md) | The Go runner is `New(Options)` and `Run(ctx) (RunSummary, error)`, with ordered-field events, errors in place of throws, and `ProviderWait` built in `Run` | accepted | T6 |
+| [0212](./0212-runner-tests-that-need-a-reviewer-drive-the-same-path-without-one-until-t8.md) | Three ported runner tests that use a reviewer drive the same code path without one until the review step lands | accepted | T6 |
 
 ## Superseding a decision
 

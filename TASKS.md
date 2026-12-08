@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-011002` · branch `kalfa/20261209-011002` · started 2026-12-08T22:10:02.859Z
 **Status:** in progress
 
-5/12 done · 7 pending · $41.0193
+6/12 done · 6 pending · $53.7683
 
 Up to 3 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -20,7 +20,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 3 | `[x]` T3: internal/planning: the pure half of src/plan/replan.ts, the generate.ts helpers it needs, and internal/spec.ReadSpec | done | 1 | `dc4a8454` | $11.2098 |
 | 4 | `[x]` T4: internal/board: TASKS.md rendering, plain board, cost labels and caveats, with parity goldens | done | 2 | `8748fcf4` | $9.2593 |
 | 5 | `[x]` T5: internal/runner workspace: worktree paths, run branch, prepare/remove worktree, uncommitted warnings, setup detection | done | 1 | `31ae524c` | $8.1218 |
-| 6 | `[ ]` T6: internal/runner: the Runner and the one-at-a-time loop (attempts, gates, commit per task, stash, skip, consecutive-block stop, resume) | pending | 0 | — | — |
+| 6 | `[x]` T6: internal/runner: the Runner and the one-at-a-time loop (attempts, gates, commit per task, stash, skip, consecutive-block stop, resume) | done | 1 | `4f40eb69` | $12.7490 |
 | 7 | `[ ]` T7: internal/runner: per-attempt evidence (artifacts, phases, command events, decisions, diffs) and isolation.setup | pending | 0 | — | — |
 | 8 | `[ ]` T8: internal/runner: the review step (reviewer, blocking findings, claim verification, second opinion, non-convergence, protected paths) | pending | 0 | — | — |
 | 9 | `[ ]` T9: internal/runner: cost ceilings (run, task, chain), per-call budgets, cost quality, parentRunId | pending | 0 | — | — |
