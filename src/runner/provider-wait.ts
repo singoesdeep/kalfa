@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   firstLine,
+  type ProviderFailure,
   PROVIDER_UNAVAILABLE_PREFIX,
   providerResetAt,
 } from '../agents/provider-failure.js';
@@ -25,7 +26,20 @@ export type ProviderEvent =
   | { type: 'provider_wait'; provider: string; taskId: string; message: string; waitMs: number; retryAt?: string }
   | { type: 'provider_unavailable'; provider: string; taskId: string; reason: string };
 
-export class ProviderPaused extends Error {}
+export class ProviderPaused extends Error {
+  /**
+   * Set only on the error thrown by the call whose provider gave up: which
+   * provider, and its failure with the message redacted to its first line.
+   * A caller that names its own role in the report (the replan planner,
+   * ADR 0151) reads it; the stop reason stays `provider unavailable: ...`.
+   */
+  constructor(
+    message: string,
+    readonly failure?: { provider: string; failure: ProviderFailure },
+  ) {
+    super(message);
+  }
+}
 
 export class ProviderWait {
   private readonly shutdown = new AbortController();
@@ -114,7 +128,7 @@ export class ProviderWait {
       this.stopped = new ProviderPaused(reason);
       this.report({ type: 'provider_unavailable', provider: agent.provider, taskId, reason });
       this.shutdown.abort();
-      throw this.stopped;
+      throw new ProviderPaused(reason, { provider: agent.provider, failure: { ...failure, message } });
     }
   }
 }

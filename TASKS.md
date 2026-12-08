@@ -64,6 +64,12 @@ Read these diffs first.
 
 `git show e58182b5`
 
+### F1.7: Review findings in src/runner (1)
+
+- `tests/replan.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

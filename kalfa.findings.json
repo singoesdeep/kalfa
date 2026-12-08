@@ -2345,7 +2345,8 @@
       "line": 113,
       "message": "The runner’s actual replan path still reports `provider unavailable:`. It always wraps the planner in `ProviderWait`, which consumes `run.providerFailure` and throws `ProviderPaused` before `requestRevision` can format the new diagnostic. The direct stub test bypasses that wrapper, so it passes while the runner still records a generic `replan_skipped` reason and never reaches the `replan_failed` or `BLOCKED.md` reporting path.",
       "suggestion": "Carry the planner-specific diagnostic through the wrapped replan path while preserving `ProviderPaused` control flow and transient waiting. Add a stubbed runner-level test that checks the reported reason.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/replan.test.ts > replanning after a block > names the planner when its fatal provider failure stops the run, through the runner; names the planner when its transient provider failure stops the run, through the runner"
     },
     {
       "id": "20261207-110428:T3:1",

@@ -158,6 +158,7 @@ this index before starting work; open only the records that bear on it.
 | [0148](./0148-reject-the-duplicate-config-reload-message-finding-in-queue-mode.md) | Reject the duplicate config-reload message finding in queue mode, and keep both reload points printing | accepted | F1.3 |
 | [0149](./0149-gc-refuses-a-path-reached-through-a-link-below-its-root.md) | gc refuses a path reached through a link below its root, and reads the run lock strictly | accepted | F1.4 |
 | [0150](./0150-goal-spec-is-checked-and-read-at-its-native-real-path.md) | A goal's spec is checked for containment at its native real path before anything else, and read from that path | accepted | F1.6 |
+| [0151](./0151-a-planner-provider-stop-carries-the-planner-diagnostic-on-provider-paused.md) | A replan planner's provider stop keeps the run stop and carries the `planner unavailable` diagnostic on `ProviderPaused` | accepted | F1.7 |
 
 ## Superseding a decision
 
