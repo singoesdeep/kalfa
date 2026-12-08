@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-123741` · branch `kalfa/20261208-123741` · started 2026-12-08T09:37:41.857Z
 **Status:** in progress
 
-6/8 done · 1 running · 1 pending · $17.4618
+7/8 done · 1 running · $21.4463
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -17,8 +17,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 4 | `[x]` F1.4: Review findings in src/gc (2) | done | 1 | `fceeeebb` | $2.3183 |
 | 5 | `[x]` F1.5: Review findings in src/plan (1) | done | 1 | `bbbd14d9` | $1.2467 |
 | 6 | `[x]` F1.6: Review findings in src/queue (5) | done | 1 | `e58182b5` | $5.8653 |
-| 7 | `[~]` F1.7: Review findings in src/runner (1) | running | 0 | — | $0.0000 |
-| 8 | `[ ]` F1.8: Review findings in tests (1) | pending | 0 | — | — |
+| 7 | `[x]` F1.7: Review findings in src/runner (1) | done | 1 | `e1e42afb` | $3.9844 |
+| 8 | `[~]` F1.8: Review findings in tests (1) | running | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -68,10 +68,9 @@ Read these diffs first.
 
 - `tests/replan.test.ts`
 
-(not committed — the work is in the stash)
+`git show e1e42afb`
 
 
 ## Next
 
-- `kalfa run --run-id 20261208-123741` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
