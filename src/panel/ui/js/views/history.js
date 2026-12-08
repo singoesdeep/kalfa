@@ -8,7 +8,7 @@
 import { h, mount } from '../dom.js';
 import { badge, kv, table, disclosure, emptyState, errorState, loadingState, notice } from '../components.js';
 import { isProblem, routeSegments } from '../lib/board.js';
-import { attemptEntries, attemptGateResults, attemptRelative, attemptSettlement, artifactKind, runSetupResults } from '../lib/artifacts.js';
+import { attemptCitedFiles, attemptEntries, attemptGateResults, attemptRelative, attemptSettlement, artifactKind, runSetupResults } from '../lib/artifacts.js';
 import { formatBytes, formatCost, formatDuration, formatElapsed, formatTime, plural, shortSha } from '../lib/format.js';
 import { attemptHash, routeHash } from '../lib/routes.js';
 import { decisionView, diffView, findingsView, gatesView, markdownView, plainText, toolsView, truncatedNotice } from '../viewers.js';
@@ -94,10 +94,19 @@ function newerRecords(run, events) {
  * the reconciled results hold no landing results for it, the `landing-gates/`
  * files on disk are not this execution's (ADR 0120). That holds for a stale
  * attempt too: its results come from a record that does not vouch for them.
+ * A log the latest execution's own `command_started` cites is kept even so:
+ * a runner killed during its landing check journals the start but never the
+ * `landing_gates` result, and the log is that execution's (ADR 0144).
+ * `journalled` is the events the results were joined from, so a stale
+ * attempt, joined from its record alone, cites nothing.
  */
-function currentFiles(files, events, taskId, attempt, results) {
+function currentFiles(files, events, journalled, taskId, attempt, results) {
   if ((results['landing-gates'] ?? []).length > 0 || !attemptSettlement(events, taskId, attempt).executed) return files;
-  return (files ?? []).filter((f) => attemptRelative(f.path).split('/')[0] !== 'landing-gates');
+  const cited = attemptCitedFiles(journalled, taskId, attempt);
+  return (files ?? []).filter((f) => {
+    const rel = attemptRelative(f.path);
+    return rel.split('/')[0] !== 'landing-gates' || cited.has(rel);
+  });
 }
 
 /** Whether two journal reads returned the same events: same count, same last one. */
@@ -393,7 +402,7 @@ export function render({ api, store, segments, navigate }) {
     const rec = attempt.record;
     const journalled = stale.has(attemptKey(taskId, attempt.attempt)) ? [] : events;
     const results = attemptGateResults(journalled, taskId, attempt.attempt, rec);
-    const entries = attemptEntries(currentFiles(attempt.files, events, taskId, attempt.attempt, results), results);
+    const entries = attemptEntries(currentFiles(attempt.files, events, journalled, taskId, attempt.attempt, results), results);
     const selected = entries.find((e) => e.id === fileId) ?? entries.find((e) => fileId && e.files.some((f) => attemptRelative(f.path) === fileId)) ?? entries[0] ?? null;
     const tabs = h(
       'div',

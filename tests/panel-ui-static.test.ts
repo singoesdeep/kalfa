@@ -93,7 +93,7 @@ describe('panel UI: structure', () => {
 
   it('has one module per view named in the shell, and the shell imports each', async () => {
     const { VIEWS } = await import('../src/panel/ui/js/lib/routes.js');
-    expect(VIEWS.map((v: { id: string }) => v.id)).toEqual(['run', 'commands', 'history', 'plan', 'findings', 'documents', 'doctor', 'config']);
+    expect(VIEWS.map((v: { id: string }) => v.id)).toEqual(['run', 'commands', 'history', 'queue', 'plan', 'findings', 'documents', 'doctor', 'config']);
     const main = read('js', 'main.js');
     for (const v of VIEWS as Array<{ id: string }>) {
       expect(existsSync(join(UI, 'js', 'views', `${v.id}.js`)), v.id).toBe(true);

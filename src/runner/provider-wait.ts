@@ -55,6 +55,7 @@ export class ProviderWait {
   wrap(agent: AgentInvoker, taskId: string, charge: (run: AgentRun) => void) {
     return {
       label: agent.label,
+      provider: agent.provider,
       invoke: (prompt: string, opts: InvokeOptions) => this.invoke(agent, taskId, prompt, opts, charge),
     };
   }

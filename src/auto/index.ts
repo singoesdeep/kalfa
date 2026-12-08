@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { notify, type NotifyEvent } from '../cli/notify.js';
-import { loadPlan } from '../config/load.js';
+import { findConfigPath, loadConfig, loadPlan } from '../config/load.js';
 import { AutopilotSchema, SEVERITY_RANK, type AutopilotConfig, type KalfaConfig } from '../config/schema.js';
 import {
   followup, mergeRunFindings, PLAN_FILE, readRunFindings, severityCounts,
@@ -9,6 +9,7 @@ import {
 import { LEDGER_FILE, readLedger, type LedgerEntry } from '../followup/ledger.js';
 import * as git from '../git/git.js';
 import { checkedTreePath } from '../git/tree-path.js';
+import { collectGarbage, formatBytes, gcDefaults } from '../gc/gc.js';
 import { Journal, type JournalEvent } from '../journal/journal.js';
 import { loadRevision, revisionPaths } from '../plan/replan.js';
 import { PlanSchema, type Plan } from '../plan/schema.js';
@@ -31,9 +32,21 @@ export type { ChainState, EndReason } from './state.js';
 export interface AutopilotOptions {
   cwd: string;
   config: KalfaConfig;
+  /**
+   * The explicit `-c` config path, or undefined for the default kalfa.yaml.
+   * When it is set, or a default config file exists in `cwd` when the
+   * invocation starts, every round reloads the config from it (ADR 0142).
+   */
+  configPath?: string;
   planPath?: string;
   settings?: Partial<AutopilotConfig>;
   resume?: boolean;
+  /**
+   * Where a new chain's round zero starts, instead of the user's HEAD and
+   * current branch. The user's checkout is never switched. Ignored on resume:
+   * the saved chain state wins.
+   */
+  startPoint?: { sha: string; baseBranch: string };
   signal?: AbortSignal;
   write?: (text: string) => void;
   onEvent?: RunnerOptions['onEvent'];
@@ -47,12 +60,27 @@ export interface AutopilotOptions {
   onWorktreeSettled?: (runId: string, kept: boolean) => void;
   run?: (options: RunnerOptions) => Promise<RunSummary>;
   followup?: typeof followup;
+  /** Test seam: the collection `isolation.gc.auto` runs when a chain ends. */
+  collectGarbage?: typeof collectGarbage;
 }
 
 /** A run stop that autopilot records as an interruption; its worktree is kept for resume. */
 export const interruptedStop = (reason?: string): boolean => /^(aborted by user|interrupted)\b/i.test(reason ?? '');
 const filesFor = (runId: string): string[] => [LEDGER_FILE, `docs/review/findings-${runId}.md`, PLAN_FILE];
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err);
+const AUTOPILOT_REQUIREMENT = 'autopilot requires worktree isolation and commits on separate run branches';
+const meetsAutopilotRequirements = (config: KalfaConfig): boolean =>
+  config.isolation.mode === 'worktree' && !config.policy.use_current_branch && config.policy.commit_per_task;
+
+/** The full commit sha `sha` names, or a clear error when it does not resolve to a commit. */
+function verifyStartPoint(cwd: string, sha: string): string {
+  try {
+    if (!sha || sha.startsWith('-')) throw new Error('not a revision');
+    return git.verifyCommit(cwd, sha);
+  } catch {
+    throw new Error(`autopilot start point ${JSON.stringify(sha)} does not resolve to a commit`);
+  }
+}
 
 function nextRound(
   cwd: string, config: KalfaConfig, branchTemplate: string, startPoint: string, parentRunId?: string,
@@ -302,15 +330,16 @@ function commitFollowup(
 export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary> {
   const write = opts.write ?? ((message: string): void => { process.stdout.write(message); });
   const cwd = resolve(opts.cwd);
-  const { config } = opts;
+  // The configuration this round uses. Rounds reload it from the checkout's
+  // kalfa.yaml when the invocation has a file to reload from (ADR 0142).
+  let config = opts.config;
+  const reloadsConfig = opts.configPath !== undefined || existsSync(findConfigPath(cwd));
   if (!git.hasCommits(cwd)) throw new Error('autopilot requires a git repository with an initial commit');
-  if (config.isolation.mode !== 'worktree' || config.policy.use_current_branch || !config.policy.commit_per_task) {
-    throw new Error('autopilot requires worktree isolation and commits on separate run branches');
-  }
+  if (!meetsAutopilotRequirements(config)) throw new Error(AUTOPILOT_REQUIREMENT);
   const release = acquireLock(cwd, { runId: makeRunId(), command: 'kalfa auto' });
   const stopRequest = watchAutoStop(cwd, STATE_DIR, release.info, opts.signal);
-  // Whether the latest end() saved a resumable interruption. A resume ends an
-  // inherited interruption and then continues, so only the last end counts.
+  // Whether end() saved a resumable interruption. end() runs once, when this
+  // invocation stops; an inherited interruption is not an end (ADR 0143).
   let interruptionSaved = false;
   try {
     const previous = readRunRecord(cwd);
@@ -329,8 +358,8 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       const { path: planPath, plan } = loadPlan(cwd, opts.planPath ?? PLAN_FILE);
       const settings = AutopilotSchema.parse({ ...config.autopilot, ...opts.settings });
       settings.max_cost_usd ??= config.policy.max_chain_cost_usd ?? null;
-      const baseCommit = git.headSha(cwd);
-      const baseBranch = git.currentBranch(cwd);
+      const baseCommit = opts.startPoint ? verifyStartPoint(cwd, opts.startPoint.sha) : git.headSha(cwd);
+      const baseBranch = opts.startPoint ? opts.startPoint.baseBranch : git.currentBranch(cwd);
       const round = nextRound(cwd, config, config.policy.branch, baseCommit);
       chain = {
         chainId: round.runId, startedAt: new Date().toISOString(), settings,
@@ -351,7 +380,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     const selected = (entry: LedgerEntry): boolean =>
       (entry.landedOverReview || SEVERITY_RANK[entry.severity] >= SEVERITY_RANK[chain.settings.fix_severity]) &&
       chain.runs.some((run) => run.runId === entry.runId);
-    // A round settles at most once per invocation (ADR 0107): a stop raised by the
+    // A round settles at most once per invocation (ADR 0107, kept by ADR 0143): a stop raised by the
     // settlement callback itself must not make end() report the same round again.
     const settledRuns = new Set<string>();
     const settled = (round: AutoRound): void => {
@@ -372,10 +401,9 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       }
       settled(round);
     };
-    // `settle` is false when this invocation records an inherited interruption
-    // and then continues the chain: the worktree is not final yet, and the end
-    // that actually stops this invocation reports it.
-    const end = async (reason: EndReason, detail?: string, settle = true): Promise<AutoSummary> => {
+    // Only the end that stops this invocation calls this: an inherited
+    // interruption is recorded on resume without an end (ADR 0143).
+    const end = async (reason: EndReason, detail?: string): Promise<AutoSummary> => {
       interruptionSaved = false;
       const final = chain.runs.findLast((run) => git.branchExists(cwd, run.branch));
       const reportPath = join(autoDir(cwd), chain.chainId, 'REPORT.md');
@@ -412,15 +440,39 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       if (warning) write(`kalfa: ${warning}\n`);
       if (final) {
         if (reason !== 'interrupted') clean(final);
-        else if (settle) settled(final);
+        else settled(final);
+      }
+      // isolation.gc.auto: collect what finished runs left, as `kalfa gc --yes`
+      // would, once the chain has really ended. A failure is a warning only;
+      // the chain's result is already decided.
+      if (reason !== 'interrupted' && config.isolation.gc?.auto) {
+        try {
+          const collect = opts.collectGarbage ?? collectGarbage;
+          const totals = collect(cwd, config, gcDefaults(config.isolation.gc));
+          write(`gc: removed ${totals.worktrees} worktrees, freed ${formatBytes(totals.freedBytes)}
+`);
+        } catch (err) {
+          write(`kalfa: warning: gc failed: ${errorMessage(err)}
+`);
+        }
       }
       if (result.detail) write(`${result.detail}\n`);
       write(`Autopilot report: ${reportPath}\n`);
       return result;
     };
 
-    if (opts.resume && !chain.lastStop && (chain.phase === 'followup' || active.status === 'running')) {
-      await end('interrupted', 'The previous invocation exited before recording a stop.', false);
+    if (opts.resume) {
+      // The previous invocation's stop. One that exited without recording it
+      // left a running round or a follow-up behind: record that interruption
+      // in chain state only. Its auto_end, report and notification belonged
+      // to that invocation, so none is emitted here (ADR 0143).
+      const lastStop = chain.lastStop ?? 'the previous invocation exited before recording a stop';
+      if (!chain.lastStop && (chain.phase === 'followup' || active.status === 'running')) {
+        chain.lastStop = 'interrupted';
+        save();
+      }
+      write(`resuming chain ${chain.chainId} at round ${chain.runs.length - 1} (${chain.phase}), last stopped: ${lastStop}
+`);
     }
     if (chain.lastStop && !stopRequest.signal.aborted) {
       delete chain.lastStop;
@@ -432,6 +484,18 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
         const index = chain.runs.length - 1;
         const round = chain.runs[index]!;
         const roundJournal = new Journal(cwd, round.runId, STATE_DIR, redactor, opts.onChainEvent);
+        if (reloadsConfig) {
+          // Autopilot settings stay those saved in chain state: they are never recomputed from the file.
+          try {
+            const reloaded = loadConfig(cwd, opts.configPath).config;
+            if (!meetsAutopilotRequirements(reloaded)) throw new Error(AUTOPILOT_REQUIREMENT);
+            config = reloaded;
+          } catch (err) {
+            const problem = errorMessage(err);
+            write(`kalfa.yaml no longer loads: ${problem}; keeping the configuration the chain started with\n`);
+            roundJournal.event('config_reload_failed', { path: findConfigPath(cwd, opts.configPath), problem });
+          }
+        }
         release.setRunId(round.runId);
         stopRequest.check();
         if (stopRequest.signal.aborted) return { reason: 'interrupted' };
@@ -458,7 +522,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
           if (!runEnded) {
             write(`round ${index} · run ${round.runId} · from ${chain.runs[index - 1]?.branch ?? chain.baseCommit}\n`);
             try {
-              summary = await executeRound({ ...opts, write, signal: stopRequest.signal }, cwd, chain, round, index, redactor);
+              summary = await executeRound({ ...opts, config, write, signal: stopRequest.signal }, cwd, chain, round, index, redactor);
             } catch (err) {
               const latest = readRunRecord(cwd);
               captureTasks(round, latest?.runId === round.runId ? latest : undefined);

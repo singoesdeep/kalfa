@@ -789,3 +789,60 @@ describe('P6: the panel is documented', () => {
     expect(skill).toContain('do not start the panel for your own use or drive it over HTTP');
   });
 });
+
+/**
+ * docs/QUEUE.md Q4: the README documents the planner setting, the goal queue
+ * and `kalfa gc`, and Known limitations no longer says nothing prunes.
+ */
+describe('Q4: the planner, the queue and gc are documented', () => {
+  const flat = (s: string): string => s.replace(/\s+/g, ' ');
+
+  it('documents agents.planner under Configuration, with its failure message and the codex sandbox', () => {
+    expect(README).toContain('agents.planner');
+    const config = flat(readmeSection('Configuration'));
+    expect(config).toContain('### The planner: `agents.planner`');
+    expect(config).toContain('`planner unavailable: <provider>: <message>`');
+    expect(config).toContain('a codex planner always runs with `sandbox: read-only`');
+    expect(config).toContain('at most 40 turns and 15 minutes per call');
+  });
+
+  it('has a section "Leaving a list of goals overnight" right after the autopilot section', () => {
+    expect(README).toMatch(/^## Leaving a list of goals overnight\r?$/m);
+    const autopilot = README.search(/^## Autopilot: leaving it overnight\r?$/m);
+    const queue = README.search(/^## Leaving a list of goals overnight\r?$/m);
+    expect(autopilot).toBeGreaterThanOrEqual(0);
+    expect(README.indexOf('\n## ', autopilot + 1)).toBe(queue - 1);
+    const section = flat(readmeSection('Leaving a list of goals overnight'));
+    for (const text of [
+      'kalfa.queue.json', '`kalfa: plan goal <id>`', '--max-goals <n>', '--max-cost <usd>',
+      'kalfa auto --queue --resume', '.kalfa/queue/<queueId>.json', '.kalfa/queue/<queueId>/REPORT.md',
+      'event `queue_end`', '**Queue** view', 'The queue file you have checked out is never edited.',
+    ]) expect(section).toContain(text);
+  });
+
+  it('has a kalfa gc section right before Known limitations, and Known limitations says what gc does not do', () => {
+    expect(README).toContain('kalfa gc');
+    const gc = README.search(/^## `kalfa gc`\r?$/m);
+    const limits = README.search(/^## Known limitations\r?$/m);
+    expect(gc).toBeGreaterThanOrEqual(0);
+    expect(README.indexOf('\n## ', gc + 1)).toBe(limits - 1);
+    const section = flat(readmeSection('`kalfa gc`'));
+    for (const text of ['--keep <n>', '--older-than <days>', '--artifacts', '--yes', '--json', 'nothing deleted; pass --yes to remove',
+      'isolation.gc', 'auto: false', 'Branches: nothing in gc runs `git branch`']) expect(section).toContain(text);
+
+    expect(README).not.toContain('Worktrees are never pruned');
+    expect(README).not.toContain('Artifacts are never pruned');
+    const known = flat(readmeSection('Known limitations'));
+    expect(known).toContain('It never deletes a branch');
+    expect(known).toContain('`state.json`, which gc never deletes');
+    expect(known).toContain('it runs on its own only when `isolation.gc.auto` is true');
+  });
+
+  it('has command-table rows for the queue commands and kalfa gc', () => {
+    expect(README).toMatch(/^\| `kalfa queue add "<goal>" \[--spec <path>\]` \|/m);
+    expect(README).toMatch(/^\| `kalfa queue list \[--json\]` \|/m);
+    expect(README).toMatch(/^\| `kalfa queue remove <id>` \|/m);
+    expect(README).toMatch(/^\| `kalfa queue skip <id>` \|/m);
+    expect(README).toMatch(/^\| `kalfa gc[ `]/m);
+  });
+});

@@ -12,6 +12,7 @@ import { readChains } from '../auto/state.js';
 import { showHeadAt } from '../git/git.js';
 import { PlanSchema } from '../plan/schema.js';
 import { PLAN_FILE } from '../followup/followup.js';
+import { readQueues, type QueueState } from '../queue/state.js';
 
 /**
  * `kalfa status`, once.
@@ -36,6 +37,45 @@ export interface StatusOptions {
 
 const usd = (n: number): string => `$${n.toFixed(4)}`;
 
+export interface QueueStatus {
+  queueId: string;
+  goalId?: string;
+  /** The goal's 1-based position among the queue's goals. */
+  position?: number;
+  total: number;
+  /** planning or running for the goal in progress; pending for the goal a resume starts next. */
+  phase: 'planning' | 'running' | 'pending';
+  costUsd: number;
+  lastStop?: QueueState['lastStop'];
+}
+
+/**
+ * The newest queue with no endReason: the one `kalfa auto --queue --resume`
+ * would continue. Between goals, or after a stop that sent its goal back to
+ * pending, the goal shown is the next pending one.
+ */
+export function unfinishedQueue(cwd: string): QueueStatus | undefined {
+  const queue = readQueues(cwd).find((candidate) => !candidate.endReason);
+  if (!queue) return undefined;
+  const goalId = queue.current?.goalId ?? queue.goals.find((goal) => goal.status === 'pending')?.id;
+  const index = goalId ? queue.goals.findIndex((goal) => goal.id === goalId) : -1;
+  return {
+    queueId: queue.queueId,
+    ...(goalId ? { goalId } : {}),
+    ...(index >= 0 ? { position: index + 1 } : {}),
+    total: queue.goals.length,
+    phase: queue.current?.phase ?? 'pending',
+    costUsd: queue.costUsd,
+    ...(queue.lastStop ? { lastStop: queue.lastStop } : {}),
+  };
+}
+
+export function renderQueueStatus(queue: QueueStatus): string {
+  const goal = queue.goalId ? ` · goal ${queue.goalId} (${queue.position} of ${queue.total})` : '';
+  const stop = queue.lastStop ? ` · stopped (${queue.lastStop.reason}), continue with kalfa auto --queue --resume` : '';
+  return `queue ${queue.queueId}${goal} · ${queue.phase}${stop}\n`;
+}
+
 /** Returns the process exit code; writes everything, errors included. */
 export function showStatus(opts: StatusOptions): number {
   const { cwd, write } = opts;
@@ -45,6 +85,14 @@ export function showStatus(opts: StatusOptions): number {
     return 1;
   };
 
+  let queue: QueueStatus | undefined;
+  try {
+    queue = unfinishedQueue(cwd);
+  } catch (err) {
+    // An unreadable queue file must not hide the run's status.
+    if (!opts.json) write(`kalfa: ${err instanceof Error ? err.message : String(err)}\n`);
+  }
+
   let run: RunRecord | undefined;
   try {
     run = readRunRecord(cwd, stateDir);
@@ -52,7 +100,14 @@ export function showStatus(opts: StatusOptions): number {
     if (err instanceof StateError) return fail(`${err.message}\n  ${remedyFor(err.problem)}`);
     throw err;
   }
-  if (!run) return fail('no run state found — nothing has been run in this repository yet');
+  if (!run) {
+    // A queue planning its first goal has started no run yet.
+    if (queue) {
+      write(opts.json ? `${JSON.stringify({ queue }, null, 2)}\n` : renderQueueStatus(queue));
+      return 0;
+    }
+    return fail('no run state found — nothing has been run in this repository yet');
+  }
 
   // A finished run is not live whatever holds the lock; an unfinished one is
   // live only while its own process holds it.
@@ -76,7 +131,7 @@ export function showStatus(opts: StatusOptions): number {
 
   if (opts.json) {
     const chain = ancestors ? { chainCostUsd: recordCostUsd(run) + ancestors.costUsd } : {};
-    write(`${JSON.stringify({ ...run, live, ...chain, ...(autopilot ? { autopilot } : {}) }, null, 2)}\n`);
+    write(`${JSON.stringify({ ...run, live, ...chain, ...(autopilot ? { autopilot } : {}), ...(queue ? { queue } : {}) }, null, 2)}\n`);
     return 0;
   }
 
@@ -96,6 +151,7 @@ export function showStatus(opts: StatusOptions): number {
   if (autopilot) {
     write(`autopilot ${autopilot.chainId} · round ${autopilot.round} of at most ${autopilot.maxRounds} · ${autopilot.phase}\n`);
   }
+  if (queue) write(renderQueueStatus(queue));
   return 0;
 }
 

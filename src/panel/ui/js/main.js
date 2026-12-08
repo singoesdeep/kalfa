@@ -9,13 +9,14 @@ import { createIndicator } from './indicator.js';
 import * as run from './views/run.js';
 import * as commands from './views/commands.js';
 import * as history from './views/history.js';
+import * as queue from './views/queue.js';
 import * as plan from './views/plan.js';
 import * as findings from './views/findings.js';
 import * as documents from './views/documents.js';
 import * as doctor from './views/doctor.js';
 import * as config from './views/config.js';
 
-const MODULES = { run, commands, history, plan, findings, documents, doctor, config };
+const MODULES = { run, commands, history, queue, plan, findings, documents, doctor, config };
 
 // The token handshake: read the per-launch token from the URL once, keep it
 // in memory only, take it out of the address bar, and send it as a header.

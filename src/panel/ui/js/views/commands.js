@@ -87,7 +87,7 @@ export function render({ api, store, segments, navigate }) {
           h(
             'button',
             { type: 'button', class: 'command-pick', 'aria-current': String(f.id === formId), onclick: () => navigate(routeHash('commands', f.id)) },
-            f.id,
+            f.path.join(' '),
             f.dangerous ? icon('needs-you', 'Asks for confirmation') : null,
           ),
         ),
@@ -188,7 +188,7 @@ export function render({ api, store, segments, navigate }) {
       if (Object.keys(errors).length) return;
       if (danger) {
         const ok = await confirmAction({
-          title: `Run kalfa ${form.id}`,
+          title: `Run kalfa ${form.path.join(' ')}`,
           command: commandLine(form, values),
           lines: [form.description, 'This command changes or stops something that cannot simply be undone from the panel. Read the command line above before you confirm.'],
           confirmLabel: 'Run it',
@@ -211,7 +211,7 @@ export function render({ api, store, segments, navigate }) {
 
     mount(
       formEl,
-      h('div', { class: 'section' }, h('h2', { id: 'form-head', class: 'mono' }, `kalfa ${form.id}`), h('p', null, form.description)),
+      h('div', { class: 'section' }, h('h2', { id: 'form-head', class: 'mono' }, `kalfa ${form.path.join(' ')}`), h('p', null, form.description)),
       h(
         'form',
         { class: 'command-fields', onsubmit: submit, novalidate: true },

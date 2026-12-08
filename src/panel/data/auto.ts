@@ -9,9 +9,9 @@ import { attempt, isProblem, type Field, type Problem } from './field.js';
 import { describeSafely, isJournalEvent, type DescribedEvent } from './journal.js';
 import { confineExact, inside, notFound, readTextCapped } from './paths.js';
 
-type Repo = Pick<PanelContext, 'cwd' | 'stateDir'>;
+export type Repo = Pick<PanelContext, 'cwd' | 'stateDir'>;
 
-function stateFile({ cwd, stateDir }: Repo, ...parts: string[]): string | undefined {
+export function stateFile({ cwd, stateDir }: Repo, ...parts: string[]): string | undefined {
   return confineExact(cwd, relative(cwd, join(cwd, stateDir, ...parts)).split(sep).join('/'));
 }
 
@@ -60,6 +60,12 @@ export function latestChain(repo: Repo): Field<Omit<ChainState, 'plan'>> {
 
 function reportFile(repo: Repo, id: string): string | undefined {
   return stateFile(repo, 'auto', id, 'REPORT.md');
+}
+
+/** Whether `autoReport` would serve this chain's report: a readable checkpoint and a confined REPORT.md. */
+export function autoReportAvailable(repo: Repo, id: string): boolean {
+  const chain = chainState(repo, id);
+  return !!chain && !isProblem(chain) && !!reportFile(repo, id);
 }
 
 export function autoReport(repo: Repo, id: string) {

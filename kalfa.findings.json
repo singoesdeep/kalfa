@@ -1801,10 +1801,11 @@
       "task": "F1.5",
       "severity": "minor",
       "file": "src/followup/followup.ts",
-      "line": 759,
+      "line": 809,
       "message": "The new slot keys contain literal NUL bytes in the TypeScript source. Ripgrep now treats the file as binary and skips ordinary searches through it.",
       "suggestion": "Spell the separator as `\\u0000` in the source to preserve the same runtime keys.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/source-text.test.ts > source text > has no NUL byte in any .ts file under src/ (20261206-153903:F1.5:3)"
     },
     {
       "id": "20261206-153903:F1.6:1",
@@ -1881,7 +1882,7 @@
       "line": 33,
       "message": "ADR 0096 implies that passing `AUTO_STOP_ACK_TTL_MS` makes a stale-lock acknowledgement unreadable. The stale branch only checks whether the acknowledgement file exists. An old acknowledgement remains usable until a subsequent live stop request prunes it.",
       "suggestion": "Document that the stale branch stops suggesting resume once a later stop request has pruned the acknowledgement.",
-      "status": "open"
+      "status": "fixed"
     },
     {
       "id": "20261207-055613:F2.2:1",
@@ -2207,6 +2208,34 @@
       "suggestion": "Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
       "status": "fixed",
       "test": "tests/auto.test.ts > autopilot > renders the exact recovery for a plan path under a controlled parent named $dir"
+    },
+    {
+      "id": "20261207-095021:F6.2:1",
+      "round": 7,
+      "runId": "20261207-095021",
+      "task": "F6.2",
+      "attempt": 1,
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 99,
+      "message": "currentFiles hides genuine landing logs whenever the journal shows an attempt start but no aggregate landing result, so the logs of a runner killed before it emitted landing_gates are unavailable.",
+      "suggestion": "Keep the logs cited by a landing command_started event in the reconciled execution, and add a regression test.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > lists the landing gate log an execution killed during its landing check cited, and not an earlier one it did not (20261207-095021:F6.2:1)"
+    },
+    {
+      "id": "20261207-095021:F6.3:1",
+      "round": 7,
+      "runId": "20261207-095021",
+      "task": "F6.3",
+      "attempt": 1,
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 916,
+      "message": "The spaced-plan resume test still passes after its fixture fix (the planPath substitution) is reverted, because it never puts `%` in the fixture repository's original parent directory, so the original path renders a command anyway.",
+      "suggestion": "On Windows, put the fixture repo under a parent containing `%` before pausing.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > quotes a custom plan path containing spaces in the current round zero's resume command"
     }
   ]
 }

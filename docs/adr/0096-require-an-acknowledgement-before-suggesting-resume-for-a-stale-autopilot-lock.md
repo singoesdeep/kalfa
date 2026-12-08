@@ -29,9 +29,13 @@ The stale-lock branch for `kalfa run` is unchanged.
 For autopilot, exit 0 from `kalfa stop` now has one meaning: the owner saved a resumable interruption. An autopilot
 that crashed mid-chain without ever being asked to stop leaves no acknowledgement. `kalfa stop` now exits 1 for it
 and sends the operator to `kalfa status`, even if `kalfa auto --resume` would have worked. The operator has to take
-that one extra step. A script that ran `kalfa stop` to clear a stale autopilot lock must allow for exit 1. Under
-ADR 0090, an acknowledgement is pruned after `AUTO_STOP_ACK_TTL_MS`. After that, an old stale lock is reported
-without a resume hint.
+that one extra step. A script that ran `kalfa stop` to clear a stale autopilot lock must allow for exit 1.
+
+`AUTO_STOP_ACK_TTL_MS` (ADR 0090) is applied only when acknowledgements are pruned, and they are pruned only when
+a later `kalfa stop` sends a stop request to a live autopilot owner (`requestAutoStop` calls `pruneAutoStopAcks`).
+The stale-lock branch does not prune, and `readAutoStopAck` checks only that the acknowledgement file exists, not
+its age. An acknowledgement older than the TTL therefore still produces the resume hint for its stale lock. The
+stale branch stops suggesting resume only after such a later live stop request has pruned that acknowledgement.
 
 The "autopilot exited before releasing its lock" message inside the live-owner wait loop still suggests resuming
 without checking for an acknowledgement. This record does not change it.

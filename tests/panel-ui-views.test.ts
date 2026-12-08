@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installDom, type StubElement } from './panel-dom-stub.js';
-import { cleanup, fabricate, panel, put, RUN_ID, PARENT_ID, type Panel } from './panel-repo.js';
+import { cleanup, fabricate, panel, put, temp, RUN_ID, PARENT_ID, type Panel } from './panel-repo.js';
 
 /**
  * The reading views (docs/PANEL.md, P5) rendered for real: each view module
@@ -181,5 +181,72 @@ describe('Plan, Findings, Documents, Doctor, Config', () => {
     expect(heads).toEqual(['Agents', 'Gates', 'Policy', 'Observability', 'Notify', 'Isolation', 'Pricing', 'Raw kalfa.yaml', 'Autonomy contract']);
     const denied = el.querySelectorAll('details').find((d) => d.textContent.startsWith('Denied commands'));
     expect(denied?.open).toBe(false);
+  });
+});
+
+describe('Queue', () => {
+  const QUEUE_ID = '20261207-110000';
+  const CHAIN = '20261207-110500';
+
+  /** The Queue view rendered against its own repository, through the real panel. */
+  async function queueView(cwd: string): Promise<StubElement> {
+    const q = await panel(cwd);
+    const local = {
+      async get(path: string) {
+        const res = await q.get(path);
+        if (res.status >= 400) throw Object.assign(new Error(res.body?.error?.message ?? `HTTP ${res.status}`), { status: res.status });
+        return res.body;
+      },
+      post: api.post,
+    };
+    const mod = await import('../src/panel/ui/js/views/queue.js');
+    const v = mod.render({ api: local, store: { state: {} }, segments: [], navigate: () => {} });
+    await settle(v.el);
+    return v.el;
+  }
+
+  it('lists each goal with its status pill, branch, cost and a link to its chain report', async () => {
+    const cwd = temp('kalfa-panel-queue-view-');
+    put(cwd, `.kalfa/queue/${QUEUE_ID}.json`, JSON.stringify({
+      version: 1, queueId: QUEUE_ID, startedAt: '2026-12-07T11:00:00Z', baseSha: 'a'.repeat(40), baseBranch: 'main',
+      costUsd: 1.75, endReason: 'no_pending', finalBranch: 'kalfa/20261207-111500',
+      goals: [
+        { id: 'G1', goal: 'Add a dark theme', status: 'done', chainId: CHAIN, finalBranch: 'kalfa/20261207-111500', endReason: 'converged', costUsd: 1.5 },
+        { id: 'G2', goal: 'Fix the login bug', status: 'failed', reason: 'the plan did not validate', costUsd: 0.25 },
+      ],
+    }));
+    put(cwd, `.kalfa/auto/${CHAIN}.json`, JSON.stringify({ chainId: CHAIN, startedAt: '2026-12-07T11:05:00Z', phase: 'ended', endReason: 'converged', runs: [{ runId: CHAIN }] }));
+    put(cwd, `.kalfa/auto/${CHAIN}/REPORT.md`, '# Converged\n');
+    put(cwd, 'kalfa.queue.json', JSON.stringify({ version: 1, goals: [
+      { id: 'G1', goal: 'Add a dark theme', status: 'pending' },
+      { id: 'G3', goal: 'Write the docs', status: 'pending' },
+    ] }));
+    const el = await queueView(cwd);
+    expect(el.querySelectorAll('.state--error')).toEqual([]);
+    const rows = el.querySelectorAll('tbody tr');
+    // The queue's goals, then the file's goal the queue does not hold yet.
+    expect(rows.map((r) => r.dataset['key'])).toEqual(['G1', 'G2', 'G3']);
+    expect(rows[2]!.textContent).toContain('Write the docs');
+    expect(rows[2]!.querySelector('.badge')!.dataset['status']).toBe('pending');
+    expect(rows[0]!.textContent).toContain('Add a dark theme');
+    expect(rows[0]!.textContent).toContain('kalfa/20261207-111500');
+    expect(rows[0]!.textContent).toContain('$1.50');
+    expect(rows[0]!.querySelector('.badge')!.dataset['status']).toBe('done');
+    expect(rows[0]!.querySelectorAll('a').map((a) => a.getAttribute('href'))).toEqual([`#/documents/auto/${CHAIN}`]);
+    expect(rows[1]!.querySelector('.badge')!.dataset['status']).toBe('failed');
+    expect(rows[1]!.textContent).toContain('the plan did not validate');
+    expect(rows[1]!.textContent).toContain('$0.25');
+    expect(rows[1]!.querySelectorAll('a')).toEqual([]);
+    expect(el.textContent).toContain('Finished: no pending goals left');
+    expect(el.textContent).toContain('$1.75');
+  });
+
+  it('shows an empty state that links to queue-add in Commands when no queue has run', async () => {
+    const el = await queueView(temp('kalfa-panel-queue-view-'));
+    const empty = el.querySelector('.state--empty');
+    expect(empty).not.toBeNull();
+    expect(empty!.textContent).toContain('No queue has run');
+    expect(empty!.querySelectorAll('a').map((a) => a.getAttribute('href'))).toEqual(['#/commands/queue-add']);
+    expect(el.querySelectorAll('tbody tr')).toEqual([]);
   });
 });

@@ -17,6 +17,7 @@ import type { RunRecord } from '../types.js';
 import { attempt, isProblem, optional, type Field } from './data/field.js';
 import { autoReport, autopilotForRun, latestChain } from './data/auto.js';
 import { listDocs, readDoc } from './data/docs.js';
+import { latestQueue, queueFile } from './data/queue.js';
 import { followJournal, readJournal } from './data/journal.js';
 import { confine, inside } from './data/paths.js';
 import { countTasks, currentRun, listRunIds, listRuns, readArtifact, requireRunId, runDetail, runsRoot } from './data/runs.js';
@@ -73,6 +74,7 @@ export function createDataRoutes(ctx: PanelContext, deps: DataDeps = {}): Route[
       path: '/api/auto/:chainId/report',
       handle: (req) => json(autoReport(ctx, req.params['chainId'] ?? '')),
     },
+    { method: 'GET', path: '/api/queue', handle: () => json({ queue: latestQueue(ctx), file: queueFile(ctx) }) },
     { method: 'GET', path: '/api/plan', handle: () => json(planReport(cwd)) },
     {
       method: 'GET',
