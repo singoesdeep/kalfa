@@ -41,8 +41,8 @@ import (
 //     against its own diff of the plan: a change the planner did not declare is
 //     a validation error, not a silent edit.
 //
-// This file holds the pure half of src/plan/replan.ts. requestRevision,
-// ReplanHost and replanAfterBlock are ported by later tasks.
+// This file holds the pure half of src/plan/replan.ts. requestRevision is in
+// request.go; ReplanHost and replanAfterBlock are in afterblock.go.
 
 // ReplanChange is one line of a revision (src/types.ts), shared with the run
 // record.

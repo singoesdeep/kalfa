@@ -46,7 +46,9 @@ type Options struct {
 	MakeInvoker func(role string) agents.Invoker
 	// Clock used only for provider retry deadlines and sleeps.
 	ProviderClock agents.ProviderClock
-	// Injection seam for the replanner.
+	// Injection seam for the replanner (internal/planning). Nil means the
+	// real planner when MakeInvoker is nil too, and no planner at all when
+	// MakeInvoker is set, so a stubbed run never reaches a real CLI.
 	MakePlanner func() agents.Invoker
 }
 
@@ -371,15 +373,17 @@ func (r *Runner) runInOrder(initial []plan.Task) (string, error) {
 	// A replan does NOT reset this. Only a task that lands resets it.
 	consecutiveBlocks := 0
 	stoppedEarly := ""
-	// Tasks already dealt with in this invocation.
-	handled := map[string]bool{}
+	// Tasks already dealt with in this invocation. After a replan the order
+	// is recomputed and walked from the top; these are passed over,
+	// everything else — new tasks, edited ones — is taken in the new order.
+	handled := newHandledSet()
 
 	for index := 0; index < len(tasks); index++ {
 		task := tasks[index]
-		if handled[task.ID] {
+		if handled.has[task.ID] {
 			continue
 		}
-		handled[task.ID] = true
+		handled.add(task.ID)
 
 		if r.aborted() {
 			stoppedEarly = "aborted by user"
@@ -438,9 +442,14 @@ func (r *Runner) runInOrder(initial []plan.Task) (string, error) {
 				stoppedEarly = strconv.Itoa(consecutiveBlocks) + " consecutive tasks blocked — stopping rather than burning budget"
 				break
 			}
-			// G3:replan
-			// The planner is asked to revise the remaining plan here; when it
-			// does, tasks = TopoOrder(r.plan) and index = -1.
+			revised, err := r.replan(task, handled, ctx.blockDetail, nil)
+			if err != nil {
+				return "", err
+			}
+			if revised {
+				tasks = plan.TopoOrder(r.plan)
+				index = -1
+			}
 			if reason := r.providerWait.Reason(); reason != "" {
 				return reason, nil
 			}
