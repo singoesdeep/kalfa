@@ -1,0 +1,28 @@
+# Task T1: Add rate limiting — attempt 2
+
+A previous attempt at this task did not pass verification. You have NO memory of it — it ran in a separate session — but its work is still in the working tree.
+
+Run `git diff HEAD` and `git status` FIRST to see what was already done. It may be complete but wrong, or it may have stopped halfway. Fix it in place; do not start over, and do not redo work that is already correct.
+
+Limit the webhook dispatcher to 10 rps.
+
+## Files likely involved
+- src/dispatch.ts
+(advisory — touch whatever the task actually requires)
+
+## Acceptance criteria
+This task is done when ALL of these hold:
+- Requests over the limit get 429
+- Limit is configurable
+
+## Verification commands
+None configured. Verify your work however the repo allows.
+
+### Failed gate: test
+
+```
+1 failing
+  expected 429, got 200
+```
+
+Fix the causes above. Do not weaken or delete tests or checks to make them pass. If a check is genuinely wrong, fix the check and log why in an ADR. The autonomy rules still apply: no questions.

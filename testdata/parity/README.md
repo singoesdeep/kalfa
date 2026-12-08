@@ -30,6 +30,7 @@ wrong and an ADR in `docs/adr/` says why.
 | `validate/<case>/` | `kalfa.yaml`, `kalfa.plan.json` | `expected.txt`: stdout of `kalfa validate -c kalfa.yaml -p kalfa.plan.json`, run with the case directory as cwd. |
 | `state/` | `<name>.state.json` | `<name>.expected.json`: `{"loaded":…,"rewritten":…,"costUsd":…}`. `loaded` is what `readStateFile` returns. `rewritten` is the exact text `StateStore` writes after it loads the file into a temp `.kalfa/` and saves it with a no-op `setRunMeta({})`. `costUsd` is `recordCostUsd(record)`. |
 | `journal/` | `events.jsonl` | `describe.expected.json`: `[{"index":i,"line":describe(event) or null}]`. The script fails if any event type `describe()` handles has no event in the input. |
+| `prompts/` | `cases.json`: an array of `{name, fn, args}` with `fn` one of `task`, `retry`, `review`. `args` holds the named arguments (`task`, `gateCommands`, `completed`, `adrInstructions`, `attempt`, `feedback`, `prior`, `protectedCallout`, `upcoming`, `diff`); `task` lists every field and goes through `TaskSchema.parse`, and a left-out argument is passed as `undefined` (ADR 0180). | `<name>.expected.txt`: the exact string `taskPrompt`, `retryPrompt` or `reviewPrompt` returns, no trailing newline added. `autonomy-contract.expected.txt`: `AUTONOMY_CONTRACT`. `review-output-schema.expected.json`: `JSON.stringify(REVIEW_OUTPUT_SCHEMA)`, no trailing newline. Inputs carry no carriage returns: `.gitattributes` stores text as LF, so a CRLF golden would not survive a commit. |
 
 ## Paths
 

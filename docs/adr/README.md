@@ -187,6 +187,8 @@ this index before starting work; open only the records that bear on it.
 | [0177](./0177-tool-events-from-a-json-null-line-panics.md) | `ToolEventsFromLine` panics on a line that is JSON `null`, as the TypeScript throws | accepted | T7 |
 | [0178](./0178-run-process-settles-through-waitdelay-and-ignores-a-context-done-before-spawn.md) | `RunProcess` settles through `exec.Cmd.WaitDelay`, kills on a later cancel, and leaves a process whose context was done before it started running | accepted | T8 |
 | [0179](./0179-remove-scratch-retries-in-its-own-loop.md) | `RemoveScratch` retries in its own loop: one attempt plus five retries 200ms apart | accepted | T8 |
+| [0180](./0180-prompt-parity-cases-pass-named-arguments-and-go-reads-zero-values-as-absent.md) | Prompt parity cases pass named arguments, and the Go prompt functions read a zero value as the TypeScript's absent argument | accepted | T9 |
+| [0181](./0181-history-section-keeps-the-typescript-surrogate-split-at-160-units.md) | Cut each history line at 160 UTF-16 units and keep the TypeScript's split surrogate pair | accepted | T9 |
 
 ## Superseding a decision
 

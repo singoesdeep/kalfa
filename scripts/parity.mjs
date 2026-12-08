@@ -25,12 +25,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ConfigError, loadConfig, loadPlan } from '../src/config/load.ts';
-import { topoOrder } from '../src/plan/schema.ts';
+import { TaskSchema, topoOrder } from '../src/plan/schema.ts';
 import { formatDepWarnings } from '../src/plan/deps.ts';
 import { readStateFile } from '../src/state/schema.ts';
 import { StateStore } from '../src/state/store.ts';
 import { recordCostUsd } from '../src/state/chain.ts';
 import { describe } from '../src/cli/watch.ts';
+import { AUTONOMY_CONTRACT, REVIEW_OUTPUT_SCHEMA, retryPrompt, reviewPrompt, taskPrompt } from '../src/prompts/contract.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -200,9 +201,51 @@ function journalCases() {
   counted('journal events', events.length);
 }
 
+// (f) prompts: taskPrompt, retryPrompt and reviewPrompt for each case, plus
+// the autonomy contract and the review output schema. An argument a case
+// leaves out is passed as undefined, so the TypeScript default applies.
+function prompts() {
+  const root = join(PARITY, 'prompts');
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'))
+    .slice()
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const seen = new Set();
+  for (const { name, fn, args } of cases) {
+    if (seen.has(name)) throw new Error(`prompts/cases.json: duplicate case ${name}`);
+    seen.add(name);
+    const task = TaskSchema.parse(args.task);
+    let prompt;
+    switch (fn) {
+      case 'task':
+        prompt = taskPrompt(task, args.gateCommands, args.completed, args.adrInstructions);
+        break;
+      case 'retry':
+        prompt = retryPrompt(
+          task,
+          args.attempt,
+          args.feedback,
+          args.prior,
+          args.gateCommands,
+          args.adrInstructions,
+        );
+        break;
+      case 'review':
+        prompt = reviewPrompt(task, args.gateCommands, args.protectedCallout, args.upcoming, args.diff);
+        break;
+      default:
+        throw new Error(`prompts/cases.json: ${name} has unknown fn ${fn}`);
+    }
+    writeGolden(join(root, `${name}.expected.txt`), prompt);
+  }
+  writeGolden(join(root, 'autonomy-contract.expected.txt'), AUTONOMY_CONTRACT);
+  writeGolden(join(root, 'review-output-schema.expected.json'), JSON.stringify(REVIEW_OUTPUT_SCHEMA));
+  counted('prompt cases', cases.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
 validateCases();
 stateCases();
 journalCases();
+prompts();
