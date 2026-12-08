@@ -53,6 +53,7 @@ import {
 } from '../src/agents/provider.ts';
 import { classifyProviderFailure, codexProviderFailure, providerResetAt } from '../src/agents/provider-failure.ts';
 import { AgentSchema, ConfigSchema, DEFAULT_DENY_COMMANDS } from '../src/config/schema.ts';
+import { ADR_DIR, adrInstructions, applyAdrRenumbering, citesAdr, parseAdr, renderAdrIndex } from '../src/adr/adr.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -405,6 +406,34 @@ function agents() {
   counted('agents cases', n);
 }
 
+// (i) adr: parseAdr, renderAdrIndex, adrInstructions, applyAdrRenumbering and
+// citesAdr. undefined is written as null. adrInstructions names ADR_DIR, which
+// is `docs\adr` on Windows, so every ADR_DIR in its text is written as
+// `docs/adr` and the golden is the same on both platforms (ADR 0208).
+function adr() {
+  const root = join(PARITY, 'adr');
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'));
+  const golden = {
+    parseAdr: cases.parseAdr.map(({ name, fileName, content }) => ({
+      name,
+      entry: parseAdr(fileName, content) ?? null,
+    })),
+    renderAdrIndex: cases.renderAdrIndex.map(({ name, entries }) => ({ name, text: renderAdrIndex(entries) })),
+    adrInstructions: cases.adrInstructions.map(({ name, next, taskId }) => ({
+      name,
+      text: adrInstructions(next, taskId).split(ADR_DIR).join('docs/adr'),
+    })),
+    applyAdrRenumbering: cases.applyAdrRenumbering.map(({ name, text, mapping }) => ({
+      name,
+      text: applyAdrRenumbering(text, mapping),
+    })),
+    citesAdr: cases.citesAdr.map(({ name, text, num }) => ({ name, cites: citesAdr(text, num) })),
+  };
+  writeGolden(join(root, 'expected.json'), json(golden));
+  const n = Object.values(cases).reduce((sum, list) => sum + list.length, 0);
+  counted('adr cases', n);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -414,3 +443,4 @@ journalCases();
 prompts();
 review();
 agents();
+adr();

@@ -1,0 +1,55 @@
+{
+  "parseAdr": [
+    { "name": "well-formed", "fileName": "0003-use-token-bucket.md", "content": "# 0003. Use a token bucket for rate limiting\n\n- **Status:** accepted\n- **Task:** T2\n- **Reversal cost:** trivial\n\n## Context\nWhy.\n" },
+    { "name": "missing-heading", "fileName": "0007-some-choice.md", "content": "no heading here\n- **Status:** Accepted\n" },
+    { "name": "not-a-record", "fileName": "notes.md", "content": "# Notes\n" },
+    { "name": "readme", "fileName": "README.md", "content": "# Architecture Decisions\n" },
+    { "name": "crlf", "fileName": "0012-crlf.md", "content": "# 0012. Windows line endings \r\n\r\n- **Status:**  Superseded by 0013\r\n- **Task:** T4\r\n" },
+    { "name": "lone-cr", "fileName": "0013-cr.md", "content": "intro\r# 0013 - Old Mac breaks\r- **Status:** accepted\r- **Task:** T5\r" },
+    { "name": "nbsp-heading", "fileName": "0014-nbsp.md", "content": "# Non-breaking space\n" },
+    { "name": "line-separator-in-title", "fileName": "0015-ls.md", "content": "# 0015. First half second half\n" },
+    { "name": "whitespace-only-task", "fileName": "0016-empty-task.md", "content": "# 0016. Empty task\n- **Status:** accepted\n- **Task:**   \n" },
+    { "name": "heading-number-only-crosses-line", "fileName": "0017-x.md", "content": "# 0017.\nNext line title\n" },
+    { "name": "heading-number-only-at-end", "fileName": "0018-y.md", "content": "# 0018." },
+    { "name": "no-dash-in-name", "fileName": "0019.md", "content": "# 0019. X\n" },
+    { "name": "five-digits", "fileName": "00190-x.md", "content": "# X\n" },
+    { "name": "slug-with-dashes", "fileName": "0020-a-b--c.md", "content": "" }
+  ],
+  "renderAdrIndex": [
+    { "name": "empty", "entries": [] },
+    {
+      "name": "entries",
+      "entries": [
+        { "number": 1, "title": "First choice", "status": "accepted", "task": "T1", "file": "0001-first.md" },
+        { "number": 2, "title": "Second choice", "status": "superseded by 0003", "file": "0002-second.md" },
+        { "number": 3, "title": "Empty task", "status": "accepted", "task": "", "file": "0003-empty-task.md" },
+        { "number": 12345, "title": "Wide", "status": "unknown", "file": "12345-wide.md" }
+      ]
+    }
+  ],
+  "adrInstructions": [
+    { "name": "first", "next": 1, "taskId": "T1" },
+    { "name": "seventh", "next": 7, "taskId": "T3" },
+    { "name": "rollover", "next": 9999, "taskId": "G3-T12" }
+  ],
+  "applyAdrRenumbering": [
+    { "name": "every-form", "text": "see ADR 0007. // (ADR-0007) docs/adr/0007-cache.md [why](./0007-cache.md) [why](0007-cache.md#context) In adr/0007-cache, then.", "mapping": [{ "from": "0007-cache.md", "to": "0009-cache.md" }] },
+    { "name": "bare-numbers-left-alone", "text": "const port = 0007;\nADR 00071\nissue #0007\n", "mapping": [{ "from": "0007-cache.md", "to": "0009-cache.md" }] },
+    { "name": "no-chain", "text": "ADR 0001 then ADR 0002, [a](adr/0001-a.md)", "mapping": [{ "from": "0001-a.md", "to": "0002-a.md" }, { "from": "0002-b.md", "to": "0003-b.md" }] },
+    { "name": "bare-number-map", "text": "ADR 0007 and adr/0007-x.md", "mapping": [{ "from": " 0007 ", "to": "0009" }] },
+    { "name": "empty-map", "text": "ADR 0007", "mapping": [] },
+    { "name": "case-and-separators", "text": "Adr-0007, adr\\0007-cache.md, [a](<./0007-cache.MD>), ADR 0007]", "mapping": [{ "from": "0007-cache.md", "to": "0009-cache.md" }] },
+    { "name": "dots-in-path-slug", "text": "adr/0007-a..b and adr/0007-a.b.c and adr/0007-", "mapping": [{ "from": "0007", "to": "0008" }] },
+    { "name": "two-slugs-one-number", "text": "adr/0007-a.md, adr/0007-b.md, adr/0007-c.md, ADR 0007", "mapping": [{ "from": "0007-a.md", "to": "0008-a.md" }, { "from": "0007-b.md", "to": "0009-b.md" }] },
+    { "name": "link-backtracks-to-slash", "text": "[x](a/0007/0007-cache.md) [y](a/b/0007-q.md/0007-cache.md)", "mapping": [{ "from": "0007-cache.md", "to": "0009-cache.md" }] },
+    { "name": "invalid-sides-skipped", "text": "ADR 0007 ADR 0008", "mapping": [{ "from": "7", "to": "0009" }, { "from": "0008", "to": "x" }, { "from": "0008.MD", "to": "0010" }] },
+    { "name": "word-boundary", "text": "xADR 0007 _adr/0007-a 9ADR-0007 (ADR 0007)", "mapping": [{ "from": "0007", "to": "0009" }] }
+  ],
+  "citesAdr": [
+    { "name": "prose", "text": "per ADR 0007", "num": "0007" },
+    { "name": "longer-number", "text": "ADR 00071", "num": "0007" },
+    { "name": "bare", "text": "issue #0007", "num": "0007" },
+    { "name": "link", "text": "[a](../docs/adr/0007-x.md)", "num": "0007" },
+    { "name": "other-number", "text": "adr/0008-x", "num": "0007" }
+  ]
+}
