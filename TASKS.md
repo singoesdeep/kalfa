@@ -50,6 +50,12 @@ Read these diffs first.
 
 `git show fceeeebb`
 
+### F1.5: Review findings in src/plan (1)
+
+- `tests/planner-config.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

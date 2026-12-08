@@ -37,7 +37,8 @@ const PLANNER_DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
  * The planner `kalfa.yaml` asks for, held read-only whatever it says.
  *
  * Without `agents.planner` this is exactly `plannerAgent(model)`. With it, the
- * configured agent is used, `model` (the `--model` flag) replaces its model,
+ * configured agent is used, `model` (the `--model` flag, even an empty one)
+ * replaces its model,
  * and the write tools are denied: a claude planner gets `acceptEdits` and the
  * four edit tools in `disallowed_tools`, a codex planner the `read-only`
  * sandbox. bypassPermissions, or a writable sandbox, would let it start the
@@ -48,7 +49,10 @@ export function configuredPlannerAgent(config: KalfaConfig | undefined, model?: 
   if (!override) return plannerAgent(model);
   return AgentSchema.parse({
     ...override,
-    ...(model ? { model } : {}),
+    // An explicit empty `--model ''` still replaces the configured model: the
+    // provider adapters then omit their own --model flag, so the provider's
+    // default model is used. Only an omitted flag keeps the configured one.
+    ...(model !== undefined ? { model } : {}),
     disallowed_tools: [...new Set([...(override.disallowed_tools ?? []), ...PLANNER_DENIED_TOOLS])],
     ...(override.provider === 'claude' ? { permission_mode: 'acceptEdits' } : { sandbox: 'read-only' }),
   });

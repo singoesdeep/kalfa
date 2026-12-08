@@ -2248,7 +2248,8 @@
       "line": 50,
       "message": "An explicit empty `--model` value leaves the configured model in effect. Commander accepts the empty string, but `...(model ? { model } : {})` treats it as an omitted option. The provider adapters omit their own `--model` flag for an empty value, so applying the override would select the provider default.",
       "suggestion": "Check `model !== undefined` in the configured-planner branch and cover an explicitly empty model. Keep the existing `plannerAgent(model)` fallback unchanged.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/planner-config.test.ts: configuredPlannerAgent > lets an explicitly empty --model replace the configured model; kalfa plan and kalfa spec > plan with an explicitly empty --model drops the configured planner model"
     },
     {
       "id": "20261207-110428:T1:2",
