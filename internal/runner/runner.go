@@ -1,0 +1,470 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/singoesdeep/kalfa/internal/adr"
+	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/git"
+	"github.com/singoesdeep/kalfa/internal/journal"
+	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/prompts"
+	"github.com/singoesdeep/kalfa/internal/state"
+	"github.com/singoesdeep/kalfa/internal/types"
+)
+
+// Options is RunnerOptions of src/runner/runner.ts. The TypeScript
+// AbortSignal is the context passed to Run. See ADR 0211.
+type Options struct {
+	// The user's checkout. Kalfa's own state — .kalfa/ — lives here, through
+	// the store, journal and artifacts below.
+	Cwd string
+	// Where the work happens: every git command, gate, agent, TASKS.md,
+	// BLOCKED.md and docs/adr. Empty means Cwd (isolation mode none).
+	WorkDir string
+	// G3:setup
+	// Setup and SetupTimeoutMs are added with isolation.setup.
+	Config   config.Config
+	Plan     plan.Plan
+	PlanPath string
+	RunID    string
+	Store    *state.StateStore
+	Journal  *journal.Journal
+	// Where per-attempt evidence is written. Nil — as tests do — the runner
+	// still runs and simply cites nothing.
+	Artifacts *state.ArtifactStore
+	// Progress reporting. The CLI renders these; tests ignore them.
+	OnEvent func(Event)
+	// Injection seam for tests: role is "builder" or "reviewer". Nil means
+	// the real subprocess invoker.
+	MakeInvoker func(role string) agents.Invoker
+	// Clock used only for provider retry deadlines and sleeps.
+	ProviderClock agents.ProviderClock
+	// Injection seam for the replanner.
+	MakePlanner func() agents.Invoker
+}
+
+// RunSummary is what a run reports when it ends. Branch and StoppedEarly
+// are empty when absent.
+type RunSummary struct {
+	Counts       map[state.TaskStatus]int
+	CostUsd      float64
+	Branch       string
+	BaseCommit   string
+	StoppedEarly string
+}
+
+// Runner is the unattended loop:
+//
+//	for each task in topological order:
+//	  for attempt in 1..max_attempts:
+//	    builder writes  ->  gates run  ->  reviewer reads the diff
+//	    all green? commit and move on
+//	    otherwise feed the failure back verbatim and try again
+//	  attempts exhausted -> stash the work, log it, keep going
+//
+// Every branch of this loop ends in "keep going". Stopping the run is
+// reserved for conditions where continuing would be destructive or
+// pointless: a dependency that never landed, a cost ceiling, repeated blocks.
+type Runner struct {
+	opts Options
+	// Built by Run, which is handed the context it watches. See ADR 0211.
+	providerWait *agents.ProviderWait
+	builder      agents.Invoker
+	// G3:review
+	// The reviewer invoker is added with the review step.
+
+	// The plan being executed. Starts as Options.Plan.
+	plan plan.Plan
+	// See Options.WorkDir. Every git, gate, agent and report call uses this.
+	workDir string
+	// G3:lanes
+	// The lane host is added with parallel lanes.
+	// G3:budget
+	// ancestorsUsd is added with the chain ceiling.
+
+	// ctx is the context Run was called with: the TypeScript AbortSignal.
+	ctx context.Context
+}
+
+// New builds a Runner.
+func New(opts Options) *Runner {
+	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir}
+	if r.workDir == "" {
+		r.workDir = opts.Cwd
+	}
+	makeInvoker := opts.MakeInvoker
+	if makeInvoker == nil {
+		makeInvoker = func(role string) agents.Invoker {
+			// G3:review
+			// Only the builder is made here; the reviewer comes with review.
+			return agents.NewAgentInvoker(opts.Config.Agents.Builder, opts.Config.Pricing)
+		}
+	}
+	r.builder = makeInvoker("builder")
+	// G3:review
+	// `if (policy.review && agents.reviewer) this.reviewer = make('reviewer')`.
+	return r
+}
+
+// newProviderWait is the constructor's ProviderWait, reporting each event to
+// the journal and to OnEvent.
+func (r *Runner) newProviderWait(ctx context.Context) *agents.ProviderWait {
+	cfg := r.opts.Config
+	report := func(e agents.ProviderEvent) {
+		fs := fields{}.add("provider", e.Provider).add("taskId", e.TaskID)
+		if e.Type == agents.ProviderWaitEvent {
+			fs = fs.add("message", e.Message).add("waitMs", e.WaitMs).str("retryAt", e.RetryAt)
+		} else {
+			fs = fs.add("reason", e.Reason)
+		}
+		// The report has no way to fail; a journal that cannot be written
+		// fails the next event the run writes. See ADR 0211.
+		_ = r.event(e.Type, fs...)
+		r.emit(Event{Type: e.Type, Fields: fs})
+	}
+	redactor := state.NewRedactor(cfg.Observability.RedactPatterns, os.Environ())
+	return agents.NewProviderWait(cfg.Policy.ProviderWaitMinutes, report, redactor, r.opts.ProviderClock, ctx)
+}
+
+// providerInvoker wraps agent so it waits out a provider that is
+// temporarily unavailable, charging what each failed call spent.
+func (r *Runner) providerInvoker(agent agents.Invoker, taskID string) agents.Invoker {
+	return r.providerWait.Wrap(agent, taskID, func(run types.AgentRun) {
+		// The charge has no way to fail; see ADR 0211.
+		_ = r.noteCost(run.Quality())
+		_ = r.opts.Store.AddTaskCost(taskID, run.CostUsd)
+		// G3:lanes
+		// The lane's grant is reduced by run.CostUsd here.
+	})
+}
+
+// aborted is `this.opts.signal?.aborted`.
+func (r *Runner) aborted() bool {
+	return r.ctx.Err() != nil
+}
+
+// systemPrompt is the builder's system prompt: the autonomy contract, and
+// what the project appended to it.
+func (r *Runner) systemPrompt() string {
+	extra := r.opts.Config.Agents.Builder.SystemPromptAppend
+	if extra != nil && *extra != "" {
+		return prompts.AutonomyContract + "\n\n## Project-specific instructions\n\n" + *extra
+	}
+	return prompts.AutonomyContract
+}
+
+// errParallel is returned by Run while parallel lanes are not ported.
+var errParallel = errors.New("parallel lanes are not ported to Go yet")
+
+// Run runs the plan to its end and reports what happened. ctx is the
+// TypeScript AbortSignal: cancelling it stops the run as 'aborted by user'.
+// An error is what the TypeScript throws.
+func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.ctx = ctx
+	r.providerWait = r.newProviderWait(ctx)
+	store := r.opts.Store
+	cwd := r.workDir
+	isolated := r.workDir != r.opts.Cwd
+
+	// A resume of a run that finished (blocked, skipped or stopped early) is
+	// running again: say so before any watcher reads the old end marker.
+	if err := store.Reopen(); err != nil {
+		return RunSummary{}, err
+	}
+	// G3:activeplan
+	// A replanned run resumes on store.Run().ActivePlan, journalling
+	// plan_resumed.
+	p := r.plan
+	tasks := plan.TopoOrder(p)
+
+	// Copied once: a resume keeps the parent the run started with.
+	if (store.Run().ParentRunID == nil || *store.Run().ParentRunID == "") && p.ParentRunID != "" {
+		parent := p.ParentRunID
+		if err := store.SetRunMeta(state.RunMeta{ParentRunID: &parent}); err != nil {
+			return RunSummary{}, err
+		}
+	}
+	// G3:budget
+	// With policy.max_chain_cost_usd the ancestors' cost is read here, and
+	// each missing ancestor journalled as chain_ancestor_missing.
+
+	// Where the run STARTED, kept across resumes.
+	var baseCommit string
+	if store.Run().BaseCommit != nil {
+		baseCommit = *store.Run().BaseCommit
+	} else {
+		sha, err := git.HeadSha(cwd)
+		if err != nil {
+			return RunSummary{}, err
+		}
+		baseCommit = sha
+	}
+	// The branch the run is based on: in place, the one checked out before
+	// the run's own is cut; with a worktree, the one the user's checkout is on.
+	startDir := cwd
+	if isolated {
+		startDir = r.opts.Cwd
+	}
+	startBranch, err := git.CurrentBranch(startDir)
+	if err != nil {
+		return RunSummary{}, err
+	}
+	branch, err := r.setupBranch()
+	if err != nil {
+		return RunSummary{}, err
+	}
+	runDir := ""
+	if r.opts.Artifacts != nil {
+		runDir = r.opts.Artifacts.Rel(r.opts.Artifacts.Dir)
+	}
+	meta := state.RunMeta{BaseCommit: &baseCommit}
+	if branch != "" {
+		meta.Branch = &branch
+	}
+	if runDir != "" {
+		meta.RunDir = &runDir
+	}
+	// Recorded once. On an in-place resume the checkout is already on the
+	// run branch, which the last condition keeps from being taken as base.
+	if base := store.Run().BaseBranch; (base == nil || *base == "") && startBranch != "HEAD" && startBranch != branch {
+		meta.BaseBranch = &startBranch
+	}
+	if isolated {
+		mode, worktree := "worktree", cwd
+		meta.Isolation, meta.Worktree = &mode, &worktree
+	} else {
+		mode := "none"
+		meta.Isolation = &mode
+	}
+	if err := store.SetRunMeta(meta); err != nil {
+		return RunSummary{}, err
+	}
+
+	// G3:lanes
+	// With isolation and a branch, recoverInterruptedLanes runs here.
+	parallel, err := r.effectiveParallel(isolated)
+	if err != nil {
+		return RunSummary{}, err
+	}
+	if parallel > 1 {
+		// G3:lanes
+		// A lane host is built here and `parallel` recorded in the run meta.
+		return RunSummary{}, errParallel
+	}
+
+	// G3:setup
+	// isolation.setup runs here, before anything is committed.
+
+	// Scaffold the decision record directory and its index before any task
+	// runs, so the first worker has somewhere to write and something to read.
+	if _, err := adr.RefreshAdrIndex(cwd); err != nil {
+		return RunSummary{}, err
+	}
+	if err := r.refreshBoard(true); err != nil {
+		return RunSummary{}, err
+	}
+	// Kalfa's own bookkeeping lands in its own commit, so the first task
+	// starts from a clean tree.
+	if err := r.commitBookkeeping("kalfa: begin run " + r.opts.RunID); err != nil {
+		return RunSummary{}, err
+	}
+	order := make([]string, len(tasks))
+	for i, t := range tasks {
+		order[i] = t.ID
+	}
+	worktree := ""
+	if isolated {
+		worktree = cwd
+	}
+	start := fields{}.add("total", len(tasks)).str("branch", branch).add("baseCommit", baseCommit).
+		add("goal", p.Goal).str("runDir", runDir).str("worktree", worktree).add("order", order)
+	if err := r.event("run_start", start...); err != nil {
+		return RunSummary{}, err
+	}
+	r.emit(Event{Type: "run_start", Fields: fields{}.add("total", len(tasks)).str("branch", branch).
+		str("runDir", runDir).str("workDir", worktree)})
+
+	stop, err := r.runInOrder(tasks)
+	if err != nil {
+		return RunSummary{}, err
+	}
+	// A signal during the final task can arrive after the scheduler's last
+	// stop check. Persist the interruption so its caller can resume this run.
+	stoppedEarly := r.providerWait.Reason()
+	if stoppedEarly == "" {
+		if r.aborted() {
+			stoppedEarly = "aborted by user"
+		} else {
+			stoppedEarly = stop
+		}
+	}
+	if r.providerWait.Reason() != "" {
+		for _, task := range r.plan.Tasks {
+			if _, ok := store.Run().Tasks.Get(task.ID); !ok {
+				if err := store.SetStatus(task.ID, state.TaskPending, nil); err != nil {
+					return RunSummary{}, err
+				}
+			}
+		}
+	}
+
+	counts := store.Counts()
+	costUsd := store.TotalCostUsd()
+	finishedAt := jsstr.ISOString(time.Now())
+	end := state.RunMeta{FinishedAt: &finishedAt}
+	if stoppedEarly != "" {
+		end.StoppedEarly = &stoppedEarly
+	}
+	if err := store.SetRunMeta(end); err != nil {
+		return RunSummary{}, err
+	}
+	if err := r.refreshBoard(true); err != nil {
+		return RunSummary{}, err
+	}
+	// Without this the final board is left uncommitted, and the NEXT run
+	// refuses to start on a dirty tree.
+	if err := r.commitBookkeeping("kalfa: finish run " + r.opts.RunID); err != nil {
+		return RunSummary{}, err
+	}
+	if err := r.event("run_end", fields{}.add("counts", countsObject(counts)).add("costUsd", costUsd).
+		str("stoppedEarly", stoppedEarly)...); err != nil {
+		return RunSummary{}, err
+	}
+	r.emit(Event{Type: "run_end", Fields: fields{}.add("counts", countsObject(counts)).add("costUsd", costUsd)})
+
+	return RunSummary{
+		Counts:       counts,
+		CostUsd:      costUsd,
+		Branch:       branch,
+		BaseCommit:   baseCommit,
+		StoppedEarly: stoppedEarly,
+	}, nil
+}
+
+// countsObject is the counts in the key order store.counts() builds them:
+// pending, running, done, blocked, skipped.
+func countsObject(counts map[state.TaskStatus]int) *jsstr.Object {
+	o := jsstr.NewObject()
+	for _, s := range state.TaskStatuses {
+		o.Set(string(s), counts[s])
+	}
+	return o
+}
+
+// runInOrder runs one task at a time, in topological order — policy.parallel
+// 1, and every run that is not in a worktree. It returns why the run stopped
+// early, or "".
+func (r *Runner) runInOrder(initial []plan.Task) (string, error) {
+	store := r.opts.Store
+	tasks := initial
+
+	// A replan does NOT reset this. Only a task that lands resets it.
+	consecutiveBlocks := 0
+	stoppedEarly := ""
+	// Tasks already dealt with in this invocation.
+	handled := map[string]bool{}
+
+	for index := 0; index < len(tasks); index++ {
+		task := tasks[index]
+		if handled[task.ID] {
+			continue
+		}
+		handled[task.ID] = true
+
+		if r.aborted() {
+			stoppedEarly = "aborted by user"
+			break
+		}
+
+		if hit := r.runCeilingHit(); hit != "" {
+			stoppedEarly = hit
+			break
+		}
+
+		// Resume: a task committed by an earlier attempt at this run id is done.
+		if store.IsDone(task.ID) {
+			r.emit(Event{Type: "task_done", Fields: fields{}.add("taskId", task.ID).add("status", string(state.TaskDone))})
+			continue
+		}
+
+		unmet := []string{}
+		for _, dep := range task.Deps {
+			if !store.IsDone(dep) {
+				unmet = append(unmet, dep)
+			}
+		}
+		if len(unmet) > 0 {
+			if err := r.skipTask(task, unmet); err != nil {
+				return "", err
+			}
+			continue
+		}
+
+		r.emit(Event{Type: "task_start", Fields: fields{}.add("task", task).add("index", index).add("total", len(tasks))})
+		ctx := newTaskContext(r.workDir)
+		status, err := r.runTask(task, ctx)
+		if err != nil {
+			return "", err
+		}
+		if status == state.TaskPending {
+			if reason := r.providerWait.Reason(); reason != "" {
+				return reason, nil
+			}
+			return "aborted by user", nil
+		}
+
+		// Checked here, not only at the top of the loop: a ceiling hit on the
+		// last task would otherwise never be reported.
+		if ctx.costStop != nil && ctx.costStop.scope == "run" {
+			stoppedEarly = ctx.costStop.reason
+			break
+		}
+
+		if status == state.TaskDone {
+			consecutiveBlocks = 0
+		} else {
+			consecutiveBlocks++
+			if consecutiveBlocks >= r.opts.Config.Policy.AbortAfterConsecutiveBlocks {
+				stoppedEarly = strconv.Itoa(consecutiveBlocks) + " consecutive tasks blocked — stopping rather than burning budget"
+				break
+			}
+			// G3:replan
+			// The planner is asked to revise the remaining plan here; when it
+			// does, tasks = TopoOrder(r.plan) and index = -1.
+			if reason := r.providerWait.Reason(); reason != "" {
+				return reason, nil
+			}
+			if r.aborted() {
+				return "aborted by user", nil
+			}
+		}
+	}
+	return stoppedEarly, nil
+}
+
+// effectiveParallel is how many tasks may run at once: policy.parallel,
+// except that a run working in place runs one at a time.
+func (r *Runner) effectiveParallel(isolated bool) (int, error) {
+	wanted := r.opts.Config.Policy.Parallel
+	if wanted <= 1 {
+		return 1, nil
+	}
+	if !isolated {
+		// Config validation refuses this for a new run; a resumed in-place
+		// run from before parallel existed can still get here.
+		err := r.event("parallel_unavailable", field("wanted", wanted),
+			field("reason", "this run works in place (isolation none), so tasks run one at a time"))
+		return 1, err
+	}
+	return wanted, nil
+}
