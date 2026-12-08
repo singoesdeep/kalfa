@@ -147,6 +147,12 @@ Read these diffs first.
 
 `git show ab9c9f30`
 
+### T18: Q4: README sections for the planner setting, the goal queue and kalfa gc
+
+- `tests/operator-docs.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
