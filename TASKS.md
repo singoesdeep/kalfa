@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
 **Status:** in progress
 
-0/12 done · 12 pending · $0.0000
+0/12 done · 1 running · 11 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: internal/jsstr, internal/types and internal/process: JavaScript string helpers, shared runtime shapes, tree kill and shell spawning | pending | 0 | — | — |
+| 1 | `[~]` T1: internal/jsstr, internal/types and internal/process: JavaScript string helpers, shared runtime shapes, tree kill and shell spawning | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: internal/git: git runner, status, commits, stash, diffs, worktrees, branches, rebase and checked tree paths | pending | 0 | — | — |
 | 3 | `[ ]` T3: internal/gates: running gates with timeouts, aborts, tree kill, bounded drain and output sinks | pending | 0 | — | — |
 | 4 | `[ ]` T4: internal/gates: protected paths, glob matching and the reviewer callout | pending | 0 | — | — |
