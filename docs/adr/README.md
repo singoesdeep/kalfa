@@ -168,6 +168,9 @@ this index before starting work; open only the records that bear on it.
 | [0158](./0158-parser-messages-after-the-fixed-prefix-are-exempt-from-byte-parity.md) | Parser messages after the loader's fixed prefix come from Go's parsers and are exempt from byte parity | accepted | T3 |
 | [0159](./0159-notify-command-truncation-keeps-the-typescript-surrogate-split.md) | Truncate the notify command in `validate` at 60 UTF-16 units and keep the TypeScript's split surrogate pair | accepted | T10 |
 | [0160](./0160-parity-goldens-replace-whole-input-paths-with-a-bare-placeholder.md) | Parity goldens replace each whole input-file path with a bare `<PATH>`, and the state round-trip saves through a no-op `setRunMeta({})` | accepted | T11 |
+| [0161](./0161-add-one-internal-jsstr-package-for-javascript-string-semantics.md) | Add one `internal/jsstr` package that every Go port uses for JavaScript string and number formatting semantics | accepted | T1 |
+| [0162](./0162-shared-runtime-types-live-in-internal-types-and-state-reuses-them.md) | The shared runtime shapes of `src/types.ts` and `ProviderFailure` live in `internal/types`, and `internal/state` reuses them | accepted | T1 |
+| [0163](./0163-process-table-helpers-from-runner-stop-live-in-internal-process.md) | `parseProcessTable`, `descendantsOf` and `listProcesses` from `src/runner/stop.ts` live in `internal/process` | accepted | T1 |
 
 ## Superseding a decision
 
