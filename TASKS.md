@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-151318` · branch `kalfa/20261208-151318` · started 2026-12-08T12:13:18.795Z
 **Status:** in progress
 
-3/12 done · 1 blocked · 1 skipped · 7 pending · $34.1889
+3/12 done · 1 blocked · 2 skipped · 6 pending · $34.1889
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -16,7 +16,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 3 | `[x]` T3: internal/config: loading kalfa.yaml and plan files with exact error messages | done | 1 | `d5e114c4` | $4.2447 |
 | 4 | `[!]` T4: internal/state: state dir helpers, redaction, run record types and state.json schema | blocked | 1 | — | $12.2083 |
 | 5 | `[-]` T5: internal/state: StateStore with atomic writes, cost totals and chain cost | skipped | 0 | — | $0.0000 |
-| 6 | `[ ]` T6: internal/state: run lock with exclusive acquire and liveness checks | pending | 0 | — | — |
+| 6 | `[-]` T6: internal/state: run lock with exclusive acquire and liveness checks | skipped | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: internal/journal: events, journal file, redaction and one-line event descriptions | pending | 0 | — | — |
 | 8 | `[ ]` T8: internal/plan: findings ledger and queue file schemas, read/write and queue lock | pending | 0 | — | — |
 | 9 | `[ ]` T9: internal/state: chain state and queue state readers/writers | pending | 0 | — | — |
@@ -35,6 +35,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 - **Abandoned work:** parked in stash `f53694a7` — `git stash list` to find it, `git stash apply` to bring it back
 
 ### T5: internal/state: StateStore with atomic writes, cost totals and chain cost
+
+- **Status:** skipped
+- **Reason:** dependencies not satisfied: T4
+
+### T6: internal/state: run lock with exclusive acquire and liveness checks
 
 - **Status:** skipped
 - **Reason:** dependencies not satisfied: T4
