@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-214933` · branch `kalfa/20261208-214933` · started 2026-12-08T18:49:33.572Z
 **Status:** in progress
 
-4/9 done · 1 running · 4 pending · $25.8417
+5/9 done · 1 running · 3 pending · $32.0644
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -15,8 +15,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` T2: internal/state: state directory helpers and the Redactor, recovered from stash f53694a | done | 1 | `e7c790a4` | $8.1806 |
 | 3 | `[x]` T3: internal/state: run record types and the state.json schema with migrations, recovered from stash f53694a | done | 1 | `47f82cb6` | $9.9840 |
 | 4 | `[x]` T4: internal/state: StateStore with atomic writes, cost totals, ancestor chain cost, and the state parity test | done | 1 | `758f7fbc` | $5.8796 |
-| 5 | `[~]` T5: internal/state: run lock with exclusive hard-link publish and process liveness on Linux and Windows | running | 0 | — | $0.0000 |
-| 6 | `[ ]` T6: internal/journal: the journal file, BLOCKED.md entries and JSON-preserving event redaction | pending | 0 | — | — |
+| 5 | `[x]` T5: internal/state: run lock with exclusive hard-link publish and process liveness on Linux and Windows | done | 1 | `c180351e` | $6.2227 |
+| 6 | `[~]` T6: internal/journal: the journal file, BLOCKED.md entries and JSON-preserving event redaction | running | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: internal/journal: one-line event descriptions (describe) and the journal parity test | pending | 0 | — | — |
 | 8 | `[ ]` T8: internal/plan: findings ledger schema (kalfa.findings.json) and queue file schema (kalfa.queue.json) with read/write | pending | 0 | — | — |
 | 9 | `[ ]` T9: internal/state: autopilot chain state, queue state readers/writers and the queue lock | pending | 0 | — | — |
