@@ -2,6 +2,7 @@ package jsstr
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 )
 
@@ -91,5 +92,155 @@ func TestStringifyIndent(t *testing.T) {
 	}
 	if got, err := StringifyIndent(json.RawMessage(`{"a":1,}`), "  "); err == nil {
 		t.Errorf("StringifyIndent of invalid JSON = %q, want an error", got)
+	}
+}
+
+func TestObject(t *testing.T) {
+	t.Run("a key set again keeps its first position and takes the new value", func(t *testing.T) {
+		o := NewObject()
+		o.Set("b", 1)
+		o.Set("a", 2)
+		o.Set("b", 3)
+		if got := Encode(o); got != `{"b":3,"a":2}` {
+			t.Fatalf("Encode = %s", got)
+		}
+		if v, ok := o.Get("b"); !ok || v != 3 {
+			t.Fatalf("Get(b) = %v, %v", v, ok)
+		}
+		if _, ok := o.Get("c"); ok {
+			t.Fatal("Get(c) reported an absent key")
+		}
+		if o.Len() != 2 {
+			t.Fatalf("Len = %d", o.Len())
+		}
+	})
+	t.Run("Keys puts integer-like keys first, ascending", func(t *testing.T) {
+		o := NewObject()
+		for _, k := range []string{"z", "10", "a", "2", "01"} {
+			o.Set(k, nil)
+		}
+		got := o.Keys()
+		want := []string{"2", "10", "z", "a", "01"}
+		if len(got) != len(want) {
+			t.Fatalf("Keys = %v", got)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("Keys = %v, want %v", got, want)
+			}
+		}
+	})
+	t.Run("__proto__ is an own key", func(t *testing.T) {
+		v, err := Parse([]byte(`{"__proto__":{"polluted":true},"x":1}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := v.(*Object)
+		if _, ok := o.Get("__proto__"); !ok {
+			t.Fatal("__proto__ missing")
+		}
+		if got := Encode(o); got != `{"__proto__":{"polluted":true},"x":1}` {
+			t.Fatalf("Encode = %s", got)
+		}
+	})
+	t.Run("MarshalJSON keeps the order inside encoding/json", func(t *testing.T) {
+		o := NewObject()
+		o.Set("b", "<&>")
+		o.Set("a", 1)
+		raw, err := json.Marshal(map[string]any{"o": o})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Stringify(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != `{"o":{"b":"<&>","a":1}}` {
+			t.Fatalf("got %s", got)
+		}
+	})
+}
+
+func TestParse(t *testing.T) {
+	v, err := Parse([]byte(`{"a":[1,"x",null,true],"a":2.50}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, ok := v.(*Object)
+	if !ok {
+		t.Fatalf("Parse returned %T", v)
+	}
+	if n, _ := o.Get("a"); n != json.Number("2.50") {
+		t.Fatalf("a = %#v", n)
+	}
+	if got := Encode(v); got != `{"a":2.5}` {
+		t.Fatalf("Encode = %s", got)
+	}
+	for _, bad := range []string{``, `{"a":1,}`, `1 2`, `{'a':1}`} {
+		if _, err := Parse([]byte(bad)); err == nil {
+			t.Errorf("Parse(%q) succeeded", bad)
+		}
+	}
+}
+
+func TestEncode(t *testing.T) {
+	cases := []struct {
+		name string
+		in   any
+		want string
+	}{
+		{"float64 in JavaScript form", 1e21, `1e+21`},
+		{"a non-finite float64 is null", math.Inf(1), `null`},
+		{"int", 42, `42`},
+		{"no HTML escaping", "<&>", `"<&>"`},
+		{"array", []any{nil, false, "s", json.Number("1.0")}, `[null,false,"s",1]`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Encode(c.in); got != c.want {
+				t.Fatalf("Encode(%v) = %s, want %s", c.in, got, c.want)
+			}
+		})
+	}
+	t.Run("an unconverted Go type panics", func(t *testing.T) {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("no panic")
+			}
+		}()
+		Encode(struct{}{})
+	})
+}
+
+func TestFromGo(t *testing.T) {
+	type inner struct {
+		Z int    `json:"z"`
+		A string `json:"a"`
+	}
+	cases := []struct {
+		name string
+		in   any
+		want string
+	}{
+		{"struct fields keep declaration order", inner{Z: 1, A: "<b>"}, `{"z":1,"a":"<b>"}`},
+		{"map keys are sorted", map[string]int{"b": 1, "a": 2}, `{"a":2,"b":1}`},
+		{"raw JSON keeps its order", json.RawMessage(`{"b":1,"a":0.10}`), `{"b":1,"a":0.1}`},
+		{"a top-level NaN is null", math.NaN(), `null`},
+		{"nil is null", nil, `null`},
+		{"a float", 1e-7, `1e-7`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v, err := FromGo(c.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := Encode(v); got != c.want {
+				t.Fatalf("Encode(FromGo(%v)) = %s, want %s", c.in, got, c.want)
+			}
+		})
+	}
+	if _, err := FromGo([]float64{math.NaN()}); err == nil {
+		t.Error("FromGo of a nested NaN succeeded")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -31,24 +32,101 @@ import (
 //
 // raw that JSON.parse would reject returns an error.
 func Stringify(raw json.RawMessage) (string, error) {
-	if !json.Valid(raw) {
-		return "", errors.New("jsstr: invalid JSON")
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	value, err := decodeOrdered(dec)
+	value, err := Parse(raw)
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	writeValue(&b, value)
-	return b.String(), nil
+	return Encode(value), nil
 }
 
-// orderedObject is a JSON object with JavaScript's own-property order.
-type orderedObject struct {
+// Object is a JSON object with JavaScript's own-property semantics: every
+// key is an own data property (a key named "__proto__" included), a key set
+// again keeps its first position and takes the new value, and Keys
+// enumerates integer-like keys first in ascending order, then the rest in
+// insertion order, as V8 does for Object.keys and JSON.stringify.
+//
+// The zero value is not usable; use NewObject.
+type Object struct {
 	keys   []string
 	values map[string]any
+}
+
+// NewObject returns an empty Object.
+func NewObject() *Object {
+	return &Object{values: map[string]any{}}
+}
+
+// Set is Object.defineProperty(o, key, {value, enumerable, writable,
+// configurable}): a new key is appended, an existing one keeps its position.
+func (o *Object) Set(key string, value any) {
+	if _, seen := o.values[key]; !seen {
+		o.keys = append(o.keys, key)
+	}
+	o.values[key] = value
+}
+
+// Get returns the value of key and whether o has it as an own property.
+func (o *Object) Get(key string) (any, bool) {
+	v, ok := o.values[key]
+	return v, ok
+}
+
+// Keys returns o's keys in the order JavaScript enumerates them.
+func (o *Object) Keys() []string {
+	return jsKeyOrder(o)
+}
+
+// Len is the number of keys.
+func (o *Object) Len() int {
+	return len(o.keys)
+}
+
+// MarshalJSON writes o as Encode does, so an Object nested in a value given
+// to encoding/json keeps its key order.
+func (o *Object) MarshalJSON() ([]byte, error) {
+	return []byte(Encode(o)), nil
+}
+
+// Parse is JSON.parse(raw) keeping what JavaScript keeps: object key order
+// (as *Object), duplicate keys collapsed as JavaScript collapses them, and
+// __proto__ as an own key. Values are nil, bool, json.Number, string, []any
+// and *Object. raw that JSON.parse would reject returns an error.
+func Parse(raw []byte) (any, error) {
+	if !json.Valid(raw) {
+		return nil, errors.New("jsstr: invalid JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return decodeOrdered(dec)
+}
+
+// Encode is JSON.stringify(v) for a value in Parse's form (nil, bool,
+// json.Number, string, []any, *Object), with the rules Stringify documents.
+// float64 and int are also accepted, a non-finite float64 written as null.
+// Any other type is a programming error and panics; convert it with FromGo.
+func Encode(v any) string {
+	var b strings.Builder
+	writeValue(&b, v)
+	return b.String()
+}
+
+// FromGo converts any value encoding/json can marshal into Parse's form, so
+// Encode writes it as JSON.stringify would: struct fields in declaration
+// order, map keys sorted (a Go map has no insertion order), json.RawMessage
+// and *Object in their own order. A non-finite float64 at the top level is
+// nil, as JSON.stringify writes null; nested, encoding/json rejects it and
+// FromGo returns that error.
+func FromGo(v any) (any, error) {
+	if f, ok := v.(float64); ok && (math.IsInf(f, 0) || math.IsNaN(f)) {
+		return nil, nil
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return Parse(buf.Bytes()) // the encoder's trailing newline is JSON whitespace
 }
 
 func decodeOrdered(dec *json.Decoder) (any, error) {
@@ -60,7 +138,7 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 	case json.Delim:
 		switch t {
 		case '{':
-			obj := orderedObject{values: map[string]any{}}
+			obj := NewObject()
 			for dec.More() {
 				keyTok, err := dec.Token()
 				if err != nil {
@@ -74,10 +152,7 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 				if err != nil {
 					return nil, err
 				}
-				if _, seen := obj.values[key]; !seen {
-					obj.keys = append(obj.keys, key)
-				}
-				obj.values[key] = v
+				obj.Set(key, v)
 			}
 			if _, err := dec.Token(); err != nil { // '}'
 				return nil, err
@@ -104,7 +179,7 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 }
 
 // jsKeyOrder returns obj's keys in the order JavaScript enumerates them.
-func jsKeyOrder(obj orderedObject) []string {
+func jsKeyOrder(obj *Object) []string {
 	var ints, rest []string
 	for _, k := range obj.keys {
 		if validation.IsArrayIndex(k) {
@@ -140,6 +215,14 @@ func writeValue(b *strings.Builder, value any) {
 		} else {
 			b.WriteString(validation.FormatNumber(f))
 		}
+	case float64:
+		if math.IsInf(v, 0) || math.IsNaN(v) {
+			b.WriteString("null")
+		} else {
+			b.WriteString(validation.FormatNumber(v))
+		}
+	case int:
+		b.WriteString(strconv.Itoa(v))
 	case string:
 		writeString(b, v)
 	case []any:
@@ -151,7 +234,7 @@ func writeValue(b *strings.Builder, value any) {
 			writeValue(b, item)
 		}
 		b.WriteByte(']')
-	case orderedObject:
+	case *Object:
 		b.WriteByte('{')
 		for i, k := range jsKeyOrder(v) {
 			if i > 0 {
@@ -162,6 +245,8 @@ func writeValue(b *strings.Builder, value any) {
 			writeValue(b, v.values[k])
 		}
 		b.WriteByte('}')
+	default:
+		panic(fmt.Sprintf("jsstr: Encode cannot write %T; convert it with FromGo", value))
 	}
 }
 
@@ -210,12 +295,7 @@ func writeString(b *strings.Builder, s string) {
 //
 // raw that JSON.parse would reject returns an error.
 func StringifyIndent(raw json.RawMessage, indent string) (string, error) {
-	if !json.Valid(raw) {
-		return "", errors.New("jsstr: invalid JSON")
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	value, err := decodeOrdered(dec)
+	value, err := Parse(raw)
 	if err != nil {
 		return "", err
 	}
@@ -247,7 +327,7 @@ func writeIndented(b *strings.Builder, value any, indent, prefix string) {
 			writeIndented(b, item, indent, inner)
 		}
 		b.WriteString("\n" + prefix + "]")
-	case orderedObject:
+	case *Object:
 		keys := jsKeyOrder(v)
 		if len(keys) == 0 {
 			b.WriteString("{}")

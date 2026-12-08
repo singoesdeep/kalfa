@@ -201,6 +201,8 @@ this index before starting work; open only the records that bear on it.
 | [0191](./0191-state-store-serialises-its-methods-with-a-mutex.md) | `StateStore` serialises its methods with a mutex; the pointers `Run` and `Task` return are the caller's to guard | accepted | T4 |
 | [0192](./0192-map-windows-hard-link-errors-to-node-codes-and-check-liveness-like-libuv.md) | Map Windows hard-link failures to Node error codes, and check liveness on Windows as libuv does | accepted | T5 |
 | [0193](./0193-readlock-decodes-a-lock-field-by-field.md) | `ReadLock` decodes a lock field by field, reading a mistyped field as its zero value | accepted | T5 |
+| [0194](./0194-journal-redaction-works-on-the-serialized-line-over-an-exported-jsstr-ordered-object.md) | `RedactEvent` takes the serialized line and works over an ordered JSON `jsstr.Object` exported from `internal/jsstr` | accepted | T6 |
+| [0195](./0195-journal-methods-return-errors-and-decode-events-as-plain-maps.md) | `Journal` methods return their write errors, field values go through `encoding/json`, and events are decoded as plain maps | accepted | T6 |
 
 ## Superseding a decision
 
