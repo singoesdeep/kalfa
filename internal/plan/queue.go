@@ -18,9 +18,9 @@ import (
 )
 
 // The goal queue, kalfa.queue.json, ported from src/queue/schema.ts and the
-// file half of src/queue/file.ts. The queue lock and the commands that edit
-// the queue belong to internal/queue (G4), which imports these types from
-// here (ADR 0198).
+// file half of src/queue/file.ts. The commands that edit the queue belong to
+// internal/queue (G4), which imports these types from here (ADR 0198). The
+// queue lock they hold is in internal/state (ADR 0200).
 
 // QueueFile is the queue file's name, at the root of the checkout, committed
 // like the plan.
@@ -390,4 +390,16 @@ func NextGoalId(q Queue) string {
 		}
 	}
 	return "G" + highest.Add(highest, big.NewInt(1)).String()
+}
+
+// ParseGoal validates one decoded goal as GoalSchema does, reporting issues
+// under path. It is the goal validation QueueSchema runs on each element,
+// without QueueSchema's superRefine (duplicate ids, a failed goal's reason),
+// for schemas that hold goals outside a queue file, such as internal/state's
+// QueueState. Values are in ParseQueue's form. The goal is only meaningful
+// when there are no issues.
+func ParseGoal(v any, path []string) (Goal, []validation.Issue) {
+	p := &parser{}
+	g, _ := p.goal(plainValue(v), path)
+	return g, p.issues
 }

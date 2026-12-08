@@ -2,6 +2,7 @@ package plan
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -399,4 +400,29 @@ func (p *parser) enum(v any, present bool, path []string, options []string) (str
 	}
 	p.add(validation.InvalidEnum(path, options, v))
 	return "", validation.Aborted
+}
+
+// MarshalJSON writes the entry as RenderLedger writes it inside the ledger:
+// the schema's keys in declaration order, then Extra's, as JSON.stringify
+// writes a parsed entry. Other packages that hold entries (internal/state's
+// chain residual) serialise them through it.
+func (e LedgerEntry) MarshalJSON() ([]byte, error) {
+	return []byte(jsstr.Encode(e.object())), nil
+}
+
+// UnmarshalJSON reads one entry as LedgerEntrySchema parses it, keeping the
+// keys it does not know in Extra. An entry that does not validate is an error
+// listing every issue.
+func (e *LedgerEntry) UnmarshalJSON(data []byte) error {
+	ordered, err := jsstr.Parse(data)
+	if err != nil {
+		return err
+	}
+	p := &parser{}
+	entry := p.ledgerEntry(plainValue(ordered), ordered, nil)
+	if len(p.issues) > 0 {
+		return errors.New("invalid ledger entry:\n" + validation.FormatValidationErrors(p.issues))
+	}
+	*e = entry
+	return nil
 }
