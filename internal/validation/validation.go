@@ -62,11 +62,18 @@ func where(path []string) string {
 
 // FormatIssues reproduces formatIssues in src/config/load.ts.
 func FormatIssues(issues []Issue, path string) string {
+	return path + " is not valid:\n" + FormatIssueLines(issues)
+}
+
+// FormatIssueLines is the body formatIssues writes under its header, in
+// src/config/load.ts and src/state/schema.ts alike: one
+// `  <path>: <message>` line per issue, joined by newlines.
+func FormatIssueLines(issues []Issue) string {
 	lines := make([]string, len(issues))
 	for i, issue := range issues {
 		lines[i] = "  " + where(issue.Path) + ": " + issue.Message
 	}
-	return path + " is not valid:\n" + strings.Join(lines, "\n")
+	return strings.Join(lines, "\n")
 }
 
 // FormatValidationErrors reproduces formatValidationErrors in
