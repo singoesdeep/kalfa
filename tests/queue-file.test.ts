@@ -294,6 +294,30 @@ describe('kalfa queue', () => {
     expect(JSON.parse(out).goals[0].goal).toBe(goal);
   });
 
+  it('refuses a cost that overflows to infinity, leaving the file byte-identical', async () => {
+    // Valid JSON text: JSON.parse reads 1e309 as Infinity, which JSON.stringify would write back as null.
+    writeFileSync(file(), '{ "version": 1, "goals": [ { "id": "G1", "goal": "a", "status": "done", "costUsd": 1e309 } ] }\n');
+    const before = bytes();
+    for (const args of [['add', 'new goal'], ['list'], ['list', '--json'], ['remove', 'G1'], ['skip', 'G1']]) {
+      expect(await cli('queue', ...args)).toBe(1);
+      expect(err).toContain(file());
+      expect(err).toMatch(/goals\.0\.costUsd: /);
+      expect(out).toBe('');
+      expect(bytes().equals(before)).toBe(true);
+    }
+  });
+
+  it('add appends after a goal id above Number.MAX_SAFE_INTEGER', async () => {
+    writeQueue(cwd, { version: 1, goals: [{ id: 'G9007199254740992', goal: 'a', status: 'pending' }] });
+    expect(await cli('queue', 'add', 'next goal')).toBeUndefined();
+    expect(out).toBe('G9007199254740993\n');
+    expect(readQueue(cwd).goals.map((goal) => goal.id)).toEqual(['G9007199254740992', 'G9007199254740993']);
+    expect(nextGoalId({ version: 1, goals: [
+      { id: 'G99999999999999999999', goal: 'a', status: 'done' },
+      { id: 'G100000000000000000001', goal: 'b', status: 'pending' },
+    ] })).toBe('G100000000000000000002');
+  });
+
   it.each([
     ['bad JSON', '{ "version": 1, "goals": [ ', /is not valid JSON/],
     ['an unknown status', `${JSON.stringify({ version: 1, goals: [{ id: 'G1', goal: 'a', status: 'paused' }] })}\n`, /goals\.0\.status: /],

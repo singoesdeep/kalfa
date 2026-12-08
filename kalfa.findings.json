@@ -2289,7 +2289,8 @@
       "line": 461,
       "message": "Narrow crash-window gap in rule 1. In `continueCurrent`, when the goal's chain is found by `baseCommit` (because `current.chainId` was never saved), `current.chainId` is set in memory only. A resumed chain emits no `auto_start`, so nothing saves it before the chain ends. `planGc` reads the queue state from disk, so that goal's chain-end gc would not protect its earlier rounds. It needs a crash between chain creation and the `auto_start` save, so it does not block the commit.",
       "suggestion": "Call `save()` after `if (chain) current.chainId = chain.chainId;` in `continueCurrent`, and set `goal.chainId` there too.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-engine.test.ts > kalfa auto --queue > saves the chain id it finds by plan commit before resuming that chain"
     },
     {
       "id": "20261207-110428:T12:1",
@@ -2399,7 +2400,8 @@
       "line": 33,
       "message": "`costUsd` accepts positive infinity in Zod 3, and valid JSON text such as `1e309` parses to that value. `queue list --json` then emits `null`. A successful edit also writes `null` to disk, making the resulting queue unreadable.",
       "suggestion": "Require a finite, nonnegative cost and add a CLI regression test that checks an overflowing cost is rejected without changing the file.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-file.test.ts > kalfa queue > refuses a cost that overflows to infinity, leaving the file byte-identical"
     },
     {
       "id": "20261207-110428:T3:5",
@@ -2412,7 +2414,8 @@
       "line": 60,
       "message": "`nextGoalId` converts IDs to `Number` even though the schema accepts arbitrarily long digit strings. With `G9007199254740992` in the queue, the increment returns the same ID and `queue add` fails with a duplicate-ID error.",
       "suggestion": "Compare and increment the numeric suffixes with `BigInt`, then add a CLI test that appends after an ID above `Number.MAX_SAFE_INTEGER`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-file.test.ts > kalfa queue > add appends after a goal id above Number.MAX_SAFE_INTEGER"
     },
     {
       "id": "20261207-110428:T3:6",
@@ -2439,7 +2442,8 @@
       "line": 54,
       "message": "The containment check can approve a different file from the one read. On Ubuntu, `realpathSync` can collapse `..` in a symlink target before following an earlier symlink component. `readFileSync(target)` follows the filesystem's resolution order, so it can read a file outside the worktree and include its contents in the planner prompt.",
       "suggestion": "Use `realpathSync.native` for both paths and read from the canonical target that passed the containment check. Check containment before testing whether the target is a regular file so an escaping directory link also gets the required outside-repository reason. Add a `planGoal` regression test that checks the reason and verifies zero planner calls.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-plan-goal.test.ts > planGoal > fails a goal whose spec is a directory link leading outside the worktree as outside, without invoking the planner"
     },
     {
       "id": "20261207-110428:T5:1",
@@ -2466,7 +2470,8 @@
       "line": 386,
       "message": "The HEAD check accepts a planning worktree that switched to a branch at the same commit. If the planner switches to an existing user branch at the goal’s base SHA and returns a plan, `git.commitFiles` advances that branch. The queue therefore edits a user branch even though the SHA check passes.",
       "suggestion": "Before writing or committing the plan, require HEAD to be detached and resolve to the original base commit. Add a regression test where the planner switches to an existing branch at that SHA, and assert that the branch tip stays unchanged and the next goal runs.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-engine.test.ts > kalfa auto --queue > fails a goal whose planner switched the planning worktree to a branch at the base commit, leaving the branch alone"
     },
     {
       "id": "20261207-110428:T9:1",

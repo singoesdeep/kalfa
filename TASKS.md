@@ -56,6 +56,14 @@ Read these diffs first.
 
 `git show bbbd14d9`
 
+### F1.6: Review findings in src/queue (5)
+
+- `tests/queue-engine.test.ts`
+- `tests/queue-file.test.ts`
+- `tests/queue-plan-goal.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

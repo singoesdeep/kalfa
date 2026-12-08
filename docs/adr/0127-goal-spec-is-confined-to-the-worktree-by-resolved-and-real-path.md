@@ -1,6 +1,6 @@
 # 0127. A goal's spec is confined to the planning worktree by resolved path and by real path
 
-- **Status:** accepted
+- **Status:** superseded by 0150
 - **Task:** T4
 - **Reversal cost:** trivial
 

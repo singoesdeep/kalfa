@@ -33,7 +33,8 @@ export const GoalSchema = z
     chainId: z.string().optional(),
     finalBranch: z.string().optional(),
     endReason: z.string().optional(),
-    costUsd: z.number().min(0).optional(),
+    // finite(): JSON text such as 1e309 parses to Infinity, which would be written back as null.
+    costUsd: z.number().finite().min(0).optional(),
     startedAt: z.string().optional(),
     finishedAt: z.string().optional(),
     reason: z.string().optional(),

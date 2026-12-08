@@ -56,10 +56,17 @@ export function writeQueue(cwd: string, queue: Queue): void {
   }
 }
 
-/** `G` + one more than the highest existing number; `G1` for an empty queue. */
+/**
+ * `G` + one more than the highest existing number; `G1` for an empty queue.
+ * The schema allows any number of digits, so the numbers are compared as
+ * BigInt: a Number loses precision above 2^53 and would repeat an id.
+ */
 export function nextGoalId(queue: Queue): string {
-  const highest = queue.goals.reduce((max, goal) => Math.max(max, Number(goal.id.slice(1))), 0);
-  return `G${highest + 1}`;
+  const highest = queue.goals.reduce((max, goal) => {
+    const n = BigInt(goal.id.slice(1));
+    return n > max ? n : max;
+  }, 0n);
+  return `G${highest + 1n}`;
 }
 
 /** The lock every queue edit holds from its read to its rename: `.kalfa/queue.lock`, holding the owner's pid. */

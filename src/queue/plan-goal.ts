@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { AgentInvoker } from '../agents/provider.js';
 import type { AgentConfig, KalfaConfig } from '../config/schema.js';
@@ -40,20 +40,32 @@ export function isInside(root: string, path: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** The goal's spec text for the planner, or the reason the goal fails. */
+/**
+ * The goal's spec text for the planner, or the reason the goal fails.
+ * Containment is decided on the canonical path the operating system itself
+ * resolves (`realpathSync.native`), and the file read is that canonical path,
+ * so the file checked is the file read. Node's own `realpathSync` collapses
+ * `..` in a link's target lexically, which can approve a different file from
+ * the one the kernel opens.
+ */
 function readGoalSpec(cwd: string, specPath: string): { spec: string } | { invalid: string } {
   const outside = { invalid: `spec ${specPath} is outside the repository` };
+  const missing = { invalid: `spec ${specPath} does not exist on the branch this goal builds on` };
   const root = resolve(cwd);
   const target = resolve(root, specPath);
   if (!isInside(root, target)) return outside;
 
-  if (!existsSync(target) || !statSync(target).isFile()) {
-    return { invalid: `spec ${specPath} does not exist on the branch this goal builds on` };
+  let real: string;
+  try {
+    real = realpathSync.native(target);
+  } catch {
+    return missing;
   }
-  // A symlink inside the worktree may still point out of it.
-  if (!isInside(realpathSync(root), realpathSync(target))) return outside;
+  // A link inside the worktree, to a file or a directory, may still lead out of it.
+  if (!isInside(realpathSync.native(root), real)) return outside;
+  if (!statSync(real).isFile()) return missing;
 
-  const contents = readFileSync(target, 'utf8');
+  const contents = readFileSync(real, 'utf8');
   return { spec: `The document is ${specPath} in this repository; read it there as well.\n\n${contents}` };
 }
 
