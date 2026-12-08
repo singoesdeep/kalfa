@@ -133,6 +133,8 @@ this index before starting work; open only the records that bear on it.
 | [0123](./0123-planner-unavailable-is-raised-by-the-planner-loops-without-retry.md) | Planner loops stop on the first provider failure, and the replan planner carries its provider name | accepted | T2 |
 | [0124](./0124-queue-commands-use-the-queue-file-in-the-current-directory.md) | The queue commands use `kalfa.queue.json` in the current directory, with no search for a repository root | accepted | T3 |
 | [0125](./0125-validate-the-queue-before-every-write.md) | Validate the queue against its schema before every write, and write through a temp file and rename | accepted | T3 |
+| [0126](./0126-plan-goal-counts-planner-spend-on-every-outcome.md) | `planGoal` counts the planner's spend itself, so failed outcomes report what was spent | accepted | T4 |
+| [0127](./0127-goal-spec-is-confined-to-the-worktree-by-resolved-and-real-path.md) | A goal's spec is confined to the planning worktree by resolved path and by real path | accepted | T4 |
 
 ## Superseding a decision
 
