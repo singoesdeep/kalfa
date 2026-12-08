@@ -156,6 +156,28 @@ delivery:
   would create, with the system tool stubbed so nothing is registered for
   real.
 
+## H3b. Gaps found running the Go port queue (2026-12-08)
+
+- **A goal with blocked tasks counts as done.** Chain 20261208-151318 (goal
+  G1) ended `converged` after round 0 with 5 tasks done, 1 blocked and 6
+  skipped behind it, because follow-up rounds only act on findings. The queue
+  marked G1 `done` and planned G2 on the incomplete branch. A chain whose
+  last round left blocked or skipped tasks must not end `converged`: the
+  follow-up round retries the blocked tasks (with the block reason in the
+  prompt) and the skipped ones behind them, and if they stay blocked the
+  chain ends `stalled` and the queue stops instead of stacking the next goal
+  on it.
+- **The reviewer gets only what the builder left.** The task ceiling was
+  $12; a builder spent $8.66 and the reviewer was stopped by
+  `--max-budget-usd` on what remained, which blocked the task although the
+  gates passed. A review that cannot run for budget reasons must not cost
+  the work: reserve a review share of the task ceiling before the builder
+  starts, or give the review its own ceiling.
+- **`kalfa queue list` shows the file, not the queue.** While a queue runs,
+  its goals live in `.kalfa/queue/<id>.json`; `queue list` reads
+  `kalfa.queue.json` and shows every goal `pending`. It should show the
+  running queue's goals when there is one.
+
 ## H4. Documentation
 
 A README section "In the morning: taking the work" after the autopilot and
