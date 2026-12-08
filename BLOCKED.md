@@ -77,3 +77,32 @@ ABANDONED WORK: parked in stash f53694a743d90d113eac8d289f3bc4deb41caa38
 ## T12: Go parity tests against testdata/parity goldens
 - **When:** 2026-12-08T14:07:08.435Z
 - **Reason:** dependencies not satisfied: T5, T7, T9
+
+## T1: internal/jsstr, internal/types and internal/process: JavaScript string helpers, shared runtime shapes, tree kill and shell spawning
+- **When:** 2026-12-08T14:32:40.118Z
+- **Reason:** no attempt passed verification in 3 attempts
+
+```
+AGENT (claude:opus):
+claude exited 1: 
+
+FULL EVIDENCE: .kalfa/runs/20261208-172111/artifacts/T1/1/
+  (paths are under C:\Users\singo\Desktop\kalfa)
+  .kalfa/runs/20261208-172111/artifacts/T1/1/builder.stdout.log
+  .kalfa/runs/20261208-172111/artifacts/T1/1/builder.stderr.log
+  .kalfa/runs/20261208-172111/artifacts/T1/1/builder.tools.jsonl
+  .kalfa/runs/20261208-172111/artifacts/T1/1/builder.report.md
+
+WORKER'S FINAL REPORT:
+{"type":"system","subtype":"init","cwd":"C:\\Users\\singo\\Desktop\\.kalfa-worktrees\\kalfa\\20261208-172111","session_id":"e061db93-1320-4d32-8cda-7f93ca77217a","tools":["Task","Artifact","ArtifactComments","ArtifactData","Bash","CronCreate","CronDelete","CronList","DesignSync","Edit","EnterWorktree","ExitWorktree","Glob","Grep","ListAgents","ListMcpResourcesTool","McpTaskCheck","Monitor","NotebookEdit","PowerShell","PushNotification","Read","ReadMcpResourceDirTool","ReadMcpResourceTool","RemoteTrigger","ReportFindings","ScheduleWakeup","SendMessage","Skill","TaskStop","ToolSearch","WebSearch","Workflow","Write","mcp__cadcraft__cancel","mcp__cadcraft__command_line","mcp__cadcraft__execute","mcp__cadcraft__find_text","mcp__cadcraft__inspect_drawing","mcp__cadcraft__list_commands","mcp__cadcraft__new_drawing","mcp__cadcraft__open","mcp__cadcraft__query_entities","mcp__cadcraft__render","mcp__cadcraft__save","mcp__cadcraft__screenshot","mcp__cadcraft__script","mcp__cadcraft__ui_click","mcp__cadcraft__ui_inspect","mcp__cheatengine__add_element_to_structure","mcp__cheatengine__allocate_kernel_memory","mcp__cheatengine__allocate_memory","mcp__cheatengine__allocate_shared_memory","mcp__cheatengine__analyze_function","mcp__cheatengine__analyze_pointer_access","mcp__cheatengine__aob_scan","mcp__cheatengine__aob_scan_module","mcp__cheatengine__aob_scan_module_unique","mcp__cheatengine__aob_scan_unique","mcp__cheatengine__assemble_instruction","mcp__cheatengine__auto_assemble","mcp__ch
+
+If the worker is right and the blocker above is wrong, the work is in the stash below and only needs committing.
+
+DECISIONS RECORDED: 3 — the worker's own account of its choices.
+  In the stash below, under docs/adr/. They are not in your tree.
+
+ABANDONED WORK: parked in stash 7f24b7786beda8f1ec1a6db649ba1bbcb984a8f5
+  git stash list          find it
+  git stash apply 7f24b7786beda8f1ec1a6db649ba1bbcb984a8f5
+                          bring it back into the working tree
+```
