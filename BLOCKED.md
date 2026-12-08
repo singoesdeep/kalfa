@@ -53,3 +53,7 @@ ABANDONED WORK: parked in stash f53694a743d90d113eac8d289f3bc4deb41caa38
   git stash apply f53694a743d90d113eac8d289f3bc4deb41caa38
                           bring it back into the working tree
 ```
+
+## T5: internal/state: StateStore with atomic writes, cost totals and chain cost
+- **When:** 2026-12-08T13:40:34.865Z
+- **Reason:** dependencies not satisfied: T4
