@@ -58,8 +58,11 @@ agents:
 gates:
   - name: typecheck
     run: npm run typecheck
+  # During the Go port: the vitest suite only when the task changed the
+  # TypeScript side (scripts/ts-test-gate.mjs). The absolute path is on purpose:
+  # the queue's branches predate the script. Back to `npm test` at cutover.
   - name: test
-    run: npm test
+    run: node C:/Users/singo/Desktop/kalfa/scripts/ts-test-gate.mjs
   - name: build
     run: npm run build
   # The Go port (docs/GOPORT.md).
