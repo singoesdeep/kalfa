@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
 **Status:** in progress
 
-9/12 done · 1 running · 2 pending · $61.5228+
+10/12 done · 1 running · 1 pending · $69.2475+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -23,8 +23,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 7 | `[x]` T7: internal/agents: claude result and stream parsing, tool events, abort descriptions and codex outcomes | done | 1 | `7e3aeb6d` | $7.5075 |
 | 8 | `[x]` T8: internal/agents: runProcess and the claude/codex AgentInvoker with scratch dirs, budget kill and missing-CLI handling | done | 1 | `5fe3e137` | $7.8907 |
 | 9 | `[x]` T9: internal/prompts: the autonomy contract, task, retry and review prompts and the review output schema, byte-identical, with parity goldens | done | 1 | `653f8621` | $6.2450 |
-| 10 | `[~]` T10: internal/review: review payload parsing, blocking and formatting, claim verification against changed files, churn detection, with parity goldens | running | 0 | — | $0.0000 |
-| 11 | `[ ]` T11: internal/review: inline diff and reviewTask against a stubbed agents.Invoker and real git | pending | 0 | — | — |
+| 10 | `[x]` T10: internal/review: review payload parsing, blocking and formatting, claim verification against changed files, churn detection, with parity goldens | done | 1 | `7073d70b` | $7.7246 |
+| 11 | `[~]` T11: internal/review: inline diff and reviewTask against a stubbed agents.Invoker and real git | running | 0 | — | $0.0000 |
 | 12 | `[ ]` T12: Parity goldens for internal/agents: argument building, cmd quoting, budgets, claude parsing, codex usage and outcomes, failure classification | pending | 0 | — | — |
 
 ## Next
