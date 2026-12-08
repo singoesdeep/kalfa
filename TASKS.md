@@ -1,0 +1,30 @@
+# Tasks
+
+Written by Kalfa. Regenerated on every status change — edits here are lost.
+
+**Goal:** Go port G1 (docs/GOPORT.md): port the config, state, journal and plan packages to Go with their tests, and add scripts/parity.mjs and the first parity tests (config loading, validation messages, state round-trips, event descriptions). Each task fits one 45-minute builder attempt.
+
+**Run:** `20261208-151318` · branch `kalfa/20261208-151318` · started 2026-12-08T12:13:18.795Z
+**Status:** in progress
+
+0/12 done · 12 pending · $0.0000
+
+| # | Task | Status | Attempts | Commit | Cost |
+|---|---|---|---|---|---|
+| 1 | `[ ]` T1: internal/validation issue helpers and internal/plan schema, topo order and dependency analysis | pending | 0 | — | — |
+| 2 | `[ ]` T2: internal/config: kalfa.yaml schema, defaults and validation | pending | 0 | — | — |
+| 3 | `[ ]` T3: internal/config: loading kalfa.yaml and plan files with exact error messages | pending | 0 | — | — |
+| 4 | `[ ]` T4: internal/state: state dir helpers, redaction, run record types and state.json schema | pending | 0 | — | — |
+| 5 | `[ ]` T5: internal/state: StateStore with atomic writes, cost totals and chain cost | pending | 0 | — | — |
+| 6 | `[ ]` T6: internal/state: run lock with exclusive acquire and liveness checks | pending | 0 | — | — |
+| 7 | `[ ]` T7: internal/journal: events, journal file, redaction and one-line event descriptions | pending | 0 | — | — |
+| 8 | `[ ]` T8: internal/plan: findings ledger and queue file schemas, read/write and queue lock | pending | 0 | — | — |
+| 9 | `[ ]` T9: internal/state: chain state and queue state readers/writers | pending | 0 | — | — |
+| 10 | `[ ]` T10: `kalfa validate` report text and wave formatting in Go | pending | 0 | — | — |
+| 11 | `[ ]` T11: scripts/parity.mjs: generate TypeScript golden outputs into testdata/parity | pending | 0 | — | — |
+| 12 | `[ ]` T12: Go parity tests against testdata/parity goldens | pending | 0 | — | — |
+
+## Next
+
+- `kalfa run --run-id 20261208-151318` — retry what is unfinished; done tasks are skipped
+- Fix the plan first if a task blocked because it was wrong, not because it was hard
