@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-123741` · branch `kalfa/20261208-123741` · started 2026-12-08T09:37:41.857Z
 **Status:** in progress
 
-4/8 done · 1 running · 3 pending · $10.3499
+5/8 done · 1 running · 2 pending · $11.5966
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -15,8 +15,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` F1.2: Review findings in src/auto (2) | done | 1 | `7c562bc4` | $1.6865 |
 | 3 | `[x]` F1.3: Review findings in src/cli (5) | done | 1 | `4480f3c7` | $5.4370 |
 | 4 | `[x]` F1.4: Review findings in src/gc (2) | done | 1 | `fceeeebb` | $2.3183 |
-| 5 | `[~]` F1.5: Review findings in src/plan (1) | running | 0 | — | $0.0000 |
-| 6 | `[ ]` F1.6: Review findings in src/queue (5) | pending | 0 | — | — |
+| 5 | `[x]` F1.5: Review findings in src/plan (1) | done | 1 | `bbbd14d9` | $1.2467 |
+| 6 | `[~]` F1.6: Review findings in src/queue (5) | running | 0 | — | $0.0000 |
 | 7 | `[ ]` F1.7: Review findings in src/runner (1) | pending | 0 | — | — |
 | 8 | `[ ]` F1.8: Review findings in tests (1) | pending | 0 | — | — |
 
@@ -54,7 +54,7 @@ Read these diffs first.
 
 - `tests/planner-config.test.ts`
 
-(not committed — the work is in the stash)
+`git show bbbd14d9`
 
 
 ## Next
