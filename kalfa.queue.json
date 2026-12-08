@@ -17,9 +17,21 @@
       "id": "G2",
       "goal": "Go port G2 (docs/GOPORT.md): process, git, gates, agents (claude and codex providers), prompts and review packages in Go, ported with their tests and parity tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
+      "status": "done",
+      "chainId": "20261208-172111",
+      "finalBranch": "kalfa/20261208-172111",
+      "endReason": "converged",
+      "costUsd": 86.28901159999998,
+      "startedAt": "2026-12-08T14:07:09.224Z",
+      "finishedAt": "2026-12-08T18:42:55.488Z"
+    },
+    {
+      "id": "G6",
+      "goal": "Finish Go port G1 (docs/GOPORT.md): chain 20261208-151318 ported internal/validation, internal/plan (schema, topo order, deps), internal/config, kalfa validate text and scripts/parity.mjs, but its state, journal and parity-test tasks never ran (T4 blocked when the reviewer ran out of budget; its stashed work is commit f53694a743d90d113eac8d289f3bc4deb41caa38, reuse it if it helps). Port what is missing: internal/state (state dir helpers, redaction, run record types, state.json schema, StateStore with atomic writes and cost totals, run lock with liveness checks, chain and queue state readers/writers), internal/journal (events, journal file, redaction, one-line descriptions), internal/plan findings ledger and queue file schemas with the queue lock, and the Go parity tests against testdata/parity. Reuse what G1 and G2 already added instead of duplicating it. Keep each task to one builder attempt of at most 45 minutes.",
+      "spec": "docs/GOPORT.md",
       "status": "running",
-      "costUsd": 6.098251799999999,
-      "startedAt": "2026-12-08T14:07:09.224Z"
+      "costUsd": 2.4491798,
+      "startedAt": "2026-12-08T18:42:55.828Z"
     },
     {
       "id": "G3",
