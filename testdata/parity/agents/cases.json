@@ -1,0 +1,838 @@
+{
+  "claudeArgs": [
+    {
+      "name": "minimal-defaults",
+      "agent": {
+        "provider": "claude"
+      }
+    },
+    {
+      "name": "full-agent-with-extras",
+      "agent": {
+        "provider": "claude",
+        "model": "claude-opus-5-5",
+        "permission_mode": "bypassPermissions",
+        "max_turns": 80,
+        "tools": [
+          "Read",
+          "Edit",
+          "Bash"
+        ],
+        "strict_mcp_config": true,
+        "allowed_tools": [
+          "Read",
+          "Bash(npm test:*)"
+        ],
+        "disallowed_tools": [
+          "WebFetch",
+          "Bash(git push:*)"
+        ],
+        "add_dirs": [
+          "../shared",
+          "C:\\work dir\\extra"
+        ],
+        "timeout_ms": 600000
+      },
+      "extras": {
+        "systemPromptFile": "C:\\tmp\\kalfa scratch\\system.md",
+        "jsonSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "findings"
+          ],
+          "properties": {
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "summary": {
+                    "type": "string",
+                    "description": "a \"quoted\" <b>&</b> thing"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "settingsFile": "/tmp/kalfa/settings.json",
+        "maxBudgetUsd": 1.234567
+      }
+    },
+    {
+      "name": "accept-edits-empty-model-budget-floor",
+      "agent": {
+        "provider": "claude",
+        "model": "",
+        "permission_mode": "acceptEdits",
+        "strict_mcp_config": false,
+        "allowed_tools": [],
+        "disallowed_tools": []
+      },
+      "extras": {
+        "maxBudgetUsd": 0.00001
+      }
+    },
+    {
+      "name": "dont-ask-system-prompt-only",
+      "agent": {
+        "provider": "claude",
+        "permission_mode": "dontAsk",
+        "model": "sonnet"
+      },
+      "extras": {
+        "systemPromptFile": "system.md"
+      }
+    },
+    {
+      "name": "reviewer-defaults-through-config",
+      "config": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          },
+          "reviewer": {
+            "provider": "claude",
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      },
+      "extras": {
+        "jsonSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "findings"
+          ],
+          "properties": {
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "summary": {
+                    "type": "string",
+                    "description": "a \"quoted\" <b>&</b> thing"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "settingsFile": "settings.json",
+        "maxBudgetUsd": 0.5
+      }
+    },
+    {
+      "name": "reviewer-explicit-tools-through-config",
+      "config": {
+        "agents": {
+          "builder": {
+            "provider": "codex"
+          },
+          "reviewer": {
+            "provider": "claude",
+            "permission_mode": "auto",
+            "disallowed_tools": [
+              "Write"
+            ],
+            "add_dirs": [
+              "docs"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "codexArgs": [
+    {
+      "name": "minimal-defaults",
+      "agent": {
+        "provider": "codex"
+      }
+    },
+    {
+      "name": "model-schema-add-dirs",
+      "agent": {
+        "provider": "codex",
+        "model": "gpt-5-codex",
+        "sandbox": "danger-full-access",
+        "add_dirs": [
+          "../a",
+          "C:\\b c"
+        ]
+      },
+      "schemaPath": "C:\\tmp\\kalfa\\review-schema.json"
+    },
+    {
+      "name": "read-only-empty-model",
+      "agent": {
+        "provider": "codex",
+        "model": "",
+        "sandbox": "read-only"
+      }
+    },
+    {
+      "name": "reviewer-through-config",
+      "config": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          },
+          "reviewer": {
+            "provider": "codex",
+            "model": "gpt-5"
+          }
+        }
+      },
+      "schemaPath": "/tmp/schema.json"
+    }
+  ],
+  "quoteForCmd": [
+    {
+      "name": "plain-flag",
+      "input": "--output-format"
+    },
+    {
+      "name": "empty",
+      "input": ""
+    },
+    {
+      "name": "space-path",
+      "input": "C:\\Program Files\\kalfa\\x.md"
+    },
+    {
+      "name": "tab",
+      "input": "a\tb"
+    },
+    {
+      "name": "trailing-backslash-no-quote",
+      "input": "C:\\dir with space\\"
+    },
+    {
+      "name": "quote",
+      "input": "say \"hi\""
+    },
+    {
+      "name": "quote-trailing-backslashes",
+      "input": "say \"x\" C:\\dir\\\\"
+    },
+    {
+      "name": "backslashes-before-quote",
+      "input": "a\\\\\"b\\\"c"
+    },
+    {
+      "name": "json-schema",
+      "input": "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"findings\"],\"properties\":{\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\",\"description\":\"a \\\"quoted\\\" <b>&</b> thing\"}}}}}}"
+    },
+    {
+      "name": "json-with-metachars",
+      "input": "{\"cmd\":\"a & b | c > d < e ^ f (g) %h% i!\"}"
+    },
+    {
+      "name": "ampersand",
+      "input": "a&b"
+    },
+    {
+      "name": "pipe",
+      "input": "a|b"
+    },
+    {
+      "name": "less-than",
+      "input": "a<b"
+    },
+    {
+      "name": "greater-than",
+      "input": "a>b"
+    },
+    {
+      "name": "caret",
+      "input": "a^b"
+    },
+    {
+      "name": "parens",
+      "input": "(group)"
+    },
+    {
+      "name": "percent",
+      "input": "%PATH%"
+    },
+    {
+      "name": "bang",
+      "input": "hi!"
+    },
+    {
+      "name": "unicode-space",
+      "input": "héllo wörld x"
+    }
+  ],
+  "formatBudget": [
+    {
+      "name": "zero",
+      "usd": 0
+    },
+    {
+      "name": "tiny",
+      "usd": 0.00004
+    },
+    {
+      "name": "fraction",
+      "usd": 0.123456
+    },
+    {
+      "name": "twelve-and-a-half",
+      "usd": 12.5
+    },
+    {
+      "name": "just-below-one",
+      "usd": 0.99999
+    },
+    {
+      "name": "integer",
+      "usd": 3
+    }
+  ],
+  "denySettings": [
+    {
+      "name": "default-deny-commands"
+    },
+    {
+      "name": "explicit",
+      "commands": [
+        "Bash(git push:*)",
+        "PowerShell(rm -rf:*)"
+      ]
+    },
+    {
+      "name": "empty",
+      "commands": []
+    }
+  ],
+  "claudeTranscripts": [
+    {
+      "name": "budget-stop",
+      "transcript": "claude-budget-stop.jsonl"
+    },
+    {
+      "name": "error-max-turns",
+      "transcript": "claude-error-max-turns.jsonl"
+    },
+    {
+      "name": "init-only",
+      "transcript": "claude-init-only.jsonl"
+    },
+    {
+      "name": "is-error-api-status",
+      "transcript": "claude-is-error-api-status.jsonl"
+    },
+    {
+      "name": "is-error-auth",
+      "transcript": "claude-is-error-auth.jsonl"
+    },
+    {
+      "name": "is-error-terminal-reason",
+      "transcript": "claude-is-error-terminal-reason.jsonl"
+    },
+    {
+      "name": "legacy-object",
+      "transcript": "claude-legacy-object.json"
+    },
+    {
+      "name": "no-result",
+      "transcript": "claude-no-result.jsonl"
+    },
+    {
+      "name": "result-then-noise",
+      "transcript": "claude-result-then-noise.jsonl"
+    },
+    {
+      "name": "structured-output",
+      "transcript": "claude-structured-output.jsonl"
+    },
+    {
+      "name": "success",
+      "transcript": "claude-success.jsonl"
+    }
+  ],
+  "toolEventsFromLine": [
+    {
+      "name": "detail-keys",
+      "line": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"secret reasoning\"},{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"  npm\\n  test\\t--  -x  \"}},{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"src/a.ts\"}},{\"type\":\"tool_use\",\"name\":\"LS\",\"input\":{\"path\":\"src\"}},{\"type\":\"tool_use\",\"name\":\"Grep\",\"input\":{\"pattern\":\"TODO\\\\(port\\\\)\"}},{\"type\":\"tool_use\",\"name\":\"WebFetch\",\"input\":{\"url\":\"https://example.com/x\"}},{\"type\":\"tool_use\",\"name\":\"Task\",\"input\":{\"description\":\"explore\",\"prompt\":\"long\"}},{\"type\":\"text\",\"text\":\"not a tool\"}]}}"
+    },
+    {
+      "name": "no-detail-and-precedence",
+      "line": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Glob\",\"input\":{\"glob\":\"**/*.ts\"}},{\"type\":\"tool_use\",\"name\":\"TodoWrite\",\"input\":null},{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":\"a string\"},{\"type\":\"tool_use\",\"name\":\"Mixed\",\"input\":{\"description\":\"last\",\"command\":\"   \",\"file_path\":\"wins.ts\"}},{\"type\":\"tool_use\",\"name\":42,\"input\":{\"command\":\"nameless\"}},{\"type\":\"tool_use\",\"input\":{\"command\":\"no name\"}},null]}}"
+    },
+    {
+      "name": "long-command-cut",
+      "line": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"echo abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\"}}]}}"
+    },
+    {
+      "name": "user-line",
+      "line": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\"}]}}"
+    },
+    {
+      "name": "content-not-array",
+      "line": "{\"type\":\"assistant\",\"message\":{\"content\":\"text\"}}"
+    },
+    {
+      "name": "no-message",
+      "line": "{\"type\":\"assistant\"}"
+    },
+    {
+      "name": "not-json",
+      "line": "warning: something"
+    },
+    {
+      "name": "empty",
+      "line": ""
+    }
+  ],
+  "codexUsage": [
+    {
+      "name": "turn-completed-codex-default",
+      "transcript": "codex-turn-completed.jsonl",
+      "agent": {
+        "provider": "codex"
+      }
+    },
+    {
+      "name": "token-count-gpt-5-mini",
+      "transcript": "codex-token-count.jsonl",
+      "agent": {
+        "provider": "codex",
+        "model": "gpt-5-mini"
+      }
+    },
+    {
+      "name": "both-user-pricing-without-cached-rate",
+      "transcript": "codex-both.jsonl",
+      "agent": {
+        "provider": "codex",
+        "model": "my-model"
+      },
+      "pricing": {
+        "my-model": {
+          "input_per_mtok": 2,
+          "output_per_mtok": 8
+        }
+      }
+    },
+    {
+      "name": "both-user-pricing-overrides-default",
+      "transcript": "codex-both.jsonl",
+      "agent": {
+        "provider": "codex"
+      },
+      "pricing": {
+        "codex": {
+          "input_per_mtok": 3,
+          "cached_input_per_mtok": 0.3,
+          "output_per_mtok": 15
+        }
+      }
+    },
+    {
+      "name": "noise-unknown-model",
+      "transcript": "codex-noise.jsonl",
+      "agent": {
+        "provider": "codex",
+        "model": "gpt-unknown"
+      }
+    },
+    {
+      "name": "claude-provider-no-price",
+      "transcript": "codex-turn-completed.jsonl",
+      "agent": {
+        "provider": "claude"
+      }
+    }
+  ],
+  "codexMessageFromJsonl": [
+    {
+      "name": "agent-message",
+      "transcript": "codex-turn-completed.jsonl"
+    },
+    {
+      "name": "legacy-assistant-message",
+      "transcript": "codex-token-count.jsonl"
+    },
+    {
+      "name": "last-message-wins",
+      "transcript": "codex-both.jsonl"
+    },
+    {
+      "name": "none",
+      "transcript": "codex-noise.jsonl"
+    },
+    {
+      "name": "claude-transcript",
+      "transcript": "claude-success.jsonl"
+    }
+  ],
+  "codexOutcome": [
+    {
+      "name": "clean-exit-with-answer",
+      "input": {
+        "answerFile": "  {\"findings\":[]}\n",
+        "stdout": "{\"type\":\"turn.completed\"}",
+        "code": 0,
+        "timedOut": false,
+        "timeoutMs": 600000,
+        "stderr": ""
+      }
+    },
+    {
+      "name": "clean-exit-stdout-fallback",
+      "input": {
+        "stdout": "  plain answer \n",
+        "code": 0,
+        "timedOut": false,
+        "timeoutMs": 600000,
+        "stderr": "warn"
+      }
+    },
+    {
+      "name": "clean-exit-empty-answer-file",
+      "input": {
+        "answerFile": " \n ",
+        "stdout": "from stdout",
+        "code": 0,
+        "timedOut": false,
+        "timeoutMs": 1000,
+        "stderr": ""
+      }
+    },
+    {
+      "name": "non-zero-exit",
+      "input": {
+        "answerFile": "partial",
+        "stdout": "",
+        "code": 2,
+        "timedOut": false,
+        "timeoutMs": 1000,
+        "stderr": "\nerror: bad flag --x\n\n"
+      }
+    },
+    {
+      "name": "null-code",
+      "input": {
+        "stdout": "out",
+        "code": null,
+        "timedOut": false,
+        "timeoutMs": 1000,
+        "stderr": "killed by signal"
+      }
+    },
+    {
+      "name": "timed-out-with-answer",
+      "input": {
+        "answerFile": "the review",
+        "stdout": "",
+        "code": null,
+        "timedOut": true,
+        "timeoutMs": 1800000,
+        "stderr": ""
+      }
+    },
+    {
+      "name": "timed-out-without-answer",
+      "input": {
+        "stdout": "stuck",
+        "code": null,
+        "timedOut": true,
+        "timeoutMs": 1800000,
+        "stderr": "still running"
+      }
+    },
+    {
+      "name": "long-stderr-tail",
+      "input": {
+        "stdout": "",
+        "code": 1,
+        "timedOut": false,
+        "timeoutMs": 1000,
+        "stderr": "head-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-tail"
+      }
+    },
+    {
+      "name": "budget-kill-with-answer",
+      "input": {
+        "answerFile": "answer on disk",
+        "stdout": "",
+        "code": null,
+        "timedOut": false,
+        "timeoutMs": 1000,
+        "stderr": "",
+        "budgetKill": {
+          "estimateUsd": 0.123456,
+          "budgetUsd": 0.1
+        }
+      }
+    },
+    {
+      "name": "budget-kill-without-answer",
+      "input": {
+        "stdout": " events ",
+        "code": null,
+        "timedOut": true,
+        "timeoutMs": 1000,
+        "stderr": "",
+        "budgetKill": {
+          "estimateUsd": 2.00005,
+          "budgetUsd": 2
+        }
+      }
+    }
+  ],
+  "classifyProviderFailure": [
+    {
+      "name": "none",
+      "messages": []
+    },
+    {
+      "name": "unrelated",
+      "messages": [
+        "TypeError: cannot read properties of undefined"
+      ]
+    },
+    {
+      "name": "skips-blank-and-non-strings",
+      "messages": [
+        "",
+        "   ",
+        null,
+        5,
+        {
+          "message": "rate limit"
+        },
+        "You've hit your usage limit. Upgrade or wait."
+      ]
+    },
+    {
+      "name": "spawn-enoent",
+      "messages": [
+        "Error: spawn claude ENOENT"
+      ]
+    },
+    {
+      "name": "cmd-not-recognized",
+      "messages": [
+        "'codex' is not recognized as an internal or external command"
+      ]
+    },
+    {
+      "name": "pattern-order-beats-message-order",
+      "messages": [
+        "network error while streaming",
+        "Invalid API key"
+      ]
+    },
+    {
+      "name": "not-logged-in",
+      "messages": [
+        "Not logged in · Please run /login"
+      ]
+    },
+    {
+      "name": "rate-limit",
+      "messages": [
+        "429 Too Many Requests"
+      ]
+    },
+    {
+      "name": "overloaded",
+      "messages": [
+        "Overloaded"
+      ]
+    },
+    {
+      "name": "http-status",
+      "messages": [
+        "upstream said HTTP/1.1 503"
+      ]
+    },
+    {
+      "name": "api-error-status",
+      "messages": [
+        "API Error: 500 {\"type\":\"error\"}"
+      ]
+    },
+    {
+      "name": "econnrefused",
+      "messages": [
+        "connect ECONNREFUSED 127.0.0.1:443"
+      ]
+    },
+    {
+      "name": "stream-disconnected",
+      "messages": [
+        "stream disconnected before completion"
+      ]
+    },
+    {
+      "name": "quota",
+      "messages": [
+        "You exceeded your current quota, please check your plan"
+      ]
+    }
+  ],
+  "codexProviderFailure": [
+    {
+      "name": "clean",
+      "stdout": "{\"type\":\"turn.completed\",\"usage\":{}}\n",
+      "stderr": ""
+    },
+    {
+      "name": "turn-completed-wins",
+      "stdout": "{\"type\":\"error\",\"message\":\"stream disconnected\"}\n{\"type\":\"turn.completed\"}\n",
+      "stderr": "rate limit exceeded"
+    },
+    {
+      "name": "error-event-message",
+      "stdout": "noise\n{\"type\":\"error\",\"message\":\"stream disconnected before completion: retrying\"}\n",
+      "stderr": ""
+    },
+    {
+      "name": "turn-failed-error-message",
+      "stdout": "{\"type\":\"turn.failed\",\"error\":{\"message\":\"You've hit your usage limit. Try again at 2026-12-05T18:00:00Z.\"}}",
+      "stderr": ""
+    },
+    {
+      "name": "error-string",
+      "stdout": "{\"type\":\"error\",\"error\":\"Unauthorized\"}",
+      "stderr": ""
+    },
+    {
+      "name": "error-non-string-skipped",
+      "stdout": "{\"type\":\"error\",\"message\":503}",
+      "stderr": ""
+    },
+    {
+      "name": "stderr-line-start",
+      "stdout": "",
+      "stderr": "Reconnecting... 1/5\nReconnecting... 2/5\n503 Service Unavailable\nresets in 5 minutes\n"
+    },
+    {
+      "name": "stderr-missing-cli",
+      "stdout": "",
+      "stderr": "bash: codex: command not found\n"
+    },
+    {
+      "name": "event-before-stderr",
+      "stdout": "{\"type\":\"error\",\"message\":\"429 Too Many Requests\"}",
+      "stderr": "ERROR: rate limited by server"
+    },
+    {
+      "name": "stderr-pattern-earlier-than-event",
+      "stdout": "{\"type\":\"error\",\"message\":\"connection reset by peer\"}",
+      "stderr": "warn: x\nerror: invalid api key\n"
+    },
+    {
+      "name": "agent-message-quote-ignored",
+      "stdout": "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"rate limit exceeded\"}}",
+      "stderr": ""
+    }
+  ],
+  "providerResetAt": [
+    {
+      "name": "relative-seconds",
+      "message": "Rate limited. resets in 90 seconds"
+    },
+    {
+      "name": "relative-fraction-minutes",
+      "message": "retry after 2.5 minutes"
+    },
+    {
+      "name": "relative-hours-letter",
+      "message": "usage limit reached; resets in 3h"
+    },
+    {
+      "name": "relative-retry-in-seconds-letter",
+      "message": "Retry in 45s please"
+    },
+    {
+      "name": "iso-z",
+      "message": "Try again at 2026-12-05T18:30:00Z."
+    },
+    {
+      "name": "iso-space-offset-fraction",
+      "message": "resets at 2026-12-06 09:15:30.1239+02:00"
+    },
+    {
+      "name": "iso-offset-no-colon",
+      "message": "resets on 2026-12-05T20:00-0500 or so"
+    },
+    {
+      "name": "clock-named-zone-today",
+      "message": "You've hit your limit · resets 5pm (America/Los_Angeles)"
+    },
+    {
+      "name": "clock-named-zone-tomorrow",
+      "message": "resets 9am (Asia/Tokyo)"
+    },
+    {
+      "name": "clock-month-day-utc",
+      "message": "resets Dec 6, 5pm (UTC)"
+    },
+    {
+      "name": "clock-minutes-istanbul",
+      "message": "resets 3:30am (Europe/Istanbul)"
+    },
+    {
+      "name": "clock-gmt-suffix",
+      "message": "resets 11pm GMT"
+    },
+    {
+      "name": "clock-24h-utc-lowercase",
+      "message": "resets 15:45 (utc)"
+    },
+    {
+      "name": "clock-dst-zone-past-time",
+      "message": "resets 7am (Europe/London)"
+    },
+    {
+      "name": "clock-unknown-zone",
+      "message": "resets 5pm (Mars/Olympus)"
+    },
+    {
+      "name": "clock-bad-hour",
+      "message": "resets 13pm (UTC)"
+    },
+    {
+      "name": "clock-bad-month",
+      "message": "resets Foo 6, 5pm (UTC)"
+    },
+    {
+      "name": "no-hint",
+      "message": "something failed"
+    }
+  ],
+  "describeAbort": [
+    {
+      "name": "unparseable",
+      "subtype": "unparseable"
+    },
+    {
+      "name": "error-max-turns",
+      "subtype": "error_max_turns"
+    },
+    {
+      "name": "error-during-execution",
+      "subtype": "error_during_execution"
+    },
+    {
+      "name": "error-max-budget-usd",
+      "subtype": "error_max_budget_usd"
+    },
+    {
+      "name": "error-max-structured-output-retries",
+      "subtype": "error_max_structured_output_retries"
+    },
+    {
+      "name": "unknown",
+      "subtype": "error_something_new"
+    }
+  ]
+}

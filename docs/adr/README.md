@@ -193,6 +193,7 @@ this index before starting work; open only the records that bear on it.
 | [0183](./0183-review-line-numbers-past-2-53-are-dropped.md) | `ParseReviewPayload` drops a `line` whose magnitude is past 2^53 instead of keeping it | accepted | T10 |
 | [0184](./0184-format-discarded-keeps-the-typescript-surrogate-split-at-90-units.md) | `FormatDiscarded` cuts at 90 UTF-16 units and keeps the TypeScript's split surrogate pair | accepted | T10 |
 | [0185](./0185-review-cuts-keep-the-typescript-surrogate-split.md) | `InlineDiff` and the unparseable-output error cut at UTF-16 units and keep the TypeScript's split surrogate pair | accepted | T11 |
+| [0186](./0186-agents-parity-goldens-use-named-cases-and-a-fixed-shape-with-null-for-absent.md) | Agents parity goldens use named cases in sections, a fixed result shape with null for every absent optional, and a fixed clock | accepted | T12 |
 
 ## Superseding a decision
 

@@ -1,0 +1,6 @@
+{"id":"0","msg":{"type":"task_started"}}
+{"id":"0","msg":{"type":"token_count","info":{"total_token_usage":{"input_tokens":5000,"cached_input_tokens":1000,"output_tokens":300}}}}
+{"id":"0","msg":{"type":"token_count","info":{"total_token_usage":{"input_tokens":9000,"cached_input_tokens":4000,"output_tokens":700}}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":11000,"cached_input_tokens":4500,"output_tokens":800}}}}
+{"id":"1","msg":{"type":"item.completed","item":{"item_type":"assistant_message","text":"legacy answer"}}}
+{"type":"item.completed","item":{"item_type":"assistant_message","text":"legacy answer"}}

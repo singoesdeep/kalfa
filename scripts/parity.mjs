@@ -35,6 +35,24 @@ import { AUTONOMY_CONTRACT, REVIEW_OUTPUT_SCHEMA, retryPrompt, reviewPrompt, tas
 import { blockingFindings, formatFindings, parseReviewPayload } from '../src/review/review.ts';
 import { checkFindings, formatDiscarded, normalizeClaimPath } from '../src/review/claims.ts';
 import { detectNonConvergence, sameFinding } from '../src/review/convergence.ts';
+import {
+  CodexUsage,
+  claudeArgs,
+  codexArgs,
+  codexMessageFromJsonl,
+  codexOutcome,
+  denySettings,
+  describeAbort,
+  estimateCostUsd,
+  formatBudget,
+  parseClaudeResult,
+  parseClaudeStream,
+  priceFor,
+  quoteForCmd,
+  toolEventsFromLine,
+} from '../src/agents/provider.ts';
+import { classifyProviderFailure, codexProviderFailure, providerResetAt } from '../src/agents/provider-failure.ts';
+import { AgentSchema, ConfigSchema, DEFAULT_DENY_COMMANDS } from '../src/config/schema.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -279,6 +297,114 @@ function review() {
   counted('review cases', n);
 }
 
+// (h) agents: argument building, cmd quoting, budgets, deny settings, claude
+// transcript parsing, tool events, codex usage and price estimates, codex
+// messages and outcomes, provider failure classification, reset hints and
+// abort descriptions. Every case has a name; each section is sorted by it.
+// Each result has a fixed shape, with an absent optional written as null
+// (ADR 0186).
+const AGENTS_NOW = Date.parse('2026-12-05T16:00:00Z');
+
+function agents() {
+  const root = join(PARITY, 'agents');
+  const transcripts = join(root, 'transcripts');
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'));
+  const transcript = (file) => readFileSync(join(transcripts, file), 'utf8');
+  // A raw agent goes through AgentSchema; a whole config through ConfigSchema,
+  // so the reviewer gets its read-only defaults.
+  const agentOf = (c) => (c.config ? ConfigSchema.parse(c.config).agents.reviewer : AgentSchema.parse(c.agent));
+  const orNull = (value) => (value === undefined ? null : value);
+  const claudeResult = (r) => ({
+    text: r.text,
+    costUsd: r.costUsd,
+    sessionId: orNull(r.sessionId),
+    subtype: r.subtype,
+    aborted: r.aborted,
+    providerFailure: orNull(r.providerFailure),
+    budgetExceeded: orNull(r.budgetExceeded),
+  });
+  const resetAt = (message) => {
+    const at = providerResetAt(message, AGENTS_NOW);
+    if (at === undefined) return null;
+    if (Number.isNaN(at)) throw new Error(`providerResetAt(${JSON.stringify(message)}) is NaN`);
+    return new Date(at).toISOString();
+  };
+
+  const run = {
+    claudeArgs: (c) => {
+      const extras = c.extras ?? {};
+      const args = claudeArgs(agentOf(c), extras);
+      return { args, quoted: args.map(quoteForCmd) };
+    },
+    codexArgs: (c) => ({ args: codexArgs(agentOf(c), c.schemaPath) }),
+    quoteForCmd: (c) => ({ input: c.input, output: quoteForCmd(c.input) }),
+    formatBudget: (c) => ({ usd: c.usd, output: formatBudget(c.usd) }),
+    denySettings: (c) => ({ settings: denySettings(c.commands ?? DEFAULT_DENY_COMMANDS) }),
+    claudeTranscripts: (c) => {
+      const stdout = transcript(c.transcript);
+      return { stream: claudeResult(parseClaudeStream(stdout)), result: claudeResult(parseClaudeResult(stdout)) };
+    },
+    // `at` reads the clock, so it is left out.
+    toolEventsFromLine: (c) => ({
+      events: toolEventsFromLine(c.line).map(({ name, detail }) => ({ name, detail: orNull(detail) })),
+    }),
+    codexUsage: (c) => {
+      const usage = new CodexUsage();
+      for (const line of transcript(c.transcript).split('\n')) usage.add(line);
+      const total = usage.total();
+      const price = priceFor(c.agent, c.pricing);
+      return {
+        seen: usage.seen,
+        total,
+        price: orNull(price),
+        costUsd: price ? estimateCostUsd(total, price) : null,
+      };
+    },
+    codexMessageFromJsonl: (c) => ({ message: orNull(codexMessageFromJsonl(transcript(c.transcript))) }),
+    codexOutcome: (c) => {
+      const r = codexOutcome(c.input);
+      return {
+        result: {
+          text: r.text,
+          ok: r.ok,
+          lingered: r.lingered,
+          budgetExceeded: orNull(r.budgetExceeded),
+          note: orNull(r.note),
+          error: orNull(r.error),
+        },
+      };
+    },
+    classifyProviderFailure: (c) => ({ failure: orNull(classifyProviderFailure(...c.messages)) }),
+    codexProviderFailure: (c) => ({ failure: orNull(codexProviderFailure(c.stdout, c.stderr)) }),
+    providerResetAt: (c) => ({ message: c.message, resetAt: resetAt(c.message) }),
+    describeAbort: (c) => ({ subtype: c.subtype, text: describeAbort(c.subtype) }),
+  };
+
+  const sections = Object.keys(cases).sort();
+  const unknown = sections.filter((key) => !(key in run));
+  const missing = Object.keys(run).filter((key) => !(key in cases));
+  if (unknown.length > 0 || missing.length > 0) {
+    throw new Error(`agents/cases.json: unknown sections [${unknown}], missing sections [${missing}]`);
+  }
+  const golden = {};
+  let n = 0;
+  for (const section of sections) {
+    const list = cases[section]
+      .slice()
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const seen = new Set();
+    golden[section] = list.map((c) => {
+      if (typeof c.name !== 'string' || c.name === '') throw new Error(`agents/cases.json: ${section} has a case without a name`);
+      if (seen.has(c.name)) throw new Error(`agents/cases.json: duplicate ${section} case ${c.name}`);
+      seen.add(c.name);
+      return { name: c.name, ...run[section](c) };
+    });
+    n += list.length;
+  }
+  writeGolden(join(root, 'expected.json'), json(golden));
+  counted('agents cases', n);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -287,3 +413,4 @@ stateCases();
 journalCases();
 prompts();
 review();
+agents();
