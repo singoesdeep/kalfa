@@ -1882,7 +1882,7 @@
       "line": 33,
       "message": "ADR 0096 implies that passing `AUTO_STOP_ACK_TTL_MS` makes a stale-lock acknowledgement unreadable. The stale branch only checks whether the acknowledgement file exists. An old acknowledgement remains usable until a subsequent live stop request prunes it.",
       "suggestion": "Document that the stale branch stops suggesting resume once a later stop request has pruned the acknowledgement.",
-      "status": "open"
+      "status": "fixed"
     },
     {
       "id": "20261207-055613:F2.2:1",
