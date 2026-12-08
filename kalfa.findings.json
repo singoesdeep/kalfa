@@ -2221,6 +2221,20 @@
       "suggestion": "Keep the logs cited by a landing command_started event in the reconciled execution, and add a regression test.",
       "status": "fixed",
       "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > lists the landing gate log an execution killed during its landing check cited, and not an earlier one it did not (20261207-095021:F6.2:1)"
+    },
+    {
+      "id": "20261207-095021:F6.3:1",
+      "round": 7,
+      "runId": "20261207-095021",
+      "task": "F6.3",
+      "attempt": 1,
+      "severity": "major",
+      "file": "tests/auto.test.ts",
+      "line": 916,
+      "message": "The spaced-plan resume test still passes after its fixture fix (the planPath substitution) is reverted, because it never puts `%` in the fixture repository's original parent directory, so the original path renders a command anyway.",
+      "suggestion": "On Windows, put the fixture repo under a parent containing `%` before pausing.",
+      "status": "fixed",
+      "test": "tests/auto.test.ts > autopilot > quotes a custom plan path containing spaces in the current round zero's resume command"
     }
   ]
 }

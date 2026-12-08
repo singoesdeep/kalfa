@@ -135,6 +135,12 @@ Read these diffs first.
 
 `git show 20e59e9f`
 
+### T15: Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

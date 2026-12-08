@@ -1093,26 +1093,38 @@ describe('autopilot', () => {
   );
 
   it("quotes a custom plan path containing spaces in the current round zero's resume command", async () => {
-    const custom = join(cwd, 'my plans', 'custom plan.json');
-    mkdirSync(dirname(custom), { recursive: true });
-    writePlan('T1', 'T2');
-    writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
-    const opts = options(() => []);
-    const paused = await pauseAfterT1({ ...opts, planPath: 'my plans/custom plan.json' });
-    stripChainPlan(paused.chainId);
-    // The recorded absolute path would hold the inherited temporary directory, which may
-    // hold a character (such as `%` on Windows) that rules out any command. Point it at a
-    // controlled, shell-safe parent so only the spaces under test decide the rendering.
-    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
-    const saved = JSON.parse(read(chainFile));
-    expect(saved.planPath).toBe(custom);
-    const fixed = resolve(sep, 'kalfa-fixtures', 'my plans', 'custom plan.json');
-    writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
+    // The repository sits under a parent whose name holds `%`, which on Windows rules out
+    // any command for the recorded absolute path, so this test fails there unless the
+    // substitution below takes effect (20261207-095021:F6.3:1). On POSIX `%` is literal.
+    const percent = mkdtempSync(join(tmpdir(), 'kalfa 100%-'));
+    try {
+      const moved = join(percent, 'repo');
+      renameSync(cwd, moved);
+      cwd = moved;
+      const custom = join(cwd, 'my plans', 'custom plan.json');
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: 'my plans/custom plan.json' });
+      stripChainPlan(paused.chainId);
+      // The recorded absolute path holds the `%` parent (and the inherited temporary
+      // directory), which rules out any command on Windows. Point it at a controlled,
+      // shell-safe parent so only the spaces under test decide the rendering.
+      const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+      const saved = JSON.parse(read(chainFile));
+      expect(saved.planPath).toBe(custom);
+      expect(saved.planPath).toContain('%');
+      const fixed = resolve(sep, 'kalfa-fixtures', 'my plans', 'custom plan.json');
+      writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
 
-    const resumed = await runAutopilot({ ...opts, resume: true });
-    const quoted = process.platform === 'win32' ? `"${fixed}"` : `'${fixed}'`;
-    expect(resumed.reason).toBe('interrupted');
-    expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${quoted}`);
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      const quoted = process.platform === 'win32' ? `"${fixed}"` : `'${fixed}'`;
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${quoted}`);
+    } finally {
+      rmSync(percent, { recursive: true, force: true });
+    }
   });
 
   it('points an archived legacy round zero back to kalfa auto --resume, which keeps its task state', async () => {
