@@ -2262,7 +2262,8 @@
       "line": 150,
       "message": "The CLI model-precedence test passes with the old planner wiring. The assertion `expect(seen.map((a) => a.model)).toEqual(seen.map(() => 'gpt-flag'))` accepts the old Claude planner because it also uses the flag value. It also passes if no planner is invoked.",
       "suggestion": "Require at least one invocation and assert that every invocation uses the configured Codex provider with the model from the flag.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/planner-config.test.ts: kalfa plan and kalfa spec > plan --model overrides the configured planner model"
     },
     {
       "id": "20261207-110428:T10:1",

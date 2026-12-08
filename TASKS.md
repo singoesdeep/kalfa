@@ -70,6 +70,12 @@ Read these diffs first.
 
 `git show e1e42afb`
 
+### F1.8: Review findings in tests (1)
+
+- `tests/planner-config.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

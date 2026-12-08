@@ -154,6 +154,12 @@ describe('kalfa plan and kalfa spec', () => {
     stubPlanner(planReply);
     await cli('plan', '--no-interview', '-m', 'gpt-flag', 'Add a greeting');
     expect(seen.map((a) => a.model)).toEqual(seen.map(() => 'gpt-flag'));
+    expect(seen.length).toBeGreaterThan(0);
+    for (const agent of seen) {
+      expect(agent.provider).toBe('codex');
+      expect(agent.sandbox).toBe('read-only');
+      expect(agent.model).toBe('gpt-flag');
+    }
   });
 
   it('plan with an explicitly empty --model drops the configured planner model', async () => {
