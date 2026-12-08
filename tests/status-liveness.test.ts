@@ -248,6 +248,20 @@ describe('status while a queue is unfinished (docs/QUEUE.md Q2)', () => {
     expect(status(() => false).out).toContain('queue 20261207-120000 · goal G3 (3 of 3) · pending');
   });
 
+  it('shows the unfinished queue even when a newer queue has ended', () => {
+    // The queue `kalfa auto --queue --resume` would continue: the newest without an endReason.
+    fabricate();
+    saveQueueState(dir, {
+      version: 1, queueId: '20261207-130000', startedAt: '2026-12-07T13:00:00.000Z',
+      baseSha: 'a'.repeat(40), baseBranch: 'main', costUsd: 0,
+      goals: [{ id: 'G1', goal: 'other', status: 'done' }],
+      endReason: 'no_pending', finishedAt: '2026-12-07T13:05:00.000Z',
+    });
+    expect(status(() => false).out).toContain('queue 20261207-120000 · goal G2 (2 of 3) · running');
+    const parsed = JSON.parse(status(() => false, true).out) as Record<string, unknown>;
+    expect(parsed['queue']).toMatchObject({ queueId: '20261207-120000', goalId: 'G2', position: 2, total: 3, phase: 'running' });
+  });
+
   it('leaves text and --json unchanged once the queue has ended', () => {
     const before = { text: status(() => false).out, json: status(() => false, true).out };
     fabricate({ current: undefined, endReason: 'no_pending', finishedAt: '2026-12-07T13:00:00.000Z' });

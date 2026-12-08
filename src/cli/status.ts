@@ -50,12 +50,13 @@ export interface QueueStatus {
 }
 
 /**
- * The newest queue, while it is unfinished. Between goals, or after a stop
- * that sent its goal back to pending, the goal shown is the next pending one.
+ * The newest queue with no endReason: the one `kalfa auto --queue --resume`
+ * would continue. Between goals, or after a stop that sent its goal back to
+ * pending, the goal shown is the next pending one.
  */
 export function unfinishedQueue(cwd: string): QueueStatus | undefined {
-  const queue = readQueues(cwd)[0];
-  if (!queue || queue.endReason) return undefined;
+  const queue = readQueues(cwd).find((candidate) => !candidate.endReason);
+  if (!queue) return undefined;
   const goalId = queue.current?.goalId ?? queue.goals.find((goal) => goal.status === 'pending')?.id;
   const index = goalId ? queue.goals.findIndex((goal) => goal.id === goalId) : -1;
   return {
