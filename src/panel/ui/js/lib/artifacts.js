@@ -177,11 +177,24 @@ export function attemptSettlement(events, taskId, attempt) {
   return { executed, settled, ended, starts };
 }
 
+/**
+ * The attempt-relative paths of the logs the latest execution of one attempt
+ * journalled a `command_started` for: the files that execution vouches it
+ * wrote, whether or not it lived to journal the command's results. A new
+ * execution boundary of the attempt forgets the earlier execution's (ADR 0144).
+ */
+export function attemptCitedFiles(events, taskId, attempt) {
+  return walkAttempt(events, taskId, attempt).cited;
+}
+
 function walkAttempt(events, taskId, attempt) {
   const n = Number(attempt);
   const out = {};
   const setup = new Map();
   const dir = `/artifacts/${safeName(taskId)}/${n}/setup/`;
+  const attemptDir = `/artifacts/${safeName(taskId)}/${n}/`;
+  // The logs the latest execution's command starts cite, attempt-relative.
+  const cited = new Set();
   let worktreeAttempt;
   let started = false;
   // Whether the journal shows an execution of this attempt, and whether the latest one has ended.
@@ -211,6 +224,7 @@ function walkAttempt(events, taskId, attempt) {
         abandoned = false;
         delete out.gates;
         delete out['landing-gates'];
+        cited.clear();
         // Keep the setup already collected for the first builder start on this cut.
         if (e.type === 'task_worktree' || started) setup.clear();
         started = e.type === 'attempt_start';
@@ -218,6 +232,13 @@ function walkAttempt(events, taskId, attempt) {
         out.gates = namedGateResults(e.results);
       } else if (e.type === 'landing_gates' && Array.isArray(e.results)) {
         out['landing-gates'] = namedGateResults(e.results);
+      } else if (e.type === 'command_started') {
+        for (const p of [e.stdoutPath, e.stderrPath]) {
+          if (typeof p !== 'string') continue;
+          const path = '/' + p.replace(/\\/g, '/');
+          const at = path.lastIndexOf(attemptDir);
+          if (at >= 0) cited.add(path.slice(at + attemptDir.length));
+        }
       }
     }
     const boundary = e.type === 'task_worktree' || e.type === 'attempt_start';
@@ -236,7 +257,7 @@ function walkAttempt(events, taskId, attempt) {
     }
   }
   if (setup.size > 0) out.setup = [...setup.values()];
-  return { out, executed, settled, ended, starts };
+  return { out, executed, settled, ended, starts, cited };
 }
 
 /** The run-level setup's results (`setup_finished` events with no task), one per command, the last of each. */

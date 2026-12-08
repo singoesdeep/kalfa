@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentInvoker } from '../agents/provider.js';
-import { AgentSchema, type AgentConfig } from '../config/schema.js';
+import type { ProviderFailure } from '../agents/provider-failure.js';
+import { AgentSchema, type AgentConfig, type KalfaConfig } from '../config/schema.js';
 import { PlanSchema, type Plan } from './schema.js';
 
 /**
@@ -26,6 +27,34 @@ export function plannerAgent(model?: string): AgentConfig {
     disallowed_tools: ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'],
     max_turns: 40,
     timeout_ms: 15 * 60 * 1000,
+  });
+}
+
+/** The tools a claude planner is never given: they would let it change the tree. */
+const PLANNER_DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
+
+/**
+ * The planner `kalfa.yaml` asks for, held read-only whatever it says.
+ *
+ * Without `agents.planner` this is exactly `plannerAgent(model)`. With it, the
+ * configured agent is used, `model` (the `--model` flag, even an empty one)
+ * replaces its model,
+ * and the write tools are denied: a claude planner gets `acceptEdits` and the
+ * four edit tools in `disallowed_tools`, a codex planner the `read-only`
+ * sandbox. bypassPermissions, or a writable sandbox, would let it start the
+ * work before anyone agreed to it.
+ */
+export function configuredPlannerAgent(config: KalfaConfig | undefined, model?: string): AgentConfig {
+  const override = config?.agents.planner;
+  if (!override) return plannerAgent(model);
+  return AgentSchema.parse({
+    ...override,
+    // An explicit empty `--model ''` still replaces the configured model: the
+    // provider adapters then omit their own --model flag, so the provider's
+    // default model is used. Only an omitted flag keeps the configured one.
+    ...(model !== undefined ? { model } : {}),
+    disallowed_tools: [...new Set([...(override.disallowed_tools ?? []), ...PLANNER_DENIED_TOOLS])],
+    ...(override.provider === 'claude' ? { permission_mode: 'acceptEdits' } : { sandbox: 'read-only' }),
   });
 }
 
@@ -218,6 +247,26 @@ export class PlanGenerationError extends Error {
   }
 }
 
+/** The one line that says the planner's provider, not the plan, is the problem. */
+export function plannerUnavailableMessage(provider: string, failure: ProviderFailure): string {
+  return `planner unavailable: ${provider}: ${failure.message}`;
+}
+
+/**
+ * The planner's provider failed (docs/AUTOPILOT.md A0): logged out, out of
+ * quota, unreachable. Repairing the prompt cannot fix that, so no retry.
+ */
+export class PlannerUnavailableError extends PlanGenerationError {
+  constructor(
+    readonly provider: string,
+    readonly failure: ProviderFailure,
+    lastOutput?: string,
+  ) {
+    super(plannerUnavailableMessage(provider, failure), lastOutput);
+    this.name = 'PlannerUnavailableError';
+  }
+}
+
 export async function askQuestions(
   planner: AgentInvoker,
   goal: string,
@@ -230,6 +279,7 @@ export async function askQuestions(
     ...(signal ? { signal } : {}),
   });
 
+  if (run.providerFailure) throw new PlannerUnavailableError(planner.provider, run.providerFailure, run.text);
   if (!run.ok) throw new PlanGenerationError(run.error ?? 'planner failed', run.text);
 
   const parsed = QuestionsPayload.safeParse(extractJson(run.text));
@@ -260,6 +310,7 @@ export async function generatePlan(
     costUsd += run.costUsd;
     lastOutput = run.text;
 
+    if (run.providerFailure) throw new PlannerUnavailableError(planner.provider, run.providerFailure, run.text);
     if (!run.ok) {
       repair = run.error ?? 'the planner process failed';
       continue;

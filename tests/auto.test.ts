@@ -9,10 +9,12 @@ import { readChains } from '../src/auto/state.js';
 import { loadConfig } from '../src/config/load.js';
 import { ConfigSchema } from '../src/config/schema.js';
 import { followup } from '../src/followup/followup.js';
+import { collectGarbage } from '../src/gc/gc.js';
 import { readLedger, writeLedger } from '../src/followup/ledger.js';
 import { Journal } from '../src/journal/journal.js';
 import { writeRevision } from '../src/plan/replan.js';
 import { Runner, type RunnerOptions } from '../src/runner/runner.js';
+import { STATE_SCHEMA_VERSION } from '../src/state/schema.js';
 import { readRunRecord } from '../src/state/store.js';
 import type { AgentRun, ReviewFinding } from '../src/types.js';
 import { showStatus } from '../src/cli/status.js';
@@ -67,6 +69,7 @@ function options(
   reviews: (options: RunnerOptions) => ReviewFinding[] = (run) => run.plan.parentRunId ? [] : [major],
   overrides: { autopilot?: object; policy?: object; notify?: object; isolation?: object; gates?: object[] } = {},
   shouldFix = true,
+  onInvoker?: (role: 'builder' | 'reviewer', run: RunnerOptions) => void,
 ): AutopilotOptions {
   const config = ConfigSchema.parse({
     ...overrides, agents: { builder: { provider: 'claude' }, reviewer: { provider: 'claude' } },
@@ -78,7 +81,7 @@ function options(
     cwd, config, write: () => undefined,
     run: async (run) => new Runner({
       ...run,
-      makeInvoker: (role) => role === 'reviewer'
+      makeInvoker: (role) => (onInvoker?.(role, run), role === 'reviewer')
         ? stub(() => agentResult(JSON.stringify({ findings: reviews(run) }), 0))
         : stub((prompt, invocation) => {
           const file = join(invocation.cwd, 'tests', 'seed.test.ts');
@@ -98,6 +101,87 @@ function options(
 }
 
 describe('autopilot', () => {
+  describe('reloads kalfa.yaml before each round', () => {
+    const writeConfig = (model: string, autopilot = ''): void => writeFileSync(join(cwd, 'kalfa.yaml'), [
+      'agents:', '  builder:', '    provider: claude', `    model: ${model}`, '  reviewer:', '    provider: claude',
+      'isolation:', '  mode: worktree', 'policy:', '  review: true', '  blocking_severity: blocker', autopilot, '',
+    ].join('\n'));
+
+    /** A chain on the checkout's kalfa.yaml whose first round ends by calling `afterFirstRound`. */
+    function reloading(
+      afterFirstRound: () => void, settings: AutopilotOptions['settings'] = {},
+      reviews?: (run: RunnerOptions) => ReviewFinding[], shouldFix = true,
+    ) {
+      const builders: (string | undefined)[] = [];
+      const output: string[] = [];
+      const base = options(reviews, {}, shouldFix, (role, run) => {
+        if (role === 'builder') builders.push(run.config.agents.builder.model);
+      });
+      const opts: AutopilotOptions = {
+        ...base, config: loadConfig(cwd, 'kalfa.yaml').config, configPath: 'kalfa.yaml', settings,
+        write: (text) => void output.push(text),
+        run: async (run) => {
+          const summary = await base.run!(run);
+          if (!run.plan.parentRunId) afterFirstRound();
+          return summary;
+        },
+      };
+      return { opts, builders, output };
+    }
+
+    it('uses a builder edited between rounds in the next round', async () => {
+      writeConfig('first-model');
+      const { opts, builders } = reloading(() => writeConfig('second-model'));
+      const result = await runAutopilot(opts);
+
+      expect(result).toMatchObject({ reason: 'converged', rounds: 1 });
+      // Round 0 builds T1 with the model the chain started with; round 1 builds its follow-up with the edited one.
+      expect(builders).toEqual(['first-model', 'second-model']);
+    });
+
+    it('keeps the previous configuration when kalfa.yaml no longer loads, says so and journals it', async () => {
+      writeConfig('first-model');
+      const { opts, builders, output } = reloading(() => writeFileSync(join(cwd, 'kalfa.yaml'), 'agents: [\n'));
+      const result = await runAutopilot(opts);
+
+      expect(result).toMatchObject({ reason: 'converged', rounds: 1 });
+      expect(builders).toEqual(['first-model', 'first-model']);
+      const path = resolve(cwd, 'kalfa.yaml');
+      let problem = '';
+      try {
+        loadConfig(cwd, 'kalfa.yaml');
+      } catch (err) {
+        problem = (err as Error).message;
+      }
+      expect(problem).toContain('is not valid YAML');
+      expect(output).toContain(
+        `kalfa.yaml no longer loads: ${problem}; keeping the configuration the chain started with\n`,
+      );
+      const second = chain().runs[1]!;
+      expect(new Journal(cwd, second.runId).read()).toContainEqual(expect.objectContaining({
+        type: 'config_reload_failed', runId: second.runId, path, problem,
+      }));
+      expect(output.filter((line) => line.startsWith('kalfa.yaml no longer loads:'))).toHaveLength(1);
+    });
+
+    it('keeps the command-line autopilot settings over an edited autopilot section', async () => {
+      writeConfig('first-model', 'autopilot:\n  max_rounds: 1\n  fix_severity: major\n  max_cost_usd: 100\n');
+      const edited = 'autopilot:\n  max_rounds: 6\n  fix_severity: blocker\n  max_cost_usd: 0.0001\n';
+      const { opts, builders } = reloading(
+        () => writeConfig('second-model', edited),
+        { max_rounds: 1, fix_severity: 'major', max_cost_usd: 100 },
+        () => [major], false,
+      );
+      const result = await runAutopilot(opts);
+
+      // The edit was reloaded (the builder changed), but max_rounds, fix_severity and
+      // max_cost_usd from the command line still decided how the chain ended.
+      expect(builders.at(-1)).toBe('second-model');
+      expect(result).toMatchObject({ reason: 'max_rounds', rounds: 1 });
+      expect(chain().settings).toMatchObject({ max_rounds: 1, fix_severity: 'major', max_cost_usd: 100 });
+    });
+  });
+
   it('loads the documented defaults from a config without autopilot', () => {
     writeFileSync(join(cwd, 'kalfa.yaml'), 'agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n');
     const config = loadConfig(cwd).config;
@@ -163,6 +247,76 @@ describe('autopilot', () => {
     expect(existsSync(join(cwd, missing))).toBe(false);
     expect(git('branch', '--list', 'kalfa/*')).toBe('');
     expect(git('status', '--porcelain')).toBe(before);
+  });
+
+  describe('startPoint', () => {
+    let side: string;
+    let planFile: string;
+
+    beforeEach(() => {
+      // A commit on a branch that is never checked out.
+      side = git('commit-tree', git('rev-parse', 'HEAD^{tree}'), '-p', head, '-m', 'side commit');
+      git('branch', 'side', side);
+      planFile = join(root, 'plans', 'goal.plan.json');
+      mkdirSync(dirname(planFile), { recursive: true });
+      writeFileSync(planFile, JSON.stringify({ version: 1, goal: 'Build from side', tasks: [{ id: 'S1', title: 'Build S1' }] }));
+    });
+
+    it('starts round zero at the given commit without touching the user checkout', async () => {
+      const result = await runAutopilot({
+        ...options(() => []), planPath: planFile, startPoint: { sha: side, baseBranch: 'side' },
+      });
+
+      expect(result).toMatchObject({ chainId: chain().chainId, reason: 'converged', rounds: 0, costUsd: expect.any(Number) });
+      const first = chain().runs[0]!;
+      expect(result.finalBranch).toBe(first.branch);
+      expect(first.startPoint).toBe(side);
+      expect(() => git('merge-base', '--is-ancestor', side, first.branch)).not.toThrow();
+      expect(git('log', '--format=%s', first.branch)).toContain('S1: Build S1');
+      expect(git('rev-parse', 'HEAD')).toBe(head);
+      expect(git('branch', '--show-current')).toBe(baseBranch);
+      expect(chain()).toMatchObject({ baseCommit: side, baseBranch: 'side', planPath: planFile, plan: { goal: 'Build from side' } });
+    });
+
+    it('records an explicit baseBranch of HEAD verbatim in the saved chain', async () => {
+      const result = await runAutopilot({
+        ...options(() => []), planPath: planFile, startPoint: { sha: side, baseBranch: 'HEAD' },
+      });
+
+      expect(result.reason).toBe('converged');
+      expect(chain()).toMatchObject({ baseCommit: side, baseBranch: 'HEAD' });
+    });
+
+    it.each(['0123456789abcdef0123456789abcdef01234567', 'no-such-ref', '--all'])(
+      'throws for an unresolvable start point %s before creating a branch or worktree', async (sha) => {
+        const branches = git('branch', '--list');
+        const worktrees = git('worktree', 'list', '--porcelain');
+
+        await expect(runAutopilot({ ...options(() => []), planPath: planFile, startPoint: { sha, baseBranch: 'side' } }))
+          .rejects.toThrow(`autopilot start point ${JSON.stringify(sha)} does not resolve to a commit`);
+
+        expect(git('branch', '--list')).toBe(branches);
+        expect(git('worktree', 'list', '--porcelain')).toBe(worktrees);
+        expect(readChains(cwd)).toEqual([]);
+        expect(git('rev-parse', 'HEAD')).toBe(head);
+      },
+    );
+
+    it('ignores startPoint on resume', async () => {
+      const controller = new AbortController();
+      const base = options(() => []);
+      const first = await runAutopilot({
+        ...base, signal: controller.signal,
+        run: async (run) => { controller.abort(); return base.run!(run); },
+      });
+      expect(first.reason).toBe('interrupted');
+      const result = await runAutopilot({ ...options(() => []), resume: true, startPoint: { sha: side, baseBranch: 'side' } });
+
+      expect(result.reason).toBe('converged');
+      expect(chain()).toMatchObject({ baseCommit: head, baseBranch });
+      expect(chain().runs[0]!.startPoint).toBe(head);
+      expect(() => git('merge-base', '--is-ancestor', side, chain().runs[0]!.branch)).toThrow();
+    });
   });
 
   it('checks the destination again before creating a worktree', async () => {
@@ -537,6 +691,55 @@ describe('autopilot', () => {
     expect(finished.stoppedEarly).toBeUndefined();
   });
 
+  it.each([
+    ['an explicit lastStop', false, 'interrupted'],
+    ['no lastStop and the round running', true, 'the previous invocation exited before recording a stop'],
+  ])('prints a resume line, not the previous end, when resuming with %s', async (_, crashed, reason) => {
+    writePlan('T1', 'T2');
+    const inbox = join(root, 'inbox.jsonl');
+    const hook = join(root, 'notify.cjs');
+    writeFileSync(hook, `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(inbox)}, JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8'))) + '\\n');`);
+    const controller = new AbortController();
+    const opts = options(() => [], { notify: { command: `node "${hook}"` } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    expect(chain()).toMatchObject({ phase: 'run', lastStop: 'interrupted' });
+    if (crashed) {
+      // Simulate a process that died mid-round before recording its stop.
+      const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+      const saved = JSON.parse(read(chainFile));
+      delete saved.lastStop;
+      saved.runs[0].status = 'running';
+      writeFileSync(chainFile, JSON.stringify(saved));
+    }
+    rmSync(inbox, { force: true });
+
+    const log: string[] = [];
+    const resumed = await runAutopilot({
+      ...opts, resume: true,
+      write: (message) => { log.push(message); },
+      onChainEvent: (event) => { log.push(`event:${event.type}`); },
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 0 });
+    const resumeLine = `resuming chain ${paused.chainId} at round 0 (run), last stopped: ${reason}\n`;
+    expect(log.filter((line) => line === resumeLine)).toHaveLength(1);
+    const roundStart = log.findIndex((line) => line.startsWith('round 0 · run '));
+    expect(roundStart).toBeGreaterThan(log.indexOf(resumeLine));
+    const beforeRound = log.slice(0, roundStart);
+    expect(beforeRound).not.toContain('event:auto_end');
+    expect(beforeRound.join('')).not.toContain('Autopilot report:');
+    expect(beforeRound.join('')).not.toContain('exited before recording a stop.');
+    expect(log.filter((line) => line === 'event:auto_end')).toHaveLength(1);
+    expect(log.indexOf('event:auto_end')).toBeGreaterThan(roundStart);
+    const ends = read(inbox).trim().split('\n').map((line) => JSON.parse(line)).filter((event) => event.event === 'auto_end');
+    expect(ends).toEqual([expect.objectContaining({ chainId: paused.chainId, reason: 'converged' })]);
+  });
+
   it('resumes a run interrupted during its final task even when that task blocks on abort', async () => {
     const controller = new AbortController();
     const opts = options(() => [], { policy: { max_attempts: 1 } });
@@ -899,26 +1102,38 @@ describe('autopilot', () => {
   );
 
   it("quotes a custom plan path containing spaces in the current round zero's resume command", async () => {
-    const custom = join(cwd, 'my plans', 'custom plan.json');
-    mkdirSync(dirname(custom), { recursive: true });
-    writePlan('T1', 'T2');
-    writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
-    const opts = options(() => []);
-    const paused = await pauseAfterT1({ ...opts, planPath: 'my plans/custom plan.json' });
-    stripChainPlan(paused.chainId);
-    // The recorded absolute path would hold the inherited temporary directory, which may
-    // hold a character (such as `%` on Windows) that rules out any command. Point it at a
-    // controlled, shell-safe parent so only the spaces under test decide the rendering.
-    const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
-    const saved = JSON.parse(read(chainFile));
-    expect(saved.planPath).toBe(custom);
-    const fixed = resolve(sep, 'kalfa-fixtures', 'my plans', 'custom plan.json');
-    writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
+    // The repository sits under a parent whose name holds `%`, which on Windows rules out
+    // any command for the recorded absolute path, so this test fails there unless the
+    // substitution below takes effect (20261207-095021:F6.3:1). On POSIX `%` is literal.
+    const percent = mkdtempSync(join(tmpdir(), 'kalfa 100%-'));
+    try {
+      const moved = join(percent, 'repo');
+      renameSync(cwd, moved);
+      cwd = moved;
+      const custom = join(cwd, 'my plans', 'custom plan.json');
+      mkdirSync(dirname(custom), { recursive: true });
+      writePlan('T1', 'T2');
+      writeFileSync(custom, read(join(cwd, 'kalfa.plan.json')));
+      const opts = options(() => []);
+      const paused = await pauseAfterT1({ ...opts, planPath: 'my plans/custom plan.json' });
+      stripChainPlan(paused.chainId);
+      // The recorded absolute path holds the `%` parent (and the inherited temporary
+      // directory), which rules out any command on Windows. Point it at a controlled,
+      // shell-safe parent so only the spaces under test decide the rendering.
+      const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+      const saved = JSON.parse(read(chainFile));
+      expect(saved.planPath).toBe(custom);
+      expect(saved.planPath).toContain('%');
+      const fixed = resolve(sep, 'kalfa-fixtures', 'my plans', 'custom plan.json');
+      writeFileSync(chainFile, JSON.stringify({ ...saved, planPath: fixed }));
 
-    const resumed = await runAutopilot({ ...opts, resume: true });
-    const quoted = process.platform === 'win32' ? `"${fixed}"` : `'${fixed}'`;
-    expect(resumed.reason).toBe('interrupted');
-    expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${quoted}`);
+      const resumed = await runAutopilot({ ...opts, resume: true });
+      const quoted = process.platform === 'win32' ? `"${fixed}"` : `'${fixed}'`;
+      expect(resumed.reason).toBe('interrupted');
+      expect(resumed.detail).toContain(`kalfa run --run-id ${paused.chainId} --plan ${quoted}`);
+    } finally {
+      rmSync(percent, { recursive: true, force: true });
+    }
   });
 
   it('points an archived legacy round zero back to kalfa auto --resume, which keeps its task state', async () => {
@@ -1021,5 +1236,82 @@ describe('autopilot', () => {
     })).rejects.toThrow('generated path contains a symbolic link');
     expect(readdirSync(target)).toEqual(['REPORT.md']);
     expect(read(join(target, 'REPORT.md'))).toBe('user content\n');
+  });
+});
+
+describe('isolation.gc.auto at chain end', () => {
+  /** An older, finished run fabricated beside the chain: a real worktree on its own branch, and its archived state. */
+  function fabricateRun(id: string): string {
+    const worktree = join(root, '.kalfa-worktrees', 'repo', id);
+    git('worktree', 'add', '-q', '-b', `kalfa/${id}`, worktree, 'HEAD');
+    const runDir = join(cwd, '.kalfa', 'runs', id);
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(join(runDir, 'state.json'), JSON.stringify({
+      schemaVersion: STATE_SCHEMA_VERSION, runId: id, startedAt: '2020-01-01T00:00:00Z', finishedAt: '2020-01-01T01:00:00Z',
+      planPath: 'kalfa.plan.json', branch: `kalfa/${id}`, isolation: 'worktree', worktree, tasks: {},
+    }));
+    return worktree;
+  }
+  const kalfaBranches = (): string[] => git('branch', '--list', 'kalfa/*', '--format=%(refname:short)').split('\n').filter(Boolean);
+
+  it('removes the worktrees of older finished runs once the chain ends, and keeps every branch', async () => {
+    const old = ['20200101-000001', '20200101-000002'].map(fabricateRun);
+    const out: string[] = [];
+    const result = await runAutopilot({
+      ...options(() => [], { isolation: { gc: { auto: true, keep: 0 } } }), write: (text) => out.push(text),
+    });
+
+    expect(result.reason).toBe('converged');
+    for (const worktree of old) expect(existsSync(worktree)).toBe(false);
+    // The chain's own run is the current run, which gc never touches.
+    expect(existsSync(chain().runs[0]!.worktree)).toBe(true);
+    expect(kalfaBranches()).toEqual(expect.arrayContaining(['kalfa/20200101-000001', 'kalfa/20200101-000002', chain().runs[0]!.branch]));
+    expect(out.join('')).toMatch(/^gc: removed 2 worktrees, freed \d+(\.\d)? (B|KB|MB)$/m);
+    // REPORT.md was written before the collection, and gc did not change it.
+    expect(report(result)).toMatch(/^# converged/);
+  });
+
+  it('collects nothing when isolation.gc is absent or auto is not set', async () => {
+    const old = fabricateRun('20200101-000001');
+    const out: string[] = [];
+    const absent = await runAutopilot({ ...options(() => []), write: (text) => out.push(text) });
+    expect(absent.reason).toBe('converged');
+    expect(existsSync(old)).toBe(true);
+
+    const unset = await runAutopilot({ ...options(() => [], { isolation: { gc: { keep: 0 } } }), write: (text) => out.push(text) });
+    expect(unset.reason).toBe('converged');
+    expect(existsSync(old)).toBe(true);
+    expect(out.join('')).not.toContain('gc:');
+  });
+
+  it('does not collect when the chain is interrupted', async () => {
+    const old = fabricateRun('20200101-000001');
+    const controller = new AbortController();
+    const collect = vi.fn(collectGarbage);
+    const opts = options(undefined, { isolation: { gc: { auto: true, keep: 0 } } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal, collectGarbage: collect,
+      followup: (args) => {
+        const code = followup(args);
+        controller.abort();
+        return code;
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    expect(collect).not.toHaveBeenCalled();
+    expect(existsSync(old)).toBe(true);
+  });
+
+  it('reports a gc failure as a warning and keeps the chain result', async () => {
+    const out: string[] = [];
+    const result = await runAutopilot({
+      ...options(() => [], { isolation: { gc: { auto: true } } }), write: (text) => out.push(text),
+      collectGarbage: () => {
+        throw new Error('disk on fire');
+      },
+    });
+    expect(result.reason).toBe('converged');
+    expect(out.join('')).toContain('kalfa: warning: gc failed: disk on fire');
+    expect(chain().endReason).toBe('converged');
   });
 });

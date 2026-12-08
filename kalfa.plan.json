@@ -1,43 +1,15 @@
 {
   "version": 1,
-  "goal": "Follow up the 5 open review finding(s) of run 20261207-091207 (round 6).",
-  "parentRunId": "20261207-091207",
+  "goal": "Follow up the 1 open review finding(s) of run 20261208-123741 (round 1).",
+  "parentRunId": "20261208-123741",
   "tasks": [
     {
-      "id": "F6.1",
-      "title": "Review findings in src/auto (1)",
-      "details": "Follow up 1 open review finding(s) from run 20261207-091207 (round 6) in src/auto. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.1:1] major src/auto/index.ts:204: The Windows recovery command can still corrupt a valid plan path. JavaScript's `\\s` matches U+FEFF, so a filename containing U+FEFF and a caret takes the quoted-command branch. Windows PowerShell 5.1 passes that argument without quotes, and cmd.exe strips the caret.\n  suggestion: Use a conservative set of whitespace characters verified to preserve quotes through the batch shim. Add a Windows resume regression with U+FEFF and a caret in the filename and an absolute fixture path with no ordinary spaces.",
+      "id": "F1.1",
+      "title": "Review findings in src/queue (1)",
+      "details": "Follow up 1 open review finding(s) from run 20261208-123741 (round 1) in src/queue. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261208-123741:F1.3:1] major src/queue/file.ts:106: The queue lock can be broken on the ordinary release path, with no crashed holder. In `withQueueLock`, `lockHolder` returns `{ text: '', stale: true }` when the lock file is missing (ENOENT), which is just a normal release. A waiter that gets ENOENT on both reads passes `again.stale && again.text === holder.text` and runs `rmSync(path, { force: true })`. If a third process creates the lock with `openSync(path, 'wx')` between that second read and the `rmSync`, the waiter deletes a live lock and then takes its own, so two edits run at once — the lost update finding T3:1 is meant to prevent. ADR 0146's statement that a real conflict \"needs a crashed holder and two concurrent edits at once\" is wrong for this path. Found by reading the code; I could not run a parallel `queue add` check (the command was denied), and no test in the diff runs two real lock holders against each other.\n  suggestion: When the lock file is missing, retry the exclusive create without removing anything (for example have `lockHolder` report a separate `missing` state and `continue`). Only `rmSync` a lock whose text was actually read and judged stale. Correct the race description in ADR 0146 to match.",
       "deps": [],
       "files": [
-        "src/auto/index.ts"
-      ],
-      "acceptance": [
-        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
-        "a fixed finding has a regression test on the real code path that fails without the fix",
-        "no existing assertion weakened or deleted"
-      ]
-    },
-    {
-      "id": "F6.2",
-      "title": "Review findings in src/panel (2)",
-      "details": "Follow up 2 open review finding(s) from run 20261207-091207 (round 6) in src/panel. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.3:1] major src/panel/ui/js/views/history.js:215: History can still show an older record’s failed gates in place of a resumed execution’s passing gates. If another attempt has two saved records and only one journalled end, `left.settled.length === 0` prevents accepting the resumed attempt even when each reread confirms it had no new start. Unrelated journal activity can exhaust the retries, at which point both attempts are marked stale.\n  suggestion: Reconcile each attempt independently so a confirmed open execution keeps its journal results while other attempts are retried. Add a regression with a persistent mismatch on a second task and unrelated events arriving between reads.\n- [20261207-091207:F5.3:2] major src/panel/ui/js/views/history.js:380: The F4.3:2 fix drops the earlier landing results from the journal, but History still shows the earlier landing check if it wrote a log. The runner reuses the same artifact directory when an attempt number repeats, and History builds a `landing-gates/` entry from the leftover files even when the reconciled execution skipped landing checks. The new regression exercises only a landing check that left no files.\n  suggestion: Keep earlier landing logs out of the rerun’s artifact list when the reconciled journal shows they belong to the interrupted execution. Extend the regression to leave a landing gate log on disk before the rerun.",
-      "deps": [],
-      "files": [
-        "src/panel/ui/js/views/history.js"
-      ],
-      "acceptance": [
-        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
-        "a fixed finding has a regression test on the real code path that fails without the fix",
-        "no existing assertion weakened or deleted"
-      ]
-    },
-    {
-      "id": "F6.3",
-      "title": "Review findings in tests (2)",
-      "details": "Follow up 2 open review finding(s) from run 20261207-091207 (round 6) in tests. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261207-091207:F5.4:1] major tests/auto.test.ts:833: The existing spaced-plan test still fails when the Windows temporary directory contains `%`. Its `toContain` assertion requires a `kalfa run ... --plan` command, but production returns snapshot recovery because the absolute plan path contains `%`.\n  suggestion: Put the spaced-plan test under a controlled shell-safe parent and retain its quoted-command assertion. Keep the percent-path fixture to check snapshot recovery.\n- [20261207-091207:F5.4:2] major tests/auto.test.ts:764: The new POSIX regression cases can pass with the old assertion. `const moved = join(root, dir, 'repo')` retains the inherited temporary directory, so if `TMPDIR` contains a space, both the old and new assertions expect quotes in all three cases. The new helper also copies production's shell classification, so the fixtures do not independently specify the expected output.\n  suggestion: Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
-      "deps": [],
-      "files": [
-        "tests/auto.test.ts"
+        "src/queue/file.ts"
       ],
       "acceptance": [
         "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",

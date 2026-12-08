@@ -4,7 +4,7 @@ import { checkedTreePath } from '../git/tree-path.js';
 import { z } from 'zod';
 import type { AgentInvoker } from '../agents/provider.js';
 import { ProviderPaused } from '../runner/provider-wait.js';
-import { AgentSchema, type AgentConfig, type KalfaConfig } from '../config/schema.js';
+import type { AgentConfig, KalfaConfig } from '../config/schema.js';
 import type { Journal } from '../journal/journal.js';
 import { readSpec } from '../spec/spec.js';
 import { repoRelative, runDir } from '../state/dir.js';
@@ -12,7 +12,7 @@ import type { StateStore } from '../state/store.js';
 import * as git from '../git/git.js';
 import type { ReplanChange, ReplanRecord } from '../types.js';
 import { formatDepWarnings } from './deps.js';
-import { extractJson, formatValidationErrors, plannerAgent } from './generate.js';
+import { configuredPlannerAgent, extractJson, formatValidationErrors, plannerUnavailableMessage } from './generate.js';
 import { PlanSchema, TaskSchema, topoOrder, type Plan, type Task } from './schema.js';
 
 /**
@@ -111,21 +111,14 @@ export interface Revision {
 
 /** The read-only agent that revises a plan mid-run. */
 export function replanAgent(config: KalfaConfig): AgentConfig {
-  const override = config.agents.planner;
-  if (!override) {
-    // plannerAgent is claude-only; a codex builder's model id means nothing to it.
-    const builder = config.agents.builder;
-    return plannerAgent(builder.provider === 'claude' ? builder.model : undefined);
+  if (config.agents.planner) {
+    // An override is honoured, except where it would let the planner write. The
+    // run's tree must be exactly as the block left it when the plan is written.
+    return configuredPlannerAgent(config);
   }
-  // An override is honoured, except where it would let the planner write. The
-  // run's tree must be exactly as the block left it when the plan is written.
-  const denied = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
-  return AgentSchema.parse({
-    ...override,
-    disallowed_tools: [...new Set([...(override.disallowed_tools ?? []), ...denied])],
-    // bypassPermissions, the builder default, would let Bash write anyway.
-    ...(override.provider === 'claude' ? { permission_mode: 'acceptEdits' } : { sandbox: 'read-only' }),
-  });
+  // plannerAgent is claude-only; a codex builder's model id means nothing to it.
+  const builder = config.agents.builder;
+  return configuredPlannerAgent(config, builder.provider === 'claude' ? builder.model : undefined);
 }
 
 /**
@@ -383,6 +376,8 @@ export function validateRevision(
 
 export interface RequestResult {
   paused?: boolean;
+  /** Paused because the planner's own provider gave up; `error` names it. */
+  plannerUnavailable?: boolean;
   revision?: Revision;
   /** Why no revision, when there is none: the last validation errors. */
   error?: string;
@@ -396,7 +391,7 @@ export interface RequestResult {
  * errors go back verbatim, at most `maxTries` times, then give up.
  */
 export async function requestRevision(
-  planner: Pick<AgentInvoker, 'invoke'>,
+  planner: Pick<AgentInvoker, 'invoke' | 'provider'>,
   input: ReplanInput,
   opts: { cwd: string; signal?: AbortSignal; maxTries?: number; onTry?: (attempt: number, errors?: string) => void },
 ): Promise<RequestResult> {
@@ -418,12 +413,24 @@ export async function requestRevision(
         ...(opts.signal ? { signal: opts.signal } : {}),
       });
     } catch (err) {
-      if (err instanceof ProviderPaused) return { paused: true, error: err.message, tries, costUsd, costKnown };
+      if (err instanceof ProviderPaused) {
+        // The wait stopped the run on this planner's own provider failure:
+        // say so the way an unwrapped planner would (docs/QUEUE.md Q1).
+        if (err.failure) {
+          const error = plannerUnavailableMessage(err.failure.provider, err.failure.failure);
+          return { paused: true, plannerUnavailable: true, error, tries, costUsd, costKnown };
+        }
+        return { paused: true, error: err.message, tries, costUsd, costKnown };
+      }
       return { error: `the planner could not be started: ${(err as Error).message}`, tries, costUsd, costKnown };
     }
     costUsd += run.costUsd;
     if (run.costKnown === false) costKnown = false;
 
+    // A provider failure is not a bad revision: asking again cannot fix it.
+    if (run.providerFailure) {
+      return { error: plannerUnavailableMessage(planner.provider, run.providerFailure), tries, costUsd, costKnown };
+    }
     if (!run.ok) {
       repair = run.error ?? 'the planner process failed';
       continue;
@@ -568,7 +575,7 @@ export interface ReplanHost {
   journal: Journal;
   signal?: AbortSignal;
   /** The planner, built on first use. Undefined means none is available. */
-  planner: () => Pick<AgentInvoker, 'invoke' | 'label'> | undefined;
+  planner: () => Pick<AgentInvoker, 'invoke' | 'label' | 'provider'> | undefined;
   trigger: Task;
   reason: string;
   detail?: string;
@@ -697,6 +704,13 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
     store.addTaskCost(trigger.id, result.costUsd);
     const reason = error ?? 'provider paused';
     journal.event('replan_skipped', { taskId: trigger.id, reason, costUsd: result.costUsd });
+    // Not a failed replan: the run stops on it (docs/AUTOPILOT.md A0), so no
+    // replan is used up and no dependent is skipped. But the morning reader
+    // should see that the planner, not the plan, is what stopped it.
+    if (result.plannerUnavailable && error === result.error) {
+      const note = `- ${reason}. The run stopped; its dependents were left pending.`;
+      journal.appendBlocked(`\n### Not replanned after ${trigger.id}\n${note}\n`, cwd);
+    }
     return { kind: 'skipped', reason };
   }
 

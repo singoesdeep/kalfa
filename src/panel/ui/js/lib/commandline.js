@@ -9,6 +9,8 @@ export function buildFormModel(catalog) {
   const commands = Array.isArray(catalog?.commands) ? catalog.commands : Array.isArray(catalog) ? catalog : [];
   return commands.map((c) => ({
     id: c.id,
+    // The command's words in argv: the catalog's path for a subcommand, else the id.
+    path: Array.isArray(c.path) && c.path.length ? c.path.map(String) : [c.id],
     description: c.description ?? '',
     mutating: Boolean(c.mutating),
     acceptsInput: Boolean(c.acceptsInput),
@@ -91,7 +93,7 @@ export function collectValues(form, raw) {
 
 /** The argv after `kalfa`, as the server's `buildArgv` would make it from accepted values. */
 export function commandArgv(form, values) {
-  const argv = [form.id];
+  const argv = [...(form.path ?? [form.id])];
   for (const f of form.fields) {
     if (f.argument) continue;
     const v = values?.[f.id];

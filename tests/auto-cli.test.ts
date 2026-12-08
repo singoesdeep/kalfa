@@ -87,9 +87,40 @@ it('lists every flag in auto help', async () => {
   program.commands.find((command) => command.name() === 'auto')!
     .exitOverride().configureOutput({ writeOut: (chunk) => { out += chunk; } });
   await expect(program.parseAsync(['auto', '--help'], { from: 'user' })).rejects.toMatchObject({ code: 'commander.helpDisplayed' });
-  for (const flag of ['-c, --config', '-p, --plan', '--resume', '--max-rounds', '--fix-severity', '--max-cost', '-v, --verbose', '--jsonl']) {
+  for (const flag of ['-c, --config', '-p, --plan', '--resume', '--max-rounds', '--fix-severity', '--max-cost', '-v, --verbose', '--jsonl', '--queue', '--max-goals']) {
     expect(out).toContain(flag);
   }
+});
+
+it.each([
+  [['auto', '--queue', '--plan', 'other.json'], 'commander.conflictingOption'],
+  [['auto', '--queue', '--max-goals', '0'], 'commander.invalidArgument'],
+  [['auto', '--queue', '--resume', '--max-goals', '2'], 'commander.conflictingOption'],
+])('refuses %j', async (args, code) => {
+  const program = buildProgram();
+  program.commands.find((command) => command.name() === 'auto')!
+    .exitOverride().configureOutput({ writeErr: () => undefined });
+  await expect(program.parseAsync(args, { from: 'user' })).rejects.toMatchObject({ code });
+});
+
+it('refuses --max-goals without --queue', async () => {
+  const output = capture();
+  expect(await cli('auto', '--max-goals', '2')).toBe(1);
+  expect(output.stderr()).toContain('--max-goals needs --queue');
+  expect(readChains(cwd)).toEqual([]);
+});
+
+it('runs a queue through the CLI: the hand-made plan first, then ends with no pending goals', async () => {
+  const output = capture();
+  fakeAgents([]);
+  const head = git('rev-parse', 'HEAD');
+  expect(await cli('auto', '--queue')).toBe(0);
+  const [chain] = readChains(cwd);
+  expect(chain?.endReason).toBe('converged');
+  const stdout = output.stdout();
+  expect(stdout).toContain(`round 0 · run ${chain!.chainId} · from ${head}`);
+  expect(stdout).toContain('queue: no pending goals');
+  expect(git('rev-parse', 'HEAD')).toBe(head);
 });
 
 it.each([
@@ -226,6 +257,50 @@ it('stops through the CLI, records an interruption and resumes the same chain', 
   expect(readChains(cwd)).toEqual([expect.objectContaining({
     chainId: chain!.chainId, endReason: 'max_rounds', settings: expect.objectContaining({ max_rounds: 0 }),
   })]);
+});
+
+it.each([
+  ['an explicit lastStop', false, 'interrupted'],
+  ['no lastStop and the round running', true, 'the previous invocation exited before recording a stop'],
+])('prints a resume line through the CLI, and no end line before the round, when resuming with %s', async (_, crashed, reason) => {
+  const output = capture();
+  let agentStarted!: () => void;
+  const started = new Promise<void>((resolve) => { agentStarted = resolve; });
+  const invoke = vi.spyOn(AgentInvoker.prototype, 'invoke').mockImplementation(async (_, opts) => {
+    if (!opts.signal?.aborted) {
+      await new Promise<void>((resolve) => {
+        opts.signal!.addEventListener('abort', () => resolve(), { once: true });
+        agentStarted();
+      });
+    }
+    return { ...success, ok: false, costUsd: 0, text: 'interrupted' };
+  });
+  const running = cli('auto', '--max-rounds', '0');
+  await Promise.race([started, running]);
+  expect(await cli('stop')).toBe(0);
+  expect(await running).toBe(130);
+  const [chain] = readChains(cwd);
+  expect(chain).toMatchObject({ phase: 'run', lastStop: 'interrupted' });
+  if (crashed) {
+    // Simulate a process that died mid-round before recording its stop.
+    const chainFile = join(cwd, '.kalfa', 'auto', `${chain!.chainId}.json`);
+    const saved = JSON.parse(readFileSync(chainFile, 'utf8'));
+    delete saved.lastStop;
+    saved.runs[0].status = 'running';
+    writeFileSync(chainFile, JSON.stringify(saved));
+  }
+
+  invoke.mockRestore();
+  fakeAgents([]);
+  const offset = output.stdout().length;
+  expect(await cli('auto', '--resume')).toBe(0);
+  const lines = output.stdout().slice(offset).split('\n');
+  const resumeLine = `resuming chain ${chain!.chainId} at round 0 (run), last stopped: ${reason}`;
+  expect(lines.filter((line) => line === resumeLine)).toHaveLength(1);
+  const roundStart = lines.findIndex((line) => line.startsWith('round 0 · run '));
+  expect(roundStart).toBeGreaterThan(lines.indexOf(resumeLine));
+  expect(lines.slice(0, roundStart).filter((line) => line.includes('ended ·'))).toEqual([]);
+  expect(lines.filter((line) => line.includes('ended ·'))).toEqual([`autopilot ${chain!.chainId} ended · converged · ${chain!.runs[0]!.branch}`]);
 });
 
 async function until(condition: () => boolean): Promise<void> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { notify } from '../src/cli/notify.js';
@@ -37,6 +37,44 @@ describe('notify: a multi-byte character split across stderr chunks', () => {
       );
 
       expect(warning).toBe('notify command exited 3: bşy');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
+/** docs/QUEUE.md Q2: the queue's end always fires, like a chain's, whatever `on` lists. */
+describe('notify: queue_end', () => {
+  it('fires with KALFA_EVENT=queue_end even when on lists no queue event', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kalfa-notify-queue-'));
+    try {
+      const out = join(dir, 'received.json');
+      const hook = join(dir, 'hook.cjs');
+      writeFileSync(
+        hook,
+        `const fs = require('node:fs');
+         const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+         fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({ payload, env: process.env.KALFA_EVENT }));`,
+        'utf8',
+      );
+      const config = NotifySchema.parse({ command: `"${process.execPath}" "${hook}"`, on: ['failed'], timeout_ms: 20_000 });
+      const warning = await notify(
+        config,
+        {
+          event: 'queue_end', runId: 'q1', queueId: 'q1', reason: 'no_pending', done: 2, failed: 1,
+          costUsd: 1.5, finalBranch: 'kalfa/q', reportPath: '.kalfa/queue/q1/REPORT.md',
+          paths: { tasks: 't', blocked: 'b', journal: 'j', adrs: 'a' },
+        },
+        dir,
+      );
+
+      expect(warning).toBeUndefined();
+      const received = JSON.parse(readFileSync(out, 'utf8')) as { payload: Record<string, unknown>; env: string };
+      expect(received.env).toBe('queue_end');
+      expect(received.payload).toMatchObject({
+        event: 'queue_end', queueId: 'q1', reason: 'no_pending', done: 2, failed: 1, costUsd: 1.5,
+        finalBranch: 'kalfa/q', reportPath: '.kalfa/queue/q1/REPORT.md',
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

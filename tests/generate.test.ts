@@ -7,7 +7,11 @@ import {
   plannerAgent,
   askQuestions,
   PlanGenerationError,
+  PlannerUnavailableError,
+  plannerUnavailableMessage,
 } from '../src/plan/generate.js';
+import { generateSpec } from '../src/spec/spec.js';
+import type { ProviderFailure } from '../src/agents/provider-failure.js';
 import type { AgentInvoker } from '../src/agents/provider.js';
 import type { AgentRun } from '../src/types.js';
 
@@ -202,5 +206,124 @@ describe('prompts', () => {
     const prompt = planPrompt('g', [], 'tasks.0.deps: unknown task "T9"');
     expect(prompt).toContain('unknown task "T9"');
     expect(prompt).toMatch(/Do not restructure the rest/);
+  });
+});
+
+/** A planner whose every run fails with the given provider failure, counting invokes. */
+function failingProvider(failure: ProviderFailure) {
+  const counter = { calls: 0 };
+  const planner = {
+    label: 'stub',
+    provider: 'claude',
+    invoke: async (): Promise<AgentRun> => {
+      counter.calls += 1;
+      return {
+        text: '',
+        ok: false,
+        error: failure.message,
+        providerFailure: failure,
+        costUsd: 0,
+        costKnown: true,
+        durationMs: 1,
+      };
+    },
+  } as unknown as AgentInvoker;
+  return { planner, counter };
+}
+
+describe('a planner provider failure', () => {
+  const fatal: ProviderFailure = { kind: 'fatal', message: 'Not logged in' };
+  const transient: ProviderFailure = { kind: 'transient', message: 'rate limit exceeded' };
+
+  it('formats as planner unavailable: <provider>: <message>', () => {
+    expect(plannerUnavailableMessage('codex', fatal)).toBe('planner unavailable: codex: Not logged in');
+  });
+
+  it('makes generatePlan throw PlannerUnavailableError after one invoke, with no repair retry', async () => {
+    const { planner, counter } = failingProvider(fatal);
+    const error = await generatePlan(planner, { goal: 'g', cwd: process.cwd(), answers: [], maxAttempts: 3 })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PlannerUnavailableError);
+    expect(error).toBeInstanceOf(PlanGenerationError);
+    const unavailable = error as PlannerUnavailableError;
+    expect(unavailable.message).toBe('planner unavailable: claude: Not logged in');
+    expect(unavailable.provider).toBe('claude');
+    expect(unavailable.failure).toEqual(fatal);
+    expect(unavailable.lastOutput).toBe('');
+    expect(counter.calls).toBe(1);
+  });
+
+  it('carries a transient kind through unchanged', async () => {
+    const { planner, counter } = failingProvider(transient);
+    const error = await generatePlan(planner, { goal: 'g', cwd: process.cwd(), answers: [] })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PlannerUnavailableError);
+    expect((error as PlannerUnavailableError).failure.kind).toBe('transient');
+    expect((error as PlannerUnavailableError).message).toBe('planner unavailable: claude: rate limit exceeded');
+    expect(counter.calls).toBe(1);
+  });
+
+  it('makes askQuestions throw PlannerUnavailableError after one invoke', async () => {
+    const { planner, counter } = failingProvider(fatal);
+    const error = await askQuestions(planner, 'g', process.cwd(), 5).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PlannerUnavailableError);
+    expect((error as Error).message).toBe('planner unavailable: claude: Not logged in');
+    expect(counter.calls).toBe(1);
+  });
+
+  it('makes generateSpec throw PlannerUnavailableError after one invoke', async () => {
+    const { planner, counter } = failingProvider(fatal);
+    const error = await generateSpec(planner, { goal: 'g', cwd: process.cwd(), answers: [], maxAttempts: 3 })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PlannerUnavailableError);
+    expect((error as Error).message).toBe('planner unavailable: claude: Not logged in');
+    expect(counter.calls).toBe(1);
+  });
+
+  it('leaves a failure without providerFailure on the repair path', async () => {
+    let calls = 0;
+    const repairs: Array<string | undefined> = [];
+    const planner = {
+      label: 'stub',
+      provider: 'claude',
+      invoke: async (): Promise<AgentRun> => {
+        calls += 1;
+        return calls === 1
+          ? { text: '', ok: false, error: 'exit 1', costUsd: 0, costKnown: true, durationMs: 1 }
+          : { text: validPlan, ok: true, costUsd: 0, costKnown: true, durationMs: 1 };
+      },
+    } as unknown as AgentInvoker;
+
+    const result = await generatePlan(planner, {
+      goal: 'g',
+      cwd: process.cwd(),
+      answers: [],
+      onAttempt: (_attempt, problems) => repairs.push(problems),
+    });
+    expect(result.attempts).toBe(2);
+    expect(calls).toBe(2);
+    expect(repairs).toEqual([undefined, 'exit 1']);
+  });
+
+  it('leaves a generateSpec failure without providerFailure on the repair path', async () => {
+    let calls = 0;
+    const planner = {
+      label: 'stub',
+      provider: 'claude',
+      invoke: async (): Promise<AgentRun> => {
+        calls += 1;
+        return { text: '', ok: false, error: 'exit 1', costUsd: 0, costKnown: true, durationMs: 1 };
+      },
+    } as unknown as AgentInvoker;
+
+    const error = await generateSpec(planner, { goal: 'g', cwd: process.cwd(), answers: [], maxAttempts: 2 })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PlanGenerationError);
+    expect(error).not.toBeInstanceOf(PlannerUnavailableError);
+    expect(calls).toBe(2);
   });
 });

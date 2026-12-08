@@ -488,6 +488,11 @@ stays).
 | `kalfa run --verbose` | Print every command, tool call and gate line as it happens |
 | `kalfa run --jsonl` | Emit the structured event stream on stdout; prose moves to stderr |
 | `kalfa auto` | Run the plan and follow up on review findings until the chain stops. Resume an unfinished chain with `--resume` |
+| `kalfa queue add "<goal>" [--spec <path>]` | Append a pending goal to `kalfa.queue.json` and print its id. Calls no agents, runs no git |
+| `kalfa queue list [--json]` | Show the queued goals with their status, spec, chain, branch and cost |
+| `kalfa queue remove <id>` | Remove a goal that is still pending |
+| `kalfa queue skip <id>` | Mark a pending goal skipped |
+| `kalfa gc [--keep <n>] [--older-than <days>] [--artifacts] [--yes] [--json]` | List the worktrees (and with `--artifacts`, the artifacts) of finished runs beyond the newest `--keep` (default `isolation.gc.keep`, else 3) and the space they would free. Deletes only with `--yes`; never the current or locked run, a run of an unfinished chain or queue, a dirty run worktree, `state.json` or a branch |
 | `kalfa stop` | Stop the active run or autopilot chain and leave it resumable |
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
@@ -664,6 +669,9 @@ start outside a git repository.
 - **Plan** — the plan as `validate` sees it: order, dependencies, parallel
   waves and blast radius.
 - **Findings** — the review findings ledger and how it changed round to round.
+- **Queue** — the newest goal queue: each goal with its status, branch and
+  cost, a link to each goal's chain report, and whether the queue is still
+  going, stopped and resumable, or finished.
 - **Documents** — the decision records, SPEC, PRD, review documents,
   `TASKS.md` and `BLOCKED.md`.
 - **Doctor** — the `kalfa doctor` report.
@@ -728,9 +736,14 @@ unless every one of these holds. Each is tested.
   command is spawned as the same `node` and the same kalfa entry point the
   panel runs on, with no shell, so nothing the page sends is ever interpreted
   by one. The panel's live view replaces `status --watch`, `run --jsonl`
-  and `auto --jsonl`. The catalog also excludes `panel` itself.
+  and `auto --jsonl`. The catalog also excludes `panel` itself. Of the goal
+  queue it offers `queue add` and `auto --queue` (with `--max-goals`), and
+  leaves out `queue list` itself, which the Queue view replaces, and
+  `queue remove` itself and `queue skip` itself, which edit the queue file
+  and stay with the CLI. It leaves out `gc` itself too: removing worktrees
+  and artifacts is a deliberate cleanup that stays with the CLI.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
-  (unless it is a dry run), `auto`, `stop`, and anything with `--force` or
+  (unless it is a dry run), `auto`, `queue add`, `stop`, and anything with `--force` or
   `--new` are refused unless the request says it was confirmed. Only one of
   `run`, `auto`, `spec`, `plan`, `init` and `followup` may be active at a time.
 - **It tells the browser to trust nothing else.** Every response carries a
@@ -1232,6 +1245,140 @@ kalfa run --run-id <id> --plan .kalfa/round-plan.json
 Run the redirect in a POSIX shell or `cmd`. Windows PowerShell 5.1 writes
 `>` output as UTF-16, which Kalfa cannot parse as JSON.
 
+## Leaving a list of goals overnight
+
+`kalfa auto` follows one plan until its chain stops. `kalfa auto --queue`
+works through a list of goals instead: it plans each one itself, runs it as
+an autopilot chain, and moves on to the next, without waiting for anyone.
+
+### The queue file
+
+The goals live in `kalfa.queue.json` at the repository root, committed like
+the plan:
+
+```json
+{
+  "version": 1,
+  "goals": [
+    { "id": "G1", "goal": "Add rate limiting to the webhook dispatcher", "spec": "docs/RATE.md", "status": "pending" },
+    { "id": "G2", "goal": "Retry failed webhook deliveries with backoff", "status": "pending" }
+  ]
+}
+```
+
+`id` is `G<n>` and unique. `goal` is the sentence the planner gets. `spec` is
+optional: a repository-relative path to a document the planner must follow;
+its text goes into the planning prompt and the planner is told to read it.
+`status` is `pending`, `running`, `done`, `failed` or `skipped`. A goal that
+has run also records `chainId`, `finalBranch`, `endReason`, `costUsd`,
+`startedAt` and `finishedAt`, and a failed one its `reason`. The file is
+validated against its schema; a malformed file is refused with its path and
+the problem, and never rewritten.
+
+The queue commands edit the `kalfa.queue.json` in the current directory.
+None of them calls an agent or runs git:
+
+```bash
+kalfa queue add "add rate limiting to the webhook dispatcher" --spec docs/RATE.md   # prints G1
+kalfa queue add "retry failed webhook deliveries with backoff"                       # prints G2
+kalfa queue list                  # id, status, goal, spec, chain, branch, cost
+kalfa queue list --json           # the file as JSON
+kalfa queue skip G2               # mark a pending goal skipped
+kalfa queue remove G2             # remove a pending goal
+git add kalfa.queue.json docs/RATE.md && git commit -m "queue"
+kalfa auto --queue
+```
+
+`queue add` refuses a `--spec` that is not a file under the current
+directory. `remove` and `skip` act only on a goal that is still `pending`.
+Commit the spec as well as the queue file: the planner reads it from the
+branch the goal builds on, and a goal whose spec is not there fails.
+
+### What `kalfa auto --queue` does
+
+1. **A hand-made plan first, if there is one.** When `kalfa.plan.json` holds a
+   plan no saved autopilot chain started with, it runs first, as an ordinary
+   chain from your `HEAD`. That includes a plan only `kalfa run` has run, and
+   the starter plan `kalfa init` writes: remove `kalfa.plan.json` first if it
+   should not run. Without one, the queue starts with its first goal. `--plan`
+   is not used with `--queue`.
+2. **Each pending goal is planned without an interview.** The configured
+   planner (`agents.planner`, see *Configuration*) reads the repository in a
+   detached planning worktree of the branch the goal builds on, read-only, and
+   asks nothing: whatever the goal leaves open becomes the builder's decision
+   records. The plan is validated with the same repair retries as
+   `kalfa plan`.
+3. **The plan is committed** on top of that branch as `kalfa: plan goal <id>`,
+   together with the queue file as it stands at that point, and an autopilot
+   chain runs it exactly as `kalfa auto` does, starting from that commit.
+4. **Goals stack.** Each goal builds on the final branch of the goal started
+   before it whose branch still exists (or of the hand-made plan's chain); the
+   first builds on your `HEAD`. The last goal's final branch holds everything,
+   and the report says so.
+5. **Done or failed.** A goal whose chain ends `converged`, `max_rounds`,
+   `stalled` or `cost` is `done`; any other end except `interrupted` makes it
+   `failed`, and so does a plan that is still invalid after the repair
+   retries, a planner provider failure that is not fatal, or a planner that
+   moved `HEAD` in its planning worktree. Apart from a chain that ends
+   `provider_unavailable` (step 7), a failed goal does not stop the queue: the
+   next goal runs.
+6. **What stops the queue.** It ends when no goal is pending, after
+   `--max-goals <n>` goals have been started, or when the queue's spend has
+   reached `--max-cost <usd>`. With `--queue`, `--max-cost` caps the whole
+   queue, and each chain is given what is left of it (or its own cap, if that
+   is lower). `--max-rounds` and `--fix-severity` apply to every goal's chain
+   this invocation starts; given on the command line they are not saved with
+   the queue, so goals started after `--resume` use the `kalfa.yaml` values.
+   Those three ends exit `0`.
+7. **What pauses it.** A chain that ends `interrupted` (Ctrl-C, `kalfa stop`)
+   leaves its goal `running`; a chain that ends `provider_unavailable` fails
+   its goal; a fatal planner provider failure puts the goal back to `pending`.
+   Each stops the queue resumably, exiting `130` when interrupted and `1` when
+   the provider is unavailable. `kalfa auto --queue --resume` continues it
+   where it stopped, with the `--max-goals` and `--max-cost` the queue started
+   with. A new `kalfa auto --queue` is refused while a queue is unfinished.
+
+`kalfa.yaml` is reloaded before each goal, as before each round. A queue
+needs `isolation.dir` outside your checkout, because the planning worktrees
+go there.
+
+**The queue file you have checked out is never edited.** The queue reads it
+once, when it starts. Progress lives in `.kalfa/queue/<queueId>.json` (the
+same atomic writes and resume rules as chain state), and in the copy of
+`kalfa.queue.json` committed with each goal's plan on the stacked branches,
+which shows the goals as they stood when that goal was planned. So in your
+checkout the goals still say `pending` after the queue has run them: take
+the final branch, or `kalfa queue skip` them, before you start another queue
+from that checkout, or it plans them again.
+
+### Report and status
+
+When the queue ends or stops, Kalfa prints the path to
+`.kalfa/queue/<queueId>/REPORT.md`. It has one row per goal (status,
+follow-up rounds, cost, end reason), the final branch with the commands to
+take it, and a link to each chain's own report. A stopped queue's report says
+how to continue it.
+
+While a queue is unfinished, `kalfa status` adds a line
+
+```text
+queue <queueId> · goal <id> (<n> of <m>) · <phase>
+```
+
+where the phase is `planning`, `running` or `pending`, followed by
+`stopped (<reason>), continue with kalfa auto --queue --resume` once it has
+stopped. `kalfa status --json` adds a `queue` object. The journal records
+`queue_start`, `queue_goal` (with the goal id and the phase: `planning`,
+`running`, `done` or `failed`) and `queue_end` (the reason, goals done and
+failed, cost and final branch). If `notify.command` is set, it runs once when
+the queue ends or stops, with event `queue_end`, whatever `notify.on` lists,
+in addition to every chain's `auto_end` and the individual run notifications.
+
+The panel's **Queue** view shows the newest queue: each goal's status, branch
+and cost, with a link to its chain report. Its Commands view offers
+`queue add` and `auto --queue`, both confirmed; `auto --queue` runs detached,
+like `run`, so it outlives the panel.
+
 ## The autonomy contract
 
 Every agent gets the same preamble. `kalfa contract` prints it in full; the
@@ -1272,6 +1419,12 @@ its pre-attempt tip however many commits the worker made, and puts every byte
 of them back in the tree to be gated, reviewed and committed as usual. Apart from those, the run branch only moves forward: by
 Kalfa's own commits, by a fast-forward onto a landed lane, or by a revert.
 Nothing it does is unrecoverable through git.
+
+Cleaning up after finished runs is a separate step you ask for: `kalfa gc
+--yes`, or `isolation.gc.auto: true`. It removes the worktrees of finished
+runs with `git worktree remove --force`, but never a run worktree git still
+lists that has uncommitted changes, never a branch, and never a run of an unfinished chain or
+queue (see *`kalfa gc`*).
 
 The other exception is Kalfa's own scratch. With `policy.parallel` above 1,
 each task runs on a lane scratch branch `<run-branch>--<task>` in a lane
@@ -1393,8 +1546,8 @@ policy:
 
 agents:
   # builder: ... reviewer: ...
-  # planner:                  # optional; who revises the plan mid-run
-  #   provider: claude        # default: read-only claude on the builder's model
+  # planner:                  # optional; plan, spec, replanning and the queue
+  #   provider: claude        # default: read-only claude, 40 turns, 15 minutes
   #   model: opus             # always read-only: write tools denied and acceptEdits
   #                           # (claude), sandbox read-only (codex)
 ```
@@ -1408,6 +1561,31 @@ behavior. `TASKS.md` marks the task as `landed over review` and lists the
 unresolved blockers and their evidence. Follow-up carries blocking findings
 from every attempt with their original severity. Autopilot counts those
 findings at any `fix_severity`, subject to its round, stall and cost limits.
+
+### The planner: `agents.planner`
+
+One planner does all the planning: `kalfa plan`, `kalfa spec`, replanning
+after a block, and planning each goal of `kalfa auto --queue`. The optional
+`agents.planner` in `kalfa.yaml` chooses it, with the same schema as
+`agents.builder` and `agents.reviewer`.
+
+Without it, the planner is the default: claude, read-only, at most 40 turns
+and 15 minutes per call. `kalfa plan --model <model>` and
+`kalfa spec --model <model>` still set its model. Replanning uses the
+builder's model when the builder is claude.
+
+With it, the agent you configure is used with its own limits, and `--model`
+still replaces its model. It stays read-only whatever the file says: a claude
+planner runs with `permission_mode: acceptEdits` and with `Edit`, `Write`,
+`NotebookEdit` and `MultiEdit` added to its `disallowed_tools`, and a codex
+planner always runs with `sandbox: read-only`. Both get the same prompts, and
+the plan is validated and repaired the same way.
+
+A provider failure from the planner (an expired login, a
+missing CLI) is reported as `planner unavailable: <provider>: <message>`, not as a
+plan that failed validation, and is not retried as one. `kalfa doctor` prints
+a `planner` line with the provider and model, and checks that the planner's
+CLI is on `PATH`, which is claude when `agents.planner` is not set.
 
 ### Provider failures
 
@@ -1493,6 +1671,13 @@ isolation:
   setup: ["npm ci"]           # run once in a fresh worktree, before the first task
   setup_timeout_ms: 1800000   # per setup command
   keep: true                  # keep the worktree after the run; the branch is always kept
+  # gc:                       # optional; defaults for `kalfa gc` (its flags win)
+  #   keep: 3                 # keep the newest n finished runs
+  #   older_than_days: 14     # only runs finished longer ago than this
+  #   artifacts: false        # also remove .kalfa/runs/<id>/artifacts/
+  #   auto: false             # true: collect with --yes semantics when an autopilot
+  #                           # chain or queue ends (not when interrupted or stopped);
+  #                           # a gc failure is a warning
 ```
 
 `kalfa init` fills `setup` from the lockfile it finds: `package-lock.json` →
@@ -1627,6 +1812,70 @@ Continuing from a half-finished builder's tree, cut from a tip that has since
 moved, would be cheaper and less honest. This happens on resume whatever
 `parallel` is now.
 
+## `kalfa gc`
+
+Every run leaves a worktree (and, with `policy.parallel` above 1, one per
+task under `<run-id>.tasks/`), each with whatever `isolation.setup`
+installed, and every attempt's artifacts under `.kalfa/runs/`. `kalfa gc`
+removes what finished runs left:
+
+```bash
+kalfa gc                          # list what would go and the space it frees; deletes nothing
+kalfa gc --yes                    # remove it
+kalfa gc --keep 1 --older-than 7  # keep only the newest finished run; only runs over 7 days old
+kalfa gc --artifacts --yes        # also remove each collected run's .kalfa/runs/<id>/artifacts/
+kalfa gc --json                   # the plan (or, with --yes, the results) as JSON
+```
+
+- **A dry run by default.** Without `--yes`, gc only lists each run it would
+  collect, its paths, the size of each and the total, and ends with
+  `nothing deleted; pass --yes to remove`.
+- **`--keep <n>`** keeps the newest n finished runs (default 3; `0` keeps
+  none beyond the protected ones). **`--older-than <days>`** limits removal to
+  runs that finished more than that many days ago. **`--artifacts`** also
+  removes the collected runs' `.kalfa/runs/<id>/artifacts/`, and
+  `--no-artifacts` keeps them when `isolation.gc.artifacts` is true.
+- **What is protected.** A run that has not finished, the current run, a run
+  held by a live lock, and every run of an unfinished autopilot chain or
+  unfinished queue are never touched. Their reasons are in the `--json` plan's
+  `kept` list. If the current run's state, or a chain or queue state file,
+  cannot be read, gc refuses rather than guess; a finished run whose own
+  `state.json` cannot be read is kept. The planning worktrees an ended queue left behind are
+  collected whatever `--keep` and `--older-than` say, and only when the queue
+  can prove it created them.
+- **How it removes.** A worktree git lists goes through
+  `git worktree remove --force`, then `git worktree prune`; if git refuses, the
+  path stays and is reported. A run worktree with uncommitted changes is
+  skipped and listed as such; a task worktree of a finished run is removed even
+  so. An artifacts directory, and a run's worktree directory that git no longer
+  lists, are deleted recursively, with no check for uncommitted changes.
+- **Path checks.** Every path is resolved, links included, and must be
+  strictly inside the worktree root or the `.kalfa/` state directory, when gc
+  plans and again just before it removes; a path that resolves anywhere else
+  is skipped and reported.
+- **What it never deletes.** Branches: nothing in gc runs `git branch`, so
+  every `kalfa/<run-id>` branch stays. Nor a run's `state.json`, so chain
+  costs and the panel's History keep working.
+
+`isolation.gc` in `kalfa.yaml` supplies the defaults, and a flag on the
+command line wins over it:
+
+```yaml
+isolation:
+  gc:
+    keep: 3              # --keep; built-in default 3
+    older_than_days: 14  # --older-than; built-in default: no age limit
+    artifacts: false     # --artifacts; built-in default false
+    auto: false          # true: collect, as with --yes, when a chain or queue ends
+```
+
+With `auto: true`, `kalfa auto` runs the same collection with `--yes`
+semantics when a chain ends (not when it is interrupted), and
+`kalfa auto --queue` runs it once more when the queue ends (not when it
+stops resumably). It prints `gc: removed <n> worktrees, freed <size>`, and a
+failure is only a warning. `auto` is `false` by default, so nothing is
+collected unless you ask.
+
 ## Known limitations
 
 - **Codex cost is an estimate.** `codex exec` reports tokens, not dollars, so
@@ -1663,10 +1912,14 @@ moved, would be cheaper and less honest. This happens on resume whatever
   `bypassPermissions` and a shell; nothing stops it from `cd`-ing into your
   checkout. Isolation keeps Kalfa's own operations — and the agent's default
   working directory — off your files; it does not contain a misbehaving agent.
-- **Worktrees are never pruned.** With `keep: true` (the default) every run
-  leaves a full checkout, plus whatever `setup` installed into it, under
-  `.kalfa-worktrees/`. Remove them with `git worktree remove <path>`; set
-  `keep: false` to have each one removed when its run finishes.
+- **Old worktrees stay until `kalfa gc` removes them.** With `keep: true` (the
+  default) every run leaves a full checkout, plus whatever `setup` installed
+  into it, under `.kalfa-worktrees/`. `kalfa gc --yes` removes those of
+  finished runs beyond the newest few, but it runs on its own only when
+  `isolation.gc.auto` is true, and then only when an autopilot chain or queue
+  ends; after a plain `kalfa run`, nothing collects. It never deletes a
+  branch, so the `kalfa/<run-id>` branches pile up until you delete them. Set
+  `keep: false` to have each run worktree removed when its run finishes.
 - **The run branch is checked out in its worktree.** Git will not check it out
   a second time, so `git checkout kalfa/<id>` in your own checkout fails until
   the worktree is removed. Merging, diffing and cherry-picking it work as usual.
@@ -1682,11 +1935,14 @@ moved, would be cheaper and less honest. This happens on resume whatever
   Kalfa passes `core.longpaths=true` to the commands that create it, but tools
   run inside it (npm, your gates) still need long paths enabled to go past
   260 characters. Set `isolation.dir` to a short path if that bites.
-- **Artifacts are never pruned.** A long run keeps every attempt's transcript,
-  gate output and diff under `.kalfa/runs/`, and nothing deletes them. They
-  are git-ignored, so they cost disk rather than history — but on a large plan
-  that is real disk. `kalfa run --no-artifacts` turns it off wholesale; there
-  is no retention policy in between.
+- **Artifacts stay until `kalfa gc --artifacts` removes them.** A long run
+  keeps every attempt's transcript, gate output and diff under `.kalfa/runs/`.
+  They are git-ignored, so they cost disk rather than history — but on a large
+  plan that is real disk. `kalfa gc --artifacts --yes` (or
+  `isolation.gc.artifacts`) removes `.kalfa/runs/<id>/artifacts/` of the runs
+  it collects, and keeps each run's `state.json`, which gc never deletes;
+  `kalfa run --no-artifacts` turns them off wholesale. Collection is by run
+  count and age, not by size.
 - **Redaction is a filter, not a guarantee.** It masks the values of
   secret-looking environment variables and the well-known credential shapes,
   chunk by chunk as output arrives — which means a secret split across a chunk

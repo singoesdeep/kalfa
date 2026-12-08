@@ -9,12 +9,14 @@
 //   #/history/<runId>/<taskId>/<attempt>/<file>   one artifact of it (ADR 0035)
 //   #/documents/<root>/<path>              one operator doc (P5)
 //   #/findings                             the findings ledger (P5)
+//   #/queue                                the goal queue (docs/QUEUE.md Q2)
 
 /** Every view in the navigation, in order. Each has a module at js/views/<id>.js. */
 export const VIEWS = [
   { id: 'run', label: 'Run' },
   { id: 'commands', label: 'Commands' },
   { id: 'history', label: 'History' },
+  { id: 'queue', label: 'Queue' },
   { id: 'plan', label: 'Plan' },
   { id: 'findings', label: 'Findings' },
   { id: 'documents', label: 'Documents' },

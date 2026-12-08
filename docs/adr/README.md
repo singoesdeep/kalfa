@@ -114,7 +114,7 @@ this index before starting work; open only the records that bear on it.
 | [0104](./0104-read-the-journal-before-the-run-in-history.md) | Read the run's journal before its state in History, and cache the pair as one snapshot | superseded by 0110 | F2.7 |
 | [0105](./0105-match-codex-stderr-diagnostics-in-multiline-mode.md) | Match Codex stderr diagnostics against the whole stream in multiline mode | accepted | F3.1 |
 | [0106](./0106-quote-printed-command-arguments-for-the-platform-shell.md) | Quote a path in a printed recovery command for the platform's shell | superseded by 0112 | F3.2 |
-| [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | accepted | F3.2 |
+| [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | superseded by 0143 | F3.2 |
 | [0108](./0108-plan-with-the-artifact-path-when-the-ledger-holds-a-misread-one.md) | Plan with the review artifact's path when a ledger entry holds the earlier collector's misread of it | accepted | F3.3 |
 | [0109](./0109-a-whole-field-match-must-reach-into-the-value.md) | A whole-line match keeps a journal key only if it reaches into the value, not just the colon | accepted | F3.4 |
 | [0110](./0110-reread-history-snapshots-when-the-run-holds-records-the-journal-has-not-started.md) | Reread History's journal and run while the run holds more records for a settled attempt than the journal shows ended executions of it | superseded by 0114 | F3.5 |
@@ -127,7 +127,39 @@ this index before starting work; open only the records that bear on it.
 | [0117](./0117-reread-the-journal-before-showing-an-open-execution-from-its-record.md) | Reread the journal before showing an open execution from its record, and keep its journal results when no new execution of the attempt started | superseded by 0119 | F5.3 |
 | [0118](./0118-count-only-space-and-tab-as-whitespace-that-keeps-windows-quotes.md) | Count only a space or a tab as the whitespace that keeps a Windows plan path's quotes | accepted | F6.1 |
 | [0119](./0119-reconcile-each-history-attempt-on-its-own.md) | Reconcile each attempt on its own in History's snapshot loop, so an attempt that never agrees does not make a confirmed open execution stale | accepted | F6.2 |
-| [0120](./0120-hide-landing-gate-logs-the-reconciled-journal-does-not-vouch-for.md) | List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it | accepted | F6.2 |
+| [0120](./0120-hide-landing-gate-logs-the-reconciled-journal-does-not-vouch-for.md) | List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it | superseded by 0144 | F6.2 |
+| [0121](./0121-plan-and-spec-read-only-the-default-kalfa-yaml.md) | `kalfa plan` and `kalfa spec` read only the default kalfa.yaml, with no `--config` option | accepted | T1 |
+| [0122](./0122-doctor-requires-the-planner-cli-including-the-default-claude.md) | Doctor requires the planner's CLI, which is claude when `agents.planner` is unset | accepted | T1 |
+| [0123](./0123-planner-unavailable-is-raised-by-the-planner-loops-without-retry.md) | Planner loops stop on the first provider failure, and the replan planner carries its provider name | accepted | T2 |
+| [0124](./0124-queue-commands-use-the-queue-file-in-the-current-directory.md) | The queue commands use `kalfa.queue.json` in the current directory, with no search for a repository root | accepted | T3 |
+| [0125](./0125-validate-the-queue-before-every-write.md) | Validate the queue against its schema before every write, and write through a temp file and rename | accepted | T3 |
+| [0126](./0126-plan-goal-counts-planner-spend-on-every-outcome.md) | `planGoal` counts the planner's spend itself, so failed outcomes report what was spent | accepted | T4 |
+| [0127](./0127-goal-spec-is-confined-to-the-worktree-by-resolved-and-real-path.md) | A goal's spec is confined to the planning worktree by resolved path and by real path | superseded by 0150 | T4 |
+| [0128](./0128-a-chain-start-point-is-resolved-to-a-full-commit-sha-before-the-chain-exists.md) | A chain's given start point is resolved to a full commit sha before the chain exists, and its base branch is recorded as given | accepted | T5 |
+| [0129](./0129-a-queue-goal-stays-running-while-its-chain-can-resume.md) | A queued goal stays `running` while its chain can resume, and a failed goal's chain is never resumed | accepted | T6 |
+| [0130](./0130-a-queue-counts-only-goals-it-started-for-stacking-and-max-goals.md) | A queue counts only the goals it started, by `startedAt`, for stacking, `--max-goals` and its final branch | accepted | T6 |
+| [0131](./0131-a-queue-only-removes-planning-worktrees-git-lists-and-never-writes-through-links.md) | A queue only removes planning worktrees git lists, and never writes the plan through a link | accepted | T6 |
+| [0132](./0132-a-queue-proves-it-owns-a-planning-worktree-with-a-token-in-its-git-admin-dir.md) | A queue proves it owns a planning worktree with a token in its git admin dir | accepted | T6 |
+| [0133](./0133-a-queue-fails-a-goal-whose-planner-moved-head-in-its-planning-worktree.md) | A queue fails a goal whose planner moved HEAD in its planning worktree | accepted | T6 |
+| [0134](./0134-a-queue-concludes-once-per-invocation-including-a-thrown-stop.md) | A queue reports, journals `queue_end` and notifies once per invocation, at its single exit, including a stop by a thrown error | accepted | T7 |
+| [0135](./0135-status-and-watch-find-a-queue-from-its-saved-state.md) | `status` shows the newest unfinished queue, and `watch` follows the queue whose state names the watched chain | accepted | T7 |
+| [0136](./0136-the-queue-view-serves-the-newest-queue-state-as-a-view-built-field-by-field.md) | `GET /api/queue` serves the newest queue state, finished or not, as a view built field by field | accepted | T8 |
+| [0137](./0137-queue-add-runs-as-a-piped-confirmed-job-not-detached.md) | The panel's `queue add` is a confirmed piped job; only `auto --queue` is detached | accepted | T8 |
+| [0138](./0138-gc-ranks-every-finished-run-for-keep-and-protects-fail-closed.md) | `kalfa gc` ranks every finished run for `--keep`, finds runs only from state files, and protects fail-closed | accepted | T9 |
+| [0139](./0139-gc-plans-are-rechecked-at-removal-and-git-decides-registered-worktrees.md) | A gc plan carries its roots and is re-checked at removal; git decides what is a registered worktree | accepted | T9 |
+| [0140](./0140-isolation-gc-keys-take-zero-and-chain-end-gc-runs-after-cleanup.md) | `isolation.gc` keys take 0, flags override them, and chain-end gc runs after the final round's cleanup as a warning-only step | accepted | T10 |
+| [0141](./0141-gc-protects-unfinished-queues-itself-and-runs-once-at-queue-end.md) | gc protects unfinished queues itself, from the queue state files, and runs once more at queue end | accepted | T11 |
+| [0142](./0142-autopilot-reloads-the-config-file-each-round-and-keeps-the-last-good-one.md) | Autopilot reloads the config file at the start of each round and keeps the last configuration that loaded | accepted | T12 |
+| [0143](./0143-record-an-inherited-interruption-on-resume-without-an-end.md) | Record an inherited interruption on resume in chain state only, and print a resume line instead of an end | accepted | T13 |
+| [0144](./0144-list-landing-gate-logs-the-current-execution-cites-or-the-results-vouch-for.md) | List an attempt's landing gate logs when the reconciled results hold landing results or the latest execution's command start cites them | accepted | T14 |
+| [0145](./0145-reject-the-raw-line-break-style-finding-in-autopilot-end.md) | Reject the raw-line-break style finding in autopilot's end() and leave the two write() calls as they are | accepted | F1.2 |
+| [0146](./0146-queue-edits-hold-a-pid-lock-file-from-read-to-rename.md) | `queue add`, `remove` and `skip` hold an exclusive pid lock file in `.kalfa/` from their read to their rename | accepted | F1.3 |
+| [0147](./0147-reject-the-repository-root-search-finding-for-queue-commands.md) | Reject the finding that the queue commands must search for the repository root, and keep ADR 0124 | accepted | F1.3 |
+| [0148](./0148-reject-the-duplicate-config-reload-message-finding-in-queue-mode.md) | Reject the duplicate config-reload message finding in queue mode, and keep both reload points printing | accepted | F1.3 |
+| [0149](./0149-gc-refuses-a-path-reached-through-a-link-below-its-root.md) | gc refuses a path reached through a link below its root, and reads the run lock strictly | accepted | F1.4 |
+| [0150](./0150-goal-spec-is-checked-and-read-at-its-native-real-path.md) | A goal's spec is checked for containment at its native real path before anything else, and read from that path | accepted | F1.6 |
+| [0151](./0151-a-planner-provider-stop-carries-the-planner-diagnostic-on-provider-paused.md) | A replan planner's provider stop keeps the run stop and carries the `planner unavailable` diagnostic on `ProviderPaused` | accepted | F1.7 |
+| [0152](./0152-a-missing-queue-lock-is-retried-and-never-removed.md) | A missing queue lock is retried at once and never removed; only a lock read as stale twice is removed | accepted | F1.1 |
 
 ## Superseding a decision
 

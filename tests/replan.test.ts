@@ -8,11 +8,13 @@ import { PlanSchema, type Plan } from '../src/plan/schema.js';
 import {
   extractNonGoals,
   replanAgent,
+  requestRevision,
   validateRevision,
   type ReplanInput,
 } from '../src/plan/replan.js';
 import { renderBoard, renderBoardPlain } from '../src/board/board.js';
 import { Runner } from '../src/runner/runner.js';
+import type { ProviderClock } from '../src/runner/provider-wait.js';
 import { StateStore } from '../src/state/store.js';
 import { Journal } from '../src/journal/journal.js';
 import type { AgentInvoker } from '../src/agents/provider.js';
@@ -80,6 +82,7 @@ function setup(opts: {
   planner?: AgentInvoker;
   plan?: Plan;
   signal?: AbortSignal;
+  providerClock?: ProviderClock;
 }) {
   const config = ConfigSchema.parse({
     agents: { builder: { provider: 'claude' } },
@@ -103,6 +106,7 @@ function setup(opts: {
     store,
     journal,
     ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.providerClock ? { providerClock: opts.providerClock } : {}),
     makeInvoker: () => opts.builder,
     ...(opts.planner ? { makePlanner: () => opts.planner! } : {}),
   });
@@ -216,6 +220,83 @@ describe('replanning after a block', () => {
       'T2',
       'T3',
     ]);
+  });
+
+  it.each([
+    ['fatal', 'Not logged in'],
+    ['transient', 'rate limited'],
+  ] as const)('names the planner when its %s provider failure stops the run, through the runner', async (kind, message) => {
+    const unavailable = (): AgentRun => ({
+      text: '',
+      ok: false,
+      error: message,
+      providerFailure: { kind, message },
+      costUsd: 0.01,
+      costKnown: true,
+      durationMs: 1,
+    });
+    const builder = scripted([writes('a.txt'), writes('bad.txt')]);
+    const planner = scripted([unavailable, answer(GOOD_REVISION)], 'planner');
+    const { runner, store, journal } = setup({
+      // No wait: a transient failure gives up at once, so no real sleeping.
+      policy: { provider_wait_minutes: 0 },
+      tasks: THREE,
+      builder: builder.agent,
+      planner: planner.agent,
+    });
+
+    const summary = await runner.run();
+
+    const expected = `planner unavailable: claude: ${message}`;
+    expect(planner.prompts).toHaveLength(1);
+    // The reported reason names the planner...
+    const skipped = events(journal, 'replan_skipped');
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toMatchObject({ taskId: 'T2', reason: expected });
+    expect(readFileSync(join(repo, 'BLOCKED.md'), 'utf8')).toContain(`### Not replanned after T2\n- ${expected}.`);
+    // ...while the run still stops resumably, as any provider stop does.
+    expect(summary.stoppedEarly).toBe(`provider unavailable: claude: ${message}`);
+    expect(events(journal, 'provider_unavailable')).toHaveLength(1);
+    expect(events(journal, 'replan_failed')).toHaveLength(0);
+    expect(store.run.replans ?? []).toHaveLength(0);
+    expect(store.task('T3').status).toBe('pending');
+    // Two builder calls and one planner call, counted once each.
+    expect(summary.costUsd).toBeCloseTo(0.03);
+  });
+
+  it('waits out a transient planner provider failure and replans, through the runner', async () => {
+    const limited = (): AgentRun => ({
+      text: '',
+      ok: false,
+      error: 'rate limited',
+      providerFailure: { kind: 'transient', message: 'rate limited' },
+      costUsd: 0,
+      costKnown: true,
+      durationMs: 1,
+    });
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    const slept: number[] = [];
+    const providerClock: ProviderClock = {
+      now: () => now,
+      sleep: async (ms) => {
+        slept.push(ms);
+        now += ms;
+      },
+    };
+    const builder = scripted([writes('a.txt'), writes('bad.txt'), writes('b.txt'), writes('c.txt')]);
+    const planner = scripted([limited, answer(GOOD_REVISION)], 'planner');
+    const { runner, store, journal } = setup({ tasks: THREE, builder: builder.agent, planner: planner.agent, providerClock });
+
+    const summary = await runner.run();
+
+    expect(planner.prompts).toHaveLength(2);
+    expect(slept).toHaveLength(1);
+    expect(events(journal, 'provider_wait')).toHaveLength(1);
+    expect(events(journal, 'replan_skipped')).toHaveLength(0);
+    expect(summary.stoppedEarly).toBeUndefined();
+    expect(store.run.replans![0]!.outcome).toBe('revised');
+    expect(store.isDone('T2b')).toBe(true);
+    expect(store.isDone('T3')).toBe(true);
   });
 
   it('rejects a revision that changes a done task, and accepts the corrected one', async () => {
@@ -469,6 +550,50 @@ describe('resuming a replanned run', () => {
     rmSync(join(repo, '.kalfa', 'runs', 'testrun', 'plan.rev-1.json'));
     const two = setup({ tasks: THREE, builder: builder.agent });
     await expect(two.runner.run()).rejects.toThrow(/active plan .* is missing/);
+  });
+});
+
+describe('requesting a revision from an unavailable planner', () => {
+  const plan = PlanSchema.parse({ version: 1, goal: 'g', tasks: [{ id: 'T1', title: 'one' }] });
+  const input: ReplanInput = {
+    plan,
+    trigger: plan.tasks[0]!,
+    reason: 'no attempt passed',
+    done: [],
+    settled: [],
+    usedIds: ['T1'],
+  };
+
+  it('stops at the first provider failure and names the provider, not the revision', async () => {
+    const failed = (): AgentRun => ({
+      text: '',
+      ok: false,
+      error: 'Not logged in',
+      providerFailure: { kind: 'fatal', message: 'Not logged in' },
+      costUsd: 0,
+      costKnown: true,
+      durationMs: 1,
+    });
+    const { agent, prompts } = scripted([failed, answer(GOOD_REVISION)], 'planner');
+
+    const result = await requestRevision(agent, input, { cwd: repo, maxTries: 3 });
+
+    expect(result.revision).toBeUndefined();
+    expect(result.error).toBe('planner unavailable: claude: Not logged in');
+    expect(result.error!.startsWith('planner unavailable: ')).toBe(true);
+    expect(result.error).not.toContain('did not produce a valid revision');
+    expect(result.tries).toBe(1);
+    expect(prompts).toHaveLength(1);
+  });
+
+  it('still repairs a failed run that is not a provider failure', async () => {
+    const failed = (): AgentRun => ({ text: '', ok: false, error: 'exit 1', costUsd: 0, costKnown: true, durationMs: 1 });
+    const { agent, prompts } = scripted([failed], 'planner');
+
+    const result = await requestRevision(agent, input, { cwd: repo, maxTries: 2 });
+
+    expect(result.error).toContain('did not produce a valid revision in 2 tries');
+    expect(prompts).toHaveLength(2);
   });
 });
 

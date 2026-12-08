@@ -806,12 +806,12 @@ function sameFinding(
  * added, so a mismatch keeps both and never drops the collected one (ADR 0091).
  */
 function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['findings'] {
-  const slot = (task: string, attempt: number, position: string): string => [task, attempt, position].join(' ');
+  const slot = (task: string, attempt: number, position: string): string => [task, attempt, position].join('\u0000');
   const atSlot = new Map<string, Array<RunFindings['findings'][number]>>();
   for (const f of collected.findings) {
     const position = idTail(f)?.position;
     if (position === undefined) continue;
-    const key = [f.task, position].join(' ');
+    const key = [f.task, position].join('\u0000');
     atSlot.set(key, [...(atSlot.get(key) ?? []), f]);
   }
   // The earlier collector's path reading identifies a legacy entry's finding
@@ -819,10 +819,10 @@ function reconcileIds(ledger: Ledger, collected: RunFindings): RunFindings['find
   const readsAs = (entry: LedgerEntry, position: string, f: RunFindings['findings'][number]): boolean => {
     if (sameFinding(entry, f, collected, false)) return true;
     if (!sameFinding(entry, f, collected, true)) return false;
-    return !(atSlot.get([entry.task, position].join(' ')) ?? []).some((g) => sameFinding(entry, g, collected, false));
+    return !(atSlot.get([entry.task, position].join('\u0000')) ?? []).some((g) => sameFinding(entry, g, collected, false));
   };
   const legacyAttempt = (entry: LedgerEntry, position: string): number | undefined => {
-    const attempts = new Set((atSlot.get([entry.task, position].join(' ')) ?? [])
+    const attempts = new Set((atSlot.get([entry.task, position].join('\u0000')) ?? [])
       .filter((f) => readsAs(entry, position, f))
       .map((f) => f.attempt));
     return attempts.size === 1 ? [...attempts][0] : undefined;

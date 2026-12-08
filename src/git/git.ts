@@ -359,6 +359,16 @@ export function addWorktree(cwd: string, path: string, branch: string, startPoin
   git([...LONGPATHS, 'worktree', 'add', '-b', branch, path, startPoint], cwd);
 }
 
+/** Create a worktree at `path` with a detached HEAD at `startPoint`; no branch is created or moved. */
+export function addWorktreeDetached(cwd: string, path: string, startPoint: string): void {
+  git([...LONGPATHS, 'worktree', 'add', '--detach', path, startPoint], cwd);
+}
+
+/** The absolute path of the git directory of the checkout at `cwd` (a linked worktree's own admin dir). */
+export function absoluteGitDir(cwd: string): string {
+  return git(['rev-parse', '--absolute-git-dir'], cwd);
+}
+
 /** Create a worktree at `path` checking out an EXISTING branch. */
 export function addWorktreeForBranch(cwd: string, path: string, branch: string): void {
   git([...LONGPATHS, 'worktree', 'add', path, branch], cwd);
@@ -440,6 +450,11 @@ export function setBranch(cwd: string, name: string, sha: string): void {
 
 export function revParse(cwd: string, rev: string): string {
   return git(['rev-parse', rev], cwd);
+}
+
+/** The full sha of the commit `rev` names (`git rev-parse --verify <rev>^{commit}`); throws when there is none. */
+export function verifyCommit(cwd: string, rev: string): string {
+  return git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], cwd);
 }
 
 /** Is `ancestor` reachable from `descendant`? */
