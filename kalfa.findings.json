@@ -1801,10 +1801,11 @@
       "task": "F1.5",
       "severity": "minor",
       "file": "src/followup/followup.ts",
-      "line": 759,
+      "line": 809,
       "message": "The new slot keys contain literal NUL bytes in the TypeScript source. Ripgrep now treats the file as binary and skips ordinary searches through it.",
       "suggestion": "Spell the separator as `\\u0000` in the source to preserve the same runtime keys.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/source-text.test.ts > source text > has no NUL byte in any .ts file under src/ (20261206-153903:F1.5:3)"
     },
     {
       "id": "20261206-153903:F1.6:1",

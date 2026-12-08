@@ -141,6 +141,12 @@ Read these diffs first.
 
 `git show b542f454`
 
+### T16: Q6 finding F1.5:3: no literal NUL bytes in src/followup/followup.ts
+
+- `tests/source-text.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
