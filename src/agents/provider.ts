@@ -854,7 +854,7 @@ export class AgentInvoker {
         ...(ok ? {} : { error: providerFailure?.message ?? error }),
       };
     } finally {
-      if (dir) rmSync(dir, { recursive: true, force: true });
+      if (dir) removeScratch(dir);
     }
   }
 
@@ -969,7 +969,21 @@ export class AgentInvoker {
         ...(providerFailure ? { error: providerFailure.message } : outcome.error ? { error: outcome.error } : {}),
       };
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeScratch(dir);
     }
+  }
+}
+
+/**
+ * Remove a call's scratch directory. On Windows a file the agent just wrote can
+ * still be held open for a moment (the agent's process tree, an indexer, an
+ * antivirus scan), and rmSync then fails with EPERM or EBUSY. A leftover temp
+ * directory must never end the run, so retry briefly and then leave it.
+ */
+export function removeScratch(dir: string, rm: typeof rmSync = rmSync): void {
+  try {
+    rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch {
+    // Left in the OS temp directory; harmless.
   }
 }

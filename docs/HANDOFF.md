@@ -120,8 +120,25 @@ delivery:
   no lock) is `crashed`. `kalfa status` says so (`chain <id> stopped without
   ending (process gone); resume with kalfa auto --resume`) instead of
   showing it as running, and the panel shows the same.
+- **A provider outage is resumable.** Today a chain that ends
+  `provider_unavailable` is final: `kalfa auto --resume` refuses it
+  (`already ended`), and the README sends the user to `kalfa run --run-id`,
+  which finishes the round but abandons the chain's follow-up rounds. On
+  2026-12-07 a codex outage of several hours ended a fresh 18-task chain after
+  3 tasks exactly this way. `provider_unavailable` becomes resumable like
+  `interrupted`: the chain keeps `lastStop: provider_unavailable` instead of
+  `endReason`, and `--resume` resumes the round's run (its pending tasks)
+  and then the loop. The report and exit code stay as they are. Test: a
+  chain stopped by a fatal provider failure resumes, finishes the round and
+  runs its follow-up.
+- **The outage's cause line.** In that outage every wait printed one line of
+  codex's stderr, `ERROR rmcp::transport::worker: ... (https://chatgpt.com/backend-api/ps/mcp)`:
+  a log line from an MCP client inside codex, not necessarily why the call
+  failed. Prefer codex's own final error (the last `ERROR` that is not from
+  `rmcp`, or the exit status) when one exists, and keep the full stderr in
+  the attempt's artifacts. Test with recorded stderr from both shapes.
 - **`kalfa auto --resume --if-needed`** resumes the latest chain or queue if
-  it crashed or ended `interrupted` or `provider_unavailable`, and otherwise
+  it crashed or stopped `interrupted` or `provider_unavailable`, and otherwise
   exits 0 printing why there is nothing to resume. It journals
   `auto_recovered` with what it found.
 - **`kalfa service install|uninstall|status`** registers a per-user job that
