@@ -1,13 +1,16 @@
 import type { Command } from 'commander';
-import { statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { nextGoalId, readQueue, writeQueue } from '../queue/file.js';
+import { nextGoalId, readQueue, withQueueLock, writeQueue } from '../queue/file.js';
+import { isInside } from '../queue/plan-goal.js';
 import { isRepoRelativePath, type Goal, type Queue } from '../queue/schema.js';
 
 /**
  * `kalfa queue add|list|remove|skip`: edits `kalfa.queue.json` in the
  * current directory. None of them call an agent or run git, so they work in
- * any directory, a git checkout or not.
+ * any directory, a git checkout or not. The three that edit the queue hold
+ * the queue lock from their read to their write, so concurrent edits
+ * serialize instead of overwriting each other.
  */
 export function addQueueCommand(program: Command): void {
   const queue = program
@@ -26,10 +29,13 @@ export function addQueueCommand(program: Command): void {
           const problem = specProblem(cwd, opts.spec);
           if (problem) throw new Error(problem);
         }
-        const current = readQueue(cwd);
-        const entry: Goal = { id: nextGoalId(current), goal, status: 'pending' };
-        if (opts.spec !== undefined) entry.spec = opts.spec;
-        writeQueue(cwd, { ...current, goals: [...current.goals, entry] });
+        const entry = withQueueLock(cwd, () => {
+          const current = readQueue(cwd);
+          const added: Goal = { id: nextGoalId(current), goal, status: 'pending' };
+          if (opts.spec !== undefined) added.spec = opts.spec;
+          writeQueue(cwd, { ...current, goals: [...current.goals, added] });
+          return added;
+        });
         process.stdout.write(`${entry.id}\n`);
       });
     });
@@ -60,9 +66,11 @@ export function addQueueCommand(program: Command): void {
     .action((id: string) => {
       guarded(() => {
         const cwd = process.cwd();
-        const current = readQueue(cwd);
-        pendingGoal(current, id);
-        writeQueue(cwd, { ...current, goals: current.goals.filter((g) => g.id !== id) });
+        withQueueLock(cwd, () => {
+          const current = readQueue(cwd);
+          pendingGoal(current, id);
+          writeQueue(cwd, { ...current, goals: current.goals.filter((g) => g.id !== id) });
+        });
         process.stdout.write(`removed ${id}\n`);
       });
     });
@@ -74,11 +82,13 @@ export function addQueueCommand(program: Command): void {
     .action((id: string) => {
       guarded(() => {
         const cwd = process.cwd();
-        const current = readQueue(cwd);
-        pendingGoal(current, id);
-        writeQueue(cwd, {
-          ...current,
-          goals: current.goals.map((g) => (g.id === id ? { ...g, status: 'skipped' } : g)),
+        withQueueLock(cwd, () => {
+          const current = readQueue(cwd);
+          pendingGoal(current, id);
+          writeQueue(cwd, {
+            ...current,
+            goals: current.goals.map((g) => (g.id === id ? { ...g, status: 'skipped' } : g)),
+          });
         });
         process.stdout.write(`skipped ${id}\n`);
       });
@@ -103,25 +113,47 @@ function pendingGoal(queue: Queue, id: string): Goal {
   return goal;
 }
 
-/** Why `--spec <path>` is refused, or undefined when it names a file in the checkout. */
+/**
+ * Why `--spec <path>` is refused, or undefined when it names a file in the
+ * checkout. A link inside the checkout that leads out of it is refused, by
+ * comparing real paths, as the queue's planner does (ADR 0127).
+ */
 function specProblem(cwd: string, spec: string): string | undefined {
   if (spec.length === 0 || !isRepoRelativePath(spec)) {
-    return `--spec ${spec}: must be a repository-relative path, not absolute and without ".."`;
+    return `--spec ${spec}: must be a repository-relative path, not absolute, without a drive letter and without ".."`;
   }
+  const target = resolve(cwd, spec);
   let isFile = false;
   try {
-    isFile = statSync(resolve(cwd, spec)).isFile();
+    isFile = statSync(target).isFile();
   } catch {
     isFile = false;
   }
-  return isFile ? undefined : `--spec ${spec}: no such file in ${cwd}`;
+  if (!isFile) return `--spec ${spec}: no such file in ${cwd}`;
+  if (!isInside(realpathSync.native(cwd), realpathSync.native(target))) {
+    return `--spec ${spec}: leads outside the checkout ${cwd}`;
+  }
+  return undefined;
 }
 
+/**
+ * One goal on one line. Line breaks and other control characters in its text
+ * fields are written as escapes (`\n`, `\r`, `\t`, `\u2028`, ...);
+ * `--json` keeps the original values.
+ */
 function goalLine(goal: Goal): string {
-  const parts = [goal.id, goal.status, goal.goal];
-  if (goal.spec !== undefined) parts.push(`[spec: ${goal.spec}]`);
-  if (goal.chainId !== undefined) parts.push(`chain ${goal.chainId}`);
-  if (goal.finalBranch !== undefined) parts.push(`branch ${goal.finalBranch}`);
+  const parts = [goal.id, goal.status, oneLine(goal.goal)];
+  if (goal.spec !== undefined) parts.push(`[spec: ${oneLine(goal.spec)}]`);
+  if (goal.chainId !== undefined) parts.push(`chain ${oneLine(goal.chainId)}`);
+  if (goal.finalBranch !== undefined) parts.push(`branch ${oneLine(goal.finalBranch)}`);
   if (goal.costUsd !== undefined) parts.push(`$${goal.costUsd.toFixed(2)}`);
   return parts.join('  ');
+}
+
+const ESCAPES: Record<string, string> = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
+
+/** `text` with every control character and Unicode line or paragraph separator escaped. */
+function oneLine(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (ch) =>
+    ESCAPES[ch] ?? `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }

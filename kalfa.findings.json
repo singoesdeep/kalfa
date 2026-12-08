@@ -2301,7 +2301,8 @@
       "line": 178,
       "message": "In queue mode a broken kalfa.yaml is now reported twice per goal: src/queue/engine.ts reloadConfig() already prints 'kalfa.yaml no longer loads: ...' before each goal, and because the CLI now passes configPath into each queued chain, runAutopilot's round-0 reload prints the same line again (and again on every later round). Behaviour is otherwise correct: the queue hands the chain its last good config and the chain keeps it. Not blocking.",
       "suggestion": "Optional: accept the duplicate, or have the queue rely on the chain's per-round reload for the message. No change needed for this task.",
-      "status": "open"
+      "status": "rejected",
+      "adr": "0148"
     },
     {
       "id": "20261207-110428:T18:1",
@@ -2355,7 +2356,8 @@
       "line": 29,
       "message": "Concurrent queue edits can silently lose data. Two `queue add` processes can read the same queue, assign the same ID, and both report success while only the last write survives. A concurrent add can also undo a skip or bring back a removed goal.",
       "suggestion": "Protect the full read, validation, mutation, and rename with a per-queue lock shared by all three mutating commands.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-file.test.ts > kalfa queue > queue lock > add reads the queue only once the holder of the lock has written and released it, so no edit is lost"
     },
     {
       "id": "20261207-110428:T3:2",
@@ -2368,7 +2370,8 @@
       "line": 24,
       "message": "Queue commands run from a checkout subdirectory use a separate queue there. An add can report success while the repository-root queue specified by Q2 remains unchanged.",
       "suggestion": "Resolve the checkout root by looking for a `.git` directory or worktree marker in the current directory and its ancestors. Fall back to the current directory outside a checkout, and use the same base for all four commands and `--spec`.",
-      "status": "open"
+      "status": "rejected",
+      "adr": "0147"
     },
     {
       "id": "20261207-110428:T3:3",
@@ -2381,7 +2384,8 @@
       "line": 113,
       "message": "`--spec` can accept a file outside the checkout. `statSync` follows symlinks and junctions without checking where they lead. On Windows, drive-relative inputs such as `D:spec.md` also pass the absolute-path check and can resolve on another drive.",
       "suggestion": "Reject Windows drive-qualified paths in the shared path validator and check that the canonical spec path stays under the canonical checkout root before accepting it.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-file.test.ts > kalfa queue > refuses a --spec reached through a link that leads outside the checkout"
     },
     {
       "id": "20261207-110428:T3:4",
@@ -2420,7 +2424,8 @@
       "line": 121,
       "message": "`queue list` prints embedded newlines verbatim. A goal with a newline is valid and can be added through the CLI, but it produces multiple output lines for one goal.",
       "suggestion": "Escape line breaks in every text field used by the human-readable list and preserve the original values in `--json`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "tests/queue-file.test.ts > kalfa queue > list prints a goal with line breaks on one line, escaped, and --json keeps the original text"
     },
     {
       "id": "20261207-110428:T4:1",

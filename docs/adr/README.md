@@ -153,6 +153,9 @@ this index before starting work; open only the records that bear on it.
 | [0143](./0143-record-an-inherited-interruption-on-resume-without-an-end.md) | Record an inherited interruption on resume in chain state only, and print a resume line instead of an end | accepted | T13 |
 | [0144](./0144-list-landing-gate-logs-the-current-execution-cites-or-the-results-vouch-for.md) | List an attempt's landing gate logs when the reconciled results hold landing results or the latest execution's command start cites them | accepted | T14 |
 | [0145](./0145-reject-the-raw-line-break-style-finding-in-autopilot-end.md) | Reject the raw-line-break style finding in autopilot's end() and leave the two write() calls as they are | accepted | F1.2 |
+| [0146](./0146-queue-edits-hold-a-pid-lock-file-from-read-to-rename.md) | `queue add`, `remove` and `skip` hold an exclusive pid lock file in `.kalfa/` from their read to their rename | accepted | F1.3 |
+| [0147](./0147-reject-the-repository-root-search-finding-for-queue-commands.md) | Reject the finding that the queue commands must search for the repository root, and keep ADR 0124 | accepted | F1.3 |
+| [0148](./0148-reject-the-duplicate-config-reload-message-finding-in-queue-mode.md) | Reject the duplicate config-reload message finding in queue mode, and keep both reload points printing | accepted | F1.3 |
 
 ## Superseding a decision
 

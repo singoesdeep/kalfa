@@ -1,6 +1,7 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { formatValidationErrors } from '../plan/generate.js';
+import { ensureStateDir, STATE_DIR } from '../state/dir.js';
 import { QUEUE_FILE, QueueSchema, type Queue } from './schema.js';
 
 /** A queue file that cannot be read or does not validate. It is never rewritten. */
@@ -59,4 +60,92 @@ export function writeQueue(cwd: string, queue: Queue): void {
 export function nextGoalId(queue: Queue): string {
   const highest = queue.goals.reduce((max, goal) => Math.max(max, Number(goal.id.slice(1))), 0);
   return `G${highest + 1}`;
+}
+
+/** The lock every queue edit holds from its read to its rename: `.kalfa/queue.lock`, holding the owner's pid. */
+export function queueLockPath(cwd: string): string {
+  return resolve(cwd, STATE_DIR, 'queue.lock');
+}
+
+/** How long a queue edit waits for another one to finish before giving up. */
+export const QUEUE_LOCK_TIMEOUT_MS = 10_000;
+const QUEUE_LOCK_RETRY_MS = 25;
+
+/**
+ * Runs `body` (a read, a check, a mutation and a write of the queue) while
+ * holding the queue lock, so two edits never interleave. The lock is a file
+ * created exclusively; a lock whose recorded pid is no longer running is
+ * stale and is taken over. Waits up to `QUEUE_LOCK_TIMEOUT_MS`, then throws.
+ */
+export function withQueueLock<T>(cwd: string, body: () => T): T {
+  ensureStateDir(cwd);
+  const path = queueLockPath(cwd);
+  const deadline = Date.now() + QUEUE_LOCK_TIMEOUT_MS;
+  for (;;) {
+    let fd: number | undefined;
+    try {
+      fd = openSync(path, 'wx');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    if (fd !== undefined) {
+      try {
+        writeSync(fd, `${process.pid}\n`);
+      } finally {
+        closeSync(fd);
+      }
+      try {
+        return body();
+      } finally {
+        rmSync(path, { force: true });
+      }
+    }
+    const holder = lockHolder(path);
+    if (holder.stale) {
+      // Re-read just before removing, so a lock a live process took in between is left alone.
+      const again = lockHolder(path);
+      if (again.stale && again.text === holder.text) rmSync(path, { force: true });
+      continue;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`the queue is locked by another kalfa queue command (${holder.text.trim() ? `pid ${holder.text.trim()}` : 'unknown pid'}); ` +
+        `try again, or remove ${path} if no such process is running`);
+    }
+    sleepSync(QUEUE_LOCK_RETRY_MS);
+  }
+}
+
+/** The lock file's text and whether its owner is gone. An unreadable pid counts as stale once the file is older than the timeout. */
+function lockHolder(path: string): { text: string; stale: boolean } {
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { text: '', stale: true }; // released: retry now
+    throw err;
+  }
+  const pid = Number(text.trim());
+  if (!Number.isInteger(pid) || pid <= 0) {
+    let age = 0;
+    try {
+      age = Date.now() - statSync(path).mtimeMs;
+    } catch {
+      age = 0;
+    }
+    return { text, stale: age > QUEUE_LOCK_TIMEOUT_MS };
+  }
+  return { text, stale: !processAlive(pid) };
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }

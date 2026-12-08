@@ -10,10 +10,13 @@ export type GoalStatus = z.infer<typeof GoalStatus>;
 /**
  * True for a repository-relative path: not absolute on either platform's
  * rules (a queue file written on Windows is read on Linux and vice versa),
- * and with no `..` segment under either separator.
+ * with no Windows drive letter (`D:spec.md` is relative to the current
+ * directory of drive D, not to the repository), and with no `..` segment
+ * under either separator.
  */
 export function isRepoRelativePath(path: string): boolean {
   if (posix.isAbsolute(path) || win32.isAbsolute(path)) return false;
+  if (/^[A-Za-z]:/.test(path)) return false;
   return !path.split(/[\\/]/).includes('..');
 }
 

@@ -38,6 +38,12 @@ Read these diffs first.
 
 `git show 7c562bc4`
 
+### F1.3: Review findings in src/cli (5)
+
+- `tests/queue-file.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
