@@ -7,14 +7,14 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-151318` · branch `kalfa/20261208-151318` · started 2026-12-08T12:13:18.795Z
 **Status:** in progress
 
-3/12 done · 1 running · 8 pending · $21.9806
+3/12 done · 1 blocked · 8 pending · $34.1889
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: internal/validation issue helpers and internal/plan schema, topo order and dependency analysis | done | 1 | `94eb8039` | $6.1637 |
 | 2 | `[x]` T2: internal/config: kalfa.yaml schema, defaults and validation | done | 1 | `b4131671` | $11.5722 |
 | 3 | `[x]` T3: internal/config: loading kalfa.yaml and plan files with exact error messages | done | 1 | `d5e114c4` | $4.2447 |
-| 4 | `[~]` T4: internal/state: state dir helpers, redaction, run record types and state.json schema | running | 0 | — | $0.0000 |
+| 4 | `[!]` T4: internal/state: state dir helpers, redaction, run record types and state.json schema | blocked | 1 | — | $12.2083 |
 | 5 | `[ ]` T5: internal/state: StateStore with atomic writes, cost totals and chain cost | pending | 0 | — | — |
 | 6 | `[ ]` T6: internal/state: run lock with exclusive acquire and liveness checks | pending | 0 | — | — |
 | 7 | `[ ]` T7: internal/journal: events, journal file, redaction and one-line event descriptions | pending | 0 | — | — |
@@ -23,6 +23,17 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 10 | `[ ]` T10: `kalfa validate` report text and wave formatting in Go | pending | 0 | — | — |
 | 11 | `[ ]` T11: scripts/parity.mjs: generate TypeScript golden outputs into testdata/parity | pending | 0 | — | — |
 | 12 | `[ ]` T12: Go parity tests against testdata/parity goldens | pending | 0 | — | — |
+
+## Needs you
+
+### T4: internal/state: state dir helpers, redaction, run record types and state.json schema
+
+- **Status:** blocked
+- **Reason:** reviewer could not run: the agent reached the cost budget it was given (--max-budget-usd) and was stopped — its work is incomplete. The run or task cost ceiling is what set that budget.
+- **Last attempt:** the reviewer could not be read
+- **Decisions recorded:** 3 — its own account of why, inside the stash below
+- **Abandoned work:** parked in stash `f53694a7` — `git stash list` to find it, `git stash apply` to bring it back
+
 
 ## Next
 
