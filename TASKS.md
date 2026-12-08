@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Go port G2 (docs/GOPORT.md): port the process, git, gates, agents (claude and codex providers), prompts and review packages to Go with their tests and parity goldens, in 12 tasks of about 300-400 TypeScript source lines each, so each fits one builder attempt under the $12 task cost ceiling (no more than 45 minutes); ProviderWait (src/runner/provider-wait.ts) and the second-opinion orchestration stay with the runner in G3.
 
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
-**Status:** in progress
+**Finished:** 2026-12-08T14:32:40.300Z
 
 0/12 done · 1 blocked · 11 pending · $0.0000+
 
