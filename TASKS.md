@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Go port G2 (docs/GOPORT.md): port the process, git, gates, agents (claude and codex providers), prompts and review packages to Go with their tests and parity goldens, in 12 tasks of about 300-400 TypeScript source lines each, so each fits one builder attempt under the $12 task cost ceiling (no more than 45 minutes); ProviderWait (src/runner/provider-wait.ts) and the second-opinion orchestration stay with the runner in G3.
 
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
-**Status:** in progress
+**Finished:** 2026-12-08T18:42:55.125Z
 
-11/12 done · 1 running · $72.9321+
+12/12 done · $80.1908+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -25,7 +25,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 9 | `[x]` T9: internal/prompts: the autonomy contract, task, retry and review prompts and the review output schema, byte-identical, with parity goldens | done | 1 | `653f8621` | $6.2450 |
 | 10 | `[x]` T10: internal/review: review payload parsing, blocking and formatting, claim verification against changed files, churn detection, with parity goldens | done | 1 | `7073d70b` | $7.7246 |
 | 11 | `[x]` T11: internal/review: inline diff and reviewTask against a stubbed agents.Invoker and real git | done | 1 | `b6a51b02` | $3.6847 |
-| 12 | `[~]` T12: Parity goldens for internal/agents: argument building, cmd quoting, budgets, claude parsing, codex usage and outcomes, failure classification | running | 0 | — | $0.0000 |
+| 12 | `[x]` T12: Parity goldens for internal/agents: argument building, cmd quoting, budgets, claude parsing, codex usage and outcomes, failure classification | done | 1 | `b9339046` | $7.2586 |
 
 ## Next
 
