@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
 **Status:** in progress
 
-11/18 done · 1 running · 6 pending · ~$50.7634+
+12/18 done · 1 running · 5 pending · ~$54.3221+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -28,8 +28,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 9 | `[x]` T9: Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json) | done | 1 | `8fc3670f` | $6.8404 |
 | 10 | `[x]` T10: Q3: isolation.gc defaults and automatic collection at chain end | done | 1 | `db50cf18` | $2.6841 |
 | 11 | `[x]` T11: Q3 with Q2: gc protects unfinished queues and runs at queue end | done | 1 | `11bfdc61` | $5.0428 |
-| 12 | `[~]` T12: Q5: autopilot reloads kalfa.yaml before each round | running | 0 | — | $0.0000 |
-| 13 | `[ ]` T13: Q5: kalfa auto --resume prints a resume line, not a stale end line | pending | 0 | — | $0.0000 |
+| 12 | `[x]` T12: Q5: autopilot reloads kalfa.yaml before each round | done | 1 | `fa857039` | $3.5587 |
+| 13 | `[~]` T13: Q5: kalfa auto --resume prints a resume line, not a stale end line | running | 0 | — | $0.0000 |
 | 14 | `[ ]` T14: Q6 finding F6.2: History keeps the landing logs of a killed runner | pending | 0 | — | $0.0000 |
 | 15 | `[ ]` T15: Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix | pending | 0 | — | $0.0000 |
 | 16 | `[ ]` T16: Q6 finding F1.5:3: no literal NUL bytes in src/followup/followup.ts | pending | 0 | — | $0.0000 |
@@ -120,7 +120,7 @@ Read these diffs first.
 
 - `tests/auto.test.ts`
 
-(not committed — the work is in the stash)
+`git show fa857039`
 
 
 ## Next
