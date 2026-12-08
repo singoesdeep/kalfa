@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
 **Status:** in progress
 
-16/18 done · 1 running · 1 pending · ~$62.1153+
+17/18 done · 1 running · ~$62.7422+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -33,8 +33,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 14 | `[x]` T14: Q6 finding F6.2: History keeps the landing logs of a killed runner | done | 1 | `20e59e9f` | $2.3122 |
 | 15 | `[x]` T15: Q6 finding F6.3: the spaced-plan resume test must fail without its fixture fix | done | 1 | `b542f454` | $1.3528 |
 | 16 | `[x]` T16: Q6 finding F1.5:3: no literal NUL bytes in src/followup/followup.ts | done | 1 | `ab9c9f30` | $0.6730 |
-| 17 | `[~]` T17: Q6 finding F1.8:2: correct ADR 0096 on the stop acknowledgement TTL | running | 0 | — | $0.0000 |
-| 18 | `[ ]` T18: Q4: README sections for the planner setting, the goal queue and kalfa gc | pending | 0 | — | $0.0000 |
+| 17 | `[x]` T17: Q6 finding F1.8:2: correct ADR 0096 on the stop acknowledgement TTL | done | 1 | `56540eec` | $0.6269 |
+| 18 | `[~]` T18: Q4: README sections for the planner setting, the goal queue and kalfa gc | running | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -150,5 +150,4 @@ Read these diffs first.
 
 ## Next
 
-- `kalfa run --run-id 20261207-110428` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
