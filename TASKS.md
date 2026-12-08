@@ -5,13 +5,13 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Follow up the 1 open review finding(s) of run 20261208-123741 (round 1).
 
 **Run:** `20261208-142504` · branch `kalfa/20261208-142504` · started 2026-12-08T11:25:05.375Z
-**Status:** in progress
+**Finished:** 2026-12-08T11:35:44.831Z
 
-0/1 done · 1 running · $0.0000
+1/1 done · $1.5667
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` F1.1: Review findings in src/queue (1) | running | 0 | — | $0.0000 |
+| 1 | `[x]` F1.1: Review findings in src/queue (1) | done | 1 | `4cf3e0fa` | $1.5667 |
 
 ## Tests and checks were modified
 
@@ -23,7 +23,7 @@ Read these diffs first.
 
 - `tests/queue-lock-race.test.ts`
 
-(not committed — the work is in the stash)
+`git show 4cf3e0fa`
 
 
 ## Next
