@@ -183,6 +183,8 @@ this index before starting work; open only the records that bear on it.
 | [0173](./0173-reset-hints-reimplement-date-parse-and-a-subset-of-intl-time-zones.md) | Reset hints reimplement V8's `Date.parse` for the ISO form and accept a subset of `Intl` time zone names | accepted | T5 |
 | [0174](./0174-claude-json-schema-argument-is-encoded-with-a-non-html-escaping-encoder.md) | `ClaudeArgs` encodes `--json-schema` with a non-HTML-escaping `json.Encoder` and panics when the schema cannot be encoded | accepted | T6 |
 | [0175](./0175-price-for-looks-up-own-keys-only.md) | `PriceFor` looks up only the pricing tables' own keys, not `Object.prototype` names | accepted | T6 |
+| [0176](./0176-parse-claude-result-reads-non-string-fields-as-empty.md) | `ParseClaudeResult` reads a non-string `result` as `""`, a non-number cost as 0, a non-string `subtype` as its `String()`, and ignores a non-string `session_id` | accepted | T7 |
+| [0177](./0177-tool-events-from-a-json-null-line-panics.md) | `ToolEventsFromLine` panics on a line that is JSON `null`, as the TypeScript throws | accepted | T7 |
 
 ## Superseding a decision
 

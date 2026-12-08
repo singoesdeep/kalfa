@@ -202,7 +202,7 @@ func jsKey(k any) string {
 func ObjectKeys(obj map[string]any) []string {
 	var ints, rest []string
 	for k := range obj {
-		if isArrayIndex(k) {
+		if IsArrayIndex(k) {
 			ints = append(ints, k)
 		} else {
 			rest = append(rest, k)
@@ -218,9 +218,9 @@ func ObjectKeys(obj map[string]any) []string {
 	return append(ints, rest...)
 }
 
-// isArrayIndex reports whether JavaScript orders k as an integer key: a
+// IsArrayIndex reports whether JavaScript orders k as an integer key: a
 // canonical decimal below 2^32-1.
-func isArrayIndex(k string) bool {
+func IsArrayIndex(k string) bool {
 	if k == "" || (len(k) > 1 && k[0] == '0') {
 		return false
 	}
