@@ -174,6 +174,8 @@ this index before starting work; open only the records that bear on it.
 | [0164](./0164-checked-tree-path-treats-every-windows-reparse-point-as-a-link.md) | `CheckedTreePath` treats every Windows reparse point as a symbolic link and reads the link count with a syscall per platform | accepted | T2 |
 | [0165](./0165-the-go-git-runner-has-no-output-size-cap.md) | The Go git runner captures output without the TypeScript's 32 MiB cap | accepted | T2 |
 | [0166](./0166-files-changed-since-keeps-the-typescript-trim-of-nul-separated-output.md) | `FilesChangedSince` keeps the TypeScript's trim of its NUL-separated output | accepted | T2 |
+| [0167](./0167-gate-runs-settle-through-waitdelay-and-count-an-abort-seen-at-settle.md) | A Go gate run settles through `exec.Cmd.WaitDelay`, counts a context done at settle as an abort, and decodes each stream incrementally | accepted | T3 |
+| [0168](./0168-gate-results-keep-the-typescript-truncated-check-and-use-go-start-errors.md) | Gate results keep the TypeScript's marker-inclusive `truncated` check and report Go's start error text | accepted | T3 |
 
 ## Superseding a decision
 
