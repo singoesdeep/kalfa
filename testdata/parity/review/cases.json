@@ -1,0 +1,136 @@
+{
+  "parseReviewPayload": [
+    { "name": "clean", "text": "{\"findings\":[{\"severity\":\"major\",\"summary\":\"off by one\",\"file\":\"src/a.ts\",\"line\":12,\"suggestion\":\"use <=\",\"claim\":\"other\"}]}" },
+    { "name": "clean-empty", "text": "  {\"findings\":[]}\n" },
+    { "name": "fenced-json", "text": "Here is my review:\n```json\n{\"findings\":[{\"severity\":\"blocker\",\"summary\":\"deleted a test\",\"claim\":\"file_changed\",\"file\":\"tests/a.test.ts\"}]}\n```\nHope that helps." },
+    { "name": "fenced-bare", "text": "```\n{\"findings\":[{\"severity\":\"minor\",\"summary\":\"naming\"}]}\n```" },
+    { "name": "fenced-js-whitespace", "text": "```json\u000b\u00a0\u2028{\"findings\":[]}\u3000```" },
+    { "name": "fenced-two-blocks", "text": "```json\n{\"oops\":1}\n```\nthen\n```json\n{\"findings\":[]}\n```" },
+    { "name": "prose-wrapped", "text": "I reviewed it. {\"findings\":[{\"severity\":\"blocker\",\"summary\":\"deleted a test\"}]} Done." },
+    { "name": "nulls", "text": "{\"findings\":[{\"severity\":\"major\",\"summary\":\"boom\",\"file\":null,\"line\":null,\"suggestion\":null,\"claim\":null}]}" },
+    { "name": "bad-severity", "text": "{\"findings\":[{\"severity\":\"critical\",\"summary\":\"x\"}]}" },
+    { "name": "fractional-line", "text": "{\"findings\":[{\"severity\":\"major\",\"summary\":\"x\",\"line\":2.5}]}" },
+    { "name": "integral-float-line", "text": "{\"findings\":[{\"severity\":\"major\",\"summary\":\"x\",\"line\":3.0},{\"severity\":\"minor\",\"summary\":\"y\",\"line\":1e2},{\"severity\":\"minor\",\"summary\":\"z\",\"line\":-0}]}" },
+    { "name": "string-line", "text": "{\"findings\":[{\"severity\":\"major\",\"summary\":\"x\",\"line\":\"4\"}]}" },
+    { "name": "unknown-claim", "text": "{\"findings\":[{\"severity\":\"blocker\",\"summary\":\"x\",\"claim\":\"file-changed\"},{\"severity\":\"minor\",\"summary\":\"y\",\"claim\":\"\"}]}" },
+    { "name": "extra-keys", "text": "{\"verdict\":\"ok\",\"findings\":[{\"severity\":\"major\",\"summary\":\"x\",\"Severity\":\"y\",\"confidence\":0.9,\"nested\":{\"big\":1e400}}],\"x\":1e400}" },
+    { "name": "nothing-parseable", "text": "Looks good to me!" },
+    { "name": "top-level-array", "text": "[{\"severity\":\"major\",\"summary\":\"x\"}]" },
+    { "name": "trailing-value", "text": "{\"findings\":[]} {\"findings\":[1]}" },
+    { "name": "missing-summary", "text": "{\"findings\":[{\"severity\":\"major\"}]}" }
+  ],
+  "formatFindings": [
+    { "name": "empty", "findings": [] },
+    {
+      "name": "mixed",
+      "findings": [
+        { "severity": "minor", "summary": "m1", "file": "", "suggestion": "" },
+        { "severity": "major", "summary": "j1", "file": "a.ts", "line": 0, "suggestion": "do it" },
+        { "severity": "minor", "summary": "m2" },
+        { "severity": "blocker", "summary": "b1", "file": "src/b.ts", "line": 7 },
+        { "severity": "major", "summary": "j2\nsecond line", "suggestion": "multi\nline" }
+      ]
+    }
+  ],
+  "blockingFindings": [
+    {
+      "name": "one-of-each",
+      "findings": [
+        { "severity": "minor", "summary": "naming" },
+        { "severity": "major", "summary": "race condition" },
+        { "severity": "blocker", "summary": "test deleted" }
+      ]
+    },
+    {
+      "name": "unordered",
+      "findings": [
+        { "severity": "blocker", "summary": "b" },
+        { "severity": "minor", "summary": "m" },
+        { "severity": "blocker", "summary": "b2" },
+        { "severity": "major", "summary": "j" }
+      ]
+    },
+    { "name": "empty", "findings": [] }
+  ],
+  "normalizeClaimPath": [
+    "`src/a.ts`",
+    "\"src/a.ts\"",
+    "'src/a.ts'",
+    "./src/a.ts",
+    "  src/a.ts  ",
+    "b/src/a.ts",
+    "a/b/c.ts",
+    "src/a.ts:42",
+    "src/a.ts:42:9",
+    "src/a.ts:x",
+    "src\\a.ts",
+    "/home/you/repo/src/a.ts",
+    "\ufeff\u00a0`./src/a.ts:3`\u3000",
+    "``",
+    "tests/",
+    ""
+  ],
+  "checkFindings": [
+    {
+      "name": "mixed",
+      "changedFiles": ["src/a.ts", "src\\win.ts", "tests/unit/x.test.ts"],
+      "findings": [
+        { "severity": "blocker", "summary": "invented", "file": "src/ghost.test.ts", "claim": "file_changed" },
+        { "severity": "blocker", "summary": "real", "file": "src/a.ts:12", "claim": "file_changed" },
+        { "severity": "major", "summary": "behavioural", "file": "src/ghost.ts", "claim": "other" },
+        { "severity": "major", "summary": "unlabelled", "file": "src/never.ts" },
+        { "severity": "minor", "summary": "no file", "claim": "file_changed" },
+        { "severity": "minor", "summary": "blank file", "file": "   ", "claim": "file_changed" },
+        { "severity": "minor", "summary": "decorations only", "file": "``", "claim": "file_changed" },
+        { "severity": "major", "summary": "windows path", "file": "SRC/WIN.ts", "claim": "file_changed" },
+        { "severity": "major", "summary": "directory", "file": "tests/", "claim": "file_changed" },
+        { "severity": "major", "summary": "partial name", "file": "a.tsx", "claim": "file_changed" },
+        { "severity": "blocker", "summary": "a  very\tlong\u00a0summary that goes on and on and on, well past the ninety units the board line allows for it", "file": "lib/x.ts", "claim": "file_changed" }
+      ]
+    },
+    { "name": "nothing-changed", "changedFiles": [], "findings": [{ "severity": "blocker", "summary": "x", "file": "a.ts", "claim": "file_changed" }] },
+    { "name": "no-findings", "changedFiles": ["a.ts"], "findings": [] }
+  ],
+  "sameFinding": [
+    { "name": "rephrased-same-file", "a": { "severity": "major", "summary": "parser drops the last hunk when the diff is truncated", "file": "src/diff.ts" }, "b": { "severity": "major", "summary": "Truncated diff: the last hunk is dropped by the parser", "file": "./src/diff.ts" } },
+    { "name": "different-complaints", "a": { "severity": "major", "summary": "quoted paths with tabs are not unescaped" }, "b": { "severity": "major", "summary": "binary file headers lose the rename" } },
+    { "name": "different-files", "a": { "severity": "major", "summary": "missing null check", "file": "a.ts" }, "b": { "severity": "major", "summary": "missing null check", "file": "b.ts" } },
+    { "name": "one-side-file", "a": { "severity": "major", "summary": "missing null check", "file": "a.ts" }, "b": { "severity": "major", "summary": "missing a null check here" } },
+    { "name": "windows-separators", "a": { "severity": "major", "summary": "missing null check", "file": "src\\A.ts" }, "b": { "severity": "major", "summary": "null check missing", "file": "src/a.ts" } },
+    { "name": "dot-slash-only", "a": { "severity": "major", "summary": "missing null check", "file": "./" }, "b": { "severity": "major", "summary": "missing null check", "file": "b.ts" } },
+    { "name": "short-words-equal", "a": { "severity": "major", "summary": " Ok \u00a0" }, "b": { "severity": "minor", "summary": "ok" } },
+    { "name": "short-words-differ", "a": { "severity": "major", "summary": "ok" }, "b": { "severity": "minor", "summary": "no" } },
+    { "name": "unicode-letters", "a": { "severity": "major", "summary": "çağrı başarısız oluyor" }, "b": { "severity": "major", "summary": "ÇAĞRI hâlâ başarısız" } },
+    { "name": "three-letter-words", "a": { "severity": "major", "summary": "fix the bug now" }, "b": { "severity": "major", "summary": "bug: fix" } },
+    { "name": "half-overlap", "a": { "severity": "major", "summary": "alpha beta gamma delta" }, "b": { "severity": "major", "summary": "alpha beta epsilon zeta" } },
+    { "name": "under-half-overlap", "a": { "severity": "major", "summary": "alpha beta gamma delta epsilon" }, "b": { "severity": "major", "summary": "alpha zeta theta iota kappa" } }
+  ],
+  "detectNonConvergence": [
+    {
+      "name": "all-new",
+      "rounds": [
+        [{ "severity": "major", "summary": "quoted paths with tabs are not unescaped" }],
+        [{ "severity": "major", "summary": "binary file headers lose the rename" }, { "severity": "major", "summary": "CRLF in hunk headers miscounts lines" }],
+        [{ "severity": "major", "summary": "mode-only changes are reported as edits" }]
+      ]
+    },
+    {
+      "name": "repeat",
+      "rounds": [
+        [{ "severity": "major", "summary": "quoted paths with tabs are not unescaped" }],
+        [{ "severity": "major", "summary": "binary file headers lose the rename" }],
+        [{ "severity": "major", "summary": "quoted paths containing tabs still are not unescaped" }]
+      ]
+    },
+    { "name": "one-round", "rounds": [[{ "severity": "major", "summary": "anything" }]] },
+    { "name": "no-rounds", "rounds": [] },
+    { "name": "empty-round", "rounds": [[{ "severity": "major", "summary": "anything" }], []] },
+    {
+      "name": "two-new",
+      "rounds": [
+        [{ "severity": "blocker", "summary": "race in the lock", "file": "src/lock.ts" }],
+        [{ "severity": "blocker", "summary": "race in the lock", "file": "src/queue.ts" }]
+      ]
+    }
+  ]
+}

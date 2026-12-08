@@ -32,6 +32,9 @@ import { StateStore } from '../src/state/store.ts';
 import { recordCostUsd } from '../src/state/chain.ts';
 import { describe } from '../src/cli/watch.ts';
 import { AUTONOMY_CONTRACT, REVIEW_OUTPUT_SCHEMA, retryPrompt, reviewPrompt, taskPrompt } from '../src/prompts/contract.ts';
+import { blockingFindings, formatFindings, parseReviewPayload } from '../src/review/review.ts';
+import { checkFindings, formatDiscarded, normalizeClaimPath } from '../src/review/claims.ts';
+import { detectNonConvergence, sameFinding } from '../src/review/convergence.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -242,6 +245,40 @@ function prompts() {
   counted('prompt cases', cases.length);
 }
 
+// (g) review: parseReviewPayload, formatFindings, blockingFindings at every
+// threshold, normalizeClaimPath, checkFindings with formatDiscarded,
+// sameFinding and detectNonConvergence. undefined is written as null.
+function review() {
+  const root = join(PARITY, 'review');
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'));
+  const golden = {
+    parseReviewPayload: cases.parseReviewPayload.map(({ name, text }) => ({
+      name,
+      findings: parseReviewPayload(text) ?? null,
+    })),
+    formatFindings: cases.formatFindings.map(({ name, findings }) => ({ name, text: formatFindings(findings) })),
+    blockingFindings: cases.blockingFindings.map(({ name, findings }) => ({
+      name,
+      minor: blockingFindings(findings, 'minor'),
+      major: blockingFindings(findings, 'major'),
+      blocker: blockingFindings(findings, 'blocker'),
+    })),
+    normalizeClaimPath: cases.normalizeClaimPath.map((input) => ({ input, output: normalizeClaimPath(input) })),
+    checkFindings: cases.checkFindings.map(({ name, findings, changedFiles }) => {
+      const checked = checkFindings(findings, changedFiles);
+      return { name, checked, discardedLines: formatDiscarded(checked.discarded) };
+    }),
+    sameFinding: cases.sameFinding.map(({ name, a, b }) => ({ name, same: sameFinding(a, b) })),
+    detectNonConvergence: cases.detectNonConvergence.map(({ name, rounds }) => ({
+      name,
+      result: detectNonConvergence(rounds) ?? null,
+    })),
+  };
+  writeGolden(join(root, 'expected.json'), json(golden));
+  const n = Object.values(cases).reduce((sum, list) => sum + list.length, 0);
+  counted('review cases', n);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -249,3 +286,4 @@ validateCases();
 stateCases();
 journalCases();
 prompts();
+review();

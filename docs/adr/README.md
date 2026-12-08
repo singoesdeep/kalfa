@@ -189,6 +189,9 @@ this index before starting work; open only the records that bear on it.
 | [0179](./0179-remove-scratch-retries-in-its-own-loop.md) | `RemoveScratch` retries in its own loop: one attempt plus five retries 200ms apart | accepted | T8 |
 | [0180](./0180-prompt-parity-cases-pass-named-arguments-and-go-reads-zero-values-as-absent.md) | Prompt parity cases pass named arguments, and the Go prompt functions read a zero value as the TypeScript's absent argument | accepted | T9 |
 | [0181](./0181-history-section-keeps-the-typescript-surrogate-split-at-160-units.md) | Cut each history line at 160 UTF-16 units and keep the TypeScript's split surrogate pair | accepted | T9 |
+| [0182](./0182-second-opinion-is-orchestrated-by-the-runner-and-review-provides-one-call.md) | The second opinion is orchestrated by the runner (G3); `internal/review` provides only the single review call | accepted | T10 |
+| [0183](./0183-review-line-numbers-past-2-53-are-dropped.md) | `ParseReviewPayload` drops a `line` whose magnitude is past 2^53 instead of keeping it | accepted | T10 |
+| [0184](./0184-format-discarded-keeps-the-typescript-surrogate-split-at-90-units.md) | `FormatDiscarded` cuts at 90 UTF-16 units and keeps the TypeScript's split surrogate pair | accepted | T10 |
 
 ## Superseding a decision
 
