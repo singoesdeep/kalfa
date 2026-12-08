@@ -69,3 +69,7 @@ ABANDONED WORK: parked in stash f53694a743d90d113eac8d289f3bc4deb41caa38
 ## T8: internal/plan: findings ledger and queue file schemas, read/write and queue lock
 - **When:** 2026-12-08T13:40:35.381Z
 - **Reason:** dependencies not satisfied: T6
+
+## T9: internal/state: chain state and queue state readers/writers
+- **When:** 2026-12-08T13:40:35.552Z
+- **Reason:** dependencies not satisfied: T5, T8
