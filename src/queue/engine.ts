@@ -353,6 +353,8 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
     const from = base(goal);
     write(`queue ${state.queueId} · goal ${goal.id} · planning on ${from.branch}\n`);
     addPlanWorktree(worktree, from.sha);
+    // The commit the plan must sit on directly; the planner is read-only.
+    const baseCommit = git.headSha(worktree);
     const interrupted = (): QueueSummary => {
       removePlanWorktree(worktree);
       save();
@@ -381,7 +383,13 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
       return stopResumable('provider_unavailable', outcome.reason);
     }
     let refused: string | undefined;
-    if (outcome.kind === 'planned') {
+    const plannedOnCommit = outcome.kind === 'planned' ? git.headSha(worktree) : baseCommit;
+    if (plannedOnCommit !== baseCommit) {
+      // A commit the planner made would land under the plan commit and break
+      // the stack: the goal's chain must start from its base plus the plan only.
+      refused = `the planner moved HEAD of the planning worktree from ${baseCommit} to ${plannedOnCommit}; ` +
+        'the plan was not committed';
+    } else if (outcome.kind === 'planned') {
       // The planner worked in this tree, so either path may now be a link that
       // leads elsewhere, even into the user's checkout. writeAtomic refuses a
       // link (or a hard-linked file) on the path and otherwise writes a new

@@ -194,6 +194,33 @@ describe('kalfa auto --queue', () => {
     expectCheckoutUntouched();
   }, 120_000);
 
+  it('fails a goal whose planner committed in the planning worktree, and runs the next one', async () => {
+    const result = await queue({
+      planGoal: planner({
+        G1: (opts) => {
+          const inTree = (...args: string[]): string => execFileSync('git', args, { cwd: opts.cwd, encoding: 'utf8' });
+          writeFileSync(join(opts.cwd, 'stray.txt'), 'not part of any plan\n');
+          inTree('add', 'stray.txt');
+          inTree('-c', 'user.email=test@example.com', '-c', 'user.name=Test', '-c', 'commit.gpgsign=false',
+            'commit', '-qm', 'planner commit');
+          return planned(opts);
+        },
+      }),
+    });
+
+    expect(result.reason).toBe('no_pending');
+    expect(goal('G1')).toMatchObject({ status: 'failed' });
+    expect(goal('G1').reason).toMatch(/^the planner moved HEAD of the planning worktree from /);
+    expect(goal('G1').chainId).toBeUndefined();
+    // No chain ran for G1, and G2 stacks on HEAD without the planner's commit.
+    expect(chains).toHaveLength(1);
+    expect(goal('G2')).toMatchObject({ status: 'done', endReason: 'converged' });
+    expect(plannedOn.G2).toBe(head);
+    expect(git('rev-parse', `${chainOf('G2').baseCommit}^`)).toBe(head);
+    expect(existsSync(join(root, '.kalfa-worktrees', 'repo', `${state().queueId}-G1-plan`))).toBe(false);
+    expectCheckoutUntouched();
+  }, 120_000);
+
   it('stops resumably on a fatal planner failure, and --resume finishes the queue', async () => {
     const stopped = await queue({
       planGoal: planner({
