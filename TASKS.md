@@ -7,14 +7,14 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
 **Status:** in progress
 
-0/12 done · 1 blocked · 11 pending · $0.0000+
+0/12 done · 1 running · 11 pending · $0.0000+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[!]` T1: internal/jsstr, internal/types and internal/process: JavaScript string helpers, shared runtime shapes, tree kill and shell spawning | blocked | 1 | — | $0.0000 |
+| 1 | `[~]` T1: internal/jsstr, internal/types and internal/process: JavaScript string helpers, shared runtime shapes, tree kill and shell spawning | running | 1 | — | $0.0000 |
 | 2 | `[ ]` T2: internal/git: git runner, status, commits, stash, diffs, worktrees, branches, rebase and checked tree paths | pending | 0 | — | — |
 | 3 | `[ ]` T3: internal/gates: running gates with timeouts, aborts, tree kill, bounded drain and output sinks | pending | 0 | — | — |
 | 4 | `[ ]` T4: internal/gates: protected paths, glob matching and the reviewer callout | pending | 0 | — | — |
@@ -26,17 +26,6 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 10 | `[ ]` T10: internal/review: review payload parsing, blocking and formatting, claim verification against changed files, churn detection, with parity goldens | pending | 0 | — | — |
 | 11 | `[ ]` T11: internal/review: inline diff and reviewTask against a stubbed agents.Invoker and real git | pending | 0 | — | — |
 | 12 | `[ ]` T12: Parity goldens for internal/agents: argument building, cmd quoting, budgets, claude parsing, codex usage and outcomes, failure classification | pending | 0 | — | — |
-
-## Needs you
-
-### T1: internal/jsstr, internal/types and internal/process: JavaScript string helpers, shared runtime shapes, tree kill and shell spawning
-
-- **Status:** blocked
-- **Reason:** no attempt passed verification in 3 attempts
-- **Last attempt:** the worker did not complete
-- **Decisions recorded:** 3 — its own account of why, inside the stash below
-- **Abandoned work:** parked in stash `7f24b778` — `git stash list` to find it, `git stash apply` to bring it back
-
 
 ## Next
 
