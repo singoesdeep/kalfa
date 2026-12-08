@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Finish Go port G1 (docs/GOPORT.md): add Go parity tests for config/plan/validate, and port internal/state (dir helpers, redaction, run record types and state.json schema, StateStore with cost totals and ancestor costs, run lock with liveness, chain and queue state, queue lock), internal/journal (journal file, event redaction, one-line descriptions) and the findings ledger and queue file schemas in internal/plan, each with its ported tests and the state/journal parity tests against testdata/parity.
 
 **Run:** `20261208-214933` · branch `kalfa/20261208-214933` · started 2026-12-08T18:49:33.572Z
-**Status:** in progress
+**Finished:** 2026-12-08T21:58:33.710Z
 
-8/9 done · 1 running · $51.8194
+9/9 done · $62.7053
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -19,7 +19,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 6 | `[x]` T6: internal/journal: the journal file, BLOCKED.md entries and JSON-preserving event redaction | done | 1 | `c559a8a1` | $8.0693 |
 | 7 | `[x]` T7: internal/journal: one-line event descriptions (describe) and the journal parity test | done | 1 | `cf76a7ba` | $6.0089 |
 | 8 | `[x]` T8: internal/plan: findings ledger schema (kalfa.findings.json) and queue file schema (kalfa.queue.json) with read/write | done | 1 | `6d9ef757` | $5.6767 |
-| 9 | `[~]` T9: internal/state: autopilot chain state, queue state readers/writers and the queue lock | running | 0 | — | $0.0000 |
+| 9 | `[x]` T9: internal/state: autopilot chain state, queue state readers/writers and the queue lock | done | 1 | `98bf8e85` | $10.8859 |
 
 ## Next
 
