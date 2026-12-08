@@ -135,6 +135,7 @@ this index before starting work; open only the records that bear on it.
 | [0125](./0125-validate-the-queue-before-every-write.md) | Validate the queue against its schema before every write, and write through a temp file and rename | accepted | T3 |
 | [0126](./0126-plan-goal-counts-planner-spend-on-every-outcome.md) | `planGoal` counts the planner's spend itself, so failed outcomes report what was spent | accepted | T4 |
 | [0127](./0127-goal-spec-is-confined-to-the-worktree-by-resolved-and-real-path.md) | A goal's spec is confined to the planning worktree by resolved path and by real path | accepted | T4 |
+| [0128](./0128-a-chain-start-point-is-resolved-to-a-full-commit-sha-before-the-chain-exists.md) | A chain's given start point is resolved to a full commit sha before the chain exists, and its base branch is recorded as given | accepted | T5 |
 
 ## Superseding a decision
 

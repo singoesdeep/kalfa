@@ -34,6 +34,12 @@ export interface AutopilotOptions {
   planPath?: string;
   settings?: Partial<AutopilotConfig>;
   resume?: boolean;
+  /**
+   * Where a new chain's round zero starts, instead of the user's HEAD and
+   * current branch. The user's checkout is never switched. Ignored on resume:
+   * the saved chain state wins.
+   */
+  startPoint?: { sha: string; baseBranch: string };
   signal?: AbortSignal;
   write?: (text: string) => void;
   onEvent?: RunnerOptions['onEvent'];
@@ -53,6 +59,16 @@ export interface AutopilotOptions {
 export const interruptedStop = (reason?: string): boolean => /^(aborted by user|interrupted)\b/i.test(reason ?? '');
 const filesFor = (runId: string): string[] => [LEDGER_FILE, `docs/review/findings-${runId}.md`, PLAN_FILE];
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err);
+
+/** The full commit sha `sha` names, or a clear error when it does not resolve to a commit. */
+function verifyStartPoint(cwd: string, sha: string): string {
+  try {
+    if (!sha || sha.startsWith('-')) throw new Error('not a revision');
+    return git.verifyCommit(cwd, sha);
+  } catch {
+    throw new Error(`autopilot start point ${JSON.stringify(sha)} does not resolve to a commit`);
+  }
+}
 
 function nextRound(
   cwd: string, config: KalfaConfig, branchTemplate: string, startPoint: string, parentRunId?: string,
@@ -329,8 +345,8 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       const { path: planPath, plan } = loadPlan(cwd, opts.planPath ?? PLAN_FILE);
       const settings = AutopilotSchema.parse({ ...config.autopilot, ...opts.settings });
       settings.max_cost_usd ??= config.policy.max_chain_cost_usd ?? null;
-      const baseCommit = git.headSha(cwd);
-      const baseBranch = git.currentBranch(cwd);
+      const baseCommit = opts.startPoint ? verifyStartPoint(cwd, opts.startPoint.sha) : git.headSha(cwd);
+      const baseBranch = opts.startPoint ? opts.startPoint.baseBranch : git.currentBranch(cwd);
       const round = nextRound(cwd, config, config.policy.branch, baseCommit);
       chain = {
         chainId: round.runId, startedAt: new Date().toISOString(), settings,

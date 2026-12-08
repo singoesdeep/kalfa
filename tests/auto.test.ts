@@ -165,6 +165,67 @@ describe('autopilot', () => {
     expect(git('status', '--porcelain')).toBe(before);
   });
 
+  describe('startPoint', () => {
+    let side: string;
+    let planFile: string;
+
+    beforeEach(() => {
+      // A commit on a branch that is never checked out.
+      side = git('commit-tree', git('rev-parse', 'HEAD^{tree}'), '-p', head, '-m', 'side commit');
+      git('branch', 'side', side);
+      planFile = join(root, 'plans', 'goal.plan.json');
+      mkdirSync(dirname(planFile), { recursive: true });
+      writeFileSync(planFile, JSON.stringify({ version: 1, goal: 'Build from side', tasks: [{ id: 'S1', title: 'Build S1' }] }));
+    });
+
+    it('starts round zero at the given commit without touching the user checkout', async () => {
+      const result = await runAutopilot({
+        ...options(() => []), planPath: planFile, startPoint: { sha: side, baseBranch: 'side' },
+      });
+
+      expect(result).toMatchObject({ chainId: chain().chainId, reason: 'converged', rounds: 0, costUsd: expect.any(Number) });
+      const first = chain().runs[0]!;
+      expect(result.finalBranch).toBe(first.branch);
+      expect(first.startPoint).toBe(side);
+      expect(() => git('merge-base', '--is-ancestor', side, first.branch)).not.toThrow();
+      expect(git('log', '--format=%s', first.branch)).toContain('S1: Build S1');
+      expect(git('rev-parse', 'HEAD')).toBe(head);
+      expect(git('branch', '--show-current')).toBe(baseBranch);
+      expect(chain()).toMatchObject({ baseCommit: side, baseBranch: 'side', planPath: planFile, plan: { goal: 'Build from side' } });
+    });
+
+    it.each(['0123456789abcdef0123456789abcdef01234567', 'no-such-ref', '--all'])(
+      'throws for an unresolvable start point %s before creating a branch or worktree', async (sha) => {
+        const branches = git('branch', '--list');
+        const worktrees = git('worktree', 'list', '--porcelain');
+
+        await expect(runAutopilot({ ...options(() => []), planPath: planFile, startPoint: { sha, baseBranch: 'side' } }))
+          .rejects.toThrow(`autopilot start point ${JSON.stringify(sha)} does not resolve to a commit`);
+
+        expect(git('branch', '--list')).toBe(branches);
+        expect(git('worktree', 'list', '--porcelain')).toBe(worktrees);
+        expect(readChains(cwd)).toEqual([]);
+        expect(git('rev-parse', 'HEAD')).toBe(head);
+      },
+    );
+
+    it('ignores startPoint on resume', async () => {
+      const controller = new AbortController();
+      const base = options(() => []);
+      const first = await runAutopilot({
+        ...base, signal: controller.signal,
+        run: async (run) => { controller.abort(); return base.run!(run); },
+      });
+      expect(first.reason).toBe('interrupted');
+      const result = await runAutopilot({ ...options(() => []), resume: true, startPoint: { sha: side, baseBranch: 'side' } });
+
+      expect(result.reason).toBe('converged');
+      expect(chain()).toMatchObject({ baseCommit: head, baseBranch });
+      expect(chain().runs[0]!.startPoint).toBe(head);
+      expect(() => git('merge-base', '--is-ancestor', side, chain().runs[0]!.branch)).toThrow();
+    });
+  });
+
   it('checks the destination again before creating a worktree', async () => {
     const alias = join(root, 'isolated');
     const missing = 'new-worktrees';

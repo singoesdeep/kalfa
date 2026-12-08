@@ -442,6 +442,11 @@ export function revParse(cwd: string, rev: string): string {
   return git(['rev-parse', rev], cwd);
 }
 
+/** The full sha of the commit `rev` names (`git rev-parse --verify <rev>^{commit}`); throws when there is none. */
+export function verifyCommit(cwd: string, rev: string): string {
+  return git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], cwd);
+}
+
 /** Is `ancestor` reachable from `descendant`? */
 export function isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
   try {

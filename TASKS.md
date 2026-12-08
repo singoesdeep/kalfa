@@ -68,6 +68,12 @@ Read these diffs first.
 
 `git show d6f9512c`
 
+### T5: Q2 prerequisite: runAutopilot can start a chain from a given commit
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
