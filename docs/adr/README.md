@@ -221,6 +221,8 @@ this index before starting work; open only the records that bear on it.
 | [0211](./0211-runner-api-is-options-new-and-run-with-a-context-and-ordered-events.md) | The Go runner is `New(Options)` and `Run(ctx) (RunSummary, error)`, with ordered-field events, errors in place of throws, and `ProviderWait` built in `Run` | accepted | T6 |
 | [0212](./0212-runner-tests-that-need-a-reviewer-drive-the-same-path-without-one-until-t8.md) | Three ported runner tests that use a reviewer drive the same code path without one until the review step lands | accepted | T6 |
 | [0213](./0213-replan-after-block-returns-errors-and-the-host-callbacks-keep-the-first-error.md) | `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks | accepted | T11 |
+| [0214](./0214-artifact-write-errors-end-the-run-and-gate-observer-errors-are-held.md) | Artifact write errors end the run, gate observer errors are held until the gates finish, and a diff that cannot be captured is journalled | accepted | T7 |
+| [0215](./0215-setup-options-and-setup-error.md) | `Options.Setup` and `Options.SetupTimeoutMs`, with zero as the 30-minute default, and `*SetupError` as a returned error | accepted | T7 |
 
 ## Superseding a decision
 
