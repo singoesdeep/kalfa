@@ -199,6 +199,8 @@ this index before starting work; open only the records that bear on it.
 | [0189](./0189-port-landed-over-review-key-stripping-as-written.md) | Port `landedOverReview`'s key stripping as written, as a known TypeScript bug | accepted | T3 |
 | [0190](./0190-state-store-mutations-return-the-write-error.md) | `StateStore` mutations return the write's error, and `Unset` refuses keys outside its three | accepted | T4 |
 | [0191](./0191-state-store-serialises-its-methods-with-a-mutex.md) | `StateStore` serialises its methods with a mutex; the pointers `Run` and `Task` return are the caller's to guard | accepted | T4 |
+| [0192](./0192-map-windows-hard-link-errors-to-node-codes-and-check-liveness-like-libuv.md) | Map Windows hard-link failures to Node error codes, and check liveness on Windows as libuv does | accepted | T5 |
+| [0193](./0193-readlock-decodes-a-lock-field-by-field.md) | `ReadLock` decodes a lock field by field, reading a mistyped field as its zero value | accepted | T5 |
 
 ## Superseding a decision
 
