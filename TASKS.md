@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-151318` · branch `kalfa/20261208-151318` · started 2026-12-08T12:13:18.795Z
 **Status:** in progress
 
-3/12 done · 1 blocked · 5 skipped · 3 pending · $34.1889
+3/12 done · 1 blocked · 5 skipped · 1 running · 2 pending · $34.1889
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -20,7 +20,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 7 | `[-]` T7: internal/journal: events, journal file, redaction and one-line event descriptions | skipped | 0 | — | $0.0000 |
 | 8 | `[-]` T8: internal/plan: findings ledger and queue file schemas, read/write and queue lock | skipped | 0 | — | $0.0000 |
 | 9 | `[-]` T9: internal/state: chain state and queue state readers/writers | skipped | 0 | — | $0.0000 |
-| 10 | `[ ]` T10: `kalfa validate` report text and wave formatting in Go | pending | 0 | — | — |
+| 10 | `[~]` T10: `kalfa validate` report text and wave formatting in Go | running | 0 | — | $0.0000 |
 | 11 | `[ ]` T11: scripts/parity.mjs: generate TypeScript golden outputs into testdata/parity | pending | 0 | — | — |
 | 12 | `[ ]` T12: Go parity tests against testdata/parity goldens | pending | 0 | — | — |
 
