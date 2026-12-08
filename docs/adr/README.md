@@ -177,6 +177,10 @@ this index before starting work; open only the records that bear on it.
 | [0167](./0167-gate-runs-settle-through-waitdelay-and-count-an-abort-seen-at-settle.md) | A Go gate run settles through `exec.Cmd.WaitDelay`, counts a context done at settle as an abort, and decodes each stream incrementally | accepted | T3 |
 | [0168](./0168-gate-results-keep-the-typescript-truncated-check-and-use-go-start-errors.md) | Gate results keep the TypeScript's marker-inclusive `truncated` check and report Go's start error text | accepted | T3 |
 | [0169](./0169-glob-patterns-compile-to-re2-with-javascript-case-line-terminator-and-utf16-semantics.md) | Glob patterns compile to RE2 with JavaScript's case canonicalisation, line terminators and UTF-16 unit counting for `?` | accepted | T4 |
+| [0170](./0170-agents-expose-an-invoker-interface-as-the-provider-seam.md) | `internal/agents` exposes an `Invoker` interface as the provider seam, with the context as the abort signal | accepted | T5 |
+| [0171](./0171-provider-failure-regexes-are-rewritten-for-re2-token-by-token.md) | The provider-failure and reset-hint regexes are rewritten for RE2 token by token, with two accepted differences | accepted | T5 |
+| [0172](./0172-agents-embeds-the-time-zone-database-with-time-tzdata.md) | `internal/agents` imports `time/tzdata` so reset hints resolve IANA zones on every platform | accepted | T5 |
+| [0173](./0173-reset-hints-reimplement-date-parse-and-a-subset-of-intl-time-zones.md) | Reset hints reimplement V8's `Date.parse` for the ISO form and accept a subset of `Intl` time zone names | accepted | T5 |
 
 ## Superseding a decision
 
