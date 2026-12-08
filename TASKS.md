@@ -7,13 +7,13 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-123741` · branch `kalfa/20261208-123741` · started 2026-12-08T09:37:41.857Z
 **Status:** in progress
 
-1/8 done · 1 running · 6 pending · $0.9081
+2/8 done · 1 running · 5 pending · $2.5945
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` F1.1: Review findings in the repository root (2) | done | 1 | `f9c4a73c` | $0.9081 |
-| 2 | `[~]` F1.2: Review findings in src/auto (2) | running | 0 | — | $0.0000 |
-| 3 | `[ ]` F1.3: Review findings in src/cli (5) | pending | 0 | — | — |
+| 2 | `[x]` F1.2: Review findings in src/auto (2) | done | 1 | `7c562bc4` | $1.6865 |
+| 3 | `[~]` F1.3: Review findings in src/cli (5) | running | 0 | — | $0.0000 |
 | 4 | `[ ]` F1.4: Review findings in src/gc (2) | pending | 0 | — | — |
 | 5 | `[ ]` F1.5: Review findings in src/plan (1) | pending | 0 | — | — |
 | 6 | `[ ]` F1.6: Review findings in src/queue (5) | pending | 0 | — | — |
@@ -36,15 +36,7 @@ Read these diffs first.
 
 - `tests/auto.test.ts`
 
-(not committed — the work is in the stash)
-
-
-## No decisions were recorded
-
-1 task(s) completed and none produced a decision record.
-That is the right outcome if the spec left nothing open. If it did leave
-something open, the assumption was made anyway and is now only visible in
-the diff.
+`git show 7c562bc4`
 
 
 ## Next
