@@ -1,0 +1,1275 @@
+{
+  "generatedBy": "ConfigSchema.safeParse in src/config/schema.ts",
+  "cases": [
+    {
+      "name": "empty object",
+      "input": {},
+      "issues": [
+        {
+          "path": [
+            "agents"
+          ],
+          "message": "Required"
+        }
+      ]
+    },
+    {
+      "name": "null document",
+      "input": null,
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object, received null"
+        }
+      ]
+    },
+    {
+      "name": "array document",
+      "input": [],
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object, received array"
+        }
+      ]
+    },
+    {
+      "name": "missing agents.builder",
+      "input": {
+        "agents": {},
+        "policy": {
+          "review": false
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "builder"
+          ],
+          "message": "Required"
+        }
+      ]
+    },
+    {
+      "name": "only agents.builder",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        }
+      },
+      "issues": [
+        {
+          "path": [],
+          "message": "policy.review is true but agents.reviewer is not configured"
+        }
+      ]
+    },
+    {
+      "name": "every default",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false
+        }
+      },
+      "config": {
+        "agents": {
+          "builder": {
+            "provider": "claude",
+            "permission_mode": "bypassPermissions",
+            "sandbox": "workspace-write",
+            "add_dirs": [],
+            "timeout_ms": 1800000
+          }
+        },
+        "gates": [],
+        "policy": {
+          "max_attempts": 3,
+          "review": false,
+          "blocking_severity": "major",
+          "on_review_churn": "block",
+          "review_second_opinion": true,
+          "verify_review_claims": true,
+          "commit_per_task": true,
+          "branch": "kalfa/{run_id}",
+          "use_current_branch": false,
+          "stash_failed_work": true,
+          "abort_after_consecutive_blocks": 3,
+          "provider_wait_minutes": 180,
+          "protected_paths": [
+            "**/*.test.*",
+            "**/*.spec.*",
+            "**/test/**",
+            "**/tests/**",
+            "**/__tests__/**",
+            "**/check.*",
+            "**/conftest.py"
+          ],
+          "replan": true,
+          "max_replans": 2,
+          "max_followup_rounds": 3,
+          "followup_max_findings_per_task": 6,
+          "deny_commands": [
+            "Bash(git push)",
+            "Bash(git push:*)",
+            "Bash(git reset --hard:*)",
+            "Bash(git clean:*)",
+            "Bash(git rebase:*)",
+            "Bash(git filter-branch:*)",
+            "Bash(git stash drop:*)",
+            "Bash(git stash clear:*)",
+            "Bash(npm publish:*)",
+            "Bash(pnpm publish:*)",
+            "Bash(yarn publish:*)",
+            "Bash(rm -rf:*)",
+            "PowerShell(git push)",
+            "PowerShell(git push:*)",
+            "PowerShell(git reset --hard:*)",
+            "PowerShell(git clean:*)",
+            "PowerShell(git rebase:*)",
+            "PowerShell(git filter-branch:*)",
+            "PowerShell(git stash drop:*)",
+            "PowerShell(git stash clear:*)",
+            "PowerShell(npm publish:*)",
+            "PowerShell(pnpm publish:*)",
+            "PowerShell(yarn publish:*)"
+          ],
+          "parallel": 1
+        },
+        "autopilot": {
+          "fix_severity": "major",
+          "max_rounds": 6,
+          "stall_rounds": 2,
+          "max_cost_usd": null
+        },
+        "observability": {
+          "artifacts": true,
+          "capture_prompts": false,
+          "redact_patterns": []
+        },
+        "notify": {
+          "on": [
+            "completed",
+            "blocked",
+            "failed"
+          ],
+          "timeout_ms": 30000
+        },
+        "isolation": {
+          "mode": "worktree",
+          "dir": null,
+          "setup": [],
+          "setup_timeout_ms": 1800000,
+          "keep": true
+        },
+        "pricing": {}
+      }
+    },
+    {
+      "name": "every default with reviewer and planner",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          },
+          "reviewer": {
+            "provider": "claude"
+          },
+          "planner": {
+            "provider": "codex"
+          }
+        }
+      },
+      "config": {
+        "agents": {
+          "builder": {
+            "provider": "claude",
+            "permission_mode": "bypassPermissions",
+            "sandbox": "workspace-write",
+            "add_dirs": [],
+            "timeout_ms": 1800000
+          },
+          "planner": {
+            "provider": "codex",
+            "permission_mode": "bypassPermissions",
+            "sandbox": "workspace-write",
+            "add_dirs": [],
+            "timeout_ms": 1800000
+          },
+          "reviewer": {
+            "provider": "claude",
+            "permission_mode": "dontAsk",
+            "sandbox": "workspace-write",
+            "allowed_tools": [
+              "Read",
+              "Grep",
+              "Glob",
+              "Bash(git diff:*)",
+              "Bash(git log:*)",
+              "Bash(git show:*)",
+              "Bash(git status:*)"
+            ],
+            "disallowed_tools": [
+              "Edit",
+              "Write",
+              "MultiEdit",
+              "NotebookEdit"
+            ],
+            "tools": [
+              "Read",
+              "Grep",
+              "Glob",
+              "Bash"
+            ],
+            "strict_mcp_config": true,
+            "add_dirs": [],
+            "timeout_ms": 1800000
+          }
+        },
+        "gates": [],
+        "policy": {
+          "max_attempts": 3,
+          "review": true,
+          "blocking_severity": "major",
+          "on_review_churn": "block",
+          "review_second_opinion": true,
+          "verify_review_claims": true,
+          "commit_per_task": true,
+          "branch": "kalfa/{run_id}",
+          "use_current_branch": false,
+          "stash_failed_work": true,
+          "abort_after_consecutive_blocks": 3,
+          "provider_wait_minutes": 180,
+          "protected_paths": [
+            "**/*.test.*",
+            "**/*.spec.*",
+            "**/test/**",
+            "**/tests/**",
+            "**/__tests__/**",
+            "**/check.*",
+            "**/conftest.py"
+          ],
+          "replan": true,
+          "max_replans": 2,
+          "max_followup_rounds": 3,
+          "followup_max_findings_per_task": 6,
+          "deny_commands": [
+            "Bash(git push)",
+            "Bash(git push:*)",
+            "Bash(git reset --hard:*)",
+            "Bash(git clean:*)",
+            "Bash(git rebase:*)",
+            "Bash(git filter-branch:*)",
+            "Bash(git stash drop:*)",
+            "Bash(git stash clear:*)",
+            "Bash(npm publish:*)",
+            "Bash(pnpm publish:*)",
+            "Bash(yarn publish:*)",
+            "Bash(rm -rf:*)",
+            "PowerShell(git push)",
+            "PowerShell(git push:*)",
+            "PowerShell(git reset --hard:*)",
+            "PowerShell(git clean:*)",
+            "PowerShell(git rebase:*)",
+            "PowerShell(git filter-branch:*)",
+            "PowerShell(git stash drop:*)",
+            "PowerShell(git stash clear:*)",
+            "PowerShell(npm publish:*)",
+            "PowerShell(pnpm publish:*)",
+            "PowerShell(yarn publish:*)"
+          ],
+          "parallel": 1
+        },
+        "autopilot": {
+          "fix_severity": "major",
+          "max_rounds": 6,
+          "stall_rounds": 2,
+          "max_cost_usd": null
+        },
+        "observability": {
+          "artifacts": true,
+          "capture_prompts": false,
+          "redact_patterns": []
+        },
+        "notify": {
+          "on": [
+            "completed",
+            "blocked",
+            "failed"
+          ],
+          "timeout_ms": 30000
+        },
+        "isolation": {
+          "mode": "worktree",
+          "dir": null,
+          "setup": [],
+          "setup_timeout_ms": 1800000,
+          "keep": true
+        },
+        "pricing": {}
+      }
+    },
+    {
+      "name": "bad provider enum",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "gpt"
+          }
+        },
+        "policy": {
+          "review": false
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "builder",
+            "provider"
+          ],
+          "message": "Invalid enum value. Expected 'claude' | 'codex', received 'gpt'"
+        }
+      ]
+    },
+    {
+      "name": "provider of the wrong type",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": 3
+          }
+        },
+        "policy": {
+          "review": false
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "builder",
+            "provider"
+          ],
+          "message": "Expected 'claude' | 'codex', received number"
+        }
+      ]
+    },
+    {
+      "name": "non-integer max_attempts",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false,
+          "max_attempts": 1.5
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "policy",
+            "max_attempts"
+          ],
+          "message": "Expected integer, received float"
+        }
+      ]
+    },
+    {
+      "name": "negative non-integer max_attempts",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false,
+          "max_attempts": -1.5
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "policy",
+            "max_attempts"
+          ],
+          "message": "Expected integer, received float"
+        },
+        {
+          "path": [
+            "policy",
+            "max_attempts"
+          ],
+          "message": "Number must be greater than or equal to 1"
+        }
+      ]
+    },
+    {
+      "name": "unknown top-level key",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false
+        },
+        "zzz": 1
+      },
+      "issues": [
+        {
+          "path": [],
+          "message": "Unrecognized key(s) in object: 'zzz'"
+        }
+      ]
+    },
+    {
+      "name": "unknown agent and agents keys",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude",
+            "foo": 1
+          },
+          "other": {}
+        },
+        "policy": {
+          "review": false
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "builder"
+          ],
+          "message": "Unrecognized key(s) in object: 'foo'"
+        },
+        {
+          "path": [
+            "agents"
+          ],
+          "message": "Unrecognized key(s) in object: 'other'"
+        }
+      ]
+    },
+    {
+      "name": "many bad fields",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude",
+            "model": 3,
+            "max_turns": 0,
+            "tools": [],
+            "add_dirs": [
+              1
+            ],
+            "timeout_ms": "x"
+          },
+          "reviewer": {
+            "provider": "claude",
+            "permission_mode": null
+          }
+        },
+        "gates": [
+          {
+            "name": "",
+            "run": "x"
+          },
+          {
+            "name": "a",
+            "run": "y",
+            "extra": 1
+          },
+          {
+            "run": 3
+          },
+          "g"
+        ],
+        "policy": {
+          "parallel": 2,
+          "blocking_severity": "huge",
+          "max_run_cost_usd": 0,
+          "deny_commands": "x",
+          "protected_paths": [
+            null
+          ]
+        },
+        "isolation": {
+          "mode": "none",
+          "dir": "",
+          "setup": [
+            ""
+          ],
+          "gc": {
+            "keep": 1.5,
+            "kep": 1
+          }
+        },
+        "notify": {
+          "on": [
+            "nope"
+          ],
+          "command": ""
+        },
+        "pricing": {
+          "x": {
+            "input_per_mtok": -1
+          },
+          "y": 3
+        },
+        "autopilot": {
+          "max_cost_usd": -1,
+          "stall_rounds": 0,
+          "fix_severity": 1
+        },
+        "observability": {
+          "artifacts": "yes",
+          "redact_patterns": [
+            3
+          ]
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "builder",
+            "model"
+          ],
+          "message": "Expected string, received number"
+        },
+        {
+          "path": [
+            "agents",
+            "builder",
+            "max_turns"
+          ],
+          "message": "Number must be greater than 0"
+        },
+        {
+          "path": [
+            "agents",
+            "builder",
+            "tools"
+          ],
+          "message": "Array must contain at least 1 element(s)"
+        },
+        {
+          "path": [
+            "agents",
+            "builder",
+            "add_dirs",
+            "0"
+          ],
+          "message": "Expected string, received number"
+        },
+        {
+          "path": [
+            "agents",
+            "builder",
+            "timeout_ms"
+          ],
+          "message": "Expected number, received string"
+        },
+        {
+          "path": [
+            "agents",
+            "reviewer",
+            "permission_mode"
+          ],
+          "message": "Expected 'acceptEdits' | 'bypassPermissions' | 'dontAsk' | 'auto', received null"
+        },
+        {
+          "path": [
+            "gates",
+            "0",
+            "name"
+          ],
+          "message": "String must contain at least 1 character(s)"
+        },
+        {
+          "path": [
+            "gates",
+            "1"
+          ],
+          "message": "Unrecognized key(s) in object: 'extra'"
+        },
+        {
+          "path": [
+            "gates",
+            "2",
+            "name"
+          ],
+          "message": "Required"
+        },
+        {
+          "path": [
+            "gates",
+            "2",
+            "run"
+          ],
+          "message": "Expected string, received number"
+        },
+        {
+          "path": [
+            "gates",
+            "3"
+          ],
+          "message": "Expected object, received string"
+        },
+        {
+          "path": [
+            "policy",
+            "blocking_severity"
+          ],
+          "message": "Invalid enum value. Expected 'blocker' | 'major' | 'minor', received 'huge'"
+        },
+        {
+          "path": [
+            "policy",
+            "max_run_cost_usd"
+          ],
+          "message": "Number must be greater than 0"
+        },
+        {
+          "path": [
+            "policy",
+            "protected_paths",
+            "0"
+          ],
+          "message": "Expected string, received null"
+        },
+        {
+          "path": [
+            "policy",
+            "deny_commands"
+          ],
+          "message": "Expected array, received string"
+        },
+        {
+          "path": [
+            "autopilot",
+            "fix_severity"
+          ],
+          "message": "Expected 'blocker' | 'major' | 'minor', received number"
+        },
+        {
+          "path": [
+            "autopilot",
+            "stall_rounds"
+          ],
+          "message": "Number must be greater than 0"
+        },
+        {
+          "path": [
+            "autopilot",
+            "max_cost_usd"
+          ],
+          "message": "Number must be greater than or equal to 0"
+        },
+        {
+          "path": [
+            "observability",
+            "artifacts"
+          ],
+          "message": "Expected boolean, received string"
+        },
+        {
+          "path": [
+            "observability",
+            "redact_patterns",
+            "0"
+          ],
+          "message": "Expected string, received number"
+        },
+        {
+          "path": [
+            "notify",
+            "command"
+          ],
+          "message": "String must contain at least 1 character(s)"
+        },
+        {
+          "path": [
+            "notify",
+            "on",
+            "0"
+          ],
+          "message": "Invalid enum value. Expected 'completed' | 'blocked' | 'failed', received 'nope'"
+        },
+        {
+          "path": [
+            "isolation",
+            "dir"
+          ],
+          "message": "String must contain at least 1 character(s)"
+        },
+        {
+          "path": [
+            "isolation",
+            "setup",
+            "0"
+          ],
+          "message": "String must contain at least 1 character(s)"
+        },
+        {
+          "path": [
+            "isolation",
+            "gc",
+            "keep"
+          ],
+          "message": "Expected integer, received float"
+        },
+        {
+          "path": [
+            "isolation",
+            "gc"
+          ],
+          "message": "Unrecognized key(s) in object: 'kep'"
+        },
+        {
+          "path": [
+            "pricing",
+            "x",
+            "input_per_mtok"
+          ],
+          "message": "Number must be greater than or equal to 0"
+        },
+        {
+          "path": [
+            "pricing",
+            "x",
+            "output_per_mtok"
+          ],
+          "message": "Required"
+        },
+        {
+          "path": [
+            "pricing",
+            "y"
+          ],
+          "message": "Expected object, received number"
+        }
+      ]
+    },
+    {
+      "name": "every refinement",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "gates": [
+          {
+            "name": "a",
+            "run": "x"
+          },
+          {
+            "name": "a",
+            "run": "y"
+          },
+          {
+            "name": "a",
+            "run": "z"
+          }
+        ],
+        "policy": {
+          "use_current_branch": true,
+          "parallel": 3,
+          "commit_per_task": false,
+          "on_review_churn": "land"
+        },
+        "isolation": {
+          "mode": "none"
+        },
+        "observability": {
+          "redact_patterns": [
+            "(",
+            "ok",
+            "[z-a]",
+            "(?<a>x)\\k<b>"
+          ]
+        }
+      },
+      "issues": [
+        {
+          "path": [],
+          "message": "duplicate gate name \"a\""
+        },
+        {
+          "path": [],
+          "message": "duplicate gate name \"a\""
+        },
+        {
+          "path": [],
+          "message": "policy.review is true but agents.reviewer is not configured"
+        },
+        {
+          "path": [],
+          "message": "policy.parallel: 3 needs isolation.mode: worktree — every running task gets a worktree of its own, and in place there is only your checkout. Set parallel: 1 or mode: worktree"
+        },
+        {
+          "path": [],
+          "message": "policy.parallel: 3 needs policy.commit_per_task: true — a parallel task reaches the run branch as its own commit, rebased onto the others"
+        },
+        {
+          "path": [],
+          "message": "policy.on_review_churn: land needs policy.commit_per_task: true — a task landed over review reaches the run branch as its own commit"
+        },
+        {
+          "path": [],
+          "message": "observability.redact_patterns: \"(\" is not a valid regular expression (Invalid regular expression: /(/g: Unterminated group)"
+        },
+        {
+          "path": [],
+          "message": "observability.redact_patterns: \"[z-a]\" is not a valid regular expression (Invalid regular expression: /[z-a]/g: Range out of order in character class)"
+        },
+        {
+          "path": [],
+          "message": "observability.redact_patterns: \"(?<a>x)\\k<b>\" is not a valid regular expression (Invalid regular expression: /(?<a>x)\\k<b>/g: Invalid named capture referenced)"
+        }
+      ]
+    },
+    {
+      "name": "use_current_branch in worktree mode",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false,
+          "use_current_branch": true
+        }
+      },
+      "issues": [
+        {
+          "path": [],
+          "message": "policy.use_current_branch needs isolation.mode: none — a worktree runs on its own branch and cannot share the one your checkout is on"
+        }
+      ]
+    },
+    {
+      "name": "refinements run on a dirty config",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": true,
+          "max_attempts": 1.5
+        },
+        "zz": 1
+      },
+      "issues": [
+        {
+          "path": [
+            "policy",
+            "max_attempts"
+          ],
+          "message": "Expected integer, received float"
+        },
+        {
+          "path": [],
+          "message": "Unrecognized key(s) in object: 'zz'"
+        },
+        {
+          "path": [],
+          "message": "policy.review is true but agents.reviewer is not configured"
+        }
+      ]
+    },
+    {
+      "name": "refinements are skipped on an aborted config",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": true,
+          "max_attempts": "x"
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "policy",
+            "max_attempts"
+          ],
+          "message": "Expected number, received string"
+        }
+      ]
+    },
+    {
+      "name": "non-integer parallel in place",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false,
+          "parallel": 1.5
+        },
+        "isolation": {
+          "mode": "none"
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "policy",
+            "parallel"
+          ],
+          "message": "Expected integer, received float"
+        },
+        {
+          "path": [],
+          "message": "policy.parallel: 1.5 needs isolation.mode: worktree — every running task gets a worktree of its own, and in place there is only your checkout. Set parallel: 1 or mode: worktree"
+        }
+      ]
+    },
+    {
+      "name": "pricing that is not an object",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false
+        },
+        "pricing": []
+      },
+      "issues": [
+        {
+          "path": [
+            "pricing"
+          ],
+          "message": "Expected object, received array"
+        }
+      ]
+    },
+    {
+      "name": "a null reviewer",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          },
+          "reviewer": null
+        },
+        "policy": {
+          "review": false
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "reviewer"
+          ],
+          "message": "Expected object, received null"
+        }
+      ]
+    },
+    {
+      "name": "a claude reviewer with null allowed_tools",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          },
+          "reviewer": {
+            "provider": "claude",
+            "allowed_tools": null
+          }
+        },
+        "policy": {
+          "review": false
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "reviewer",
+            "allowed_tools"
+          ],
+          "message": "Expected array, received null"
+        }
+      ]
+    },
+    {
+      "name": "a bad planner sandbox",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          },
+          "planner": {
+            "provider": "codex",
+            "sandbox": "x"
+          }
+        },
+        "policy": {
+          "review": false
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "agents",
+            "planner",
+            "sandbox"
+          ],
+          "message": "Invalid enum value. Expected 'read-only' | 'workspace-write' | 'danger-full-access', received 'x'"
+        }
+      ]
+    },
+    {
+      "name": "notify.on that is a string",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "claude"
+          }
+        },
+        "policy": {
+          "review": false
+        },
+        "notify": {
+          "on": "completed"
+        }
+      },
+      "issues": [
+        {
+          "path": [
+            "notify",
+            "on"
+          ],
+          "message": "Expected array, received string"
+        }
+      ]
+    },
+    {
+      "name": "everything set",
+      "input": {
+        "agents": {
+          "builder": {
+            "provider": "codex",
+            "model": "gpt-5",
+            "permission_mode": "auto",
+            "sandbox": "danger-full-access",
+            "max_turns": 5,
+            "allowed_tools": [],
+            "disallowed_tools": [
+              "X"
+            ],
+            "tools": [
+              "Read"
+            ],
+            "strict_mcp_config": false,
+            "add_dirs": [
+              "/tmp"
+            ],
+            "system_prompt_append": "hi",
+            "timeout_ms": 1000
+          },
+          "reviewer": {
+            "provider": "claude",
+            "tools": [
+              "Read"
+            ]
+          }
+        },
+        "gates": [
+          {
+            "name": "g",
+            "run": "r",
+            "required": false,
+            "timeout_ms": 5,
+            "max_output_chars": 7
+          }
+        ],
+        "policy": {
+          "max_run_cost_usd": 2.5,
+          "max_chain_cost_usd": 10,
+          "max_task_cost_usd": 1,
+          "provider_wait_minutes": 0,
+          "max_replans": 0,
+          "protected_paths": [],
+          "deny_commands": [],
+          "parallel": 2
+        },
+        "autopilot": {
+          "fix_severity": "minor",
+          "max_rounds": 0,
+          "stall_rounds": 1,
+          "max_cost_usd": 0
+        },
+        "observability": {
+          "artifacts": false,
+          "capture_prompts": true,
+          "redact_patterns": [
+            "acme_[A-Za-z0-9]{20,}"
+          ]
+        },
+        "notify": {
+          "command": "echo",
+          "on": [],
+          "timeout_ms": 1
+        },
+        "isolation": {
+          "dir": "wt",
+          "setup": [
+            "npm ci"
+          ],
+          "setup_timeout_ms": 9,
+          "keep": false,
+          "gc": {
+            "keep": 0,
+            "older_than_days": 1.5,
+            "artifacts": true,
+            "auto": true
+          }
+        },
+        "pricing": {
+          "gpt-5": {
+            "input_per_mtok": 1,
+            "output_per_mtok": 4
+          }
+        }
+      },
+      "config": {
+        "agents": {
+          "builder": {
+            "provider": "codex",
+            "model": "gpt-5",
+            "permission_mode": "auto",
+            "sandbox": "danger-full-access",
+            "max_turns": 5,
+            "allowed_tools": [],
+            "disallowed_tools": [
+              "X"
+            ],
+            "tools": [
+              "Read"
+            ],
+            "strict_mcp_config": false,
+            "add_dirs": [
+              "/tmp"
+            ],
+            "system_prompt_append": "hi",
+            "timeout_ms": 1000
+          },
+          "reviewer": {
+            "provider": "claude",
+            "permission_mode": "dontAsk",
+            "sandbox": "workspace-write",
+            "tools": [
+              "Read"
+            ],
+            "strict_mcp_config": true,
+            "add_dirs": [],
+            "timeout_ms": 1800000
+          }
+        },
+        "gates": [
+          {
+            "name": "g",
+            "run": "r",
+            "required": false,
+            "timeout_ms": 5,
+            "max_output_chars": 7
+          }
+        ],
+        "policy": {
+          "max_attempts": 3,
+          "review": true,
+          "blocking_severity": "major",
+          "on_review_churn": "block",
+          "review_second_opinion": true,
+          "verify_review_claims": true,
+          "commit_per_task": true,
+          "branch": "kalfa/{run_id}",
+          "use_current_branch": false,
+          "stash_failed_work": true,
+          "abort_after_consecutive_blocks": 3,
+          "provider_wait_minutes": 0,
+          "max_run_cost_usd": 2.5,
+          "max_chain_cost_usd": 10,
+          "protected_paths": [],
+          "replan": true,
+          "max_replans": 0,
+          "max_followup_rounds": 3,
+          "followup_max_findings_per_task": 6,
+          "max_task_cost_usd": 1,
+          "deny_commands": [],
+          "parallel": 2
+        },
+        "autopilot": {
+          "fix_severity": "minor",
+          "max_rounds": 0,
+          "stall_rounds": 1,
+          "max_cost_usd": 0
+        },
+        "observability": {
+          "artifacts": false,
+          "capture_prompts": true,
+          "redact_patterns": [
+            "acme_[A-Za-z0-9]{20,}"
+          ]
+        },
+        "notify": {
+          "command": "echo",
+          "on": [],
+          "timeout_ms": 1
+        },
+        "isolation": {
+          "mode": "worktree",
+          "dir": "wt",
+          "setup": [
+            "npm ci"
+          ],
+          "setup_timeout_ms": 9,
+          "keep": false,
+          "gc": {
+            "keep": 0,
+            "older_than_days": 1.5,
+            "artifacts": true,
+            "auto": true
+          }
+        },
+        "pricing": {
+          "gpt-5": {
+            "input_per_mtok": 1,
+            "output_per_mtok": 4
+          }
+        }
+      }
+    }
+  ]
+}

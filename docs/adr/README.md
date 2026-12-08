@@ -162,6 +162,9 @@ this index before starting work; open only the records that bear on it.
 | [0152](./0152-a-missing-queue-lock-is-retried-and-never-removed.md) | A missing queue lock is retried at once and never removed; only a lock read as stale twice is removed | accepted | F1.1 |
 | [0153](./0153-add-one-internal-validation-package-for-zod-compatible-issues.md) | Add one `internal/validation` package that every Go schema uses to reproduce zod's issues | accepted | T1 |
 | [0154](./0154-unrecognized-keys-are-listed-integer-keys-first-then-sorted.md) | Unrecognized keys are listed integer-like keys first, then sorted, because a Go map has no insertion order | accepted | T1 |
+| [0155](./0155-config-init-and-templates-move-with-the-init-command-in-g5.md) | `src/config/init.ts` and `src/config/templates.ts` move to Go with the `init` command in G5, not with `internal/config` | accepted | T2 |
+| [0156](./0156-config-structs-keep-absent-optionals-as-nil.md) | Config structs keep absent optionals as nil pointers and nil slices, integers as `int`, and expose one `Parse` per sub-schema | accepted | T2 |
+| [0157](./0157-check-redact-patterns-with-a-hand-written-v8-regexp-syntax-checker.md) | Check `observability.redact_patterns` with a hand-written V8 RegExp syntax checker, not Go's `regexp` | accepted | T2 |
 
 ## Superseding a decision
 

@@ -370,6 +370,12 @@ func NotInteger(path []string) Issue {
 	return InvalidType(path, "integer", "float")
 }
 
+// NumberNotFinite is z.number().finite()'s message (not_finite). Like the
+// integer check it makes the value Dirty, not Aborted.
+func NumberNotFinite(path []string) Issue {
+	return Issue{Path: path, Message: "Number must be finite"}
+}
+
 // StringTooShort is "String must contain at least N character(s)".
 func StringTooShort(path []string, minimum int) Issue {
 	return Issue{Path: path, Message: "String must contain at least " + strconv.Itoa(minimum) + " character(s)"}

@@ -66,6 +66,7 @@ func TestZodMessages(t *testing.T) {
 		{NumberTooBig(nil, 1e21, true), "Number must be less than or equal to 1e+21"},
 		{NumberTooBig(nil, 0.0000001, true), "Number must be less than or equal to 1e-7"},
 		{NotInteger(nil), "Expected integer, received float"},
+		{NumberNotFinite(nil), "Number must be finite"},
 		{StringTooShort(nil, 1), "String must contain at least 1 character(s)"},
 		{StringTooShort(nil, 3), "String must contain at least 3 character(s)"},
 		{ArrayTooShort(nil, 1), "Array must contain at least 1 element(s)"},
