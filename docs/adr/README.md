@@ -220,6 +220,7 @@ this index before starting work; open only the records that bear on it.
 | [0210](./0210-board-api-takes-the-run-record-and-reports-absence-with-a-boolean.md) | `internal/board` takes `*state.RunRecord` everywhere, reports "no caveat" with a boolean, and `WriteBoard` returns its error | accepted | T4 |
 | [0211](./0211-runner-api-is-options-new-and-run-with-a-context-and-ordered-events.md) | The Go runner is `New(Options)` and `Run(ctx) (RunSummary, error)`, with ordered-field events, errors in place of throws, and `ProviderWait` built in `Run` | accepted | T6 |
 | [0212](./0212-runner-tests-that-need-a-reviewer-drive-the-same-path-without-one-until-t8.md) | Three ported runner tests that use a reviewer drive the same code path without one until the review step lands | accepted | T6 |
+| [0213](./0213-replan-after-block-returns-errors-and-the-host-callbacks-keep-the-first-error.md) | `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks | accepted | T11 |
 
 ## Superseding a decision
 
