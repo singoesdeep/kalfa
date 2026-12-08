@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
 **Status:** in progress
 
-8/18 done · 1 running · 9 pending · ~$36.1961+
+9/18 done · 1 running · 8 pending · ~$43.0365+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -25,8 +25,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 6 | `[x]` T6: Q2: queue engine for kalfa auto --queue, with stacking and --resume | done | 4 | `b990c17c` | $11.2777 |
 | 7 | `[x]` T7: Q2: queue status, journal events, REPORT.md and the queue_end notify | done | 2 | `f333c46b` | $4.3336 |
 | 8 | `[x]` T8: Q2: panel queue commands in the catalog, GET /api/queue and a Queue view | done | 1 | `71667bc0` | $8.5806 |
-| 9 | `[~]` T9: Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json) | running | 0 | — | $0.0000 |
-| 10 | `[ ]` T10: Q3: isolation.gc defaults and automatic collection at chain end | pending | 0 | — | $0.0000 |
+| 9 | `[x]` T9: Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json) | done | 1 | `8fc3670f` | $6.8404 |
+| 10 | `[~]` T10: Q3: isolation.gc defaults and automatic collection at chain end | running | 0 | — | $0.0000 |
 | 11 | `[ ]` T11: Q3 with Q2: gc protects unfinished queues and runs at queue end | pending | 0 | — | $0.0000 |
 | 12 | `[ ]` T12: Q5: autopilot reloads kalfa.yaml before each round | pending | 0 | — | $0.0000 |
 | 13 | `[ ]` T13: Q5: kalfa auto --resume prints a resume line, not a stale end line | pending | 0 | — | $0.0000 |
@@ -100,7 +100,7 @@ Read these diffs first.
 - `tests/gc.test.ts`
 - `tests/panel-commands.test.ts`
 
-(not committed — the work is in the stash)
+`git show 8fc3670f`
 
 
 ## Next
