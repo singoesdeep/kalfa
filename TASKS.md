@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261207-110428` · branch `kalfa/20261207-110428` · started 2026-12-07T08:04:28.749Z
 **Status:** in progress
 
-3/18 done · 1 running · 14 pending · ~$9.1347+
+4/18 done · 1 running · 13 pending · ~$11.0607+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -20,8 +20,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 1 | `[x]` T1: Q1: kalfa plan, kalfa spec and replanning use the configured agents.planner | done | 1 | `fa080db2` | $2.3599 |
 | 2 | `[x]` T2: Q1: report planner provider failures as 'planner unavailable: <provider>: <message>' | done | 1 | `69be8d38` | $2.2447 |
 | 3 | `[x]` T3: Q2: kalfa.queue.json schema and kalfa queue add/list/remove/skip | done | 1 | `fa0a189a` | $2.7830 |
-| 4 | `[~]` T4: Q2: non-interactive planning of one queued goal | running | 0 | — | $1.7471 |
-| 5 | `[ ]` T5: Q2 prerequisite: runAutopilot can start a chain from a given commit | pending | 0 | — | $0.0000 |
+| 4 | `[x]` T4: Q2: non-interactive planning of one queued goal | done | 1 | `d6f9512c` | $3.6731 |
+| 5 | `[~]` T5: Q2 prerequisite: runAutopilot can start a chain from a given commit | running | 0 | — | $0.0000 |
 | 6 | `[ ]` T6: Q2: queue engine for kalfa auto --queue, with stacking and --resume | pending | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: Q2: queue status, journal events, REPORT.md and the queue_end notify | pending | 0 | — | $0.0000 |
 | 8 | `[ ]` T8: Q2: panel queue commands in the catalog, GET /api/queue and a Queue view | pending | 0 | — | $0.0000 |
@@ -66,7 +66,7 @@ Read these diffs first.
 
 - `tests/queue-plan-goal.test.ts`
 
-(not committed — the work is in the stash)
+`git show d6f9512c`
 
 
 ## Next
