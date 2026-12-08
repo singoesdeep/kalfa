@@ -7,6 +7,11 @@
 //	docs/adr/            — every decision the worker made instead of asking you
 //	BLOCKED.md           — what it refused to do, and why
 //	.kalfa/journal.jsonl — the machine-readable event log
+//
+// Describe, the one-line description of an event that `kalfa watch` prints,
+// is ported from describe() in src/cli/watch.ts. It lives here rather than
+// in the CLI because docs/GOPORT.md assigns event descriptions to
+// internal/journal.
 package journal
 
 import (

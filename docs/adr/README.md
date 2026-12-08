@@ -203,6 +203,8 @@ this index before starting work; open only the records that bear on it.
 | [0193](./0193-readlock-decodes-a-lock-field-by-field.md) | `ReadLock` decodes a lock field by field, reading a mistyped field as its zero value | accepted | T5 |
 | [0194](./0194-journal-redaction-works-on-the-serialized-line-over-an-exported-jsstr-ordered-object.md) | `RedactEvent` takes the serialized line and works over an ordered JSON `jsstr.Object` exported from `internal/jsstr` | accepted | T6 |
 | [0195](./0195-journal-methods-return-errors-and-decode-events-as-plain-maps.md) | `Journal` methods return their write errors, field values go through `encoding/json`, and events are decoded as plain maps | accepted | T6 |
+| [0196](./0196-describe-panics-where-the-typescript-describe-throws.md) | `Describe` panics where the TypeScript `describe` throws, with V8's message | accepted | T7 |
+| [0197](./0197-javascript-number-of-a-string-lives-in-jsstr.md) | JavaScript's `Number(string)` lives in `internal/jsstr` as `jsstr.Number` | accepted | T7 |
 
 ## Superseding a decision
 
