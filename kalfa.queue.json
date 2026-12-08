@@ -5,15 +5,21 @@
       "id": "G1",
       "goal": "Go port G1 (docs/GOPORT.md): config, state, journal and plan packages in Go, ported with their tests, plus scripts/parity.mjs and the first parity tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "running",
-      "costUsd": 1.2083888,
-      "startedAt": "2026-12-08T11:54:26.891Z"
+      "status": "done",
+      "chainId": "20261208-151318",
+      "finalBranch": "kalfa/20261208-151318",
+      "endReason": "converged",
+      "costUsd": 46.402627,
+      "startedAt": "2026-12-08T11:54:26.891Z",
+      "finishedAt": "2026-12-08T14:07:08.920Z"
     },
     {
       "id": "G2",
       "goal": "Go port G2 (docs/GOPORT.md): process, git, gates, agents (claude and codex providers), prompts and review packages in Go, ported with their tests and parity tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "running",
+      "costUsd": 6.098251799999999,
+      "startedAt": "2026-12-08T14:07:09.224Z"
     },
     {
       "id": "G3",
