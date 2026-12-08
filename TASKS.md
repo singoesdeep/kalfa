@@ -32,6 +32,12 @@ Read these diffs first.
 
 `git show f9c4a73c`
 
+### F1.2: Review findings in src/auto (2)
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## No decisions were recorded
 

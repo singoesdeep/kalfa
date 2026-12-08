@@ -152,6 +152,7 @@ this index before starting work; open only the records that bear on it.
 | [0142](./0142-autopilot-reloads-the-config-file-each-round-and-keeps-the-last-good-one.md) | Autopilot reloads the config file at the start of each round and keeps the last configuration that loaded | accepted | T12 |
 | [0143](./0143-record-an-inherited-interruption-on-resume-without-an-end.md) | Record an inherited interruption on resume in chain state only, and print a resume line instead of an end | accepted | T13 |
 | [0144](./0144-list-landing-gate-logs-the-current-execution-cites-or-the-results-vouch-for.md) | List an attempt's landing gate logs when the reconciled results hold landing results or the latest execution's command start cites them | accepted | T14 |
+| [0145](./0145-reject-the-raw-line-break-style-finding-in-autopilot-end.md) | Reject the raw-line-break style finding in autopilot's end() and leave the two write() calls as they are | accepted | F1.2 |
 
 ## Superseding a decision
 
