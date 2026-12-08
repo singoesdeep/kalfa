@@ -73,3 +73,7 @@ ABANDONED WORK: parked in stash f53694a743d90d113eac8d289f3bc4deb41caa38
 ## T9: internal/state: chain state and queue state readers/writers
 - **When:** 2026-12-08T13:40:35.552Z
 - **Reason:** dependencies not satisfied: T5, T8
+
+## T12: Go parity tests against testdata/parity goldens
+- **When:** 2026-12-08T14:07:08.435Z
+- **Reason:** dependencies not satisfied: T5, T7, T9
