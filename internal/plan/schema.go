@@ -341,3 +341,14 @@ func TopoOrder(plan Plan) []Task {
 	}
 	return ordered
 }
+
+// ParseTask validates one decoded task as TaskSchema does, reporting issues
+// under path. It is the task validation PlanSchema runs on each element,
+// without PlanSchema's superRefine (duplicate ids, unknown deps, cycles), for
+// schemas that hold tasks outside a plan, such as a replan's revision
+// payload. The task is only meaningful when there are no issues.
+func ParseTask(v any, path []string) (Task, []validation.Issue) {
+	p := &parser{}
+	t, _ := p.task(plainValue(v), path)
+	return t, p.issues
+}
