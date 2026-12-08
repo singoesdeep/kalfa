@@ -134,7 +134,7 @@ this index before starting work; open only the records that bear on it.
 | [0124](./0124-queue-commands-use-the-queue-file-in-the-current-directory.md) | The queue commands use `kalfa.queue.json` in the current directory, with no search for a repository root | accepted | T3 |
 | [0125](./0125-validate-the-queue-before-every-write.md) | Validate the queue against its schema before every write, and write through a temp file and rename | accepted | T3 |
 | [0126](./0126-plan-goal-counts-planner-spend-on-every-outcome.md) | `planGoal` counts the planner's spend itself, so failed outcomes report what was spent | accepted | T4 |
-| [0127](./0127-goal-spec-is-confined-to-the-worktree-by-resolved-and-real-path.md) | A goal's spec is confined to the planning worktree by resolved path and by real path | accepted | T4 |
+| [0127](./0127-goal-spec-is-confined-to-the-worktree-by-resolved-and-real-path.md) | A goal's spec is confined to the planning worktree by resolved path and by real path | superseded by 0150 | T4 |
 | [0128](./0128-a-chain-start-point-is-resolved-to-a-full-commit-sha-before-the-chain-exists.md) | A chain's given start point is resolved to a full commit sha before the chain exists, and its base branch is recorded as given | accepted | T5 |
 | [0129](./0129-a-queue-goal-stays-running-while-its-chain-can-resume.md) | A queued goal stays `running` while its chain can resume, and a failed goal's chain is never resumed | accepted | T6 |
 | [0130](./0130-a-queue-counts-only-goals-it-started-for-stacking-and-max-goals.md) | A queue counts only the goals it started, by `startedAt`, for stacking, `--max-goals` and its final branch | accepted | T6 |
@@ -152,6 +152,14 @@ this index before starting work; open only the records that bear on it.
 | [0142](./0142-autopilot-reloads-the-config-file-each-round-and-keeps-the-last-good-one.md) | Autopilot reloads the config file at the start of each round and keeps the last configuration that loaded | accepted | T12 |
 | [0143](./0143-record-an-inherited-interruption-on-resume-without-an-end.md) | Record an inherited interruption on resume in chain state only, and print a resume line instead of an end | accepted | T13 |
 | [0144](./0144-list-landing-gate-logs-the-current-execution-cites-or-the-results-vouch-for.md) | List an attempt's landing gate logs when the reconciled results hold landing results or the latest execution's command start cites them | accepted | T14 |
+| [0145](./0145-reject-the-raw-line-break-style-finding-in-autopilot-end.md) | Reject the raw-line-break style finding in autopilot's end() and leave the two write() calls as they are | accepted | F1.2 |
+| [0146](./0146-queue-edits-hold-a-pid-lock-file-from-read-to-rename.md) | `queue add`, `remove` and `skip` hold an exclusive pid lock file in `.kalfa/` from their read to their rename | accepted | F1.3 |
+| [0147](./0147-reject-the-repository-root-search-finding-for-queue-commands.md) | Reject the finding that the queue commands must search for the repository root, and keep ADR 0124 | accepted | F1.3 |
+| [0148](./0148-reject-the-duplicate-config-reload-message-finding-in-queue-mode.md) | Reject the duplicate config-reload message finding in queue mode, and keep both reload points printing | accepted | F1.3 |
+| [0149](./0149-gc-refuses-a-path-reached-through-a-link-below-its-root.md) | gc refuses a path reached through a link below its root, and reads the run lock strictly | accepted | F1.4 |
+| [0150](./0150-goal-spec-is-checked-and-read-at-its-native-real-path.md) | A goal's spec is checked for containment at its native real path before anything else, and read from that path | accepted | F1.6 |
+| [0151](./0151-a-planner-provider-stop-carries-the-planner-diagnostic-on-provider-paused.md) | A replan planner's provider stop keeps the run stop and carries the `planner unavailable` diagnostic on `ProviderPaused` | accepted | F1.7 |
+| [0152](./0152-a-missing-queue-lock-is-retried-and-never-removed.md) | A missing queue lock is retried at once and never removed; only a lock read as stale twice is removed | accepted | F1.1 |
 
 ## Superseding a decision
 

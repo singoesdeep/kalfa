@@ -10,10 +10,13 @@ export type GoalStatus = z.infer<typeof GoalStatus>;
 /**
  * True for a repository-relative path: not absolute on either platform's
  * rules (a queue file written on Windows is read on Linux and vice versa),
- * and with no `..` segment under either separator.
+ * with no Windows drive letter (`D:spec.md` is relative to the current
+ * directory of drive D, not to the repository), and with no `..` segment
+ * under either separator.
  */
 export function isRepoRelativePath(path: string): boolean {
   if (posix.isAbsolute(path) || win32.isAbsolute(path)) return false;
+  if (/^[A-Za-z]:/.test(path)) return false;
   return !path.split(/[\\/]/).includes('..');
 }
 
@@ -30,7 +33,8 @@ export const GoalSchema = z
     chainId: z.string().optional(),
     finalBranch: z.string().optional(),
     endReason: z.string().optional(),
-    costUsd: z.number().min(0).optional(),
+    // finite(): JSON text such as 1e309 parses to Infinity, which would be written back as null.
+    costUsd: z.number().finite().min(0).optional(),
     startedAt: z.string().optional(),
     finishedAt: z.string().optional(),
     reason: z.string().optional(),

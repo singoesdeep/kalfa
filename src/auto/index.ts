@@ -359,12 +359,15 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       const settings = AutopilotSchema.parse({ ...config.autopilot, ...opts.settings });
       settings.max_cost_usd ??= config.policy.max_chain_cost_usd ?? null;
       const baseCommit = opts.startPoint ? verifyStartPoint(cwd, opts.startPoint.sha) : git.headSha(cwd);
-      const baseBranch = opts.startPoint ? opts.startPoint.baseBranch : git.currentBranch(cwd);
+      // A given baseBranch is recorded as given (ADR 0128); only the branch
+      // inferred from a detached checkout, "HEAD", is left out.
+      const checkoutBranch = opts.startPoint ? undefined : git.currentBranch(cwd);
+      const baseBranch = opts.startPoint ? opts.startPoint.baseBranch : checkoutBranch !== 'HEAD' ? checkoutBranch : undefined;
       const round = nextRound(cwd, config, config.policy.branch, baseCommit);
       chain = {
         chainId: round.runId, startedAt: new Date().toISOString(), settings,
         maxFindingsPerTask: config.policy.followup_max_findings_per_task, branchTemplate: config.policy.branch,
-        baseCommit, ...(baseBranch !== 'HEAD' ? { baseBranch } : {}), planPath, plan,
+        baseCommit, ...(baseBranch !== undefined ? { baseBranch } : {}), planPath, plan,
         runs: [round], residual: [], phase: 'run',
       };
       saveChain(cwd, chain);

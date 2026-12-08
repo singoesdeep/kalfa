@@ -376,6 +376,8 @@ export function validateRevision(
 
 export interface RequestResult {
   paused?: boolean;
+  /** Paused because the planner's own provider gave up; `error` names it. */
+  plannerUnavailable?: boolean;
   revision?: Revision;
   /** Why no revision, when there is none: the last validation errors. */
   error?: string;
@@ -411,7 +413,15 @@ export async function requestRevision(
         ...(opts.signal ? { signal: opts.signal } : {}),
       });
     } catch (err) {
-      if (err instanceof ProviderPaused) return { paused: true, error: err.message, tries, costUsd, costKnown };
+      if (err instanceof ProviderPaused) {
+        // The wait stopped the run on this planner's own provider failure:
+        // say so the way an unwrapped planner would (docs/QUEUE.md Q1).
+        if (err.failure) {
+          const error = plannerUnavailableMessage(err.failure.provider, err.failure.failure);
+          return { paused: true, plannerUnavailable: true, error, tries, costUsd, costKnown };
+        }
+        return { paused: true, error: err.message, tries, costUsd, costKnown };
+      }
       return { error: `the planner could not be started: ${(err as Error).message}`, tries, costUsd, costKnown };
     }
     costUsd += run.costUsd;
@@ -694,6 +704,13 @@ export async function replanAfterBlock(host: ReplanHost): Promise<ReplanOutcome>
     store.addTaskCost(trigger.id, result.costUsd);
     const reason = error ?? 'provider paused';
     journal.event('replan_skipped', { taskId: trigger.id, reason, costUsd: result.costUsd });
+    // Not a failed replan: the run stops on it (docs/AUTOPILOT.md A0), so no
+    // replan is used up and no dependent is skipped. But the morning reader
+    // should see that the planner, not the plan, is what stopped it.
+    if (result.plannerUnavailable && error === result.error) {
+      const note = `- ${reason}. The run stopped; its dependents were left pending.`;
+      journal.appendBlocked(`\n### Not replanned after ${trigger.id}\n${note}\n`, cwd);
+    }
     return { kind: 'skipped', reason };
   }
 

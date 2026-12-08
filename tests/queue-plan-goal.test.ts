@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -174,6 +174,47 @@ describe('planGoal', () => {
       rmSync(elsewhere, { recursive: true, force: true });
     }
   });
+
+  it('fails a goal whose spec is a directory link leading outside the worktree as outside, without invoking the planner', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'kalfa-plan-goal-out-'));
+    try {
+      symlinkSync(elsewhere, join(cwd, 'docs'), 'junction');
+      const stub = stubPlanner([validPlan]);
+      const outcome = await planGoal({ goal: goal({ spec: 'docs' }), cwd, config, makePlanner: stub.make });
+
+      expect(outcome).toEqual({ kind: 'invalid', reason: 'spec docs is outside the repository', costUsd: 0 });
+      expect(stub.prompts).toHaveLength(0);
+    } finally {
+      rmSync(join(cwd, 'docs'), { recursive: false, force: true });
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  // Windows resolves the `..` in the link target lexically (the read, and realpathSync.native, both land
+  // on the decoy inside the worktree), so the escape below exists only where the kernel follows links first.
+  it.skipIf(process.platform === 'win32')(
+    'fails a goal whose spec link climbs out through another link with .., and never reads the outside file',
+    async () => {
+      const elsewhere = mkdtempSync(join(tmpdir(), 'kalfa-plan-goal-out-'));
+      try {
+        mkdirSync(join(elsewhere, 'a'));
+        writeFileSync(join(elsewhere, 'secret.md'), 'OUTSIDE SECRET');
+        mkdirSync(join(cwd, 'docs'));
+        // docs/x leads to <elsewhere>/a, so the kernel reads docs/x/../secret.md as <elsewhere>/secret.md,
+        // while a lexical resolve of the link target lands on the decoy docs/secret.md.
+        symlinkSync(join(elsewhere, 'a'), join(cwd, 'docs', 'x'), 'dir');
+        writeFileSync(join(cwd, 'docs', 'secret.md'), 'decoy');
+        symlinkSync('x/../secret.md', join(cwd, 'docs', 'spec.md'), 'file');
+        const stub = stubPlanner([validPlan]);
+        const outcome = await planGoal({ goal: goal({ spec: 'docs/spec.md' }), cwd, config, makePlanner: stub.make });
+
+        expect(outcome).toEqual({ kind: 'invalid', reason: 'spec docs/spec.md is outside the repository', costUsd: 0 });
+        expect(stub.prompts).toHaveLength(0);
+      } finally {
+        rmSync(elsewhere, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('accepts a root file whose name merely starts with two dots', async () => {
     writeFileSync(join(cwd, '..notes.md'), 'dotted');

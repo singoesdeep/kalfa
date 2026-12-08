@@ -47,6 +47,12 @@ describe('configuredPlannerAgent', () => {
     expect(configuredPlannerAgent(config).model).toBe('gpt-configured');
     expect(configuredPlannerAgent(config, 'gpt-flag').model).toBe('gpt-flag');
   });
+
+  it('lets an explicitly empty --model replace the configured model', () => {
+    const config = configWith({ provider: 'codex', model: 'gpt-configured' });
+    expect(configuredPlannerAgent(config, '').model).toBe('');
+    expect(configuredPlannerAgent(config, undefined).model).toBe('gpt-configured');
+  });
 });
 
 describe('replanAgent', () => {
@@ -148,6 +154,20 @@ describe('kalfa plan and kalfa spec', () => {
     stubPlanner(planReply);
     await cli('plan', '--no-interview', '-m', 'gpt-flag', 'Add a greeting');
     expect(seen.map((a) => a.model)).toEqual(seen.map(() => 'gpt-flag'));
+    expect(seen.length).toBeGreaterThan(0);
+    for (const agent of seen) {
+      expect(agent.provider).toBe('codex');
+      expect(agent.sandbox).toBe('read-only');
+      expect(agent.model).toBe('gpt-flag');
+    }
+  });
+
+  it('plan with an explicitly empty --model drops the configured planner model', async () => {
+    writeConfig({ provider: 'codex', model: 'gpt-planner' });
+    stubPlanner(planReply);
+    await cli('plan', '--no-interview', '-m', '', 'Add a greeting');
+    expect(seen.length).toBeGreaterThan(0);
+    for (const agent of seen) expect(agent.model).toBe('');
   });
 
   it('plan uses exactly the default planner without agents.planner', async () => {

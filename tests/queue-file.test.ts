@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentInvoker } from '../src/agents/provider.js';
 import { buildProgram } from '../src/cli/program.js';
-import { QueueFileError, nextGoalId, readQueue, writeQueue } from '../src/queue/file.js';
+import { QueueFileError, nextGoalId, queueLockPath, readQueue, writeQueue } from '../src/queue/file.js';
 import { QUEUE_FILE, QueueSchema, type Queue } from '../src/queue/schema.js';
 
 let cwd: string;
@@ -199,6 +200,122 @@ describe('kalfa queue', () => {
       expect(err).toContain('G9');
     }
     expect(bytes().equals(before)).toBe(true);
+  });
+
+  describe('queue lock', () => {
+    let holder: ChildProcess | undefined;
+    afterEach(() => {
+      holder?.kill();
+      holder = undefined;
+    });
+
+    it('add, remove and skip wait for an edit another live process holds, then give up leaving the file byte-identical', async () => {
+      writeQueue(cwd, { version: 1, goals: [{ id: 'G1', goal: 'a', status: 'pending' }] });
+      const before = bytes();
+      holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      mkdirSync(join(cwd, '.kalfa'), { recursive: true });
+      writeFileSync(queueLockPath(cwd), `${holder.pid}\n`);
+      // Each wait for the lock jumps the clock a second, so the 10s timeout passes at once.
+      let clock = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1000));
+      for (const args of [['add', 'new goal'], ['remove', 'G1'], ['skip', 'G1']]) {
+        expect(await cli('queue', ...args)).toBe(1);
+        expect(err).toContain('the queue is locked by another kalfa queue command');
+        expect(err).toContain(`pid ${holder.pid}`);
+        expect(bytes().equals(before)).toBe(true);
+      }
+      expect(existsSync(queueLockPath(cwd))).toBe(true);
+    });
+
+    it('add reads the queue only once the holder of the lock has written and released it, so no edit is lost', async () => {
+      mkdirSync(join(cwd, '.kalfa'), { recursive: true });
+      const theirs = `${JSON.stringify({ version: 1, goals: [{ id: 'G1', goal: 'theirs', status: 'pending' }] }, null, 2)}\n`;
+      // Another edit in progress: it holds the lock, writes its queue after a pause, then releases.
+      holder = spawn(process.execPath, ['-e', [
+        'const fs = require("node:fs");',
+        'const [queue, lock, text] = process.argv.slice(1);',
+        'setTimeout(() => { fs.writeFileSync(queue, text); fs.rmSync(lock); }, 300);',
+      ].join('\n'), file(), queueLockPath(cwd), theirs], { stdio: 'ignore' });
+      writeFileSync(queueLockPath(cwd), `${holder.pid}\n`);
+      expect(await cli('queue', 'add', 'mine')).toBeUndefined();
+      expect(out).toBe('G2\n');
+      expect(readQueue(cwd).goals).toEqual([
+        { id: 'G1', goal: 'theirs', status: 'pending' },
+        { id: 'G2', goal: 'mine', status: 'pending' },
+      ]);
+      expect(existsSync(queueLockPath(cwd))).toBe(false);
+    });
+
+    it('takes over a lock left by a process that is gone, and releases it after the edit', async () => {
+      const gone = spawnSync(process.execPath, ['-e', '']).pid!;
+      mkdirSync(join(cwd, '.kalfa'), { recursive: true });
+      writeFileSync(queueLockPath(cwd), `${gone}\n`);
+      expect(await cli('queue', 'add', 'goal')).toBeUndefined();
+      expect(out).toBe('G1\n');
+      expect(existsSync(queueLockPath(cwd))).toBe(false);
+      expect(await cli('queue', 'skip', 'G1')).toBeUndefined();
+      expect(readQueue(cwd).goals).toEqual([{ id: 'G1', goal: 'goal', status: 'skipped' }]);
+      expect(existsSync(queueLockPath(cwd))).toBe(false);
+    });
+  });
+
+  it('refuses a --spec with a Windows drive letter as not repository-relative, in the CLI and the schema', async () => {
+    writeFileSync(join(cwd, 'spec.md'), '# spec\n');
+    for (const spec of ['D:spec.md', 'c:spec.md']) {
+      expect(await cli('queue', 'add', 'goal', '--spec', spec)).toBe(1);
+      expect(err).toContain(`--spec ${spec}: must be a repository-relative path`);
+      expect(QueueSchema.safeParse({ version: 1, goals: [{ id: 'G1', goal: 'g', spec, status: 'pending' }] }).success).toBe(false);
+    }
+    expect(existsSync(file())).toBe(false);
+  });
+
+  it('refuses a --spec reached through a link that leads outside the checkout', async () => {
+    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), 'kalfa-queue-outside-')));
+    try {
+      writeFileSync(join(outside, 'SECRET.md'), 'secret\n');
+      symlinkSync(outside, join(cwd, 'docs'), 'junction');
+      expect(statSync(join(cwd, 'docs', 'SECRET.md')).isFile()).toBe(true);
+      expect(await cli('queue', 'add', 'goal', '--spec', 'docs/SECRET.md')).toBe(1);
+      expect(err).toContain('--spec docs/SECRET.md: leads outside the checkout');
+      expect(existsSync(file())).toBe(false);
+    } finally {
+      rmSync(join(cwd, 'docs'), { recursive: false, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('list prints a goal with line breaks on one line, escaped, and --json keeps the original text', async () => {
+    const goal = 'First line\nsecond line\r\nthird fourth';
+    expect(await cli('queue', 'add', goal)).toBeUndefined();
+    expect(await cli('queue', 'add', 'Plain goal')).toBeUndefined();
+    expect(await cli('queue', 'list')).toBeUndefined();
+    expect(out).toBe('G1  pending  First line\\nsecond line\\r\\nthird\\u2028fourth\nG2  pending  Plain goal\n');
+    expect(await cli('queue', 'list', '--json')).toBeUndefined();
+    expect(JSON.parse(out).goals[0].goal).toBe(goal);
+  });
+
+  it('refuses a cost that overflows to infinity, leaving the file byte-identical', async () => {
+    // Valid JSON text: JSON.parse reads 1e309 as Infinity, which JSON.stringify would write back as null.
+    writeFileSync(file(), '{ "version": 1, "goals": [ { "id": "G1", "goal": "a", "status": "done", "costUsd": 1e309 } ] }\n');
+    const before = bytes();
+    for (const args of [['add', 'new goal'], ['list'], ['list', '--json'], ['remove', 'G1'], ['skip', 'G1']]) {
+      expect(await cli('queue', ...args)).toBe(1);
+      expect(err).toContain(file());
+      expect(err).toMatch(/goals\.0\.costUsd: /);
+      expect(out).toBe('');
+      expect(bytes().equals(before)).toBe(true);
+    }
+  });
+
+  it('add appends after a goal id above Number.MAX_SAFE_INTEGER', async () => {
+    writeQueue(cwd, { version: 1, goals: [{ id: 'G9007199254740992', goal: 'a', status: 'pending' }] });
+    expect(await cli('queue', 'add', 'next goal')).toBeUndefined();
+    expect(out).toBe('G9007199254740993\n');
+    expect(readQueue(cwd).goals.map((goal) => goal.id)).toEqual(['G9007199254740992', 'G9007199254740993']);
+    expect(nextGoalId({ version: 1, goals: [
+      { id: 'G99999999999999999999', goal: 'a', status: 'done' },
+      { id: 'G100000000000000000001', goal: 'b', status: 'pending' },
+    ] })).toBe('G100000000000000000002');
   });
 
   it.each([

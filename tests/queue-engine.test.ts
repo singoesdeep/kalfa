@@ -10,7 +10,7 @@ import { ConfigSchema, type KalfaConfig } from '../src/config/schema.js';
 import { collectGarbage } from '../src/gc/gc.js';
 import { runQueue, type QueueOptions } from '../src/queue/engine.js';
 import type { GoalPlanOutcome, PlanGoalOptions } from '../src/queue/plan-goal.js';
-import { readQueues } from '../src/queue/state.js';
+import { readQueues, saveQueueState } from '../src/queue/state.js';
 import { Runner, type RunnerOptions } from '../src/runner/runner.js';
 import type { AgentRun } from '../src/types.js';
 
@@ -220,6 +220,58 @@ describe('kalfa auto --queue', () => {
     expect(git('rev-parse', `${chainOf('G2').baseCommit}^`)).toBe(head);
     expect(existsSync(join(root, '.kalfa-worktrees', 'repo', `${state().queueId}-G1-plan`))).toBe(false);
     expectCheckoutUntouched();
+  }, 120_000);
+
+  it('fails a goal whose planner switched the planning worktree to a branch at the base commit, leaving the branch alone', async () => {
+    git('branch', 'user-work', head);
+    const result = await queue({
+      planGoal: planner({
+        G1: (opts) => {
+          execFileSync('git', ['switch', '-q', 'user-work'], { cwd: opts.cwd });
+          return planned(opts);
+        },
+      }),
+    });
+
+    expect(git('rev-parse', 'user-work')).toBe(head);
+    expect(result.reason).toBe('no_pending');
+    expect(goal('G1')).toMatchObject({ status: 'failed' });
+    expect(goal('G1').reason).toMatch(/^the planner checked out user-work in the planning worktree/);
+    expect(goal('G1').chainId).toBeUndefined();
+    expect(chains).toHaveLength(1);
+    expect(goal('G2')).toMatchObject({ status: 'done', endReason: 'converged' });
+    expect(plannedOn.G2).toBe(head);
+    expect(existsSync(join(root, '.kalfa-worktrees', 'repo', `${state().queueId}-G1-plan`))).toBe(false);
+    expectCheckoutUntouched();
+  }, 120_000);
+
+  it('saves the chain id it finds by plan commit before resuming that chain', async () => {
+    const controller = new AbortController();
+    beforeBuild = () => controller.abort();
+    await queue({ signal: controller.signal });
+    // A crash between the chain's creation and the save of its auto_start left no chain id behind.
+    const crashed = state();
+    const chainId = crashed.current!.chainId!;
+    expect(readChains(cwd).find((chain) => chain.chainId === chainId)?.baseCommit).toBe(crashed.current!.planCommit);
+    delete crashed.current!.chainId;
+    delete crashed.goals.find((candidate) => candidate.id === 'G1')!.chainId;
+    saveQueueState(cwd, crashed);
+
+    beforeBuild = () => undefined;
+    const onDisk: { current?: string; goal?: string }[] = [];
+    const resumed = await queue({
+      resume: true,
+      runChain: (opts) => {
+        // What chain-end gc would read from disk while this chain runs.
+        if (opts.resume) onDisk.push({ current: state().current?.chainId, goal: goal('G1').chainId });
+        return runChain(opts);
+      },
+    });
+
+    expect(resumed.reason).toBe('no_pending');
+    // The resumed chain emits no auto_start; the id must already be on disk when it starts.
+    expect(onDisk).toEqual([{ current: chainId, goal: chainId }]);
+    expect(goal('G1')).toMatchObject({ status: 'done', chainId });
   }, 120_000);
 
   it('stops resumably on a fatal planner failure, and --resume finishes the queue', async () => {

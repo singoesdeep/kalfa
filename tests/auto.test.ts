@@ -278,6 +278,15 @@ describe('autopilot', () => {
       expect(chain()).toMatchObject({ baseCommit: side, baseBranch: 'side', planPath: planFile, plan: { goal: 'Build from side' } });
     });
 
+    it('records an explicit baseBranch of HEAD verbatim in the saved chain', async () => {
+      const result = await runAutopilot({
+        ...options(() => []), planPath: planFile, startPoint: { sha: side, baseBranch: 'HEAD' },
+      });
+
+      expect(result.reason).toBe('converged');
+      expect(chain()).toMatchObject({ baseCommit: side, baseBranch: 'HEAD' });
+    });
+
     it.each(['0123456789abcdef0123456789abcdef01234567', 'no-such-ref', '--all'])(
       'throws for an unresolvable start point %s before creating a branch or worktree', async (sha) => {
         const branches = git('branch', '--list');

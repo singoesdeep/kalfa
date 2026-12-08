@@ -399,11 +399,17 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
     }
     let refused: string | undefined;
     const plannedOnCommit = outcome.kind === 'planned' ? git.headSha(worktree) : baseCommit;
+    const plannedOnBranch = outcome.kind === 'planned' ? git.currentBranch(worktree) : 'HEAD';
     if (plannedOnCommit !== baseCommit) {
       // A commit the planner made would land under the plan commit and break
       // the stack: the goal's chain must start from its base plus the plan only.
       refused = `the planner moved HEAD of the planning worktree from ${baseCommit} to ${plannedOnCommit}; ` +
         'the plan was not committed';
+    } else if (plannedOnBranch !== 'HEAD') {
+      // HEAD must still be detached: committing on a branch the planner checked
+      // out would advance that branch, which may be the user's.
+      refused = `the planner checked out ${plannedOnBranch} in the planning worktree instead of leaving HEAD ` +
+        `detached at ${baseCommit}; the plan was not committed`;
     } else if (outcome.kind === 'planned') {
       // The planner worked in this tree, so either path may now be a link that
       // leads elsewhere, even into the user's checkout. writeAtomic refuses a
@@ -458,7 +464,13 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
       current.chainId = chain.chainId;
       return settleGoal(goal, chainSummary(cwd, chain));
     }
-    if (chain) current.chainId = chain.chainId;
+    if (chain && current.chainId !== chain.chainId) {
+      // Found by plan commit: a resumed chain emits no auto_start, so save the id
+      // now, or chain-end gc (which reads the state from disk) would not see it.
+      current.chainId = chain.chainId;
+      goal.chainId = chain.chainId;
+      save();
+    }
     return runGoalChain(goal, chain !== undefined);
   };
 
