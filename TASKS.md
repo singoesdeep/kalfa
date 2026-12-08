@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261208-172111` · branch `kalfa/20261208-172111` · started 2026-12-08T14:21:12.155Z
 **Status:** in progress
 
-6/12 done · 1 running · 5 pending · $39.8796+
+7/12 done · 1 running · 4 pending · $47.3872+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -20,8 +20,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 4 | `[x]` T4: internal/gates: protected paths, glob matching and the reviewer callout | done | 1 | `1e727694` | $6.3964 |
 | 5 | `[x]` T5: internal/agents: invoker seam, provider failure classification and reset-time hints | done | 1 | `8a90a9e9` | $8.5857 |
 | 6 | `[x]` T6: internal/agents: claude and codex argument building, cmd.exe quoting, budgets, token usage and price estimates | done | 1 | `c63b2729` | $6.2911 |
-| 7 | `[~]` T7: internal/agents: claude result and stream parsing, tool events, abort descriptions and codex outcomes | running | 0 | — | $0.0000 |
-| 8 | `[ ]` T8: internal/agents: runProcess and the claude/codex AgentInvoker with scratch dirs, budget kill and missing-CLI handling | pending | 0 | — | — |
+| 7 | `[x]` T7: internal/agents: claude result and stream parsing, tool events, abort descriptions and codex outcomes | done | 1 | `7e3aeb6d` | $7.5075 |
+| 8 | `[~]` T8: internal/agents: runProcess and the claude/codex AgentInvoker with scratch dirs, budget kill and missing-CLI handling | running | 0 | — | $0.0000 |
 | 9 | `[ ]` T9: internal/prompts: the autonomy contract, task, retry and review prompts and the review output schema, byte-identical, with parity goldens | pending | 0 | — | — |
 | 10 | `[ ]` T10: internal/review: review payload parsing, blocking and formatting, claim verification against changed files, churn detection, with parity goldens | pending | 0 | — | — |
 | 11 | `[ ]` T11: internal/review: inline diff and reviewTask against a stubbed agents.Invoker and real git | pending | 0 | — | — |
