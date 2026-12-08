@@ -209,6 +209,8 @@ this index before starting work; open only the records that bear on it.
 | [0199](./0199-ledger-passthrough-keys-are-a-jsstr-object-and-unsafe-integers-are-refused.md) | Ledger passthrough keys are kept in a `*jsstr.Object`, and ledger integers past `Number.MAX_SAFE_INTEGER` are refused | accepted | T8 |
 | [0200](./0200-the-queue-lock-lives-in-internal-state.md) | The queue lock (`WithQueueLock`) lives in `internal/state`, not with the queue file in `internal/plan` or in G4's `internal/queue` | accepted | T9 |
 | [0201](./0201-chain-state-structs-follow-runtime-key-order.md) | Chain state structs write keys in the TypeScript's runtime insertion order, keep unknown keys in `Extra`, and refuse values they cannot hold | accepted | T9 |
+| [0202](./0202-provider-wait-lives-in-internal-agents.md) | `ProviderWait` lives in `internal/agents`, not `internal/runner` | accepted | T2 |
+| [0203](./0203-provider-wait-is-safe-for-concurrent-calls.md) | `ProviderWait` is safe for concurrent calls: a mutex, a check-and-set stop, and a shutdown context derived from the run's | accepted | T2 |
 
 ## Superseding a decision
 

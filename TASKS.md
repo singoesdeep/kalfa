@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-011002` · branch `kalfa/20261209-011002` · started 2026-12-08T22:10:02.859Z
 **Status:** in progress
 
-0/12 done · 12 pending · $0.0000
+1/12 done · 2 running · 9 pending · $5.2432
 
 Up to 3 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -15,9 +15,9 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: internal/adr: decision records, the index, worker instructions and renumbering, with parity goldens | pending | 0 | — | — |
-| 2 | `[ ]` T2: Runner prerequisites: ArtifactStore in internal/state and ProviderWait in internal/agents | pending | 0 | — | — |
-| 3 | `[ ]` T3: internal/planning: the pure half of src/plan/replan.ts, the generate.ts helpers it needs, and internal/spec.ReadSpec | pending | 0 | — | — |
+| 1 | `[~]` T1: internal/adr: decision records, the index, worker instructions and renumbering, with parity goldens | running | 0 | — | $0.0000 |
+| 2 | `[x]` T2: Runner prerequisites: ArtifactStore in internal/state and ProviderWait in internal/agents | done | 1 | `0a277565` | $5.2432 |
+| 3 | `[~]` T3: internal/planning: the pure half of src/plan/replan.ts, the generate.ts helpers it needs, and internal/spec.ReadSpec | running | 0 | — | $0.0000 |
 | 4 | `[ ]` T4: internal/board: TASKS.md rendering, plain board, cost labels and caveats, with parity goldens | pending | 0 | — | — |
 | 5 | `[ ]` T5: internal/runner workspace: worktree paths, run branch, prepare/remove worktree, uncommitted warnings, setup detection | pending | 0 | — | — |
 | 6 | `[ ]` T6: internal/runner: the Runner and the one-at-a-time loop (attempts, gates, commit per task, stash, skip, consecutive-block stop, resume) | pending | 0 | — | — |
