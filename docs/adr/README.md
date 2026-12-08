@@ -216,6 +216,7 @@ this index before starting work; open only the records that bear on it.
 | [0206](./0206-replan-prompt-detail-cut-keeps-the-typescript-surrogate-split.md) | `ReplanPrompt` cuts the block detail at 6000 UTF-16 units and keeps the TypeScript's split surrogate pair | accepted | T3 |
 | [0207](./0207-adr-renumbering-map-is-a-slice-of-string-pairs.md) | `ApplyAdrRenumbering` takes `[]AdrRenumbering`, a slice of `{From, To}` string pairs, for both the file-name and the bare-number map | accepted | T1 |
 | [0208](./0208-adr-instructions-keep-the-platform-separator-and-the-golden-writes-docs-adr.md) | `AdrInstructions` keeps the TypeScript's mixed `docs\adr/` on Windows, and the adr parity golden writes `ADR_DIR` as `docs/adr` | accepted | T1 |
+| [0209](./0209-runner-realpath-uses-getfinalpathnamebyhandle-on-windows.md) | The runner's containment check resolves real paths with `GetFinalPathNameByHandleW` on Windows and `filepath.EvalSymlinks` elsewhere | accepted | T5 |
 
 ## Superseding a decision
 

@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-011002` · branch `kalfa/20261209-011002` · started 2026-12-08T22:10:02.859Z
 **Status:** in progress
 
-3/12 done · 2 running · 7 pending · $23.6382
+4/12 done · 1 running · 7 pending · $31.7600
 
 Up to 3 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -19,7 +19,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 2 | `[x]` T2: Runner prerequisites: ArtifactStore in internal/state and ProviderWait in internal/agents | done | 1 | `0a277565` | $5.2432 |
 | 3 | `[x]` T3: internal/planning: the pure half of src/plan/replan.ts, the generate.ts helpers it needs, and internal/spec.ReadSpec | done | 1 | `dc4a8454` | $11.2098 |
 | 4 | `[~]` T4: internal/board: TASKS.md rendering, plain board, cost labels and caveats, with parity goldens | running | 0 | — | $0.0000 |
-| 5 | `[~]` T5: internal/runner workspace: worktree paths, run branch, prepare/remove worktree, uncommitted warnings, setup detection | running | 0 | — | $0.0000 |
+| 5 | `[x]` T5: internal/runner workspace: worktree paths, run branch, prepare/remove worktree, uncommitted warnings, setup detection | done | 1 | `31ae524c` | $8.1218 |
 | 6 | `[ ]` T6: internal/runner: the Runner and the one-at-a-time loop (attempts, gates, commit per task, stash, skip, consecutive-block stop, resume) | pending | 0 | — | — |
 | 7 | `[ ]` T7: internal/runner: per-attempt evidence (artifacts, phases, command events, decisions, diffs) and isolation.setup | pending | 0 | — | — |
 | 8 | `[ ]` T8: internal/runner: the review step (reviewer, blocking findings, claim verification, second opinion, non-convergence, protected paths) | pending | 0 | — | — |
