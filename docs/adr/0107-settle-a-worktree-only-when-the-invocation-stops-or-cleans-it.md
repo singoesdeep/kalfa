@@ -1,6 +1,6 @@
 # 0107. Report a worktree as settled only when cleanup ran or the invocation stops
 
-- **Status:** accepted
+- **Status:** superseded by 0143
 - **Task:** F3.2
 - **Reversal cost:** trivial
 

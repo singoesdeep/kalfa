@@ -682,6 +682,55 @@ describe('autopilot', () => {
     expect(finished.stoppedEarly).toBeUndefined();
   });
 
+  it.each([
+    ['an explicit lastStop', false, 'interrupted'],
+    ['no lastStop and the round running', true, 'the previous invocation exited before recording a stop'],
+  ])('prints a resume line, not the previous end, when resuming with %s', async (_, crashed, reason) => {
+    writePlan('T1', 'T2');
+    const inbox = join(root, 'inbox.jsonl');
+    const hook = join(root, 'notify.cjs');
+    writeFileSync(hook, `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(inbox)}, JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8'))) + '\\n');`);
+    const controller = new AbortController();
+    const opts = options(() => [], { notify: { command: `node "${hook}"` } });
+    const paused = await runAutopilot({
+      ...opts, signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === 'task_done' && event.taskId === 'T1') controller.abort();
+      },
+    });
+    expect(paused.reason).toBe('interrupted');
+    expect(chain()).toMatchObject({ phase: 'run', lastStop: 'interrupted' });
+    if (crashed) {
+      // Simulate a process that died mid-round before recording its stop.
+      const chainFile = join(cwd, '.kalfa', 'auto', `${paused.chainId}.json`);
+      const saved = JSON.parse(read(chainFile));
+      delete saved.lastStop;
+      saved.runs[0].status = 'running';
+      writeFileSync(chainFile, JSON.stringify(saved));
+    }
+    rmSync(inbox, { force: true });
+
+    const log: string[] = [];
+    const resumed = await runAutopilot({
+      ...opts, resume: true,
+      write: (message) => { log.push(message); },
+      onChainEvent: (event) => { log.push(`event:${event.type}`); },
+    });
+    expect(resumed).toMatchObject({ chainId: paused.chainId, reason: 'converged', rounds: 0 });
+    const resumeLine = `resuming chain ${paused.chainId} at round 0 (run), last stopped: ${reason}\n`;
+    expect(log.filter((line) => line === resumeLine)).toHaveLength(1);
+    const roundStart = log.findIndex((line) => line.startsWith('round 0 · run '));
+    expect(roundStart).toBeGreaterThan(log.indexOf(resumeLine));
+    const beforeRound = log.slice(0, roundStart);
+    expect(beforeRound).not.toContain('event:auto_end');
+    expect(beforeRound.join('')).not.toContain('Autopilot report:');
+    expect(beforeRound.join('')).not.toContain('exited before recording a stop.');
+    expect(log.filter((line) => line === 'event:auto_end')).toHaveLength(1);
+    expect(log.indexOf('event:auto_end')).toBeGreaterThan(roundStart);
+    const ends = read(inbox).trim().split('\n').map((line) => JSON.parse(line)).filter((event) => event.event === 'auto_end');
+    expect(ends).toEqual([expect.objectContaining({ chainId: paused.chainId, reason: 'converged' })]);
+  });
+
   it('resumes a run interrupted during its final task even when that task blocks on abort', async () => {
     const controller = new AbortController();
     const opts = options(() => [], { policy: { max_attempts: 1 } });

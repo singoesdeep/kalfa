@@ -338,8 +338,8 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
   if (!meetsAutopilotRequirements(config)) throw new Error(AUTOPILOT_REQUIREMENT);
   const release = acquireLock(cwd, { runId: makeRunId(), command: 'kalfa auto' });
   const stopRequest = watchAutoStop(cwd, STATE_DIR, release.info, opts.signal);
-  // Whether the latest end() saved a resumable interruption. A resume ends an
-  // inherited interruption and then continues, so only the last end counts.
+  // Whether end() saved a resumable interruption. end() runs once, when this
+  // invocation stops; an inherited interruption is not an end (ADR 0143).
   let interruptionSaved = false;
   try {
     const previous = readRunRecord(cwd);
@@ -380,7 +380,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
     const selected = (entry: LedgerEntry): boolean =>
       (entry.landedOverReview || SEVERITY_RANK[entry.severity] >= SEVERITY_RANK[chain.settings.fix_severity]) &&
       chain.runs.some((run) => run.runId === entry.runId);
-    // A round settles at most once per invocation (ADR 0107): a stop raised by the
+    // A round settles at most once per invocation (ADR 0107, kept by ADR 0143): a stop raised by the
     // settlement callback itself must not make end() report the same round again.
     const settledRuns = new Set<string>();
     const settled = (round: AutoRound): void => {
@@ -401,10 +401,9 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       }
       settled(round);
     };
-    // `settle` is false when this invocation records an inherited interruption
-    // and then continues the chain: the worktree is not final yet, and the end
-    // that actually stops this invocation reports it.
-    const end = async (reason: EndReason, detail?: string, settle = true): Promise<AutoSummary> => {
+    // Only the end that stops this invocation calls this: an inherited
+    // interruption is recorded on resume without an end (ADR 0143).
+    const end = async (reason: EndReason, detail?: string): Promise<AutoSummary> => {
       interruptionSaved = false;
       const final = chain.runs.findLast((run) => git.branchExists(cwd, run.branch));
       const reportPath = join(autoDir(cwd), chain.chainId, 'REPORT.md');
@@ -441,7 +440,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       if (warning) write(`kalfa: ${warning}\n`);
       if (final) {
         if (reason !== 'interrupted') clean(final);
-        else if (settle) settled(final);
+        else settled(final);
       }
       // isolation.gc.auto: collect what finished runs left, as `kalfa gc --yes`
       // would, once the chain has really ended. A failure is a warning only;
@@ -462,8 +461,18 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
       return result;
     };
 
-    if (opts.resume && !chain.lastStop && (chain.phase === 'followup' || active.status === 'running')) {
-      await end('interrupted', 'The previous invocation exited before recording a stop.', false);
+    if (opts.resume) {
+      // The previous invocation's stop. One that exited without recording it
+      // left a running round or a follow-up behind: record that interruption
+      // in chain state only. Its auto_end, report and notification belonged
+      // to that invocation, so none is emitted here (ADR 0143).
+      const lastStop = chain.lastStop ?? 'the previous invocation exited before recording a stop';
+      if (!chain.lastStop && (chain.phase === 'followup' || active.status === 'running')) {
+        chain.lastStop = 'interrupted';
+        save();
+      }
+      write(`resuming chain ${chain.chainId} at round ${chain.runs.length - 1} (${chain.phase}), last stopped: ${lastStop}
+`);
     }
     if (chain.lastStop && !stopRequest.signal.aborted) {
       delete chain.lastStop;

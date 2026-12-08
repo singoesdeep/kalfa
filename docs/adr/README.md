@@ -114,7 +114,7 @@ this index before starting work; open only the records that bear on it.
 | [0104](./0104-read-the-journal-before-the-run-in-history.md) | Read the run's journal before its state in History, and cache the pair as one snapshot | superseded by 0110 | F2.7 |
 | [0105](./0105-match-codex-stderr-diagnostics-in-multiline-mode.md) | Match Codex stderr diagnostics against the whole stream in multiline mode | accepted | F3.1 |
 | [0106](./0106-quote-printed-command-arguments-for-the-platform-shell.md) | Quote a path in a printed recovery command for the platform's shell | superseded by 0112 | F3.2 |
-| [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | accepted | F3.2 |
+| [0107](./0107-settle-a-worktree-only-when-the-invocation-stops-or-cleans-it.md) | Report a worktree as settled only when cleanup ran or the invocation stops | superseded by 0143 | F3.2 |
 | [0108](./0108-plan-with-the-artifact-path-when-the-ledger-holds-a-misread-one.md) | Plan with the review artifact's path when a ledger entry holds the earlier collector's misread of it | accepted | F3.3 |
 | [0109](./0109-a-whole-field-match-must-reach-into-the-value.md) | A whole-line match keeps a journal key only if it reaches into the value, not just the colon | accepted | F3.4 |
 | [0110](./0110-reread-history-snapshots-when-the-run-holds-records-the-journal-has-not-started.md) | Reread History's journal and run while the run holds more records for a settled attempt than the journal shows ended executions of it | superseded by 0114 | F3.5 |
@@ -150,6 +150,7 @@ this index before starting work; open only the records that bear on it.
 | [0140](./0140-isolation-gc-keys-take-zero-and-chain-end-gc-runs-after-cleanup.md) | `isolation.gc` keys take 0, flags override them, and chain-end gc runs after the final round's cleanup as a warning-only step | accepted | T10 |
 | [0141](./0141-gc-protects-unfinished-queues-itself-and-runs-once-at-queue-end.md) | gc protects unfinished queues itself, from the queue state files, and runs once more at queue end | accepted | T11 |
 | [0142](./0142-autopilot-reloads-the-config-file-each-round-and-keeps-the-last-good-one.md) | Autopilot reloads the config file at the start of each round and keeps the last configuration that loaded | accepted | T12 |
+| [0143](./0143-record-an-inherited-interruption-on-resume-without-an-end.md) | Record an inherited interruption on resume in chain state only, and print a resume line instead of an end | accepted | T13 |
 
 ## Superseding a decision
 

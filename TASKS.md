@@ -122,6 +122,13 @@ Read these diffs first.
 
 `git show fa857039`
 
+### T13: Q5: kalfa auto --resume prints a resume line, not a stale end line
+
+- `tests/auto-cli.test.ts`
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 
