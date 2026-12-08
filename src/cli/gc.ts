@@ -68,7 +68,7 @@ export function runGc(
     return;
   }
   if (results.length === 0) write('nothing to remove\n');
-  for (const r of results) write(`${r.runId}  ${r.kind}  ${r.path}  ${r.result}\n`);
+  for (const r of results) write(`${r.runId ?? `queue ${r.queueId}`}  ${r.kind}  ${r.path}  ${r.result}\n`);
 }
 
 function describePlan(plan: GcPlan): string {
@@ -78,7 +78,8 @@ function describePlan(plan: GcPlan): string {
   for (const c of plan.candidates) {
     const frees = c.paths.filter((p) => !p.skip).reduce((sum, p) => sum + p.bytes, 0);
     total += frees;
-    lines.push(`run ${c.runId} (finished ${c.finishedAt}): would free ${formatBytes(frees)}`);
+    const owner = c.runId !== undefined ? `run ${c.runId}` : `queue ${c.queueId} planning worktrees`;
+    lines.push(`${owner} (finished ${c.finishedAt}): would free ${formatBytes(frees)}`);
     if (c.paths.length === 0) lines.push('  nothing left on disk');
     for (const p of c.paths) {
       lines.push(`  ${p.kind}  ${p.path}  ${p.skip ? `skipped: ${p.skip}` : formatBytes(p.bytes)}`);

@@ -7,7 +7,7 @@ import { parse as parseYaml } from 'yaml';
 import { runGc } from '../src/cli/gc.js';
 import { loadConfig } from '../src/config/load.js';
 import { ConfigSchema, IsolationSchema } from '../src/config/schema.js';
-import { OUTSIDE_ROOTS, UNCOMMITTED, applyGc, planGc, type GcPlan } from '../src/gc/gc.js';
+import { NOT_QUEUE_OWNED, OUTSIDE_ROOTS, UNCOMMITTED, applyGc, planGc, type GcPlan } from '../src/gc/gc.js';
 import { STATE_SCHEMA_VERSION } from '../src/state/schema.js';
 
 /**
@@ -304,6 +304,114 @@ describe('kalfa gc', () => {
     expect(results.map((r) => r.result)).toEqual(['removed']);
     expect(existsSync(dir)).toBe(false);
     expect(branches()).toBe(before);
+  });
+});
+
+describe('kalfa gc and queues', () => {
+  const QUEUE = '20261101-120000';
+  /** A finished chain file naming its runs, as `.kalfa/auto/<chainId>.json`. */
+  const endedChain = (id: string, runs: string[]): void => {
+    mkdirSync(join(repo, '.kalfa', 'auto'), { recursive: true });
+    writeFileSync(
+      join(repo, '.kalfa', 'auto', `${id}.json`),
+      JSON.stringify({ chainId: id, startedAt: day(9), runs: runs.map((runId) => ({ runId })), endReason: 'converged' }),
+      'utf8',
+    );
+  };
+  /** `.kalfa/queue/<QUEUE>.json`: G1 and G2 done on their chains, G3 still pending; ended when `ended`. */
+  const queueState = (ended: boolean): void => {
+    mkdirSync(join(repo, '.kalfa', 'queue'), { recursive: true });
+    const state = {
+      version: 1, queueId: QUEUE, startedAt: day(9), baseSha: gitIn(repo, ['rev-parse', 'HEAD']), baseBranch: 'main',
+      initialPlan: { chainId: '20261101-000001', endReason: 'converged', costUsd: 0 },
+      goals: [
+        { id: 'G1', goal: 'one', status: 'done', chainId: '20261101-000002', endReason: 'converged' },
+        { id: 'G2', goal: 'two', status: 'done', chainId: '20261101-000004', endReason: 'converged' },
+        { id: 'G3', goal: 'three', status: ended ? 'skipped' : 'pending' },
+        { id: 'G4', goal: 'four', status: ended ? 'skipped' : 'pending' },
+      ],
+      costUsd: 0,
+      ...(ended ? { endReason: 'no_pending', finishedAt: day(4) } : {}),
+    };
+    writeFileSync(join(repo, '.kalfa', 'queue', `${QUEUE}.json`), JSON.stringify(state), 'utf8');
+  };
+
+  it("never lists the runs of an unfinished queue's goal chains, and lists them once the queue has ended", () => {
+    const runs = ['20261101-000001', '20261101-000002', '20261101-000003', '20261101-000004'];
+    const paths = runs.map((id, i) => makeRun(id, { finishedAt: day(9 - i), tasks: ['T1'] }));
+    const outsider = makeRun('20261101-000009', { finishedAt: day(3) });
+    endedChain('20261101-000001', ['20261101-000001']);
+    endedChain('20261101-000002', ['20261101-000002', '20261101-000003']);
+    endedChain('20261101-000004', ['20261101-000004']);
+    queueState(false);
+
+    const plan = planGc(repo, config, { keep: 0, now: NOW, isAlive: dead });
+    expect(candidateIds(plan)).toEqual(['20261101-000009']);
+    const why = Object.fromEntries(plan.kept.map((k) => [k.runId, k.why]));
+    for (const id of runs) expect(why[id]).toBe(`in unfinished queue ${QUEUE}`);
+    applyGc(plan);
+    for (const p of paths) {
+      expect(existsSync(p)).toBe(true);
+      expect(existsSync(join(`${p}.tasks`, 'T1'))).toBe(true);
+    }
+    expect(existsSync(outsider)).toBe(false);
+
+    queueState(true);
+    const ended = planGc(repo, config, { keep: 0, now: NOW, isAlive: dead });
+    // The outsider's state.json stays, so it is listed again, with nothing left on disk.
+    expect(candidateIds(ended)).toEqual([...runs, '20261101-000009']);
+    expect(applyGc(ended).every((r) => r.result === 'removed')).toBe(true);
+    for (const p of paths) expect(existsSync(p)).toBe(false);
+  });
+
+  it("keeps an unfinished queue's planning worktrees, and lists them with no run once it has ended", () => {
+    const plan1 = join(wtRoot, `${QUEUE}-G1-plan`);
+    gitIn(repo, ['worktree', 'add', '-q', '--detach', plan1, 'HEAD']);
+    // The owner token the queue writes into the admin dir (ADR 0132).
+    writeFileSync(join(gitIn(plan1, ['rev-parse', '--absolute-git-dir']), 'kalfa-queue-owner'), `${QUEUE}-0f6c\n`, 'utf8');
+    // A clean user worktree and a plain directory at planning paths carry no token: never removed.
+    const userTree = join(wtRoot, `${QUEUE}-G3-plan`);
+    gitIn(repo, ['worktree', 'add', '-q', '--detach', userTree, 'HEAD']);
+    const plainDir = join(wtRoot, `${QUEUE}-G4-plan`);
+    mkdirSync(plainDir);
+    writeFileSync(join(plainDir, 'mine.txt'), 'mine\n', 'utf8');
+    // A planning path that leads outside the roots is refused, as for any run path.
+    const elsewhere = join(base, 'elsewhere');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, 'keep.txt'), 'keep\n', 'utf8');
+    const plan2 = join(wtRoot, `${QUEUE}-G2-plan`);
+    symlinkSync(elsewhere, plan2, 'junction');
+    queueState(false);
+
+    const open = planGc(repo, config, { keep: 0, now: NOW, isAlive: dead });
+    expect(open.candidates).toEqual([]);
+    applyGc(open);
+    expect(existsSync(plan1)).toBe(true);
+
+    queueState(true);
+    const ended = planGc(repo, config, { keep: 0, now: NOW, isAlive: dead });
+    expect(ended.candidates).toHaveLength(1);
+    const candidate = ended.candidates[0]!;
+    expect(candidate.runId).toBeUndefined();
+    expect(candidate.queueId).toBe(QUEUE);
+    expect(candidate.paths.map((p) => [p.kind, p.path, p.skip])).toEqual([
+      ['worktree', plan1, undefined],
+      ['worktree', plan2, OUTSIDE_ROOTS],
+      ['worktree', userTree, NOT_QUEUE_OWNED],
+      ['worktree', plainDir, NOT_QUEUE_OWNED],
+    ]);
+    const results = applyGc(ended);
+    expect(results.map((r) => [r.queueId, r.runId, r.result])).toEqual([
+      [QUEUE, undefined, 'removed'],
+      [QUEUE, undefined, `skipped: ${OUTSIDE_ROOTS}`],
+      [QUEUE, undefined, `skipped: ${NOT_QUEUE_OWNED}`],
+      [QUEUE, undefined, `skipped: ${NOT_QUEUE_OWNED}`],
+    ]);
+    expect(existsSync(plan1)).toBe(false);
+    expect(existsSync(userTree)).toBe(true);
+    expect(readFileSync(join(plainDir, 'mine.txt'), 'utf8')).toBe('mine\n');
+    expect(readFileSync(join(elsewhere, 'keep.txt'), 'utf8')).toBe('keep\n');
+    expect(gitIn(repo, ['worktree', 'list'])).not.toContain('-G1-plan');
   });
 });
 

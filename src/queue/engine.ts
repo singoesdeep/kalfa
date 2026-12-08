@@ -9,6 +9,7 @@ import type { AutopilotConfig, KalfaConfig } from '../config/schema.js';
 import { PLAN_FILE } from '../followup/followup.js';
 import * as git from '../git/git.js';
 import { notify } from '../cli/notify.js';
+import { collectGarbage, formatBytes, gcDefaults } from '../gc/gc.js';
 import { Journal, type JournalEvent } from '../journal/journal.js';
 import { STATE_DIR, repoRelative } from '../state/dir.js';
 import { Redactor } from '../state/redact.js';
@@ -48,6 +49,8 @@ export interface QueueOptions {
   runChain?: typeof runAutopilot;
   /** Test seam. */
   planGoal?: typeof planGoal;
+  /** Test seam: the queue-end collection of `isolation.gc.auto`. */
+  collectGarbage?: typeof collectGarbage;
 }
 
 export interface QueueSummary {
@@ -483,6 +486,18 @@ export async function runQueue(opts: QueueOptions): Promise<QueueSummary> {
       },
     }, cwd);
     if (warning) write(`kalfa: ${warning}\n`);
+    // isolation.gc.auto: once the queue has really ended (not a resumable stop),
+    // collect as `kalfa gc --yes` would. Its runs and planning worktrees are no
+    // longer protected now. A failure is a warning only, as at chain end.
+    if (state.endReason && config.isolation.gc?.auto) {
+      try {
+        const collect = opts.collectGarbage ?? collectGarbage;
+        const totals = collect(cwd, config, gcDefaults(config.isolation.gc));
+        write(`gc: removed ${totals.worktrees} worktrees, freed ${formatBytes(totals.freedBytes)}\n`);
+      } catch (err) {
+        write(`kalfa: warning: gc failed: ${errorMessage(err)}\n`);
+      }
+    }
     write(`Queue report: ${reportPath}\n`);
   };
 

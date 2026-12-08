@@ -109,6 +109,13 @@ Read these diffs first.
 
 `git show db50cf18`
 
+### T11: Q3 with Q2: gc protects unfinished queues and runs at queue end
+
+- `tests/gc.test.ts`
+- `tests/queue-engine.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

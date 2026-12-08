@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { IsolationConfig } from '../config/schema.js';
 import { readChains } from '../auto/state.js';
+import { readQueues } from '../queue/state.js';
 import * as git from '../git/git.js';
 import { worktreePathFor, worktreeRoot } from '../runner/workspace.js';
 import { tasksRootFor } from '../runner/lanes.js';
@@ -32,7 +33,10 @@ export interface GcPath {
 }
 
 export interface GcCandidate {
-  runId: string;
+  /** The finished run whose paths these are; absent for an ended queue's planning worktree. */
+  runId?: string;
+  /** Set for an ended queue's leftover planning worktree (QUEUE.md Q3). */
+  queueId?: string;
   finishedAt: string;
   paths: GcPath[];
 }
@@ -46,7 +50,8 @@ export interface GcPlan {
 }
 
 export interface GcResult {
-  runId: string;
+  runId?: string;
+  queueId?: string;
   kind: GcPathKind;
   path: string;
   /** `removed`, or `skipped: <why>`. */
@@ -58,7 +63,7 @@ export interface GcOptions {
   olderThanDays?: number | undefined;
   artifacts?: boolean;
   now?: Date;
-  /** Runs a caller knows must stay (a later task protects queue runs). */
+  /** Runs a caller knows must stay, beyond those gc protects itself. */
   protectedRunIds?: Set<string>;
   /** Injection seam for tests: is the lock's pid alive. */
   isAlive?: (pid: number) => boolean;
@@ -66,6 +71,9 @@ export interface GcOptions {
 
 export const OUTSIDE_ROOTS = 'resolves outside the worktree root and state directory';
 export const UNCOMMITTED = 'uncommitted changes';
+export const NOT_QUEUE_OWNED = 'not a planning worktree its queue created';
+/** The marker a queue writes into a planning worktree's git admin dir (ADR 0132). */
+const QUEUE_OWNER_FILE = 'kalfa-queue-owner';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -85,6 +93,22 @@ export function planGc(cwd: string, config: { isolation: Pick<IsolationConfig, '
   for (const chain of chains) {
     if (chain.endReason !== undefined) continue;
     for (const round of chain.runs) chainOf.set(round.runId, chain.chainId);
+  }
+  // Every run of an unfinished queue stays, its finished goals' chains included:
+  // later goals stack on their branches and the queue's report reads them.
+  // An unreadable queue file throws, like a chain file (fail-closed).
+  const queues = readQueues(repo);
+  const queueOf = new Map<string, string>();
+  for (const queue of queues) {
+    if (queue.endReason !== undefined) continue;
+    const chainIds = new Set<string>();
+    if (queue.initialPlan) chainIds.add(queue.initialPlan.chainId);
+    if (queue.current?.chainId) chainIds.add(queue.current.chainId);
+    for (const goal of queue.goals) if (goal.chainId) chainIds.add(goal.chainId);
+    for (const chain of chains) {
+      if (!chainIds.has(chain.chainId)) continue;
+      for (const round of chain.runs) if (!queueOf.has(round.runId)) queueOf.set(round.runId, queue.queueId);
+    }
   }
 
   const kept: GcPlan['kept'] = [];
@@ -121,6 +145,7 @@ export function planGc(cwd: string, config: { isolation: Pick<IsolationConfig, '
     if (current && runId === current.runId) why = 'current run';
     else if (runId === liveLockRun) why = 'held by a live lock';
     else if (chainOf.has(runId)) why = `in unfinished chain ${chainOf.get(runId)}`;
+    else if (queueOf.has(runId)) why = `in unfinished queue ${queueOf.get(runId)}`;
     else if (options.protectedRunIds?.has(runId)) why = 'protected';
     else if (index < keep) why = `among the newest ${keep} finished runs`;
     else if (cutoff !== undefined && !(finishedTime(record) < cutoff)) why = `finished within ${options.olderThanDays} days`;
@@ -135,6 +160,26 @@ export function planGc(cwd: string, config: { isolation: Pick<IsolationConfig, '
     });
   });
 
+  // Planning worktrees (`<root>/<queueId>-<goalId>-plan`) stay while their
+  // queue is unfinished; once it has ended, any left behind are candidates,
+  // whatever `keep` and `--older-than` say: they belong to no run.
+  const root = worktreeRoot(repo, config.isolation);
+  for (const queue of queues) {
+    if (queue.endReason === undefined) continue;
+    const paths: GcPath[] = [];
+    for (const goal of queue.goals) {
+      const path = join(root, `${queue.queueId}-${goal.id}-plan`);
+      if (!lstatSync(path, { throwIfNoEntry: false })) continue;
+      const entry = describe('worktree', path, roots, registered);
+      // ADRs 0131/0132: only a worktree the queue proved it created is removed.
+      if (!entry.skip && !ownedPlanWorktree(path, queue.queueId, registered)) entry.skip = NOT_QUEUE_OWNED;
+      paths.push(entry);
+    }
+    if (paths.length > 0) {
+      candidates.push({ queueId: queue.queueId, finishedAt: queue.finishedAt ?? queue.startedAt, paths });
+    }
+  }
+
   return { cwd: repo, roots, candidates, kept };
 }
 
@@ -145,7 +190,11 @@ export function applyGc(plan: GcPlan): GcResult[] {
     const tasksRoots = new Set<string>();
     for (const entry of candidate.paths) {
       const result = (r: string): void => {
-        results.push({ runId: candidate.runId, kind: entry.kind, path: entry.path, result: r });
+        results.push({
+          ...(candidate.runId !== undefined ? { runId: candidate.runId } : {}),
+          ...(candidate.queueId !== undefined ? { queueId: candidate.queueId } : {}),
+          kind: entry.kind, path: entry.path, result: r,
+        });
       };
       if (entry.skip) {
         result(`skipped: ${entry.skip}`);
@@ -161,7 +210,13 @@ export function applyGc(plan: GcPlan): GcResult[] {
         continue;
       }
       try {
-        if (entry.kind !== 'artifacts' && isRegistered(registeredWorktrees(plan.cwd), entry.path)) {
+        const registeredNow = entry.kind !== 'artifacts' && isRegistered(registeredWorktrees(plan.cwd), entry.path);
+        // A planning worktree goes only through git, never by a recursive delete (ADR 0131).
+        if (candidate.queueId !== undefined && !registeredNow) {
+          result(`skipped: ${NOT_QUEUE_OWNED}`);
+          continue;
+        }
+        if (registeredNow) {
           if (entry.kind === 'worktree' && dirty(entry.path)) {
             result(`skipped: ${UNCOMMITTED}`);
             continue;
@@ -226,13 +281,15 @@ export function collectGarbage(
   const plan = planGc(cwd, config, options);
   const results = applyGc(plan);
   const bytes = new Map<string, number>();
-  for (const c of plan.candidates) for (const p of c.paths) bytes.set(JSON.stringify([c.runId, p.kind, p.path]), p.bytes);
+  const key = (owner: { runId?: string; queueId?: string }, kind: GcPathKind, path: string): string =>
+    JSON.stringify([owner.runId ?? null, owner.queueId ?? null, kind, path]);
+  for (const c of plan.candidates) for (const p of c.paths) bytes.set(key(c, p.kind, p.path), p.bytes);
   let worktrees = 0;
   let freedBytes = 0;
   for (const r of results) {
     if (r.result !== 'removed') continue;
     if (r.kind !== 'artifacts') worktrees++;
-    freedBytes += bytes.get(JSON.stringify([r.runId, r.kind, r.path])) ?? 0;
+    freedBytes += bytes.get(key(r, r.kind, r.path)) ?? 0;
   }
   return { worktrees, freedBytes, results };
 }
@@ -308,6 +365,21 @@ function describe(kind: GcPathKind, path: string, roots: string[], registered: s
     }
   }
   return { kind, path, bytes: pathBytes(path) };
+}
+
+/**
+ * Is `path` a planning worktree that queue `queueId` created? Git must list it,
+ * and its admin dir must hold the queue's owner token, `<queueId>-<uuid>`.
+ * Called only after `path` was found inside the roots.
+ */
+function ownedPlanWorktree(path: string, queueId: string, registered: string[]): boolean {
+  if (!isRegistered(registered, path)) return false;
+  try {
+    const token = readFileSync(join(git.absoluteGitDir(path), QUEUE_OWNER_FILE), 'utf8').trim();
+    return token.startsWith(`${queueId}-`) && token.length > queueId.length + 1;
+  } catch {
+    return false;
+  }
 }
 
 function dirty(path: string, optionalLocks = true): boolean {

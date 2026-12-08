@@ -7,6 +7,7 @@ import type { AgentInvoker, InvokeOptions } from '../src/agents/provider.js';
 import { runAutopilot, type AutopilotOptions } from '../src/auto/index.js';
 import { readChains } from '../src/auto/state.js';
 import { ConfigSchema, type KalfaConfig } from '../src/config/schema.js';
+import { collectGarbage } from '../src/gc/gc.js';
 import { runQueue, type QueueOptions } from '../src/queue/engine.js';
 import type { GoalPlanOutcome, PlanGoalOptions } from '../src/queue/plan-goal.js';
 import { readQueues } from '../src/queue/state.js';
@@ -447,4 +448,78 @@ describe('kalfa auto --queue', () => {
     expect(state().initialPlan).toBeUndefined();
     expect(chains[0]!.startPoint).toBeDefined();
   }, 120_000);
+
+  describe('with isolation.gc.auto', () => {
+    // Worktrees are kept at chain end (isolation.keep), so only gc can remove them.
+    const gcConfig: KalfaConfig = ConfigSchema.parse({
+      agents: { builder: { provider: 'claude' }, reviewer: { provider: 'claude' } },
+      isolation: { mode: 'worktree', keep: true, gc: { auto: true, keep: 0 } },
+      policy: { review: true, blocking_severity: 'blocker' },
+    });
+    const worktreeOf = (id: string): string => chainOf(id).runs[0]!.worktree;
+
+    it("removes the queue's worktrees only at queue end, after REPORT.md, and chain-end gc spares earlier goals", async () => {
+      // The gc seams only record: runAutopilot and runQueue turn anything a
+      // collection throws into a warning, so an assertion there would vanish.
+      const calls: string[] = [];
+      /** At each chain-end gc, after it ran: does every goal that has a chain still have its worktree? */
+      const sparedAtChainEnd: boolean[] = [];
+      const chainGc: typeof collectGarbage = (...args) => {
+        const totals = collectGarbage(...args);
+        const queueState = state();
+        calls.push(`chain ${queueState.current?.goalId}`);
+        sparedAtChainEnd.push(queueState.goals.filter((candidate) => candidate.chainId)
+          .every((candidate) => existsSync(chainOf(candidate.id).runs[0]!.worktree)));
+        return totals;
+      };
+      let atQueueGc: { endReason?: string; report: boolean; g1: boolean } | undefined;
+      const queueGc: typeof collectGarbage = (...args) => {
+        calls.push('queue');
+        atQueueGc = {
+          ...(state().endReason ? { endReason: state().endReason } : {}),
+          report: existsSync(join(cwd, '.kalfa', 'queue', state().queueId, 'REPORT.md')),
+          g1: existsSync(worktreeOf('G1')),
+        };
+        return collectGarbage(...args);
+      };
+
+      const result = await queue({
+        config: gcConfig,
+        runChain: (opts) => runChain({ ...opts, collectGarbage: chainGc }),
+        collectGarbage: queueGc,
+      });
+
+      expect(result).toMatchObject({ reason: 'no_pending', resumable: false });
+      expect(calls).toEqual(['chain G1', 'chain G2', 'queue']);
+      expect(sparedAtChainEnd).toEqual([true, true]);
+      expect(atQueueGc).toEqual({ endReason: 'no_pending', report: true, g1: true });
+      // G1's run is now an ordinary finished run; G2's is the current run and stays.
+      expect(existsSync(worktreeOf('G1'))).toBe(false);
+      expect(existsSync(worktreeOf('G2'))).toBe(true);
+      expect(git('branch', '--list', goal('G1').finalBranch!)).not.toBe('');
+      expect(output).toMatch(/gc: removed 1 worktrees, freed .+\nQueue report: /);
+    }, 120_000);
+
+    it('reports a failed queue-end gc as a warning and still ends the queue', async () => {
+      const result = await queue({
+        config: gcConfig,
+        collectGarbage: () => { throw new Error('disk on fire'); },
+      });
+      expect(result).toMatchObject({ reason: 'no_pending', resumable: false });
+      expect(state().endReason).toBe('no_pending');
+      expect(output).toContain('kalfa: warning: gc failed: disk on fire\n');
+      expect(output).toContain('Queue report: ');
+    }, 120_000);
+
+    it('does not collect when the queue stops resumably', async () => {
+      let collected = 0;
+      const result = await queue({
+        config: gcConfig,
+        planGoal: planner({ G1: () => ({ kind: 'unavailable', fatal: true, reason: 'planner unavailable: claude: down', costUsd: 0, attempts: 1 }) as never }),
+        collectGarbage: (...args) => { collected++; return collectGarbage(...args); },
+      });
+      expect(result).toMatchObject({ resumable: true });
+      expect(collected).toBe(0);
+    }, 120_000);
+  });
 });
