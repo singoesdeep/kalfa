@@ -99,6 +99,8 @@ export function addAutoCommand(program: Command): void {
       try {
         if (opts.maxGoals !== undefined && !opts.queue) throw new Error('--max-goals needs --queue');
         const { config } = loadConfig(cwd, opts.config);
+        // Each round reloads the config from the same file (ADR 0142).
+        const configPath = opts.config ? { configPath: opts.config } : {};
         const settings: Partial<AutopilotConfig> = {};
         if (opts.maxRounds !== undefined) settings.max_rounds = opts.maxRounds;
         if (opts.fixSeverity !== undefined) settings.fix_severity = opts.fixSeverity;
@@ -149,7 +151,7 @@ export function addAutoCommand(program: Command): void {
           onEvent: createRenderer({ verbose: Boolean(opts.verbose), jsonl: Boolean(opts.jsonl) }),
           onChainEvent,
           onRoundStart: (run: RunnerOptions, workspace: Workspace) => {
-            const missingSetup = setupWarned ? undefined : setupWarning(config.isolation.setup, workspace.workDir);
+            const missingSetup = setupWarned ? undefined : setupWarning(run.config.isolation.setup, workspace.workDir);
             if (missingSetup) {
               setupWarned = true;
               write(missingSetup);
@@ -173,7 +175,7 @@ export function addAutoCommand(program: Command): void {
               ...(opts.maxGoals !== undefined ? { maxGoals: opts.maxGoals } : {}),
               ...(opts.maxCost !== undefined ? { maxCostUsd: opts.maxCost } : {}),
               runChain: (chain) => runAutopilot({
-                ...chain, ...rendering,
+                ...chain, ...rendering, ...configPath,
                 onChainEvent: (event) => {
                   chain.onChainEvent?.(event);
                   onChainEvent(event);
@@ -184,7 +186,7 @@ export function addAutoCommand(program: Command): void {
             return;
           }
           const result = await runAutopilot({
-            cwd, config, settings, resume: Boolean(opts.resume),
+            cwd, config, settings, resume: Boolean(opts.resume), ...configPath,
             ...(opts.plan ? { planPath: opts.plan } : {}),
             signal: controller.signal,
             ...rendering,

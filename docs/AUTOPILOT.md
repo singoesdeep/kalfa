@@ -176,7 +176,9 @@ whose `runId` is one of the chain's runs.
   branch, parentRunId), `auto_followup` (chainId, runId, open counts per
   severity, tasks planned), `auto_end` (chainId, reason, rounds, costUsd,
   finalBranch). `kalfa status` and `status --watch` describe them in one
-  line each.
+  line each. A round whose start finds that `kalfa.yaml` no longer loads
+  journals `config_reload_failed` (path, problem) and keeps the previous
+  configuration (ADR 0142).
 
 ### The report
 

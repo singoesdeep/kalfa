@@ -116,6 +116,12 @@ Read these diffs first.
 
 `git show 11bfdc61`
 
+### T12: Q5: autopilot reloads kalfa.yaml before each round
+
+- `tests/auto.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

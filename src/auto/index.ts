@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { notify, type NotifyEvent } from '../cli/notify.js';
-import { loadPlan } from '../config/load.js';
+import { findConfigPath, loadConfig, loadPlan } from '../config/load.js';
 import { AutopilotSchema, SEVERITY_RANK, type AutopilotConfig, type KalfaConfig } from '../config/schema.js';
 import {
   followup, mergeRunFindings, PLAN_FILE, readRunFindings, severityCounts,
@@ -32,6 +32,12 @@ export type { ChainState, EndReason } from './state.js';
 export interface AutopilotOptions {
   cwd: string;
   config: KalfaConfig;
+  /**
+   * The explicit `-c` config path, or undefined for the default kalfa.yaml.
+   * When it is set, or a default config file exists in `cwd` when the
+   * invocation starts, every round reloads the config from it (ADR 0142).
+   */
+  configPath?: string;
   planPath?: string;
   settings?: Partial<AutopilotConfig>;
   resume?: boolean;
@@ -62,6 +68,9 @@ export interface AutopilotOptions {
 export const interruptedStop = (reason?: string): boolean => /^(aborted by user|interrupted)\b/i.test(reason ?? '');
 const filesFor = (runId: string): string[] => [LEDGER_FILE, `docs/review/findings-${runId}.md`, PLAN_FILE];
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err);
+const AUTOPILOT_REQUIREMENT = 'autopilot requires worktree isolation and commits on separate run branches';
+const meetsAutopilotRequirements = (config: KalfaConfig): boolean =>
+  config.isolation.mode === 'worktree' && !config.policy.use_current_branch && config.policy.commit_per_task;
 
 /** The full commit sha `sha` names, or a clear error when it does not resolve to a commit. */
 function verifyStartPoint(cwd: string, sha: string): string {
@@ -321,11 +330,12 @@ function commitFollowup(
 export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary> {
   const write = opts.write ?? ((message: string): void => { process.stdout.write(message); });
   const cwd = resolve(opts.cwd);
-  const { config } = opts;
+  // The configuration this round uses. Rounds reload it from the checkout's
+  // kalfa.yaml when the invocation has a file to reload from (ADR 0142).
+  let config = opts.config;
+  const reloadsConfig = opts.configPath !== undefined || existsSync(findConfigPath(cwd));
   if (!git.hasCommits(cwd)) throw new Error('autopilot requires a git repository with an initial commit');
-  if (config.isolation.mode !== 'worktree' || config.policy.use_current_branch || !config.policy.commit_per_task) {
-    throw new Error('autopilot requires worktree isolation and commits on separate run branches');
-  }
+  if (!meetsAutopilotRequirements(config)) throw new Error(AUTOPILOT_REQUIREMENT);
   const release = acquireLock(cwd, { runId: makeRunId(), command: 'kalfa auto' });
   const stopRequest = watchAutoStop(cwd, STATE_DIR, release.info, opts.signal);
   // Whether the latest end() saved a resumable interruption. A resume ends an
@@ -465,6 +475,18 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
         const index = chain.runs.length - 1;
         const round = chain.runs[index]!;
         const roundJournal = new Journal(cwd, round.runId, STATE_DIR, redactor, opts.onChainEvent);
+        if (reloadsConfig) {
+          // Autopilot settings stay those saved in chain state: they are never recomputed from the file.
+          try {
+            const reloaded = loadConfig(cwd, opts.configPath).config;
+            if (!meetsAutopilotRequirements(reloaded)) throw new Error(AUTOPILOT_REQUIREMENT);
+            config = reloaded;
+          } catch (err) {
+            const problem = errorMessage(err);
+            write(`kalfa.yaml no longer loads: ${problem}; keeping the configuration the chain started with\n`);
+            roundJournal.event('config_reload_failed', { path: findConfigPath(cwd, opts.configPath), problem });
+          }
+        }
         release.setRunId(round.runId);
         stopRequest.check();
         if (stopRequest.signal.aborted) return { reason: 'interrupted' };
@@ -491,7 +513,7 @@ export async function runAutopilot(opts: AutopilotOptions): Promise<AutoSummary>
           if (!runEnded) {
             write(`round ${index} · run ${round.runId} · from ${chain.runs[index - 1]?.branch ?? chain.baseCommit}\n`);
             try {
-              summary = await executeRound({ ...opts, write, signal: stopRequest.signal }, cwd, chain, round, index, redactor);
+              summary = await executeRound({ ...opts, config, write, signal: stopRequest.signal }, cwd, chain, round, index, redactor);
             } catch (err) {
               const latest = readRunRecord(cwd);
               captureTasks(round, latest?.runId === round.runId ? latest : undefined);

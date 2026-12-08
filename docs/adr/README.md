@@ -149,6 +149,7 @@ this index before starting work; open only the records that bear on it.
 | [0139](./0139-gc-plans-are-rechecked-at-removal-and-git-decides-registered-worktrees.md) | A gc plan carries its roots and is re-checked at removal; git decides what is a registered worktree | accepted | T9 |
 | [0140](./0140-isolation-gc-keys-take-zero-and-chain-end-gc-runs-after-cleanup.md) | `isolation.gc` keys take 0, flags override them, and chain-end gc runs after the final round's cleanup as a warning-only step | accepted | T10 |
 | [0141](./0141-gc-protects-unfinished-queues-itself-and-runs-once-at-queue-end.md) | gc protects unfinished queues itself, from the queue state files, and runs once more at queue end | accepted | T11 |
+| [0142](./0142-autopilot-reloads-the-config-file-each-round-and-keeps-the-last-good-one.md) | Autopilot reloads the config file at the start of each round and keeps the last configuration that loaded | accepted | T12 |
 
 ## Superseding a decision
 

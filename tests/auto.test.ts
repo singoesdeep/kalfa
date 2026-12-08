@@ -69,6 +69,7 @@ function options(
   reviews: (options: RunnerOptions) => ReviewFinding[] = (run) => run.plan.parentRunId ? [] : [major],
   overrides: { autopilot?: object; policy?: object; notify?: object; isolation?: object; gates?: object[] } = {},
   shouldFix = true,
+  onInvoker?: (role: 'builder' | 'reviewer', run: RunnerOptions) => void,
 ): AutopilotOptions {
   const config = ConfigSchema.parse({
     ...overrides, agents: { builder: { provider: 'claude' }, reviewer: { provider: 'claude' } },
@@ -80,7 +81,7 @@ function options(
     cwd, config, write: () => undefined,
     run: async (run) => new Runner({
       ...run,
-      makeInvoker: (role) => role === 'reviewer'
+      makeInvoker: (role) => (onInvoker?.(role, run), role === 'reviewer')
         ? stub(() => agentResult(JSON.stringify({ findings: reviews(run) }), 0))
         : stub((prompt, invocation) => {
           const file = join(invocation.cwd, 'tests', 'seed.test.ts');
@@ -100,6 +101,87 @@ function options(
 }
 
 describe('autopilot', () => {
+  describe('reloads kalfa.yaml before each round', () => {
+    const writeConfig = (model: string, autopilot = ''): void => writeFileSync(join(cwd, 'kalfa.yaml'), [
+      'agents:', '  builder:', '    provider: claude', `    model: ${model}`, '  reviewer:', '    provider: claude',
+      'isolation:', '  mode: worktree', 'policy:', '  review: true', '  blocking_severity: blocker', autopilot, '',
+    ].join('\n'));
+
+    /** A chain on the checkout's kalfa.yaml whose first round ends by calling `afterFirstRound`. */
+    function reloading(
+      afterFirstRound: () => void, settings: AutopilotOptions['settings'] = {},
+      reviews?: (run: RunnerOptions) => ReviewFinding[], shouldFix = true,
+    ) {
+      const builders: (string | undefined)[] = [];
+      const output: string[] = [];
+      const base = options(reviews, {}, shouldFix, (role, run) => {
+        if (role === 'builder') builders.push(run.config.agents.builder.model);
+      });
+      const opts: AutopilotOptions = {
+        ...base, config: loadConfig(cwd, 'kalfa.yaml').config, configPath: 'kalfa.yaml', settings,
+        write: (text) => void output.push(text),
+        run: async (run) => {
+          const summary = await base.run!(run);
+          if (!run.plan.parentRunId) afterFirstRound();
+          return summary;
+        },
+      };
+      return { opts, builders, output };
+    }
+
+    it('uses a builder edited between rounds in the next round', async () => {
+      writeConfig('first-model');
+      const { opts, builders } = reloading(() => writeConfig('second-model'));
+      const result = await runAutopilot(opts);
+
+      expect(result).toMatchObject({ reason: 'converged', rounds: 1 });
+      // Round 0 builds T1 with the model the chain started with; round 1 builds its follow-up with the edited one.
+      expect(builders).toEqual(['first-model', 'second-model']);
+    });
+
+    it('keeps the previous configuration when kalfa.yaml no longer loads, says so and journals it', async () => {
+      writeConfig('first-model');
+      const { opts, builders, output } = reloading(() => writeFileSync(join(cwd, 'kalfa.yaml'), 'agents: [\n'));
+      const result = await runAutopilot(opts);
+
+      expect(result).toMatchObject({ reason: 'converged', rounds: 1 });
+      expect(builders).toEqual(['first-model', 'first-model']);
+      const path = resolve(cwd, 'kalfa.yaml');
+      let problem = '';
+      try {
+        loadConfig(cwd, 'kalfa.yaml');
+      } catch (err) {
+        problem = (err as Error).message;
+      }
+      expect(problem).toContain('is not valid YAML');
+      expect(output).toContain(
+        `kalfa.yaml no longer loads: ${problem}; keeping the configuration the chain started with\n`,
+      );
+      const second = chain().runs[1]!;
+      expect(new Journal(cwd, second.runId).read()).toContainEqual(expect.objectContaining({
+        type: 'config_reload_failed', runId: second.runId, path, problem,
+      }));
+      expect(output.filter((line) => line.startsWith('kalfa.yaml no longer loads:'))).toHaveLength(1);
+    });
+
+    it('keeps the command-line autopilot settings over an edited autopilot section', async () => {
+      writeConfig('first-model', 'autopilot:\n  max_rounds: 1\n  fix_severity: major\n  max_cost_usd: 100\n');
+      const edited = 'autopilot:\n  max_rounds: 6\n  fix_severity: blocker\n  max_cost_usd: 0.0001\n';
+      const { opts, builders } = reloading(
+        () => writeConfig('second-model', edited),
+        { max_rounds: 1, fix_severity: 'major', max_cost_usd: 100 },
+        () => [major], false,
+      );
+      const result = await runAutopilot(opts);
+
+      // The edit was reloaded (the builder changed), but max_rounds, fix_severity and
+      // max_cost_usd from the command line still decided how the chain ended.
+      expect(builders.at(-1)).toBe('second-model');
+      expect(result).toMatchObject({ reason: 'max_rounds', rounds: 1 });
+      expect(chain().settings).toMatchObject({ max_rounds: 1, fix_severity: 'major', max_cost_usd: 100 });
+    });
+  });
+
   it('loads the documented defaults from a config without autopilot', () => {
     writeFileSync(join(cwd, 'kalfa.yaml'), 'agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n');
     const config = loadConfig(cwd).config;
