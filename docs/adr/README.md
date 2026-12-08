@@ -127,7 +127,7 @@ this index before starting work; open only the records that bear on it.
 | [0117](./0117-reread-the-journal-before-showing-an-open-execution-from-its-record.md) | Reread the journal before showing an open execution from its record, and keep its journal results when no new execution of the attempt started | superseded by 0119 | F5.3 |
 | [0118](./0118-count-only-space-and-tab-as-whitespace-that-keeps-windows-quotes.md) | Count only a space or a tab as the whitespace that keeps a Windows plan path's quotes | accepted | F6.1 |
 | [0119](./0119-reconcile-each-history-attempt-on-its-own.md) | Reconcile each attempt on its own in History's snapshot loop, so an attempt that never agrees does not make a confirmed open execution stale | accepted | F6.2 |
-| [0120](./0120-hide-landing-gate-logs-the-reconciled-journal-does-not-vouch-for.md) | List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it | accepted | F6.2 |
+| [0120](./0120-hide-landing-gate-logs-the-reconciled-journal-does-not-vouch-for.md) | List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it | superseded by 0144 | F6.2 |
 | [0121](./0121-plan-and-spec-read-only-the-default-kalfa-yaml.md) | `kalfa plan` and `kalfa spec` read only the default kalfa.yaml, with no `--config` option | accepted | T1 |
 | [0122](./0122-doctor-requires-the-planner-cli-including-the-default-claude.md) | Doctor requires the planner's CLI, which is claude when `agents.planner` is unset | accepted | T1 |
 | [0123](./0123-planner-unavailable-is-raised-by-the-planner-loops-without-retry.md) | Planner loops stop on the first provider failure, and the replan planner carries its provider name | accepted | T2 |
@@ -151,6 +151,7 @@ this index before starting work; open only the records that bear on it.
 | [0141](./0141-gc-protects-unfinished-queues-itself-and-runs-once-at-queue-end.md) | gc protects unfinished queues itself, from the queue state files, and runs once more at queue end | accepted | T11 |
 | [0142](./0142-autopilot-reloads-the-config-file-each-round-and-keeps-the-last-good-one.md) | Autopilot reloads the config file at the start of each round and keeps the last configuration that loaded | accepted | T12 |
 | [0143](./0143-record-an-inherited-interruption-on-resume-without-an-end.md) | Record an inherited interruption on resume in chain state only, and print a resume line instead of an end | accepted | T13 |
+| [0144](./0144-list-landing-gate-logs-the-current-execution-cites-or-the-results-vouch-for.md) | List an attempt's landing gate logs when the reconciled results hold landing results or the latest execution's command start cites them | accepted | T14 |
 
 ## Superseding a decision
 

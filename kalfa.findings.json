@@ -2207,6 +2207,20 @@
       "suggestion": "Use a controlled POSIX parent whose path can render bare. Assert the exact bare command and literal path for each punctuation case, and assert the exact snapshot instruction for the Windows `%` case.",
       "status": "fixed",
       "test": "tests/auto.test.ts > autopilot > renders the exact recovery for a plan path under a controlled parent named $dir"
+    },
+    {
+      "id": "20261207-095021:F6.2:1",
+      "round": 7,
+      "runId": "20261207-095021",
+      "task": "F6.2",
+      "attempt": 1,
+      "severity": "major",
+      "file": "src/panel/ui/js/views/history.js",
+      "line": 99,
+      "message": "currentFiles hides genuine landing logs whenever the journal shows an attempt start but no aggregate landing result, so the logs of a runner killed before it emitted landing_gates are unavailable.",
+      "suggestion": "Keep the logs cited by a landing command_started event in the reconciled execution, and add a regression test.",
+      "status": "fixed",
+      "test": "tests/panel-ui-history.test.ts > History gate results (P5:2) > lists the landing gate log an execution killed during its landing check cited, and not an earlier one it did not (20261207-095021:F6.2:1)"
     }
   ]
 }

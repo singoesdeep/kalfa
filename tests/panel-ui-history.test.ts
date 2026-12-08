@@ -879,6 +879,38 @@ describe('History gate results (P5:2)', () => {
     expect(gateItems(el).map(([name, status]) => [name, status])).toContainEqual(['unit', 'passed']);
   });
 
+  it('lists the landing gate log an execution killed during its landing check cited, and not an earlier one it did not (20261207-095021:F6.2:1)', async () => {
+    const { cwd, journal } = fabricate();
+    const path = '.kalfa/state.json';
+    const state = JSON.parse(readFileSync(join(cwd, path), 'utf8'));
+    const task = state.tasks.R2;
+    const base = task.attempts[0];
+    // An earlier execution of attempt 1 saved a record before it stopped.
+    task.attempts = [{ ...base, attempt: 1, outcome: 'passed', landing: undefined, gates: [{ name: 'unit', ok: true, exitCode: 0, output: '', durationMs: 5 }] }];
+    put(cwd, path, JSON.stringify(state));
+    const dir = `.kalfa/runs/${RUN_ID}/artifacts/R2/1/landing-gates`;
+    // The earlier execution's landing log, which the latest execution does not cite.
+    put(cwd, `${dir}/combined.stdout.log`, 'combined: 40 passed\n');
+    // The latest execution's landing check wrote its log before the runner was killed.
+    put(cwd, `${dir}/test.stdout.log`, 'test: 3 of 12 run\n');
+    const event = (type: string, extra = {}) => JSON.stringify({
+      at: '2026-12-01T12:30:00.000Z', runId: RUN_ID, taskId: 'R2', attempt: 1, type, ...extra,
+    }) + '\n';
+    appendFileSync(journal, event('task_start') + event('task_worktree') + event('attempt_start') +
+      event('gates_done', { results: [{ name: 'unit', ok: true, exitCode: 0 }] }) +
+      event('phase', { phase: 'landing' }) +
+      event('command_started', { phase: 'gate', name: 'test', command: 'npm test', stdoutPath: `${dir}/test.stdout.log`, stderrPath: `${dir}/test.stderr.log` }));
+    const server = await panel(cwd);
+    const viewApi = { ...api, get: async (url: string) => (await server.get(url)).body };
+    const el = await history([RUN_ID, 'R2', '1', 'landing-gates'], viewApi);
+    expect(el.querySelectorAll('table.artifact-table a').map((a) => a.textContent)).toContain('landing-gates/');
+    const names = gateItems(el).map(([name]) => name);
+    expect(names).toContain('test');
+    expect(names).not.toContain('combined');
+    // Its result was never journalled: the log is listed, with no result.
+    expect(el.querySelector('section.viewer')!.textContent).toContain('landing-gates/test.stdout.log');
+  });
+
   it('shows pathless task setup results on the recorded attempt with no artifacts', async () => {
     const setup = await history([RUN_ID, 'R5', '5', 'setup']);
     expect(gateItems(setup).map(([name, status]) => [name, status])).toEqual([['setup-1', 'passed']]);

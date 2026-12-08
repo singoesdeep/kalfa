@@ -129,6 +129,12 @@ Read these diffs first.
 
 `git show f8cb3991`
 
+### T14: Q6 finding F6.2: History keeps the landing logs of a killed runner
+
+- `tests/panel-ui-history.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

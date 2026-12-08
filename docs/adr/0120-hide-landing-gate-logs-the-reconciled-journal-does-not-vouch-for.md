@@ -1,6 +1,6 @@
 # 0120. List an attempt's landing gate logs only when the reconciled results hold landing results, once the journal shows an execution of it
 
-- **Status:** accepted
+- **Status:** superseded by 0144
 - **Task:** F6.2
 - **Reversal cost:** trivial
 
