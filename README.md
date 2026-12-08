@@ -492,6 +492,7 @@ stays).
 | `kalfa queue list [--json]` | Show the queued goals with their status, spec, chain, branch and cost |
 | `kalfa queue remove <id>` | Remove a goal that is still pending |
 | `kalfa queue skip <id>` | Mark a pending goal skipped |
+| `kalfa gc [--keep <n>] [--older-than <days>] [--artifacts] [--yes] [--json]` | List the worktrees (and with `--artifacts`, the artifacts) of finished runs beyond the newest `--keep` (default 3) and the space they would free. Deletes only with `--yes`; never the current, locked or unfinished-chain runs, a dirty run worktree, `state.json` or a branch |
 | `kalfa stop` | Stop the active run or autopilot chain and leave it resumable |
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
@@ -736,7 +737,8 @@ unless every one of these holds. Each is tested.
   queue it offers `queue add` and `auto --queue` (with `--max-goals`), and
   leaves out `queue list` itself, which the Queue view replaces, and
   `queue remove` itself and `queue skip` itself, which edit the queue file
-  and stay with the CLI.
+  and stay with the CLI. It leaves out `gc` itself too: removing worktrees
+  and artifacts is a deliberate cleanup that stays with the CLI.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
   (unless it is a dry run), `auto`, `queue add`, `stop`, and anything with `--force` or
   `--new` are refused unless the request says it was confirmed. Only one of

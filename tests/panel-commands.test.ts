@@ -96,7 +96,7 @@ describe('the command catalog', () => {
 
   it('accounts for every deliberate panel exclusion with a reason', () => {
     expect(EXCLUDED.map((e) => `${e.command}${e.flag ? ` ${e.flag}` : ''}`).sort()).toEqual(
-      ['auto --jsonl', 'panel', 'queue list', 'queue remove', 'queue skip', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
+      ['auto --jsonl', 'gc', 'panel', 'queue list', 'queue remove', 'queue skip', 'run --jsonl', 'status --interval', 'status --watch'].sort(),
     );
     for (const e of EXCLUDED) expect(e.reason.length).toBeGreaterThan(10);
   });

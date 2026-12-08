@@ -53,6 +53,7 @@ import { VERSION } from '../version.js';
 import { DEFAULT_PANEL_PORT, runPanelCommand } from '../panel/command.js';
 import { addAutoCommand } from './auto.js';
 import { addQueueCommand } from './queue.js';
+import { addGcCommand } from './gc.js';
 import { writeRunStart, writeRunTotals } from './run-prose.js';
 
 /**
@@ -827,6 +828,7 @@ export function buildProgram(): Command {
 
   addAutoCommand(program);
   addQueueCommand(program);
+  addGcCommand(program);
 
   program
     .command('panel')

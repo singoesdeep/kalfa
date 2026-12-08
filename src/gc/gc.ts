@@ -1,0 +1,351 @@
+import { execFileSync } from 'node:child_process';
+import { lstatSync, readdirSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { IsolationConfig } from '../config/schema.js';
+import { readChains } from '../auto/state.js';
+import * as git from '../git/git.js';
+import { worktreePathFor, worktreeRoot } from '../runner/workspace.js';
+import { tasksRootFor } from '../runner/lanes.js';
+import { STATE_DIR } from '../state/dir.js';
+import { isProcessAlive, readLock } from '../state/lock.js';
+import { readStateFile } from '../state/schema.js';
+import { readRunRecord } from '../state/store.js';
+import type { RunRecord } from '../types.js';
+
+/**
+ * `kalfa gc`: what finished runs left on disk, and its removal (QUEUE.md Q3).
+ *
+ * Planning reads and never writes. Applying removes only what the plan named,
+ * re-checking each path's containment immediately before it goes. Branches
+ * are never touched: `git worktree remove` leaves them, and nothing here
+ * calls `git branch`.
+ */
+
+export type GcPathKind = 'worktree' | 'task-worktree' | 'artifacts';
+
+export interface GcPath {
+  kind: GcPathKind;
+  path: string;
+  bytes: number;
+  /** Set when the path stays: why. */
+  skip?: string;
+}
+
+export interface GcCandidate {
+  runId: string;
+  finishedAt: string;
+  paths: GcPath[];
+}
+
+export interface GcPlan {
+  cwd: string;
+  /** Real paths of the worktree root and the state directory, when they exist. */
+  roots: string[];
+  candidates: GcCandidate[];
+  kept: { runId: string; why: string }[];
+}
+
+export interface GcResult {
+  runId: string;
+  kind: GcPathKind;
+  path: string;
+  /** `removed`, or `skipped: <why>`. */
+  result: string;
+}
+
+export interface GcOptions {
+  keep?: number;
+  olderThanDays?: number | undefined;
+  artifacts?: boolean;
+  now?: Date;
+  /** Runs a caller knows must stay (a later task protects queue runs). */
+  protectedRunIds?: Set<string>;
+  /** Injection seam for tests: is the lock's pid alive. */
+  isAlive?: (pid: number) => boolean;
+}
+
+export const OUTSIDE_ROOTS = 'resolves outside the worktree root and state directory';
+export const UNCOMMITTED = 'uncommitted changes';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function planGc(cwd: string, config: { isolation: Pick<IsolationConfig, 'dir'> }, options: GcOptions = {}): GcPlan {
+  const repo = resolve(cwd);
+  const keep = options.keep ?? 3;
+  const now = options.now ?? new Date();
+  const isAlive = options.isAlive ?? isProcessAlive;
+
+  // Protection is fail-closed: an unreadable current state or chain file
+  // throws here, before anything is chosen (ADR 0138).
+  const current = readRunRecord(repo, STATE_DIR);
+  const chains = readChains(repo, STATE_DIR);
+  const lock = readLock(repo, STATE_DIR);
+  const liveLockRun = lock && isAlive(lock.pid) ? lock.runId : undefined;
+  const chainOf = new Map<string, string>();
+  for (const chain of chains) {
+    if (chain.endReason !== undefined) continue;
+    for (const round of chain.runs) chainOf.set(round.runId, chain.chainId);
+  }
+
+  const kept: GcPlan['kept'] = [];
+  const records = new Map<string, RunRecord>();
+  if (current) records.set(current.runId, current);
+  for (const runId of archivedRunIds(repo)) {
+    if (records.has(runId)) continue;
+    try {
+      const record = readStateFile(join(repo, STATE_DIR, 'runs', runId, 'state.json'))?.record;
+      if (record && record.runId === runId) records.set(runId, record);
+      else if (record) kept.push({ runId, why: `state names run ${record.runId}` });
+    } catch (err) {
+      kept.push({ runId, why: `state unreadable: ${(err as Error).message}` });
+    }
+  }
+
+  const finished: RunRecord[] = [];
+  for (const record of records.values()) {
+    if (record.finishedAt === undefined) kept.push({ runId: record.runId, why: 'not finished' });
+    else finished.push(record);
+  }
+  finished.sort(
+    (a, b) => finishedTime(b) - finishedTime(a) || b.runId.localeCompare(a.runId),
+  );
+
+  const cutoff = options.olderThanDays !== undefined ? now.getTime() - options.olderThanDays * DAY_MS : undefined;
+  const roots = existingRealPaths([worktreeRoot(repo, config.isolation), join(repo, STATE_DIR)]);
+  const registered = registeredWorktrees(repo);
+  const candidates: GcCandidate[] = [];
+
+  finished.forEach((record, index) => {
+    const runId = record.runId;
+    let why: string | undefined;
+    if (current && runId === current.runId) why = 'current run';
+    else if (runId === liveLockRun) why = 'held by a live lock';
+    else if (chainOf.has(runId)) why = `in unfinished chain ${chainOf.get(runId)}`;
+    else if (options.protectedRunIds?.has(runId)) why = 'protected';
+    else if (index < keep) why = `among the newest ${keep} finished runs`;
+    else if (cutoff !== undefined && !(finishedTime(record) < cutoff)) why = `finished within ${options.olderThanDays} days`;
+    if (why) {
+      kept.push({ runId, why });
+      return;
+    }
+    candidates.push({
+      runId,
+      finishedAt: record.finishedAt!,
+      paths: runPaths(repo, config, record, roots, registered, options.artifacts ?? false),
+    });
+  });
+
+  return { cwd: repo, roots, candidates, kept };
+}
+
+export function applyGc(plan: GcPlan): GcResult[] {
+  const results: GcResult[] = [];
+  let touched = false;
+  for (const candidate of plan.candidates) {
+    const tasksRoots = new Set<string>();
+    for (const entry of candidate.paths) {
+      const result = (r: string): void => {
+        results.push({ runId: candidate.runId, kind: entry.kind, path: entry.path, result: r });
+      };
+      if (entry.skip) {
+        result(`skipped: ${entry.skip}`);
+        continue;
+      }
+      if (!lstatSync(entry.path, { throwIfNoEntry: false })) {
+        result('skipped: already gone');
+        continue;
+      }
+      // Checked again: the plan may be old, and a link may have appeared.
+      if (!strictlyInsideRoots(plan.roots, entry.path)) {
+        result(`skipped: ${OUTSIDE_ROOTS}`);
+        continue;
+      }
+      try {
+        if (entry.kind !== 'artifacts' && isRegistered(registeredWorktrees(plan.cwd), entry.path)) {
+          if (entry.kind === 'worktree' && dirty(entry.path)) {
+            result(`skipped: ${UNCOMMITTED}`);
+            continue;
+          }
+          execFileSync('git', ['-c', 'core.longpaths=true', 'worktree', 'remove', '--force', entry.path], {
+            cwd: plan.cwd,
+            stdio: ['ignore', 'pipe', 'pipe'],
+          });
+        } else {
+          rmSync(entry.path, { recursive: true, force: true, maxRetries: 3 });
+        }
+        touched = true;
+        result('removed');
+        if (entry.kind === 'task-worktree') tasksRoots.add(resolve(entry.path, '..'));
+      } catch (err) {
+        result(`skipped: ${failure(err)}`);
+      }
+    }
+    for (const dir of tasksRoots) {
+      try {
+        rmdirSync(dir); // Only when empty: anything left in it stays.
+      } catch {
+        // Not empty, or already gone.
+      }
+    }
+  }
+  if (touched) {
+    try {
+      git.pruneWorktrees(plan.cwd);
+    } catch {
+      // Metadata only; the next prune catches up.
+    }
+  }
+  return results;
+}
+
+/** Bytes under `path`, by lstat: links are counted as themselves and never followed. */
+export function pathBytes(path: string): number {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return 0;
+  if (!stat.isDirectory()) return stat.size;
+  let total = 0;
+  let names: string[];
+  try {
+    names = readdirSync(path);
+  } catch {
+    return 0;
+  }
+  for (const name of names) total += pathBytes(join(path, name));
+  return total;
+}
+
+/** `1.2 GB`, `340.0 MB`, `12 B`. */
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${units[unit]}`;
+}
+
+function runPaths(
+  repo: string,
+  config: { isolation: Pick<IsolationConfig, 'dir'> },
+  record: RunRecord,
+  roots: string[],
+  registered: string[],
+  artifacts: boolean,
+): GcPath[] {
+  const paths: GcPath[] = [];
+  if (record.isolation !== 'none' && (record.isolation === 'worktree' || record.worktree !== undefined)) {
+    const worktree = resolve(record.worktree ?? worktreePathFor(repo, config.isolation, record.runId));
+    // Task worktrees first: they sit beside the run worktree and go even when it stays.
+    const tasksRoot = tasksRootFor(worktree);
+    if (lstatSync(tasksRoot, { throwIfNoEntry: false })?.isDirectory()) {
+      for (const name of readdirSync(tasksRoot).sort()) {
+        paths.push(describe('task-worktree', join(tasksRoot, name), roots, registered));
+      }
+    }
+    if (lstatSync(worktree, { throwIfNoEntry: false })) paths.push(describe('worktree', worktree, roots, registered));
+  }
+  if (artifacts) {
+    const dir = join(repo, STATE_DIR, 'runs', record.runId, 'artifacts');
+    if (lstatSync(dir, { throwIfNoEntry: false })) paths.push(describe('artifacts', dir, roots, registered));
+  }
+  return paths;
+}
+
+/**
+ * One path, checked in order: containment first, and only then anything
+ * that looks inside it (git status, the size walk), so nothing is read
+ * through a link that leads elsewhere.
+ */
+function describe(kind: GcPathKind, path: string, roots: string[], registered: string[]): GcPath {
+  if (!strictlyInsideRoots(roots, path)) return { kind, path, bytes: 0, skip: OUTSIDE_ROOTS };
+  if (kind === 'worktree' && isRegistered(registered, path)) {
+    try {
+      // Planning writes nothing: no index refresh in the worktree.
+      if (dirty(path, false)) return { kind, path, bytes: pathBytes(path), skip: UNCOMMITTED };
+    } catch (err) {
+      return { kind, path, bytes: pathBytes(path), skip: `cannot read git status: ${failure(err)}` };
+    }
+  }
+  return { kind, path, bytes: pathBytes(path) };
+}
+
+function dirty(path: string, optionalLocks = true): boolean {
+  return git.statusEntries(path, { optionalLocks }).length > 0;
+}
+
+function finishedTime(record: RunRecord): number {
+  const t = Date.parse(record.finishedAt ?? '');
+  return Number.isNaN(t) ? 0 : t;
+}
+
+function archivedRunIds(repo: string): string[] {
+  try {
+    return readdirSync(join(repo, STATE_DIR, 'runs'), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
+}
+
+/** A real path compared the way the filesystem does: case-insensitively on Windows. */
+function real(path: string): string {
+  const r = realpathSync.native(path);
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+}
+
+function existingRealPaths(paths: string[]): string[] {
+  const out: string[] = [];
+  for (const p of paths) {
+    try {
+      out.push(real(p));
+    } catch {
+      // A root that does not exist holds nothing to remove.
+    }
+  }
+  return out;
+}
+
+/** Is `path`, after resolving every link, strictly inside one of `roots` (never a root itself)? */
+function strictlyInsideRoots(roots: string[], path: string): boolean {
+  let target: string;
+  try {
+    target = real(path);
+  } catch {
+    // Dangling link or unreadable: its destination is unknown.
+    return false;
+  }
+  return roots.some((root) => {
+    const rel = relative(root, target);
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  });
+}
+
+function registeredWorktrees(repo: string): string[] {
+  const out: string[] = [];
+  for (const entry of git.worktreeList(repo)) {
+    try {
+      out.push(real(entry.path));
+    } catch {
+      // A registered worktree whose directory is gone: prune's business.
+    }
+  }
+  return out;
+}
+
+function isRegistered(registered: string[], path: string): boolean {
+  try {
+    return registered.includes(real(path));
+  } catch {
+    return false;
+  }
+}
+
+function failure(err: unknown): string {
+  const e = err as { stderr?: Buffer | string; message?: string };
+  const stderr = e.stderr ? String(e.stderr).trim() : '';
+  return (stderr || e.message || String(err)).split('\n')[0]!;
+}

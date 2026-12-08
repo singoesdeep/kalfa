@@ -95,6 +95,13 @@ Read these diffs first.
 
 `git show 71667bc0`
 
+### T9: Q3: kalfa gc (dry run by default; --keep, --older-than, --artifacts, --yes, --json)
+
+- `tests/gc.test.ts`
+- `tests/panel-commands.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

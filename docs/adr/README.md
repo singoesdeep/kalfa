@@ -145,6 +145,8 @@ this index before starting work; open only the records that bear on it.
 | [0135](./0135-status-and-watch-find-a-queue-from-its-saved-state.md) | `status` shows the newest unfinished queue, and `watch` follows the queue whose state names the watched chain | accepted | T7 |
 | [0136](./0136-the-queue-view-serves-the-newest-queue-state-as-a-view-built-field-by-field.md) | `GET /api/queue` serves the newest queue state, finished or not, as a view built field by field | accepted | T8 |
 | [0137](./0137-queue-add-runs-as-a-piped-confirmed-job-not-detached.md) | The panel's `queue add` is a confirmed piped job; only `auto --queue` is detached | accepted | T8 |
+| [0138](./0138-gc-ranks-every-finished-run-for-keep-and-protects-fail-closed.md) | `kalfa gc` ranks every finished run for `--keep`, finds runs only from state files, and protects fail-closed | accepted | T9 |
+| [0139](./0139-gc-plans-are-rechecked-at-removal-and-git-decides-registered-worktrees.md) | A gc plan carries its roots and is re-checked at removal; git decides what is a registered worktree | accepted | T9 |
 
 ## Superseding a decision
 

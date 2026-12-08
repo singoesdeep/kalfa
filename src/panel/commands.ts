@@ -351,6 +351,10 @@ export const EXCLUDED: readonly Exclusion[] = [
     command: 'queue skip',
     reason: 'the panel only appends goals; editing the queue file stays with the CLI',
   },
+  {
+    command: 'gc',
+    reason: 'removing worktrees and artifacts is a deliberate cleanup that stays with the CLI',
+  },
 ];
 
 export class ArgvError extends Error {
