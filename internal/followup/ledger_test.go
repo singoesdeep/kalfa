@@ -10,9 +10,8 @@ import (
 
 func ptr[T any](v T) *T { return &v }
 
-// From tests/followup.test.ts, describe('rounds'). Its first case, 'is one
-// past the parent named by the run plan', calls followup() and is ported
-// with it.
+// From tests/followup.test.ts, describe('rounds'). Its first case calls
+// followup() and is TestRoundsFollowup in followup_test.go.
 func TestRounds(t *testing.T) {
 	t.Run("keeps a run in the round it was given, and defaults to 1", func(t *testing.T) {
 		ledger := plan.Ledger{

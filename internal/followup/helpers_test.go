@@ -17,8 +17,8 @@ import (
 // Every test builds its own repository in a temp dir: a .kalfa/ with a run
 // state, a journal and per-attempt review.findings.json artifacts.
 //
-// The TypeScript run() helper, which calls followup(), is not here: followup
-// is ported by a later task, which adds it.
+// The TypeScript run() helper, which calls followup(), is fixture.run in
+// followup_test.go.
 
 const RUN = "20261201-120000"
 

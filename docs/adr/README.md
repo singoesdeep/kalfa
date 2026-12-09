@@ -239,6 +239,7 @@ this index before starting work; open only the records that bear on it.
 | [0229](./0229-gc-command-body-lives-in-internal-gc-and-the-cli-keeps-prefix-and-exit-code.md) | The body of `kalfa gc` lives in `internal/gc` as `RunCommand`; the CLI keeps the `kalfa: ` prefix and the exit code | accepted | T3 |
 | [0230](./0230-followup-plan-api-reports-absence-with-a-boolean-and-validation-as-an-error.md) | `BuildFollowupPlan` returns `(plan.Plan, bool, error)`, the trend holds an unknown cost as a nil pointer, and `PATH_IN_TEXT` is a hand-written scanner | accepted | T5 |
 | [0231](./0231-run-cost-and-round-trends-return-the-errors-the-typescript-throws.md) | `RunCostUsd` returns `(float64, bool, error)` and `RoundTrends` passes its error on | accepted | T5 |
+| [0232](./0232-followup-returns-exit-code-one-with-the-error-the-typescript-throws.md) | `Followup` returns `(1, err)` where `followup()` lets an exception escape, and keeps the files it wrote before it | accepted | T6 |
 
 ## Superseding a decision
 

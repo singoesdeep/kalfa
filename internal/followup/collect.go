@@ -24,7 +24,8 @@ import (
 
 // The collecting half of src/followup/followup.ts: reading a run's findings
 // from its artifacts and merging them into the ledger. `kalfa followup`
-// itself, the plan it writes and the findings document are ported later.
+// itself is followup.go; the plan it writes and the findings document are
+// plan.go.
 //
 // Nothing here creates anything under .kalfa/: a mistyped --run-id must not
 // leave an empty run behind.
