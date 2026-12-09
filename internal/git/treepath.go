@@ -94,3 +94,10 @@ func resolve(absRoot, file string) (string, error) {
 	}
 	return filepath.Join(absRoot, file), nil
 }
+
+// IsLink reports whether info, from os.Lstat, is a link as CheckedTreePath
+// sees one: a symbolic link, or on Windows any reparse point, junctions
+// included (ADR 0164).
+func IsLink(info os.FileInfo) bool {
+	return isLink(info)
+}

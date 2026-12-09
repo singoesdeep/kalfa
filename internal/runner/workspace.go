@@ -507,3 +507,10 @@ func SetupWarning(setup []string, workDir string) string {
 		"    setup: [\"" + suggested[0] + "\"]\n" +
 		"\n"
 }
+
+// RealPath is realpathSync.native: the path with every link resolved, and on
+// Windows every junction too (ADR 0209). It does not lowercase. internal/gc
+// uses it so there is one implementation of the Windows syscall.
+func RealPath(path string) (string, error) {
+	return realpath(path)
+}
