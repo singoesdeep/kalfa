@@ -53,15 +53,21 @@
       "id": "G4",
       "goal": "Go port G4 (docs/GOPORT.md): followup, auto, queue, gc, plan generation and doctor packages in Go, ported with their tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "running",
-      "costUsd": 5.364052,
-      "startedAt": "2026-12-09T01:00:50.549Z"
+      "status": "done",
+      "chainId": "20261209-041334",
+      "finalBranch": "kalfa/20261209-231147",
+      "endReason": "converged",
+      "costUsd": 146.4897412,
+      "startedAt": "2026-12-09T01:00:50.549Z",
+      "finishedAt": "2026-12-09T20:28:14.224Z"
     },
     {
       "id": "G5",
       "goal": "Go port G5 (docs/GOPORT.md): the cmd/kalfa CLI with every command, flag, help text and exit code, the panel HTTP API in Go serving the embedded UI, and the end-to-end parity suite against the TypeScript CLI. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "running",
+      "costUsd": 4.735451200000001,
+      "startedAt": "2026-12-09T20:28:14.683Z"
     }
   ]
 }

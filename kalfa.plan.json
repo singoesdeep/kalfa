@@ -1,22 +1,477 @@
 {
   "version": 1,
-  "goal": "Follow up the 1 open review finding(s) of run 20261209-041334 (round 1).",
-  "parentRunId": "20261209-041334",
+  "goal": "Go port G5 (docs/GOPORT.md): the cmd/kalfa CLI with every command, flag, help text and exit code (internal/cli), the panel HTTP API in internal/panel serving the embedded src/panel/ui, and the end-to-end parity suite against the TypeScript CLI. The plan has 19 tasks, more than the usual 12, because each task has to fit one 45-minute builder attempt. G5 still has to port src/config/init.ts, src/runner/stop.ts and src/cli/{status,watch,render,run-note,run-prose,auto,queue,gc}.ts, which earlier goals never ported, plus about 3,000 lines of panel server code and roughly 300 test cases. Splitting G5 into two queue goals would let the queue mark the CLI done while the panel and the parity suite were still missing.",
   "tasks": [
     {
-      "id": "F1.1",
-      "title": "Review findings in internal/doctor (1)",
-      "details": "Follow up 1 open review finding(s) from run 20261209-041334 (round 1) in internal/doctor. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [20261209-041334:T15:1] major internal/doctor/doctor.go:172: `resolve` in internal/doctor/doctor.go is not Node's `path.resolve(cwd, p)` on Windows. For a rooted path without a drive (`\\tools\\lint.exe`, `/tools/lint`), `filepath.IsAbs` is false, so the code does `filepath.Join(cwd, p)` and gets `C:\\repo\\tools\\lint.exe`, where the TypeScript gets `C:\\tools\\lint.exe`. A drive-relative path (`C:x`) is wrong in the same way. `ResolveExecutable` uses this helper for both the path-token branch and every PATH entry, so on Windows a gate whose head token is a rooted path can be reported missing when it exists, or found at the wrong file. No test covers it. I could not run the comparison here (shell was denied); this is from reading the code, and the comment on `resolveFrom` in internal/runner/workspace.go describes exactly these two forms as the ones `filepath.Join` gets wrong.\n  suggestion: Give the helper the semantics of `resolveFrom` in internal/runner/workspace.go:65 (also in internal/queue/plangoal.go:81): make cwd absolute first; a rooted path without a volume resolves on cwd's volume; a drive-relative path resolves against cwd when the drive matches, otherwise against that drive's current directory. Add a Windows-only test such as `ResolveExecutable(`\\\\<rooted path to a temp file without the volume>`, otherDir)`.",
+      "id": "T1",
+      "title": "internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens",
+      "details": "Context: the Go port of Kalfa (read docs/GOPORT.md, especially Ground rules). The TypeScript in src/ is the specification and stays unchanged. Every line a user sees must match the TypeScript byte for byte. When you make a choice, record it as an ADR in docs/adr/ (the next free number; 0245 was the highest when this was planned, so check). This task creates the Go CLI that later tasks fill in.\n\n1. Goldens (TypeScript side). Extend scripts/parity.mjs with a `cliCases()` section, called with the other sections at the bottom of the file. It imports `buildProgram` from '../src/cli/program.ts' and does two things.\n(a) Help. Walk the program and every command and subcommand recursively, in registration order. On every command, call `configureOutput({ getOutHelpWidth: () => 80, getErrHelpWidth: () => 80 })`. The walk is needed because commander copies settings to subcommands only when `.command()` is called. For each command, write `cmd.helpInformation()` to testdata/parity/cli/help/<names joined by '-'>.txt, for example kalfa.txt, kalfa-run.txt, kalfa-queue-add.txt.\n(b) Parse errors. Write testdata/parity/cli/errors/cases.json, an array of argv arrays, and expected.json, an array of {args, stdout, stderr, exitCode}. For each case: build a fresh program; on every command call exitOverride() and configureOutput({writeOut, writeErr, getOutHelpWidth: () => 80, getErrHelpWidth: () => 80}) to capture output; run `await program.parseAsync(args, {from: 'user'})`; on a CommanderError take err.exitCode. Use only cases that fail or exit during parsing, so no action ever runs. Include at least these: [], ['--version'], ['-V'], ['--help'], ['-h'], ['help'], ['help','run'], ['help','queue'], ['run','--help'], ['queue','add','--help'], ['rnu'], ['bogus'], ['run','--bogus'], ['run','--plan'], ['spec'], ['queue'], ['queue','add'], ['queue','bogus'], ['status','--interval']. Add a case for every custom argument parser, `.choices()` and `.conflicts()` in src/cli/auto.ts and src/cli/gc.ts, for example ['auto','--max-rounds','x'], ['auto','--max-rounds','-1'], ['auto','--max-goals','0'], ['auto','--max-cost','abc'], ['auto','--resume','--plan','p.json'], and a bad value for each gc parser. Read those files for the full list. Run `npm run parity` and commit the goldens. Do not hand-edit them.\n\n2. Go side. Add github.com/spf13/cobra to go.mod and go.sum (`go get github.com/spf13/cobra@latest`, then `go mod tidy`). Create package internal/cli with this API, which later tasks rely on:\n- `type Env struct { Cwd string; Stdin io.Reader; Stdout, Stderr io.Writer; StdoutIsTTY bool; NotifySignals func(c chan<- os.Signal) (stop func()) }`. A nil NotifySignals means signal.Notify(c, os.Interrupt, syscall.SIGTERM), and stop calls signal.Stop.\n- `func Run(ctx context.Context, args []string, env Env) int` builds a fresh command tree, runs it, and returns the exit code.\n- `const Version = \"0.1.0\"`. A test reads src/version.ts and asserts the two are equal.\n- `type ExitError struct{ Code int }` implements error. `func fail(env *Env, msg string) error` writes 'kalfa: '+msg+'\\n' to Stderr and returns &ExitError{1}; it ports program.ts fail().\n- Run maps nil to 0 and *ExitError to its Code. Any other error writes 'kalfa: <err>\\n' to stderr and returns 1; record this in an ADR, because in TypeScript an uncaught throw prints a Node stack trace.\nPut each command in its own file internal/cli/cmd_<name>.go: init, validate, contract, doctor, status, followup, stop, spec, plan, run, auto, queue (with add, list, remove and skip), gc, panel. Declare every argument, option, short flag, default and description exactly as program.ts, auto.ts, queue.ts and gc.ts declare them, including the negatable --no-interview and --no-artifacts. For now every action is `return fail(env, \"kalfa <name> is not ported to Go yet\")`. Later tasks replace these bodies and leave the declarations alone.\nReproduce commander 12's behaviour from node_modules/commander/lib/help.js, command.js and suggestSimilar.js:\n- the help layout, wrapping at width 80, and the '(default: ...)' and '(choices: ...)' suffixes;\n- the implicit 'help [command]' subcommand, '-V, --version' and '-h, --help';\n- 'error: unknown option', 'error: unknown command' with its '(Did you mean X?)' suggestion, 'error: missing required argument', the invalid-argument and conflicting-option messages, and help written to stderr with exit 1 when a command that has subcommands and no action is called bare.\nDisable cobra's completion command and its own help and usage output: SilenceErrors, SilenceUsage, SetHelpFunc, SetUsageFunc, SetFlagErrorFunc. If pflag cannot produce a commander message, you may set DisableFlagParsing and parse with a small commander-compatible parser. Record that choice and the fixed help width of 80 in ADRs; Go has no terminal-width lookup without extra dependencies, and commander wraps to the TTY width.\ncmd/kalfa/main.go becomes `os.Exit(cli.Run(context.Background(), os.Args[1:], env))`. env takes the cwd from os.Getwd, uses the os std streams, and sets StdoutIsTTY from os.Stdout.Stat() having ModeCharDevice.\n\n3. Tests: internal/cli/parity_test.go. For every help golden, Run with the matching args plus '--help' must give that golden on stdout and exit 0. For every errors case, Run must give exactly the recorded stdout, stderr and exitCode. Also port the 'the commander program' describe of tests/panel-server.test.ts (2 cases) as tests on the Go tree. Use t.TempDir for Cwd, real files, no network.",
       "deps": [],
       "files": [
-        "internal/doctor/doctor.go",
-        "internal/queue/plangoal.go",
-        "internal/runner/workspace.go"
+        "scripts/parity.mjs",
+        "testdata/parity/cli/help/",
+        "testdata/parity/cli/errors/cases.json",
+        "testdata/parity/cli/errors/expected.json",
+        "go.mod",
+        "go.sum",
+        "cmd/kalfa/main.go",
+        "internal/cli/root.go",
+        "internal/cli/help.go",
+        "internal/cli/errors.go",
+        "internal/cli/version.go",
+        "internal/cli/cmd_*.go",
+        "internal/cli/parity_test.go",
+        "docs/adr/"
       ],
       "acceptance": [
-        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
-        "a fixed finding has a regression test on the real code path that fails without the fix",
-        "no existing assertion weakened or deleted"
+        "`npm run parity` regenerates testdata/parity/cli/ without errors, and the goldens it writes contain no machine paths",
+        "go.mod requires github.com/spf13/cobra and no other new module beyond gopkg.in/yaml.v3",
+        "For every file in testdata/parity/cli/help/, cli.Run with that command path plus --help writes the file's exact content to stdout and returns 0",
+        "For every case in testdata/parity/cli/errors/expected.json, cli.Run produces byte-identical stdout and stderr and the same exit code",
+        "`go run ./cmd/kalfa --version` prints 0.1.0 and exits 0, and a test asserts cli.Version equals the string in src/version.ts",
+        "Every command of the TypeScript program exists in the Go tree, and running one not yet ported prints `kalfa: kalfa <name> is not ported to Go yet` to stderr and exits 1",
+        "There is an ADR for the fixed help width and for how commander parsing is reproduced",
+        "go vet ./..., go test ./... and node scripts/gofmt-check.mjs pass, and the Node suite is untouched"
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "CLI: contract, validate, doctor, followup, gc and queue add/list/remove/skip",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). internal/cli already exists. cli.Run(ctx, args, env) int runs the cobra tree. Each command lives in internal/cli/cmd_<name>.go with its flags already declared and a stub action that returns fail(env, ...). fail writes 'kalfa: msg\\n' to env.Stderr and returns &ExitError{1}. Replace only the action bodies. Do not change flag declarations, because the help goldens in testdata/parity/cli/ pin them. All output must match the TypeScript byte for byte.\n\nPort these actions from src/cli/program.ts, src/cli/gc.ts and src/cli/queue.ts:\n- contract: writes prompts' autonomy contract (internal/prompts) plus '\\n'.\n- validate (program.ts lines 101-213): the text lives in internal/config/validate.go; reuse it and do not duplicate it. A ConfigError goes through fail(err.message), exit 1.\n- doctor: if git.IsRepo(cwd), call the state package's EnsureStateDir equivalent first. Then call doctor.RunDoctor with the configPath and planPath flags. Write json.MarshalIndent output, as JSON.stringify(report, null, 2) produces it (check how internal/doctor/json_test.go serialises), or doctor.RenderReport, followed by '\\n'. Exit 1 when !report.OK.\n- followup: the followupPolicyFor error goes to 'kalfa: <message>' on stderr with exit 1. Otherwise followup.Followup with the runId and force flags; lines starting with 'kalfa: ' go to stderr and the rest to stdout. The returned int is the exit code.\n- gc: wraps gc.RunCommand (internal/gc/command.go). Read src/cli/gc.ts for flag-to-option mapping and how errors become 'kalfa: ' plus exit 1 (ADR 0229).\n- queue add, list, remove and skip: port src/cli/queue.ts (guarded, pendingGoal, specProblem, goalLine, oneLine). Use internal/plan for the queue file schema and nextGoalId, and internal/state's queue lock (state/queue_lock.go). Find the Go names with grep. list --json writes the file the way JSON.stringify(x, null, 2) does plus '\\n'; internal/jsstr has the stringify helpers.\n\nTests, under internal/cli as subtests named after each original it(...). Drive everything through cli.Run in a t.TempDir git repo with real git. Port:\n- the 'kalfa queue' describe of tests/queue-file.test.ts, including its queue lock cases;\n- the CLI case of tests/followup.test.ts that calls buildProgram().parse(['followup','--force']) (around line 974);\n- the gc command cases of tests/gc.test.ts that go through runGc or the CLI, if any are not already ported in internal/gc/command_test.go (check first and do not duplicate);\n- table tests that run validate over every case directory in testdata/parity/validate/ and compare with the goldens there, exactly as internal/config/parity_test.go does, but through cli.Run.\nWhere a case cannot apply in Go, say why in a comment.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/cli/cmd_contract.go",
+        "internal/cli/cmd_validate.go",
+        "internal/cli/cmd_doctor.go",
+        "internal/cli/cmd_followup.go",
+        "internal/cli/cmd_gc.go",
+        "internal/cli/cmd_queue.go",
+        "internal/cli/*_test.go"
+      ],
+      "acceptance": [
+        "`kalfa contract` writes the contract text plus a newline, byte-identical to the TypeScript",
+        "cli.Run(['validate','-c','kalfa.yaml','-p','kalfa.plan.json']) in each testdata/parity/validate case directory matches that case's golden stdout",
+        "`kalfa doctor --json` writes indented JSON of the report and exits 1 when the report is not ok",
+        "queue add prints the new id (G1, G2, ...), list prints goal lines or 'the queue is empty', and remove and skip of a missing or non-pending goal print 'kalfa: <message>' and exit 1, all ported from the queue-file.test.ts 'kalfa queue' cases",
+        "followup and gc delegate to internal/followup and internal/gc without duplicating their logic",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "kalfa init: starter files, templates and the init command",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int, with commands in internal/cli/cmd_<name>.go. cmd_init.go has its flags declared and a stub action. Output must be byte-identical to the TypeScript.\n\nPort src/config/templates.ts and src/config/init.ts into internal/config as templates.go and init.go:\n- EXAMPLE_CONFIG, EXAMPLE_PLAN, AGENT_SKILL, SETUP_PLACEHOLDER and exampleConfig({codexAvailable}) as Go string constants and functions with byte-identical text;\n- StarterFiles(codexAvailable);\n- CodexOnPath(cwd), using internal/doctor's ResolveExecutable equivalent (grep internal/doctor for resolveExecutable);\n- WriteStarterFiles(cwd, force, codexAvailable) []StarterFile{Path, Written};\n- ConfigFor(cwd, base), using runner.DetectSetup (internal/runner/workspace.go). JSON.stringify of each setup command is a JSON string literal without HTML escaping; use internal/jsstr.\nIf internal/config importing internal/doctor or internal/runner would create an import cycle, put init in a new package internal/config/initfiles, or take the needed functions as parameters, and record an ADR.\nTo guard the templates, extend scripts/parity.mjs with an `initCases()` section. It writes testdata/parity/init/config-codex.yaml (exampleConfig({codexAvailable:true})), config-no-codex.yaml, plan.json (EXAMPLE_PLAN) and SKILL.md (AGENT_SKILL), imported from '../src/config/templates.ts'. Run npm run parity. A Go test compares the constants byte for byte.\nThen implement the action of `kalfa init` in internal/cli/cmd_init.go, ported from program.ts lines 72-99: 'wrote <path>' and 'skipped <path> (exists — pass --force to overwrite)' lines, the codex-not-on-PATH paragraph, and the closing paragraph. Copy the curly apostrophe in teammate’s exactly.\nTests: port tests/init.test.ts (9 cases) and the 'kalfa init picks the reviewer by what is installed' describe of tests/reviewer-setup.test.ts as Go subtests named after each it(...), in t.TempDir repos. Control codex presence with a PATH containing or lacking a fake codex file (on Windows codex.cmd), the way internal/doctor tests do. Never depend on the developer's real PATH.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/config/templates.go",
+        "internal/config/init.go",
+        "internal/config/init_test.go",
+        "internal/cli/cmd_init.go",
+        "internal/cli/init_test.go",
+        "scripts/parity.mjs",
+        "testdata/parity/init/"
+      ],
+      "acceptance": [
+        "The Go template constants equal testdata/parity/init/* byte for byte, and npm run parity regenerates those files",
+        "`kalfa init` in an empty repo writes kalfa.yaml, kalfa.plan.json, .claude/skills/kalfa/SKILL.md and .agents/skills/kalfa/SKILL.md and prints exactly what the TypeScript prints",
+        "A second `kalfa init` without --force overwrites nothing and prints the skipped lines; with --force it overwrites",
+        "With a lockfile present, kalfa.yaml gets the detected setup line in place of the placeholder",
+        "Every it(...) of tests/init.test.ts and the reviewer-setup init describe has a Go subtest",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "kalfa stop: port src/runner/stop.ts and the stop command",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int, and internal/cli/cmd_stop.go has a stub action. Output must be byte-identical to the TypeScript.\n\nPort src/runner/stop.ts into internal/runner/stop.go. That covers KillStep (exec, signal and wait as data), DEFAULT_GRACE_MS, windowsKillPlan, posixKillPlan, parseProcessTable, the descendant walk, the TreeKill seam, systemTreeKill, and stopRun with all its messages, return codes and journal event. stopRun also handles an autopilot chain through the stop request and acknowledgement API, which is already ported in internal/auto/stop.go (AutoStopPollMs, AutoStopWaitAttempts, request and ack functions); reuse it. Use internal/state for the lock (readLock, IsProcessAlive), readRunRecord and Journal, and internal/process for real tree kills where it already has helpers (process/killtree*.go). Do not duplicate them. The pure plan builders must not execute anything, and tests must never kill a real process: inject TreeKill, the clock and sleep.\nIf internal/runner importing internal/auto would cycle (auto imports runner), put stop in internal/runner/stop or another package without the cycle, and record an ADR.\nWire `kalfa stop` in internal/cli/cmd_stop.go: exit code = stopRun(cwd, systemTreeKill(), write to env.Stdout).\nTests: port all 26 it(...) cases of tests/stop.test.ts as Go subtests named after them. Use temp git repos with a real .kalfa/ inside the temp dir only, fake TreeKill, and lock files written with this process's pid or a dead pid. Cases that drive the CLI go through cli.Run.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/runner/stop.go",
+        "internal/runner/stop_test.go",
+        "internal/cli/cmd_stop.go",
+        "internal/cli/stop_test.go"
+      ],
+      "acceptance": [
+        "WindowsKillPlan(pid) is exactly [exec taskkill /PID <pid> /T /F], and PosixKillPlan orders descendants deepest first, then SIGTERM, wait, SIGKILL, as in the TypeScript",
+        "ParseProcessTable ignores malformed lines and non-positive pids",
+        "stopRun's messages and exit codes for no lock, a dead lock, a live run and an autopilot chain match the TypeScript, and it never sets finishedAt",
+        "All 26 tests/stop.test.ts cases have Go subtests that pass, and none kills a real process",
+        "`kalfa stop` with no run in progress prints the TypeScript message and returns its exit code through cli.Run",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "kalfa status (without --watch): port src/cli/status.ts",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int, and internal/cli/cmd_status.go has flags (-p/--plan, --json, -w/--watch, --interval) and a stub action. Output must be byte-identical to the TypeScript.\n\nPort src/cli/status.ts into internal/cli/status.go: unfinishedQueue, renderQueueStatus, showStatus(opts) int and renderStatus(plan, run, live, ...). Reuse the existing ported pieces:\n- internal/state: readRunRecord, StateError and remedyFor, readLock, isRunLive, IsProcessAlive, chain and queue state readers;\n- internal/board: renderBoardPlain, costLabel;\n- internal/types: phase labels.\nKeep the stream split: text starting with 'kalfa: ' goes to env.Stderr, everything else to env.Stdout. --json output must equal JSON.stringify(x, null, 2); use internal/jsstr.\nIn cmd_status.go, implement the non-watch path only. With --watch, keep returning fail(env, \"kalfa status --watch is not ported to Go yet\"); another task replaces that.\nTests: port all it(...) of tests/status-liveness.test.ts (15), the 'kalfa status' describe of tests/chain-cost.test.ts, and the renderStatus assertions in tests/provider-unavailable.test.ts if internal/runner/provider_test.go has not already ported them (check first). Name subtests after the originals. Build state in t.TempDir with the internal/state writers, and use live or dead pids in lock files. Use tests/fixtures/state/ files where the TypeScript does.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/cli/status.go",
+        "internal/cli/status_test.go",
+        "internal/cli/cmd_status.go"
+      ],
+      "acceptance": [
+        "`kalfa status` with no run state prints the TypeScript message and exit code",
+        "With a run in progress, a dead lock or a finished run, the output equals what the TypeScript renders for the same state, as asserted by the ported status-liveness cases",
+        "`kalfa status --json` output is indented JSON identical in shape to the TypeScript",
+        "A broken state.json prints 'kalfa: <message>' plus its remedy on stderr with the TypeScript exit code",
+        "Every it(...) of status-liveness.test.ts and the chain-cost 'kalfa status' describe has a passing Go subtest",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "kalfa status --watch: port src/cli/watch.ts",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int. internal/cli/status.go (showStatus, renderStatus) already exists. cmd_status.go returns a 'not ported' fail for --watch; replace that path. Output must be byte-identical to the TypeScript.\n\nPort src/cli/watch.ts into internal/cli/watch.go:\n- WATCH_EXIT (clean 0, nothingToWatch 1, needsYou 2, died 3);\n- watchRun(opts) int, with options for cwd, an optional plan, json, tty, pollMs, write, a ctx in place of the AbortSignal, and the sleep injection seam;\n- report;\n- JOURNAL_CHECKPOINT_BYTES (256) and the incremental journal reading with its checkpoint, truncation and rewrite handling;\n- queueOf.\ndescribe(event) is already ported as journal.Describe in internal/journal/describe.go. Use it and do not port it again.\nWire cmd_status.go --watch as program.ts lines 266-287 do. Load the plan and ignore a load failure. Interrupts come from env.NotifySignals: on SIGINT, cancel the watch context. tty = env.StdoutIsTTY. pollMs = max(100, Number(interval) or 1000), where Number('abc') is NaN and so falls back to 1000. The exit code is watchRun's.\nTests: port all 22 it(...) of tests/watch.test.ts as Go subtests named after them. Inject sleep and the clock so no test sleeps in real time for more than a few ms. Write journals and state in t.TempDir.",
+      "deps": [
+        "T5"
+      ],
+      "files": [
+        "internal/cli/watch.go",
+        "internal/cli/watch_test.go",
+        "internal/cli/cmd_status.go"
+      ],
+      "acceptance": [
+        "watchRun returns 0 for a clean finish, 2 for blocked or skipped tasks, 3 for a run whose lock holder died without finishing, and 1 when there is nothing to watch",
+        "A non-TTY watch writes one line per transition, using journal.Describe text identical to the TypeScript",
+        "--json writes the raw journal events",
+        "Interrupting through the env signal seam ends the watch the way the TypeScript does",
+        "All 22 tests/watch.test.ts cases have passing Go subtests with no real sleeps over 100ms",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "Run output: the event renderer, run prose and the fresh-run note",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). Package internal/cli exists. This task adds the pieces `kalfa run` and `kalfa auto` print with; neither command is wired here. Output must be byte-identical to the TypeScript.\n\nPort into internal/cli:\n- src/cli/render.ts as render.go: createRenderer({verbose, jsonl, write}) returning func(runner event). Take the event type from internal/runner (grep internal/runner/events.go for the RunnerEvent equivalent) and port renderFinding and indent. In jsonl mode each event is written as one JSON line, exactly as the TypeScript serialises it. Check the key order, which the internal/runner JSON already encodes.\n- src/cli/run-prose.ts as runprose.go: writeRunStart(write, {cwd, runId, plan, config, journal}, workspace) and writeRunTotals(write, summary, run, startedAt). Use runner.Workspace and runner's summary type.\n- src/cli/run-note.ts as runnote.go: freshRunNote(previous, plan, parentRunId).\nTests:\n- all 6 it(...) of tests/run-note.test.ts;\n- the 'renderer' describe of tests/observability.test.ts. The Redactor, ArtifactStore and claude stream parsing describes are already ported elsewhere; check internal/state and internal/agents and do not duplicate them.\n- the renderer cases of tests/parallel.test.ts 'parallel: configuration and display' that call createRenderer (around lines 1040-1060).\nName subtests after the originals. Times printed by writeRunTotals must come from an injected clock or startedAt so tests are deterministic.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/cli/render.go",
+        "internal/cli/runprose.go",
+        "internal/cli/runnote.go",
+        "internal/cli/render_test.go",
+        "internal/cli/runnote_test.go"
+      ],
+      "acceptance": [
+        "createRenderer output for each runner event type, in plain, verbose and jsonl modes, equals what the ported TypeScript test cases expect",
+        "freshRunNote passes all 6 ported run-note cases",
+        "writeRunStart and writeRunTotals produce the TypeScript text for the same inputs",
+        "The observability 'renderer' cases and the parallel display renderer cases have passing Go subtests",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "kalfa run: preflight, lock, worktree, runner, notifications and exit codes",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int. Env has Cwd, Stdin, Stdout, Stderr, StdoutIsTTY and NotifySignals. fail(env,msg) writes 'kalfa: msg\\n' to stderr and returns &ExitError{1}; &ExitError{n} sets other codes. internal/cli/cmd_run.go has its flags and a stub action. internal/cli already has createRenderer (render.go), writeRunStart and writeRunTotals (runprose.go) and freshRunNote (runnote.go). Output must be byte-identical to the TypeScript.\n\nPort the run action of src/cli/program.ts, lines 508-827, plus readRunOrFail, preflight and PreflightError (lines 879-958). In order:\n1. Load config and plan; a ConfigError goes to fail.\n2. --dry-run prints the topo order lines and the formatWaves lines (internal/plan).\n3. Refuse an interrupted previous run unless --run-id or --new is given, with the exact three-line message. Print freshRunNote for a finished previous run.\n4. Choose the isolation mode, with the resume note.\n5. On a preflight failure: notify with event 'failed' through internal/notify, then fail.\n6. acquireLock (internal/state) with --force; a LockError goes the same refuse-to-start way.\n7. Prepare the worktree with runner.PrepareWorktree; a WorkspaceError or GitError releases the lock and refuses.\n8. Build the Redactor, StateStore, Journal and ArtifactStore (honour --no-artifacts). For a worktree, setRunMeta and the worktree_ready journal event, then setup selection, SetupWarning and the inside-repo warning.\n9. SIGINT through env.NotifySignals: the first prints '\\n\\nstopping after the current step — press Ctrl-C again to kill\\n' and cancels the runner context; the second exits 130 (os.Exit(130) is acceptable only behind a seam that tests replace).\n10. writeRunStart unless --jsonl. runner.New(...).Run with onEvent = createRenderer({verbose, jsonl}).\n11. Announce with notify on every way out, using the same payload fields.\n12. writeRunTotals, RemoveRunWorktree when keep is false, ReviewHints or the 'branch' line, the 'stopped early', 'read BLOCKED.md', 'read docs/adr/README.md' and evidence lines, and the resume line. Exit 1 when the provider is unavailable, 2 when blocked, skipped or running remain, else 0.\nUnder --jsonl, prose goes to stderr. Use internal/runner, internal/state, internal/journal, internal/git, internal/notify and internal/agents as they exist; grep for the exact Go names and do not reimplement any of them.\nTests: drive cli.Run in t.TempDir git repos with stubbed agents, using the fake provider CLI pattern of internal/runner/fakecli_test.go (a TestMain that re-execs the test binary as `claude`, placed first on PATH through t.Setenv). Port:\n- the 'F2.3: kalfa run with isolation.keep: false, through the CLI' describe of tests/operator-docs.test.ts;\n- the CLI case 'prints the provider stop once, sends a failed notification, and accepts --run-id' of tests/provider-unavailable.test.ts;\n- new subtests for --dry-run output, the interrupted-run refusal, the dirty-tree refusal (mode none) versus the warning (worktree), the lock-held refusal, and the exit codes 0, 1 and 2.",
+      "deps": [
+        "T7"
+      ],
+      "files": [
+        "internal/cli/cmd_run.go",
+        "internal/cli/run.go",
+        "internal/cli/run_test.go",
+        "internal/cli/fakecli_test.go"
+      ],
+      "acceptance": [
+        "`kalfa run --dry-run` prints the numbered order and then the waves, exactly as the TypeScript does",
+        "With an interrupted previous run and neither --run-id nor --new, run prints the TypeScript three-line refusal and exits 1",
+        "A dirty tree in isolation mode none exits 1 with the TypeScript message; in worktree mode it prints the uncommitted warning and proceeds",
+        "A held lock refuses to start (exit 1), runs the notify command with event failed, and --force takes the lock",
+        "A successful stubbed run exits 0, one with a blocked task exits 2 with the 'resume with: kalfa run --run-id <id>' line, and a provider-unavailable stop exits 1",
+        "--jsonl writes only JSON lines to stdout and the prose to stderr",
+        "The ported operator-docs F2.3 and provider-unavailable CLI cases pass",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "kalfa spec and kalfa plan: the planner commands and the interview",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int. Env includes Stdin. fail(env,msg) writes 'kalfa: msg\\n' to stderr and returns exit 1. internal/cli/cmd_spec.go and cmd_plan.go have flags and stub actions. Output must be byte-identical to the TypeScript.\n\nPort from src/cli/program.ts:\n- the spec action (lines 335-397);\n- the plan action (lines 399-506), including --print-prompt, which prints planPrompt(goal, [], undefined, spec) and exits 0 without an API call;\n- plannerInvoker (lines 857-872): agents.planner from kalfa.yaml if one exists, the default planner when there is none, and a ConfigError fails;\n- runInterview (lines 968-1015): read lines from env.Stdin with bufio. Each prompt is '   [<suggested>] > ' written to stdout. An empty reply takes the suggestion and is marked defaulted.\n- the usd helper ($ plus toFixed(4)).\nThe generation code is already ported in internal/planning: askQuestions, generatePlan, planPrompt, configuredPlannerAgent, PlanGenerationError, GenerateSpec, readSpec, writeSpec, PRD_PATH and SPEC_PATH. Grep for the Go names and use them. Plan output is written as JSON.stringify(plan, null, 2) plus '\\n' (internal/jsstr or the plan package's encoder). Keep it byte-identical, including key order.\nOn a PlanGenerationError with lastOutput, call EnsureStateDir, write .kalfa/last-plan-attempt.txt and print 'the planner's last output is in <path>' to stderr, exit 1. A SIGINT through env.NotifySignals cancels the planner context.\nTests: port the 'kalfa plan and kalfa spec' describe of tests/planner-config.test.ts as Go subtests named after each it(...). Stub the planner as internal/planning tests do (grep for their invoker stub), or with a fake claude CLI on PATH as in internal/runner/fakecli_test.go. Add subtests for: --print-prompt with and without docs/SPEC.md; the no-goal-and-no-spec failure text; 'already exists — pass --force'; 'not a git repository'; and an interview read from a strings.Reader stdin with one accepted default and one typed answer.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/cli/cmd_spec.go",
+        "internal/cli/cmd_plan.go",
+        "internal/cli/planner.go",
+        "internal/cli/interview.go",
+        "internal/cli/planner_test.go"
+      ],
+      "acceptance": [
+        "`kalfa plan --print-prompt \"goal\"` prints the planning prompt identical to planPrompt in the TypeScript, and exits 0 without invoking an agent",
+        "`kalfa plan` with no goal and no docs/SPEC.md prints the TypeScript three-line failure and exits 1",
+        "An existing output file without --force fails with '<out> already exists — pass --force to overwrite it'",
+        "The interview reads answers from env.Stdin, uses the suggestion on an empty line, and prints the TypeScript prompts",
+        "With a stubbed planner, plan writes kalfa.plan.json and prints the task list, dependency advice and the closing paragraph exactly as the TypeScript does",
+        "The ported planner-config 'kalfa plan and kalfa spec' cases pass",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "kalfa auto (including --queue): port src/cli/auto.ts",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int. internal/cli/cmd_auto.go has every flag already declared, with commander parsing and validation errors pinned by testdata/parity/cli/errors. Its action is a stub. internal/cli has createRenderer (render.go) and writeRunStart and writeRunTotals (runprose.go). Output must be byte-identical to the TypeScript.\n\nPort the action and helpers of src/cli/auto.ts:\n- the EXIT_CODE map (converged, max_rounds, stalled and cost give 0; followup_failed, provider_unavailable and run_stopped give 1; interrupted gives 130) and QUEUE_EXIT_CODE;\n- option handling, including --resume and --queue with --max-goals;\n- worktree warnings through runner.SetupWarning, UncommittedChanges and UncommittedWarning;\n- per-round prose and rendering, and the final report lines.\nThe engines are already ported: auto.RunAutopilot (internal/auto/autopilot.go) and queue.RunQueue (internal/queue/engine.go). Pass ctx, stdout and stderr writers and the runner factory their options require; grep for the Go option structs. The `describe` it imports from watch.ts is journal.Describe. SIGINT through env.NotifySignals cancels the context, which ends with the interrupted reason and exit 130.\nTests: port all 17 it(...) of tests/auto-cli.test.ts as Go subtests named after them, driving cli.Run in t.TempDir git repos with worktree isolation. The TypeScript stubs AgentInvoker.prototype.invoke: the builder writes work.txt, and the reviewer returns {findings}. In Go, stub through the same seam internal/auto's tests use (grep internal/auto/helpers_test.go for the invoker factory). If cli.Run cannot reach that seam, add an unexported package-level factory variable in internal/cli that tests override, and record an ADR. Where a case reads status or watch output, call this package's showStatus and watchRun if they exist; otherwise assert on the state files directly and say so in a comment.",
+      "deps": [
+        "T7"
+      ],
+      "files": [
+        "internal/cli/cmd_auto.go",
+        "internal/cli/auto.go",
+        "internal/cli/auto_test.go"
+      ],
+      "acceptance": [
+        "`kalfa auto` maps every end reason to the TypeScript exit code (0, 1 or 130) and every queue reason likewise",
+        "`kalfa auto --resume` continues the most recent unfinished chain with its saved plan and limits",
+        "`kalfa auto --queue` runs queue.RunQueue and prints the TypeScript summary",
+        "All 17 tests/auto-cli.test.ts cases have passing Go subtests, using stubbed agents and real git",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "internal/panel foundation: route matching, HttpError, security rules and SSE",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md); read docs/PANEL.md and docs/adr/0025. The panel is a local HTTP API on 127.0.0.1. This task creates package internal/panel with the pieces the server and routes share. It has no server yet.\n\nPort:\n- src/panel/route.ts as route.go:\n  - type Context struct { Cwd, StateDir, Version string; Clock Clock; CLI CliInvocation; OnClose func(fn func() error) }. Clock is interface{ Now() int64 } in ms. CliInvocation is struct{ Path string; Args []string }, the Go form of execPath, execArgv and entry; its default is os.Executable() with no args. Record that in an ADR. A later task adds a Spawner field.\n  - Method, a Request struct (Params map[string]string, Query url.Values, Body any (nil when the body was empty or for GET), Header http.Header, Ctx context.Context).\n  - a Response with three kinds: JSON(status, body), Text(status, body, contentType) defaulting to 'text/plain; charset=utf-8', and SSE(start func(*SSEStream) error).\n  - Route{Method, Path, Stream bool, Handle func(Request) (Response, error)}.\n  - HttpError{Status int; Code, Message string}.\n  - MatchPath(pattern, path) (map[string]string, bool). It splits on '/' with equal segment counts. A ':name' segment must be non-empty and is decoded with url.PathUnescape semantics matching decodeURIComponent; a decode failure means no match.\n- src/panel/security.ts as security.go: LOOPBACK, SECURITY_HEADERS (same names and values), CreateToken (crypto/rand, same length and encoding as the TypeScript), TokenMatches (constant time), HostAllowed, OriginAllowed and ResolveInside(root, rawPath). ResolveInside gets the raw request path and must refuse '..', backslashes, encoded traversal and anything else the TypeScript refuses.\n- src/panel/sse.ts as sse.go: OpenSSE(w http.ResponseWriter, headers), giving a stream with Send(event, data), Comment or keep-alive if the TypeScript has one, Close and OnClose. Write the same wire format and headers, and flush after every write through http.Flusher.\nTests: port all 32 it(...) of tests/panel-security.test.ts as Go subtests named after them. Cases that need the running server (Host, Origin and token over HTTP) cannot run yet: keep them in a list in a comment naming the server task's file internal/panel/server_test.go, and port every pure-function case now. Add table tests for MatchPath, including an undecodable %E0 parameter, an empty segment and a length mismatch.",
+      "deps": [],
+      "files": [
+        "internal/panel/route.go",
+        "internal/panel/security.go",
+        "internal/panel/sse.go",
+        "internal/panel/route_test.go",
+        "internal/panel/security_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "MatchPath('/api/runs/:runId/artifact', '/api/runs/r1/artifact') returns {runId: r1}, and returns no match for an empty segment, a different segment count or an undecodable parameter",
+        "SECURITY_HEADERS has the same header names and values as src/panel/security.ts",
+        "TokenMatches is constant-time and false for an empty or missing token; CreateToken returns at least 128 bits and differs on every call",
+        "HostAllowed, OriginAllowed and ResolveInside accept and refuse exactly the inputs the ported panel-security cases list",
+        "SSE output is byte-identical to src/panel/sse.ts for the same send calls",
+        "There is an ADR for the CliInvocation mapping",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "internal/panel server: admission rules, API dispatch, embedded static UI and ping",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md, docs/PANEL.md, docs/adr/0025). internal/panel already has route.go (Context, Route, Request, Response, HttpError, MatchPath), security.go (SECURITY_HEADERS, token, HostAllowed, OriginAllowed, ResolveInside) and sse.go. Port src/panel/server.ts and app.ts.\n\nEmbedding: go:embed cannot reach ../ paths, so add src/panel/embed.go, package panelui (import path github.com/singoesdeep/kalfa/src/panel), with `//go:embed ui/index.html ui/icons.svg ui/css ui/js` and `func FS() fs.FS` returning fs.Sub(..., \"ui\"). Do not put any file inside src/panel/ui: tests/panel-ui-static.test.ts walks that directory and scripts/copy-panel-assets.mjs copies it. Record this placement in an ADR, because GOPORT puts Go code under internal/. Format embed.go with gofmt; the gofmt gate only covers cmd/ and internal/.\n\nServer in server.go: NewServer(opts ServerOptions{Cwd, Port, StateDir (default '.kalfa'), Version, Token (default CreateToken), Clock, CLI, UI fs.FS (default panelui.FS()), Routes func(*Context) []Route (default BuildRoutes)}) with Listen() (port, error), Close() error, URL(), Origin(), Token() and Port(). Use net/http with a plain http.Handler, never ServeMux, which cleans paths and redirects. Take the raw request target from r.RequestURI and split it on the first '?'.\nPort handler and admit in order: security headers plus Cache-Control: no-store; Host check (403 forbidden_host); Origin check (403 forbidden_origin). For /api and /api/*: match routes; token from the X-Kalfa-Token header, or ?token= only when the method-selected route has Stream:true; 401 unauthorized with the TypeScript message; 404 not_found 'no such endpoint: <path>'; 405 with an Allow header; for POST, content type application/json or 415; a body over MAX_BODY_BYTES (1 MiB) gives 413 payload_too_large; invalid JSON gives 400 bad_json; a handler HttpError gives its status; anything else gives 500 internal. Skip the response when the client went away (request context done). SSE responses are registered so Close ends them, and a start error sends an 'error' event and closes. Static files: GET and HEAD only (else 405 with 'Allow: GET, HEAD'), resolved with ResolveInside against the embedded FS, the CONTENT_TYPES map, and 404 otherwise. Error bodies are exactly {\"error\":{\"code\",\"message\"}}. Close() closes the streams, cancels in-flight handlers, runs every OnClose cleanup (errors ignored) and shuts the listener down. A port in use gives PortInUseError with the TypeScript message.\nDifferences you must record in ADRs, not hide:\n(1) Go's net/http answers an HTTP/1.1 request without a Host header with 400, and Expect values other than 100-continue with 417, before any handler runs. Node answers through the panel's own JSON 403 and 417.\n(2) bad_json's message suffix comes from encoding/json, not V8; keep the prefix 'request body is not valid JSON: '.\nIn those tests, assert the Go behaviour with a comment citing the ADR, and never loosen any other assertion.\napp.go: BuildRoutes(ctx) returns the ping route (port app.ts) plus whatever route modules exist. Later tasks append data and job routes here.\nTests: port all it(...) of tests/panel-server.test.ts except the 'the UI shell', 'scripts/copy-panel-assets.mjs', 'the commander program' and 'kalfa panel' describes (browser-JS, Node-script or CLI tests that stay in TypeScript or belong to other tasks), plus the deferred server cases listed in internal/panel/security_test.go, plus the 'panel UI: served' case of tests/panel-ui-static.test.ts against the embedded FS. Use httptest-free real listening on 127.0.0.1:0 and a fixed token. The panel-ui-* browser-JS tests are not ported; they stay TypeScript.",
+      "deps": [
+        "T11"
+      ],
+      "files": [
+        "src/panel/embed.go",
+        "internal/panel/server.go",
+        "internal/panel/app.go",
+        "internal/panel/server_test.go",
+        "internal/panel/security_test.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "GET / and every css, js and svg file under src/panel/ui are served from the embedded FS with 200 and the TypeScript Content-Type; HEAD returns no body; POST to a static path returns 405 with 'Allow: GET, HEAD'",
+        "GET /api/ping with the right X-Kalfa-Token returns 200 with the version; a missing or wrong token returns 401 {error:{code:'unauthorized'}}",
+        "A wrong Host or Origin returns 403 forbidden_host or forbidden_origin with the security headers present",
+        "Unknown /api path returns 404, wrong method 405 with Allow, non-JSON POST 415, a body over 1 MiB 413, malformed JSON 400 bad_json",
+        "?token= is accepted only on Stream:true routes",
+        "Close() ends open SSE streams, runs registered cleanups and returns while a stream is open",
+        "Raw targets containing '..' or '\\' never escape the UI root",
+        "ADRs exist for the embed location and the net/http Host, Expect and bad_json differences",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T13",
+      "title": "Panel read API, part 1: runs, artifacts and the journal (including the SSE stream)",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md, docs/PANEL.md). internal/panel already has the route types (route.go), the server (server.go, NewServer with a Routes option) and app.go BuildRoutes. Responses are JSON(status, body), Text(...) and SSE(start). Errors are HttpError{Status, Code, Message}.\n\nPort into internal/panel:\n- src/panel/data/field.ts (problem, isProblem, attempt, optional: a field is a value, null or {problem: message});\n- src/panel/data/paths.ts (confine, confineExact, inside, notFound, readTextCapped, isDir, posixRel). Symlinks and junctions that leave the root are refused; use filepath and EvalSymlinks.\n- src/panel/data/runs.ts (ARTIFACT_LIMIT 2 MiB, runsRoot, listRunIds, requireRunId, currentRun, runState, countTasks, listRuns, isServableArtifact, runDetail, readArtifact);\n- src/panel/data/journal.ts (journalPath, isJournalEvent, describeSafely using journal.Describe, invalidEntriesProblem, readJournal, goalsByRun, followJournal).\nThen add to a new data.go the routes from src/panel/data.ts:\n- GET /api/runs\n- GET /api/runs/:runId\n- GET /api/runs/:runId/artifact (?path=)\n- GET /api/journal (?runId, ?after)\n- GET /api/journal/stream (Stream:true), with JOURNAL_POLL_MS 500 and KEEP_ALIVE_MS 15000\nAdd a DataDeps struct for the seams data.ts has (clock, poll interval, liveness), and register the routes in BuildRoutes. JSON bodies must have the same keys, null versus absent semantics and ordering as the TypeScript. Use internal/state for run records and internal/journal for events; do not re-parse state.json by hand.\nTests: port these it(...) cases of tests/panel-data.test.ts, named after the originals:\n- every 'GET /api/runs...' case;\n- 'GET /api/journal: events for a run...';\n- 'survives journal entries that are JSON but not events...'.\nAlso port all 7 cases of tests/panel-journal-stream.test.ts. Use tests/fixtures/panel/attempt/ as the TypeScript does. Symlink cases skip on Windows only where the TypeScript skips (ctx.skip), with the same condition.",
+      "deps": [
+        "T12"
+      ],
+      "files": [
+        "internal/panel/field.go",
+        "internal/panel/paths.go",
+        "internal/panel/runs.go",
+        "internal/panel/journal.go",
+        "internal/panel/data.go",
+        "internal/panel/app.go",
+        "internal/panel/runs_test.go",
+        "internal/panel/journal_test.go"
+      ],
+      "acceptance": [
+        "GET /api/runs lists run directories newest first; a directory with no state is null and an unreadable one is {problem}",
+        "GET /api/runs/:runId returns tasks with per-attempt artifact files, and 404 for anything that is not a run directory name",
+        "GET /api/runs/:runId/artifact serves only artifact files, truncates past 2 MiB with the size reported, and returns 404 for traversal, symlinks out, .env, state.json and stray run files",
+        "GET /api/journal returns events with their one-line descriptions after a sequence number; a non-event JSON line is a problem and later events are still served",
+        "GET /api/journal/stream streams appended events as SSE and accepts ?token=",
+        "The ported panel-data run and journal cases and all 7 panel-journal-stream cases pass",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T14",
+      "title": "Panel read API, part 2: overview, autopilot, queue, plan, config, doctor, contract, findings and docs",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md, docs/PANEL.md). internal/panel has the server, the route types, and data.go with the run and journal routes plus their helpers: field.go (problem/optional fields), paths.go (confine and readTextCapped), runs.go (currentRun, runState, countTasks) and journal.go. Extend data.go with the remaining routes of src/panel/data.ts, and port:\n- src/panel/data/auto.ts (stateFile, latestChain, autoReportAvailable, autoReport, autopilotForRun);\n- src/panel/data/queue.ts (latestQueue, queueFile);\n- src/panel/data/docs.ts (DOC_LIMIT 2 MiB, docRoots, listDocs, readDoc);\n- the overview, planReport, config and findings helpers inside src/panel/data.ts.\nRoutes:\n- GET /api/overview: incremental journal reads between polls, with restart on truncation, rewrite-in-place detection and multibyte split handling;\n- GET /api/auto\n- GET /api/auto/:chainId/report\n- GET /api/queue\n- GET /api/plan\n- GET /api/config\n- GET /api/doctor: doctor.RunDoctor with an injectable probe; it must not refresh the git index;\n- GET /api/contract\n- GET /api/findings\n- GET /api/docs\n- GET /api/docs/file\nReuse internal/state (chain and queue state readers, lock, liveness), internal/plan (plan, waves, deps), internal/config, internal/doctor, internal/followup (ledger and trend) and internal/prompts. Port nothing twice. A file that does not parse is reported as {problem}, never as a 500. In a repository with nothing in it, every route answers 200 with null or empty values and creates no .kalfa/. This also works outside a git repository.\nTests: port these it(...) cases of tests/panel-data.test.ts, named after the originals:\n- the describes 'read API in a repository with nothing in it', 'autopilot read API', 'queue read API' and 'read API over files that do not parse';\n- every remaining case of 'read API over a fabricated run' that the runs and journal task did not port (check internal/panel/*_test.go first).\nAlso port all 14 cases of tests/panel-read-findings.test.ts and both cases of tests/panel-docs-adr-read.test.ts. Use tests/fixtures/panel/kalfa.findings.json where the TypeScript does.",
+      "deps": [
+        "T13"
+      ],
+      "files": [
+        "internal/panel/auto.go",
+        "internal/panel/queue.go",
+        "internal/panel/docs.go",
+        "internal/panel/overview.go",
+        "internal/panel/data.go",
+        "internal/panel/data_test.go",
+        "internal/panel/findings_test.go",
+        "internal/panel/docs_test.go"
+      ],
+      "acceptance": [
+        "In an empty directory, git or not, every GET route returns 200 with null or empty values and no .kalfa/ is created",
+        "GET /api/overview joins run, liveness, lock, plan, counts, cost, chain, worktree and git as the TypeScript does, reading only what was appended to the journal since the last poll",
+        "GET /api/auto/:chainId/report refuses traversal, a missing checkpoint, a mismatched checkpoint and a symlinked or junctioned report directory",
+        "GET /api/docs never lists or serves a symlinked document, and GET /api/docs/file returns 404 for anything not listed",
+        "Broken state, plan, config and ledger files are reported as {problem}, never as a 500",
+        "All ported panel-data, panel-read-findings and panel-docs-adr-read cases pass",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T15",
+      "title": "Panel command catalog: CATALOG, EXCLUDED, buildArgv and isDangerous",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md, docs/PANEL.md, docs/adr/0027-0029). The Go CLI exists in internal/cli: cli.Run(ctx,args,env) int, with the cobra tree built per Run, and it mirrors every TypeScript command and flag. Package internal/panel exists; if it does not yet, create it with a package doc comment.\n\nPort src/panel/commands.ts into internal/panel/commands.go:\n- CatalogCommand and its field and option types;\n- the CATALOG entries with identical ids, labels, flags, kinds, defaults and dangerous markers;\n- EXCLUDED with its reasons;\n- ArgvError;\n- FindCommand;\n- BuildArgv(commandID string, values any) ([]string, error), which validates untrusted JSON values (types, enums, required fields, no option-looking positional values, whatever the TypeScript checks) and returns argv without the CLI entry;\n- IsDangerous.\nError messages must match the TypeScript exactly; the jobs API returns them to the browser.\nTests: port all 18 it(...) of tests/panel-commands.test.ts as Go subtests named after them. Several cases cross-check the catalog against buildProgram()'s commands and options. Port those against the Go CLI tree: expose an exported func in internal/cli, for example `func CommandTree() []CommandInfo`, returning each command path with its option long names, and test from an external test package (package panel_test) so internal/panel never imports internal/cli at runtime. Every catalog command and option must exist in the CLI, and every CLI command must be in CATALOG or EXCLUDED.",
+      "deps": [
+        "T1"
+      ],
+      "files": [
+        "internal/panel/commands.go",
+        "internal/panel/commands_test.go",
+        "internal/cli/tree.go"
+      ],
+      "acceptance": [
+        "CATALOG and EXCLUDED hold the same command ids and options as src/panel/commands.ts",
+        "BuildArgv returns the TypeScript argv for valid values and an ArgvError with the TypeScript message for each invalid case in panel-commands.test.ts",
+        "IsDangerous matches the TypeScript for every catalog command",
+        "A test proves every CLI command is either in CATALOG or in EXCLUDED, and every catalog option exists on the Go CLI command",
+        "internal/panel does not import internal/cli outside _test files",
+        "All 18 panel-commands cases pass",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T16",
+      "title": "Panel jobs: JobManager and the /api/commands and /api/jobs routes",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md, docs/PANEL.md, docs/adr/0027-0029 and 0040). internal/panel has the server (server.go, with Routes and BuildRoutes in app.go), route types with SSE, Context with a CLI CliInvocation{Path, Args}, and commands.go (CATALOG, EXCLUDED, BuildArgv, IsDangerous, FindCommand).\n\nPort src/panel/jobs.ts into internal/panel/jobs.go:\n- MAX_OUTPUT_BYTES 4 MiB, MAX_FINISHED_JOBS 50, TAIL_POLL_MS 200, TAIL_READ_BYTES 64 KiB, KEEP_ALIVE_MS 15000, MAX_SSE_PENDING_BYTES;\n- OutputChunk{seq, stream: stdout, stderr or stdin, text};\n- JobView with identical JSON keys and null semantics, and statusOf;\n- JobManager: start, view, list, eviction of the longest-finished first, output cap with dropped counters, detached jobs whose output goes to a log file under the state dir that is tailed, input to running jobs that accept it, and cancel through a process-tree kill (use internal/process's kill-tree and the STDIO_DRAIN_MS equivalent; grep internal/process);\n- routes: GET /api/commands, GET /api/jobs, POST /api/jobs, GET /api/jobs/:id, GET /api/jobs/:id/stream (Stream:true), POST /api/jobs/:id/input, POST /api/jobs/:id/cancel.\nAdd a Spawner seam to Context, for example `type Spawner func(name string, args []string, opts SpawnOptions) (Process, error)`, with Process exposing pid, stdin, stdout, stderr, Wait and Kill. The default uses os/exec, starts ctx.CLI.Path with ctx.CLI.Args plus the BuildArgv result in ctx.Cwd, never through a shell, and detaches detached jobs from the panel's process group as the TypeScript does with detached:true (use SysProcAttr per OS in jobs_windows.go and jobs_other.go). Text decoding must keep multibyte characters split across reads intact, as StringDecoder does. Register the routes in BuildRoutes, and make Close() stop the tails and live children as the TypeScript does.\nTests: port all 19 it(...) of tests/panel-jobs.test.ts as Go subtests named after them, using a fake Spawner with scripted output, exit and error, and an injected clock. Where the TypeScript spawns a real child, use the Go test binary re-exec pattern of internal/runner/fakecli_test.go.",
+      "deps": [
+        "T12",
+        "T15"
+      ],
+      "files": [
+        "internal/panel/jobs.go",
+        "internal/panel/jobs_windows.go",
+        "internal/panel/jobs_other.go",
+        "internal/panel/route.go",
+        "internal/panel/app.go",
+        "internal/panel/jobs_test.go"
+      ],
+      "acceptance": [
+        "POST /api/jobs with a catalog command and valid values starts ctx.CLI.Path with the BuildArgv argv (never a shell) and returns the JobView; invalid values return 400 with the ArgvError message",
+        "GET /api/jobs/:id/stream replays kept output then streams live chunks, disconnects a client over MAX_SSE_PENDING_BYTES unread, and accepts ?token=",
+        "Output over 4 MiB drops the oldest chunks and reports truncated, droppedChunks and droppedBytes",
+        "At most 50 finished jobs are kept, and the longest-finished are evicted first",
+        "POST /api/jobs/:id/cancel kills the process tree and the job ends with status cancelled; input to a job that does not accept it is refused with the TypeScript error",
+        "JobView JSON keys and null handling match src/panel/jobs.ts",
+        "All 19 panel-jobs cases pass",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T17",
+      "title": "kalfa panel command: wiring the Go panel into the CLI",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The CLI is internal/cli: cli.Run(ctx,args,env) int. Env has Cwd, Stdout, Stderr and NotifySignals. internal/cli/cmd_panel.go declares --port (default 4517) with a stub action. internal/panel has NewServer(ServerOptions{...}) with Listen, Close and URL, PortInUseError, and BuildRoutes that registers ping, data and job routes.\n\nPort src/panel/command.ts:\n- DEFAULT_PANEL_PORT 4517;\n- ParsePort(value), where /^\\d{1,5}$/ applies after trimming and the value must be at most 65535;\n- RunPanelCommand(ctx, opts{Cwd, Port string, Version, Write func(string), OnListening func(*Server), plus the server options}) int. It refuses outside a git repository and for a bad port (the TypeScript messages, prefixed 'kalfa: ', exit 1) and on PortInUseError. It prints 'kalfa panel  <url>' and 'Ctrl-C stops the panel. It does not stop a run.', waits for ctx, closes the server and returns 0.\nPut this in internal/panel/command.go. Wire cmd_panel.go: SIGINT or SIGTERM through env.NotifySignals cancels the context. Write routes 'kalfa: ' lines to stderr and the rest to stdout. Version is cli.Version. CLI is CliInvocation{Path: os.Executable()}, so jobs re-run this same Go binary. Confirm that BuildRoutes registers every /api/* route the TypeScript registers: walk src/panel/app.ts, data.ts and jobs.ts and add a Go test listing the exact method and path set.\nTests: port the 'kalfa panel' describe of tests/panel-server.test.ts (4 cases: listens on 127.0.0.1 and prints the URL with its token, answers ping and returns 0 when stopped; refuses outside a git repo; fails on a port in use naming the port and suggesting --port; refuses a bad port). Drive them through cli.Run with a cancellable context and a fake NotifySignals. Add a route-table test asserting the Go method and path set equals this list: GET /api/ping, /api/overview, /api/auto, /api/auto/:chainId/report, /api/queue, /api/plan, /api/config, /api/doctor, /api/contract, /api/runs, /api/runs/:runId, /api/runs/:runId/artifact, /api/journal, /api/journal/stream, /api/findings, /api/docs, /api/docs/file, /api/commands, /api/jobs, /api/jobs/:id, /api/jobs/:id/stream; POST /api/jobs, /api/jobs/:id/input, /api/jobs/:id/cancel. Correct the list against the TypeScript if it differs, and say so in a comment.",
+      "deps": [
+        "T1",
+        "T14",
+        "T16"
+      ],
+      "files": [
+        "internal/panel/command.go",
+        "internal/panel/command_test.go",
+        "internal/cli/cmd_panel.go",
+        "internal/cli/panel_test.go"
+      ],
+      "acceptance": [
+        "`kalfa panel --port 0` in a git repo listens on 127.0.0.1, prints 'kalfa panel  http://127.0.0.1:<port>/?token=<token>' and the Ctrl-C line, answers /api/ping, and returns 0 when the context is cancelled",
+        "Outside a git repository it prints the TypeScript refusal and exits 1",
+        "--port abc and --port 70000 print \"kalfa: --port must be a whole number from 0 to 65535, not \\\"<value>\\\"\" and exit 1",
+        "A port in use prints the PortInUseError message and exits 1",
+        "The Go route table equals the TypeScript route table, as asserted by a test",
+        "go vet, go test and the gofmt check pass"
+      ]
+    },
+    {
+      "id": "T18",
+      "title": "End-to-end parity harness: fake providers, the TypeScript golden generator and the Go comparison, with the first scenarios",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md, 'Parity tests' and G5). The Go binary is cmd/kalfa, and init, validate, contract, status, run, followup, gc and queue are implemented in internal/cli. This task builds the end-to-end suite. The same scripted scenarios run through the TypeScript CLI and the Go binary, and their outputs, state files and branches are compared.\n\nDesign, to be recorded in one ADR:\n1. Goldens, not live comparison. The CI go job (.github/workflows/ci.yml) has node but never runs npm ci or builds dist. So scripts/e2e-parity.mjs runs every scenario through the TypeScript CLI with `node --import tsx src/cli/main.ts`, the pattern scripts/parity.mjs already uses. That is the same source as dist/cli/main.js, with no build step. The script writes testdata/parity/e2e/<scenario>/expected.json. The Go test runs the same scenarios through the Go binary and compares against those goldens. Regenerate with `node --import tsx scripts/e2e-parity.mjs`, and say so in testdata/parity/README.md. Do not change package.json.\n2. Fake providers. testdata/parity/e2e/fake-provider.cjs is a Node script. It reads stdin to the end, then appends one line to $KALFA_E2E_DIR/calls-<provider>.log, where the provider is taken from argv[2]. It takes the Nth entry (N = calls so far) of the JSON array in $KALFA_E2E_DIR/<provider>.json. Each entry is {stdout, stderr, exitCode, write: {relPath: content}}. It writes each file relative to process.cwd(), prints stdout and stderr, and exits with exitCode. Shims follow tests/provider-unavailable.test.ts fakeProvider: on Windows `<bin>/claude.cmd` containing `@\"<node>\" \"<script>\" claude %*\\r\\n`, elsewhere `#!/bin/sh\\nexec \"<node>\" \"<script>\" claude \"$@\"\\n` with mode 0755, and the same for codex. Base the builder stdout on testdata/parity/agents/transcripts/claude-success.jsonl. Base the reviewer on claude-structured-output.jsonl, with structured output {\"findings\": [...]}.\n3. Environment, identical on both sides: PATH = fake bin dir, then the directories of git and node only. On Windows add %SystemRoot%\\System32 and keep SystemRoot, ComSpec, PATHEXT, TEMP and TMP. HOME and USERPROFILE are a temp dir. GIT_CONFIG_GLOBAL points to a temp file setting user.name, user.email and commit.gpgsign=false. Set GIT_CONFIG_NOSYSTEM=1, GIT_AUTHOR_DATE and GIT_COMMITTER_DATE to 2026-01-01T00:00:00Z, TZ=UTC, NO_COLOR=1 and KALFA_E2E_DIR.\n4. Scenario format: testdata/parity/e2e/<name>/scenario.json = {files: {relPath: content}, commit: true, providers: {claude: [...], codex: [...]}, steps: [{args: [...], stdin?: string}], collect: {files: [relPaths, which may contain <RUN_ID>], branches: true}}. The repo is a fresh temp dir with git init, the files and one commit. expected.json = {steps: [{args, stdout, stderr, exitCode}], files: {path: normalizedContent}, branches: [{name, subjects}], providerCalls: {claude: n, codex: n}}.\n5. Normalisation, applied identically by a JS function and a Go function: the repo path, its realpath, forward-slash and backslash forms, and the 8.3 short form becomes <REPO>; other temp paths become <TMP>; run ids matching \\d{8}-\\d{6} become <RUN_ID>; ISO-8601 timestamps become <TIME>; durations as Kalfa prints them (read src/cli/run-prose.ts and the board) become <DURATION>; 40-hex and abbreviated (7-12 hex, word-bounded) shas become <SHA>; pid values in locks become <PID>; CRLF becomes LF. Do not normalise anything else. GOPORT allows differences only in paths and times.\n6. Go side: internal/e2e/e2e_test.go (package e2e) builds the binary once with `go build -o <tmp>/kalfa[.exe] ./cmd/kalfa` from the module root, recreates each scenario exactly as the generator does, runs the steps, normalises and compares field by field with readable diffs. If node is not on PATH the test fails, never skips, with a clear message.\nScenarios in this task:\n(a) init-validate: init in a repo with no codex, then validate with the init files;\n(b) validate-errors: a kalfa.yaml with an unknown key, and a plan with a dependency cycle;\n(c) run-happy: isolation.mode none, one claude builder plus a claude reviewer returning no findings, gates `node -e \"process.exit(0)\"`, two tasks with T2 depending on T1; steps run, status, status --json, contract; collect .kalfa/runs/<RUN_ID>/state.json, TASKS.md and the branch subjects.\nRun the generator, commit the goldens, and make the Go test pass. Where Go output differs, fix the Go code. Change a golden only if it is wrong, with an ADR.",
+      "deps": [
+        "T2",
+        "T3",
+        "T5",
+        "T8"
+      ],
+      "files": [
+        "scripts/e2e-parity.mjs",
+        "testdata/parity/e2e/fake-provider.cjs",
+        "testdata/parity/e2e/init-validate/",
+        "testdata/parity/e2e/validate-errors/",
+        "testdata/parity/e2e/run-happy/",
+        "testdata/parity/README.md",
+        "internal/e2e/e2e_test.go",
+        "internal/e2e/normalize.go",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "`node --import tsx scripts/e2e-parity.mjs` regenerates testdata/parity/e2e/*/expected.json deterministically: two consecutive runs give identical files",
+        "The JS and Go normalisers implement the same rules, and a Go unit test covers each rule",
+        "go test ./internal/e2e builds cmd/kalfa and passes for init-validate, validate-errors and run-happy on Windows and Linux",
+        "The Go test fails with a clear message when node is missing from PATH, and never skips silently",
+        "run-happy compares stdout, stderr and exit code per step, the normalised state.json and TASKS.md, the branch commit subjects and the provider call counts",
+        "An ADR records the golden-based design and the tsx entry point",
+        "go vet, go test and the gofmt check pass, and the Node suite still passes"
+      ]
+    },
+    {
+      "id": "T19",
+      "title": "End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel",
+      "details": "Context: Go port of Kalfa (docs/GOPORT.md). The end-to-end harness already exists:\n- scripts/e2e-parity.mjs generates testdata/parity/e2e/<scenario>/expected.json by running the TypeScript CLI (`node --import tsx src/cli/main.ts`);\n- internal/e2e/e2e_test.go builds cmd/kalfa and compares against the goldens;\n- scenario.json holds files, providers, steps and collect;\n- fake providers come from testdata/parity/e2e/fake-provider.cjs;\n- normalisation rules are in internal/e2e/normalize.go and the JS twin.\nRead those files and the ADR that describes them before writing anything. Every command is now implemented in Go. Add scenarios and fix whatever Go code they expose.\nScenarios:\n(a) run-blocked-resume: the gate `node check.cjs` fails while check.cjs exits 1, so the run exits 2 with the resume line. Then a commit fixes check.cjs, `run` without flags prints the interrupted refusal only if the run is unfinished (keep whatever the TypeScript prints), and `run --run-id <RUN_ID>` resumes. The scenario format needs a way to reference the run id of an earlier step; add {argsFrom: 'lastRunId'} or a <RUN_ID> placeholder resolved from .kalfa/state.json on both sides identically. Collect state.json, BLOCKED.md and TASKS.md.\n(b) followup: a run whose reviewer returns one major finding with policy.blocking_severity blocker; then `followup`; collect kalfa.findings.json, the findings document and the follow-up kalfa.plan.json.\n(c) queue: queue add 'first goal', queue add with --spec on a missing path, queue list, queue list --json, queue skip G1, queue remove G1, queue remove G9; collect kalfa.queue.json.\n(d) stop-and-status-empty: stop, status, status --watch and status --json with no runs.\n(e) watch-finished: after a happy run, status --watch --interval 100 exits 0, and after a blocked run it exits 2.\n(f) auto-converges: worktree isolation with isolation.dir inside the temp root, a builder plus a reviewer returning no findings, `auto --max-rounds 1`; collect the chain state and REPORT.md under .kalfa/auto, as src/auto/state.ts lays it out.\n(g) plan-prompt: plan --print-prompt 'Add a thing', then the same with a docs/SPEC.md present; also spec without a goal argument (a commander error).\n(h) panel-bad-port: panel --port 70000, and panel outside a git repo (a scenario flag to skip git init).\n(i) gc-list: after two runs, gc and gc --json without --yes.\nRegenerate the goldens with the generator and commit them. For each mismatch, fix the Go code. Never edit a golden unless the TypeScript output is the thing that is wrong; in that case write an ADR, plus a // TODO(port): comment if the Go port reproduces a TypeScript bug. If a scenario cannot be made deterministic, leave it out and write an ADR explaining why rather than loosening the normaliser.",
+      "deps": [
+        "T18",
+        "T4",
+        "T6",
+        "T9",
+        "T10",
+        "T17"
+      ],
+      "files": [
+        "testdata/parity/e2e/",
+        "scripts/e2e-parity.mjs",
+        "internal/e2e/e2e_test.go",
+        "internal/e2e/normalize.go",
+        "internal/cli/",
+        "docs/adr/"
+      ],
+      "acceptance": [
+        "Scenarios run-blocked-resume, followup, queue, stop-and-status-empty, watch-finished, auto-converges, plan-prompt, panel-bad-port and gc-list exist with committed goldens generated from the TypeScript CLI, or an ADR explains each one left out",
+        "go test ./internal/e2e passes for every scenario on Windows and Linux",
+        "Exit codes match per step: 2 for the blocked run, 0 after the resume, 0 and 2 for the watch cases, 1 for the bad port",
+        "The normaliser rules are unchanged except for additions that cover only paths or times, each justified in the ADR",
+        "go vet ./..., go test ./..., the gofmt check and the Node suite all pass"
       ]
     }
   ]
