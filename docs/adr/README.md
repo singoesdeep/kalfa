@@ -245,6 +245,7 @@ this index before starting work; open only the records that bear on it.
 | [0235](./0235-goal-plan-outcome-is-one-struct-with-a-kind-and-plan-goal-returns-errors.md) | `GoalPlanOutcome` is one struct with a `Kind` string, and `PlanGoal` returns `(GoalPlanOutcome, error)` | accepted | T9 |
 | [0236](./0236-queue-imports-runner-for-real-paths-and-keeps-its-own-lexical-checks.md) | `internal/queue` imports `internal/runner` for `RealPath`, and keeps its own lexical `isInside` and `resolveFrom` | accepted | T9 |
 | [0237](./0237-auto-stop-watch-is-a-detached-context-and-optional-ts-values-are-pointers-or-zero.md) | `StopWatch` owns a context detached from its parent on `Close`, a zero `now` means the clock, and `AutoSummary`'s optional fields are pointers | accepted | T10 |
+| [0238](./0238-run-autopilot-takes-a-context-returns-errors-and-reads-settings-through-pointers.md) | `RunAutopilot` takes a context as its signal, returns errors where the TypeScript throws, and reads optional settings through pointers | accepted | T11 |
 
 ## Superseding a decision
 
