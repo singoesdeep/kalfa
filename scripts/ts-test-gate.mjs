@@ -16,7 +16,7 @@ if (!changed) {
 }
 console.log(`TypeScript-side changes:\n${changed}`);
 try {
-  execFileSync('npm', ['test'], { stdio: 'inherit', shell: true });
+  execFileSync('npm', ['test', '--', '--maxWorkers=4', '--minWorkers=1'], { stdio: 'inherit', shell: true });
 } catch (err) {
   process.exit(typeof err.status === 'number' ? err.status : 1);
 }
