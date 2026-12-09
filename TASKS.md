@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Port G4 of docs/GOPORT.md to Go: internal/notify, internal/gc, internal/followup, internal/planning (plan and spec generation), internal/queue, internal/auto and internal/doctor, each with its TypeScript tests. The plan has 16 tasks instead of 3-12 because each one must fit a single 45-minute builder attempt; G4 already sits between G3 and G5 in the queue, so it is not split into more goals.
 
 **Run:** `20261209-041334` · branch `kalfa/20261209-041334` · started 2026-12-09T01:13:35.556Z
-**Status:** in progress
+**Finished:** 2026-12-09T20:11:46.052Z
 
-15/16 done · 1 running · $133.8457+
+16/16 done · $139.9586+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -33,7 +33,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 13 | `[x]` T13: internal/queue: runQueue and the queue report, with the first half of the engine tests | done | 1 | `e6ba869c` | $11.5246 |
 | 14 | `[x]` T14: internal/queue: the rest of the queue engine tests (planning-path safety, resume, budgets, gc) | done | 1 | `bd154575` | $3.8702 |
 | 15 | `[x]` T15: internal/doctor: headToken, resolveExecutable, probeCli, sameVendorWarning, report types and renderReport | done | 1 | `c5e2a2a1` | $6.2260 |
-| 16 | `[~]` T16: internal/doctor: runDoctor with its tests and the doctor-and-planner cases | running | 0 | — | $0.0000 |
+| 16 | `[x]` T16: internal/doctor: runDoctor with its tests and the doctor-and-planner cases | done | 1 | `58ad6e9a` | $6.1130 |
 
 ## Next
 
