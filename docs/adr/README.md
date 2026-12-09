@@ -248,6 +248,7 @@ this index before starting work; open only the records that bear on it.
 | [0238](./0238-run-autopilot-takes-a-context-returns-errors-and-reads-settings-through-pointers.md) | `RunAutopilot` takes a context as its signal, returns errors where the TypeScript throws, and reads optional settings through pointers | accepted | T11 |
 | [0239](./0239-on-round-start-returns-an-error-that-fails-the-round.md) | `Options.OnRoundStart` returns an error, and an error fails the round as a run that threw does | accepted | T12 |
 | [0240](./0240-autopilot-journal-fault-injection-is-an-unexported-per-invocation-seam.md) | Autopilot's journal writes go through an unexported per-invocation seam, `Options.journalEvent`, for fault injection in tests | accepted | T12 |
+| [0241](./0241-run-queue-takes-a-context-returns-errors-and-holds-chain-start-record-errors.md) | `RunQueue` takes a context, returns errors where `runQueue` throws, and holds the error of recording a chain's start until the chain returns | accepted | T13 |
 
 ## Superseding a decision
 
