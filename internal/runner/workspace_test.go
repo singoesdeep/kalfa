@@ -18,8 +18,8 @@ import (
 
 // tests/worktree.test.ts, describe('worktree: where the run happens').
 //
-// Left for the runner tasks, because their bodies run a Runner:
-// 'never switches or edits the user's checkout, and commits land on the run
+// The cases whose bodies run a Runner are in worktree_test.go: 'never
+// switches or edits the user's checkout, and commits land on the run
 // branch', 'keeps state in the main checkout and never gives the worktree a
 // .kalfa', 'leaves uncommitted user changes out of the run, and in place',
 // 'writes BLOCKED.md and parks failed work in the worktree, not the
@@ -80,7 +80,7 @@ func TestWorktreeWhereTheRunHappens(t *testing.T) {
 
 // tests/worktree.test.ts, describe('worktree: resume').
 //
-// Left for the runner tasks, because their bodies run a Runner: 'reuses the
+// The cases whose bodies run a Runner are in worktree_test.go: 'reuses the
 // existing worktree', 'recreates a deleted worktree from the branch, with
 // the earlier commits'.
 func TestWorktreeResume(t *testing.T) {
@@ -110,10 +110,11 @@ func TestWorktreeResume(t *testing.T) {
 
 // tests/worktree.test.ts, describe('worktree: after the run').
 //
-// Left for the runner tasks, because what they assert only a Runner
-// produces: 'removes the worktree on request and keeps the branch' (the T1:
-// commit on the run branch) and 'tells the user where the result is and how
-// to read it' (the run record the Runner writes).
+// The cases that need what only a Runner produces are in worktree_test.go:
+// 'removes the worktree on request and keeps the branch' (the T1: commit on
+// the run branch) and 'tells the user where the result is and how to read
+// it' (the run record the Runner writes). worktree_test.go also has this
+// case with the Runner run first, as the TypeScript does.
 func TestWorktreeAfterTheRun(t *testing.T) {
 	t.Run("will not remove a worktree with uncommitted work in it", func(t *testing.T) {
 		f := newWorktreeFixture(t)
@@ -132,7 +133,7 @@ func TestWorktreeAfterTheRun(t *testing.T) {
 }
 
 // Go-only: RemoveRunWorktree and ReviewHints on a worktree no Runner has
-// used, until the runner tasks port the two cases above.
+// used, with the exact hint lines.
 func TestWorktreeAfterTheRunWithoutARunner(t *testing.T) {
 	t.Run("removes a clean worktree and keeps the branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)
