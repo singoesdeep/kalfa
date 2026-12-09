@@ -224,6 +224,7 @@ this index before starting work; open only the records that bear on it.
 | [0214](./0214-artifact-write-errors-end-the-run-and-gate-observer-errors-are-held.md) | Artifact write errors end the run, gate observer errors are held until the gates finish, and a diff that cannot be captured is journalled | accepted | T7 |
 | [0215](./0215-setup-options-and-setup-error.md) | `Options.Setup` and `Options.SetupTimeoutMs`, with zero as the 30-minute default, and `*SetupError` as a returned error | accepted | T7 |
 | [0216](./0216-review-capture-and-spawn-errors-are-held-until-the-review-returns.md) | Review artifact and spawn-journal errors are held until the review returns, then end the run | accepted | T8 |
+| [0217](./0217-runner-fake-provider-clis-are-the-test-binary-scripted-by-environment.md) | The runner's fake provider CLIs are the test binary on PATH, scripted by environment variables | accepted | T10 |
 
 ## Superseding a decision
 
