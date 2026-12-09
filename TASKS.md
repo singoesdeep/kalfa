@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
 **Status:** in progress
 
-0/19 done · 19 pending · $0.0000
+0/19 done · 1 running · 18 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens | pending | 0 | — | — |
+| 1 | `[~]` T1: internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: CLI: contract, validate, doctor, followup, gc and queue add/list/remove/skip | pending | 0 | — | — |
 | 3 | `[ ]` T3: kalfa init: starter files, templates and the init command | pending | 0 | — | — |
 | 4 | `[ ]` T4: kalfa stop: port src/runner/stop.ts and the stop command | pending | 0 | — | — |
