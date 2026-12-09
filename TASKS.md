@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-041334` · branch `kalfa/20261209-041334` · started 2026-12-09T01:13:35.556Z
 **Status:** in progress
 
-6/16 done · 1 running · 9 pending · $69.3933+
+7/16 done · 1 running · 8 pending · $77.8792+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -23,9 +23,9 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 3 | `[x]` T3: internal/gc: the body of kalfa gc (runGc) with its tests and a formatBytes parity golden | done | 6 | `3b3664bc` | $11.5179 |
 | 4 | `[x]` T4: internal/followup: ledger merging and collecting a run's findings | done | 1 | `509e6909` | $9.8615 |
 | 5 | `[x]` T5: internal/followup: building the follow-up plan, the findings doc and the trend, with parity goldens | done | 6 | `999360c5` | $16.6091 |
-| 6 | `[~]` T6: internal/followup: followup() itself and the rest of tests/followup.test.ts | running | 0 | — | $0.0000 |
+| 6 | `[x]` T6: internal/followup: followup() itself and the rest of tests/followup.test.ts | done | 1 | `1e47585e` | $8.4859 |
 | 7 | `[x]` T7: internal/planning: the interview and plan generation (rest of src/plan/generate.ts) | done | 2 | `ecc350af` | $7.4363 |
-| 8 | `[ ]` T8: internal/planning: spec generation (specPrompt, validateSpec, generateSpec, writeSpec) | pending | 4 | — | $10.4904 |
+| 8 | `[~]` T8: internal/planning: spec generation (specPrompt, validateSpec, generateSpec, writeSpec) | running | 4 | — | $10.4904 |
 | 9 | `[ ]` T9: internal/queue: planGoal (planning one queued goal) | pending | 0 | — | — |
 | 10 | `[ ]` T10: internal/auto: stop requests and acknowledgements (auto/stop.ts) and REPORT.md (auto/report.ts) | pending | 0 | — | — |
 | 11 | `[ ]` T11: internal/auto: runAutopilot (all of src/auto/index.ts) with the non-resume autopilot tests | pending | 0 | — | — |
