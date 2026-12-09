@@ -169,15 +169,35 @@ func isExistingFile(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// resolve stands in for node's path.resolve(cwd, p).
-func resolve(cwd, p string) string {
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(cwd, p)
-	}
+// absolute is Node's path.resolve(p): absolute and clean.
+func absolute(p string) string {
 	if abs, err := filepath.Abs(p); err == nil {
 		return abs
 	}
 	return filepath.Clean(p)
+}
+
+// resolve stands in for node's path.resolve(cwd, p). cwd is made absolute
+// first. On Windows it keeps path.win32 semantics for the two forms
+// filepath.Join gets wrong: a rooted path without a volume (`\x`, `/x`)
+// resolves on cwd's volume, and a drive-relative path (`C:x`) resolves
+// against cwd when the drive is cwd's, otherwise against that drive's
+// current directory. It is runner's resolveFrom, which is unexported.
+func resolve(cwd, p string) string {
+	abs := absolute(cwd)
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	if vol := filepath.VolumeName(p); vol != "" {
+		if strings.EqualFold(vol, filepath.VolumeName(abs)) {
+			return filepath.Join(abs, p[len(vol):])
+		}
+		return absolute(p)
+	}
+	if p != "" && os.IsPathSeparator(p[0]) {
+		return filepath.Clean(filepath.VolumeName(abs) + p)
+	}
+	return filepath.Join(abs, p)
 }
 
 // ResolveExecutable is resolveExecutable: the file a head token would run,

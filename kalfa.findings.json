@@ -2593,7 +2593,8 @@
       "line": 172,
       "message": "`resolve` in internal/doctor/doctor.go is not Node's `path.resolve(cwd, p)` on Windows. For a rooted path without a drive (`\\tools\\lint.exe`, `/tools/lint`), `filepath.IsAbs` is false, so the code does `filepath.Join(cwd, p)` and gets `C:\\repo\\tools\\lint.exe`, where the TypeScript gets `C:\\tools\\lint.exe`. A drive-relative path (`C:x`) is wrong in the same way. `ResolveExecutable` uses this helper for both the path-token branch and every PATH entry, so on Windows a gate whose head token is a rooted path can be reported missing when it exists, or found at the wrong file. No test covers it. I could not run the comparison here (shell was denied); this is from reading the code, and the comment on `resolveFrom` in internal/runner/workspace.go describes exactly these two forms as the ones `filepath.Join` gets wrong.",
       "suggestion": "Give the helper the semantics of `resolveFrom` in internal/runner/workspace.go:65 (also in internal/queue/plangoal.go:81): make cwd absolute first; a rooted path without a volume resolves on cwd's volume; a drive-relative path resolves against cwd when the drive matches, otherwise against that drive's current directory. Add a Windows-only test such as `ResolveExecutable(`\\\\<rooted path to a temp file without the volume>`, otherDir)`.",
-      "status": "open"
+      "status": "fixed",
+      "test": "internal/doctor/doctor_test.go: TestResolveExecutableWindowsPathForms"
     },
     {
       "id": "20261209-041334:T15:2",

@@ -177,6 +177,70 @@ func TestResolveExecutable(t *testing.T) {
 	})
 }
 
+func TestResolveExecutableWindowsPathForms(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("rooted and drive-relative paths without a volume are Windows forms")
+	}
+	originalPath := os.Getenv("PATH")
+
+	writeTool := func(t *testing.T, dir string) string {
+		t.Helper()
+		file := filepath.Join(dir, "tool.exe")
+		if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+
+	t.Run("resolves a rooted path token without a volume on cwd's volume", func(t *testing.T) {
+		file := writeTool(t, t.TempDir())
+		otherDir := t.TempDir()
+		rooted := file[len(filepath.VolumeName(file)):]
+		got, ok := ResolveExecutable(rooted, otherDir)
+		if !ok || got != file {
+			t.Errorf("ResolveExecutable(%q, %q) = %q, %v; want %q", rooted, otherDir, got, ok, file)
+		}
+	})
+
+	t.Run("resolves a forward-slash rooted path token on cwd's volume", func(t *testing.T) {
+		file := writeTool(t, t.TempDir())
+		otherDir := t.TempDir()
+		rooted := filepath.ToSlash(file[len(filepath.VolumeName(file)):])
+		got, ok := ResolveExecutable(rooted, otherDir)
+		if !ok || got != file {
+			t.Errorf("ResolveExecutable(%q, %q) = %q, %v; want %q", rooted, otherDir, got, ok, file)
+		}
+	})
+
+	t.Run("resolves a drive-relative path token against cwd on the same drive", func(t *testing.T) {
+		dir := t.TempDir()
+		sub := filepath.Join(dir, "sub")
+		if err := os.Mkdir(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file := writeTool(t, sub)
+		token := filepath.VolumeName(dir) + `sub\tool.exe`
+		got, ok := ResolveExecutable(token, dir)
+		if !ok || got != file {
+			t.Errorf("ResolveExecutable(%q, %q) = %q, %v; want %q", token, dir, got, ok, file)
+		}
+	})
+
+	t.Run("resolves a rooted PATH entry without a volume on cwd's volume", func(t *testing.T) {
+		binDir := t.TempDir()
+		file := filepath.Join(binDir, "mytool.CMD")
+		if err := os.WriteFile(file, []byte("@echo off"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		otherDir := t.TempDir()
+		rooted := binDir[len(filepath.VolumeName(binDir)):]
+		t.Setenv("PATH", rooted+string(os.PathListSeparator)+originalPath)
+		if got, ok := ResolveExecutable("mytool", otherDir); !ok || got != file {
+			t.Errorf("got %q, %v; want %q", got, ok, file)
+		}
+	})
+}
+
 func TestProbeCli(t *testing.T) {
 	t.Run("resolves with found: false for a nonexistent binary", func(t *testing.T) {
 		result := ProbeCli(context.Background(), "kalfa-definitely-not-a-real-binary-xyz")
