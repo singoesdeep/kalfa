@@ -63,6 +63,7 @@ import { writeReport } from '../src/auto/report.ts';
 import { autoDir } from '../src/auto/state.ts';
 import { renderReport } from '../src/doctor/render.ts';
 import { buildProgram } from '../src/cli/program.ts';
+import { AGENT_SKILL, EXAMPLE_PLAN, exampleConfig } from '../src/config/templates.ts';
 import { CommanderError } from 'commander';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -701,6 +702,20 @@ async function cliCases() {
   counted('cli parse-error cases', cases.length);
 }
 
+// The starter files `kalfa init` writes, as the templates hold them.
+function initCases() {
+  const root = join(PARITY, 'init');
+  mkdirSync(root, { recursive: true });
+  const files = [
+    ['config-codex.yaml', exampleConfig({ codexAvailable: true })],
+    ['config-no-codex.yaml', exampleConfig({ codexAvailable: false })],
+    ['plan.json', EXAMPLE_PLAN],
+    ['SKILL.md', AGENT_SKILL],
+  ];
+  for (const [name, text] of files) writeGolden(join(root, name), text);
+  counted('init templates', files.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -717,4 +732,5 @@ gc();
 followupCases();
 autoCases();
 doctorCases();
+initCases();
 await cliCases();

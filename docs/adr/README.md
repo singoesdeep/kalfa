@@ -257,6 +257,8 @@ this index before starting work; open only the records that bear on it.
 | [0247](./0247-go-cli-reproduces-commander-parsing-with-its-own-parser-over-a-cobra-tree.md) | The Go CLI keeps its tree in cobra but parses argv with a port of commander's parser | accepted | T1 |
 | [0248](./0248-go-cli-reports-an-unexpected-action-error-as-kalfa-prefix-and-exit-1.md) | An action error that is not an ExitError prints `kalfa: <err>` and exits 1 | accepted | T1 |
 | [0249](./0249-queue-cli-spec-check-keeps-a-private-lexical-is-inside.md) | `kalfa queue add --spec` keeps a private lexical `isInside` in `internal/cli` and resolves links with `runner.RealPath` | accepted | T2 |
+| [0250](./0250-init-lives-in-internal-config-initfiles.md) | Port `src/config/init.ts` as `internal/config/initfiles`, with the templates in `internal/config` | accepted | T3 |
+| [0251](./0251-write-starter-files-returns-an-error-where-typescript-throws.md) | `WriteStarterFiles` returns `([]StarterFile, error)`, and `kalfa init` prints nothing but the error when it fails | accepted | T3 |
 
 ## Superseding a decision
 

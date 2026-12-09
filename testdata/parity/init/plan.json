@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "goal": "Replace this with the one-sentence outcome of the whole run.",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "A small, self-contained first task",
+      "details": "Everything the worker needs, written as if it has never seen this plan and cannot ask you anything. Name the files, the conventions, and the edge cases you care about. Vagueness here becomes an assumption recorded as an ADR.",
+      "deps": [],
+      "files": ["src/example.ts"],
+      "acceptance": [
+        "State each condition so a reviewer can check it against the diff",
+        "Prefer conditions a test can assert over conditions a human must judge"
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "A task that builds on the first",
+      "details": "Tasks run in dependency order, one at a time, each on top of the previous commit.",
+      "deps": ["T1"],
+      "acceptance": ["..."]
+    }
+  ]
+}

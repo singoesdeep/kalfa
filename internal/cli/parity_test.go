@@ -102,7 +102,7 @@ func TestVersionMatchesTypeScript(t *testing.T) {
 // not-ported message.
 func TestNotPortedCommands(t *testing.T) {
 	for _, args := range [][]string{
-		{"init"}, {"status"}, {"stop"},
+		{"status"}, {"stop"},
 		{"spec", "a goal"}, {"plan"}, {"run"}, {"auto"},
 		{"panel"},
 	} {
