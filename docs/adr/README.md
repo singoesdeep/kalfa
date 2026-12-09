@@ -229,6 +229,10 @@ this index before starting work; open only the records that bear on it.
 | [0219](./0219-notify-timeout-kills-the-hook-process-tree-and-settles-through-waitdelay.md) | A timed-out notify hook has its whole process tree killed, and `Notify` settles through `exec.Cmd.WaitDelay` | accepted | T1 |
 | [0220](./0220-gc-is-its-own-package-reusing-runner-realpath-and-git-link-checks.md) | `internal/gc` imports `internal/runner`, and reuses the runner's real path and git's link check through thin exported wrappers | accepted | T2 |
 | [0221](./0221-gc-port-limits-where-the-typescript-throws-or-uses-v8-and-icu.md) | Where gc.ts throws past a fixed Go signature, or leans on V8's `Date.parse` and ICU's `localeCompare`, the Go port keeps going or approximates | accepted | T2 |
+| [0222](./0222-followup-collecting-lives-in-a-new-internal-followup-package.md) | The follow-up merging and collecting logic lives in a new `internal/followup` package | accepted | T4 |
+| [0223](./0223-followup-api-returns-errors-and-reads-zero-values-as-absent.md) | `internal/followup` returns errors where the TypeScript throws, validates merged entries through `internal/plan`, and reads zero options as absent | accepted | T4 |
+| [0224](./0224-a-null-journal-line-fails-followup-as-the-typescript-does.md) | A journal line that is JSON `null` fails `RenumberMapFor` and `ReadRunFindings`, as the TypeScript throws | accepted | T4 |
+| [0225](./0225-followup-collecting-drops-unsafe-integers-and-keeps-go-error-text.md) | Collecting drops numbers past `Number.MAX_SAFE_INTEGER` and keeps Go's text after the TypeScript's error prefixes | accepted | T4 |
 
 ## Superseding a decision
 
