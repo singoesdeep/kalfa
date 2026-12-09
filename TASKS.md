@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
 **Status:** in progress
 
-2/19 done · 1 running · 16 pending · $16.5037+
+3/19 done · 1 running · 15 pending · $22.3056+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -16,8 +16,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens | done | 2 | `ef9c2b9b` | $8.7979 |
 | 2 | `[x]` T2: CLI: contract, validate, doctor, followup, gc and queue add/list/remove/skip | done | 1 | `ff427a20` | $7.7058 |
-| 3 | `[~]` T3: kalfa init: starter files, templates and the init command | running | 0 | — | $0.0000 |
-| 4 | `[ ]` T4: kalfa stop: port src/runner/stop.ts and the stop command | pending | 0 | — | — |
+| 3 | `[x]` T3: kalfa init: starter files, templates and the init command | done | 1 | `782735fa` | $5.8019 |
+| 4 | `[~]` T4: kalfa stop: port src/runner/stop.ts and the stop command | running | 0 | — | $0.0000 |
 | 5 | `[ ]` T5: kalfa status (without --watch): port src/cli/status.ts | pending | 0 | — | — |
 | 6 | `[ ]` T6: kalfa status --watch: port src/cli/watch.ts | pending | 0 | — | — |
 | 7 | `[ ]` T7: Run output: the event renderer, run prose and the fresh-run note | pending | 0 | — | — |
