@@ -256,6 +256,7 @@ this index before starting work; open only the records that bear on it.
 | [0246](./0246-go-cli-help-wraps-at-a-fixed-width-of-80.md) | The Go CLI wraps help at a fixed width of 80 columns | accepted | T1 |
 | [0247](./0247-go-cli-reproduces-commander-parsing-with-its-own-parser-over-a-cobra-tree.md) | The Go CLI keeps its tree in cobra but parses argv with a port of commander's parser | accepted | T1 |
 | [0248](./0248-go-cli-reports-an-unexpected-action-error-as-kalfa-prefix-and-exit-1.md) | An action error that is not an ExitError prints `kalfa: <err>` and exits 1 | accepted | T1 |
+| [0249](./0249-queue-cli-spec-check-keeps-a-private-lexical-is-inside.md) | `kalfa queue add --spec` keeps a private lexical `isInside` in `internal/cli` and resolves links with `runner.RealPath` | accepted | T2 |
 
 ## Superseding a decision
 
