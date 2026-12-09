@@ -249,6 +249,8 @@ this index before starting work; open only the records that bear on it.
 | [0239](./0239-on-round-start-returns-an-error-that-fails-the-round.md) | `Options.OnRoundStart` returns an error, and an error fails the round as a run that threw does | accepted | T12 |
 | [0240](./0240-autopilot-journal-fault-injection-is-an-unexported-per-invocation-seam.md) | Autopilot's journal writes go through an unexported per-invocation seam, `Options.journalEvent`, for fault injection in tests | accepted | T12 |
 | [0241](./0241-run-queue-takes-a-context-returns-errors-and-holds-chain-start-record-errors.md) | `RunQueue` takes a context, returns errors where `runQueue` throws, and holds the error of recording a chain's start until the chain returns | accepted | T13 |
+| [0242](./0242-doctor-api-reports-absence-with-zero-values-and-a-probe-seam-that-returns-an-error.md) | `internal/doctor` reports absence with booleans and zero values, and its probe seam returns an error | accepted | T15 |
+| [0243](./0243-probe-cli-kills-the-tree-on-timeout-and-cancels-with-its-context.md) | `ProbeCli` kills the probe's process tree on timeout, honours its context, and decodes output once | accepted | T15 |
 
 ## Superseding a decision
 

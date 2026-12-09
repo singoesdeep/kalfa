@@ -61,6 +61,7 @@ import { ADR_DIR, adrInstructions, applyAdrRenumbering, citesAdr, parseAdr, rend
 import { buildFollowupPlan, renderFindingsDoc, renderTrend, sourceArea } from '../src/followup/followup.ts';
 import { writeReport } from '../src/auto/report.ts';
 import { autoDir } from '../src/auto/state.ts';
+import { renderReport } from '../src/doctor/render.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -544,6 +545,21 @@ function autoCases() {
   counted('auto report cases', cases.length);
 }
 
+// (o) doctor: renderReport over each report of cases.json (the reports of
+// tests/doctor-render.test.ts, one with every status, and an empty one),
+// saving the text as <name>.txt.
+function doctorCases() {
+  const root = join(PARITY, 'doctor');
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'));
+  const seen = new Set();
+  for (const { name, report } of cases) {
+    if (seen.has(name)) throw new Error(`doctor/cases.json: duplicate case ${name}`);
+    seen.add(name);
+    writeGolden(join(root, `${name}.txt`), renderReport(report));
+  }
+  counted('doctor render cases', cases.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -559,3 +575,4 @@ generate();
 gc();
 followupCases();
 autoCases();
+doctorCases();
