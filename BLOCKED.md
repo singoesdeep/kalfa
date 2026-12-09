@@ -169,3 +169,24 @@ All six verification commands pass in this worktree: `go test ./...`, `go vet ./
 
 If the worker is right and the blocker above is wrong, the work is on the branch below and o
 ```
+
+## T1: internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens
+- **When:** 2026-12-09T20:38:59.739Z
+- **Reason:** no attempt passed verification in 3 attempts
+
+```
+AGENT (claude:opus):
+claude exited 1: 
+
+FULL EVIDENCE: .kalfa/runs/20261209-233834/artifacts/T1/1/
+  (paths are under C:\Users\singo\Desktop\kalfa)
+  .kalfa/runs/20261209-233834/artifacts/T1/1/builder.stdout.log
+  .kalfa/runs/20261209-233834/artifacts/T1/1/builder.stderr.log
+  .kalfa/runs/20261209-233834/artifacts/T1/1/builder.tools.jsonl
+  .kalfa/runs/20261209-233834/artifacts/T1/1/builder.report.md
+
+WORKER'S FINAL REPORT:
+{"type":"system","subtype":"init","cwd":"C:\\Users\\singo\\Desktop\\.kalfa-worktrees\\kalfa\\20261209-233834","session_id":"05bc94cc-1028-4117-be54-153ea2c353d3","tools":["Task","Artifact","ArtifactComments","ArtifactData","Bash","CronCreate","CronDelete","CronList","DesignSync","Edit","EnterWorktree","ExitWorktree","Glob","Grep","ListAgents","McpTaskCheck","Monitor","NotebookEdit","PowerShell","PushNotification","Read","RemoteTrigger","ReportFindings","ScheduleWakeup","SendMessage","Skill","TaskStop","ToolSearch","WebSearch","Workflow","Write"],"mcp_servers":[],"model":"claude-opus-5-5","permissionMode":"bypassPermissions","slash_commands":["asset-optimization","atlas-uv-fitting","blender-export","blender-uv-texturing","closed-surface-uv-coverage","collision-proxy","export-pipeline","godot-3d-lighting","godot-3d-materials","godot-export","godot-particles","godot-performance-optimization","godot-platform-mobile","godot-shaders","godot-shaders-basics","lod-pipeline","materials","reference-analysis-validator","retopology","reverse-engineer-anything","texture-workflow","uv-workflow","impeccable","deep-research","design","slides","design-sync","dataviz","artifact-diagramming","whiteboard","artifact-capabilities","update-config","verify","debug","code-review","simplify","batch","fewer-permission-prompts","doctor","claude-approvals","loop","schedule","claude-api","workflow-authoring","run","run-skill-generator","plugin-authoring","advisor","agents","auto-mode-setup","autocompact","
+
+If the worker is right and the blocker above is wrong, check `git log` and `git status` for where the work ended up — nothing was stashed for this task.
+```
