@@ -223,6 +223,7 @@ this index before starting work; open only the records that bear on it.
 | [0213](./0213-replan-after-block-returns-errors-and-the-host-callbacks-keep-the-first-error.md) | `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks | accepted | T11 |
 | [0214](./0214-artifact-write-errors-end-the-run-and-gate-observer-errors-are-held.md) | Artifact write errors end the run, gate observer errors are held until the gates finish, and a diff that cannot be captured is journalled | accepted | T7 |
 | [0215](./0215-setup-options-and-setup-error.md) | `Options.Setup` and `Options.SetupTimeoutMs`, with zero as the 30-minute default, and `*SetupError` as a returned error | accepted | T7 |
+| [0216](./0216-review-capture-and-spawn-errors-are-held-until-the-review-returns.md) | Review artifact and spawn-journal errors are held until the review returns, then end the run | accepted | T8 |
 
 ## Superseding a decision
 
