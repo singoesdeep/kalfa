@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-041334` · branch `kalfa/20261209-041334` · started 2026-12-09T01:13:35.556Z
 **Status:** in progress
 
-8/16 done · 1 running · 7 pending · $82.1458+
+9/16 done · 1 running · 6 pending · $86.3970+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -26,8 +26,8 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 6 | `[x]` T6: internal/followup: followup() itself and the rest of tests/followup.test.ts | done | 1 | `1e47585e` | $8.4859 |
 | 7 | `[x]` T7: internal/planning: the interview and plan generation (rest of src/plan/generate.ts) | done | 2 | `ecc350af` | $7.4363 |
 | 8 | `[x]` T8: internal/planning: spec generation (specPrompt, validateSpec, generateSpec, writeSpec) | done | 5 | `9fe7c4f0` | $14.7570 |
-| 9 | `[~]` T9: internal/queue: planGoal (planning one queued goal) | running | 0 | — | $0.0000 |
-| 10 | `[ ]` T10: internal/auto: stop requests and acknowledgements (auto/stop.ts) and REPORT.md (auto/report.ts) | pending | 0 | — | — |
+| 9 | `[x]` T9: internal/queue: planGoal (planning one queued goal) | done | 1 | `5d8f5f61` | $4.2512 |
+| 10 | `[~]` T10: internal/auto: stop requests and acknowledgements (auto/stop.ts) and REPORT.md (auto/report.ts) | running | 0 | — | $0.0000 |
 | 11 | `[ ]` T11: internal/auto: runAutopilot (all of src/auto/index.ts) with the non-resume autopilot tests | pending | 0 | — | — |
 | 12 | `[ ]` T12: internal/auto: port the autopilot resume tests and fix what they expose | pending | 0 | — | — |
 | 13 | `[ ]` T13: internal/queue: runQueue and the queue report, with the first half of the engine tests | pending | 0 | — | — |
