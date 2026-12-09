@@ -22,8 +22,8 @@ import (
 // The other describes of that file live elsewhere:
 //   - describe('ancestor state') tests internal/state alone and is ported in
 //     internal/state/chain_test.go, TestAncestorState.
-//   - describe('kalfa status') uses renderStatus and showStatus, which are
-//     G5.
+//   - describe('kalfa status') uses renderStatus and showStatus, and is
+//     ported in internal/cli/status_test.go, TestChainCostKalfaStatus.
 
 // chainFixtures is tests/fixtures/state, read from the repository.
 var chainFixtures = filepath.Join("..", "..", "tests", "fixtures", "state")

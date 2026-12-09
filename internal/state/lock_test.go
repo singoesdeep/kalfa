@@ -577,7 +577,7 @@ func neverTwoWinners(t *testing.T, errno syscall.Errno, code string) {
 
 // tests/status-liveness.test.ts, the cases that call isRunLive directly, on
 // the interrupted tohum run's real lock. The cases that run `kalfa status`
-// or `status --watch` move with the status CLI in G5:
+// or `status --watch` are ported in internal/cli/status_test.go:
 //   - reports the run as interrupted, lists R1 and R5, and prints the resume command
 //   - --json carries live: false alongside the unchanged record
 //   - leaves the state and the lock byte-for-byte as they were, and the state still loads

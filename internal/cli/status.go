@@ -1,0 +1,450 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/singoesdeep/kalfa/internal/board"
+	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/followup"
+	"github.com/singoesdeep/kalfa/internal/git"
+	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/planning"
+	"github.com/singoesdeep/kalfa/internal/runner"
+	"github.com/singoesdeep/kalfa/internal/state"
+	"github.com/singoesdeep/kalfa/internal/validation"
+)
+
+// statusOptions are the options of showStatus (src/cli/status.ts).
+type statusOptions struct {
+	Cwd string
+	// PlanPath is the plan file, relative to Cwd.
+	PlanPath string
+	JSON     bool
+	Write    func(text string)
+	// StateDir is ".kalfa" when empty.
+	StateDir string
+	// IsAlive is the injection seam for tests; the real pid check when nil.
+	IsAlive func(pid int) bool
+}
+
+func statusUsd(n float64) string { return "$" + jsstr.ToFixed(n, 4) }
+
+// truthy is JavaScript truthiness for an optional string.
+func truthy(s *string) bool { return s != nil && *s != "" }
+
+// queueStatus is QueueStatus, in the key order unfinishedQueue builds it.
+type queueStatus struct {
+	QueueID string  `json:"queueId"`
+	GoalID  *string `json:"goalId,omitempty"`
+	// Position is the goal's 1-based position among the queue's goals.
+	Position *int   `json:"position,omitempty"`
+	Total    int    `json:"total"`
+	Phase    string `json:"phase"`
+	// CostUsd is the queue's spend.
+	CostUsd  float64              `json:"costUsd"`
+	LastStop *state.QueueLastStop `json:"lastStop,omitempty"`
+}
+
+// autopilotStatus is the autopilot object of showStatus.
+type autopilotStatus struct {
+	ChainID   string           `json:"chainId"`
+	Round     int              `json:"round"`
+	MaxRounds int              `json:"maxRounds"`
+	Phase     state.ChainPhase `json:"phase"`
+	EndReason *state.EndReason `json:"endReason,omitempty"`
+	LastStop  *string          `json:"lastStop,omitempty"`
+}
+
+// unfinishedQueue is the newest queue with no endReason: the one `kalfa auto
+// --queue --resume` would continue (ADR 0135). Between goals, or after a
+// stop that sent its goal back to pending, the goal shown is the next
+// pending one. nil when there is none.
+func unfinishedQueue(cwd string) (*queueStatus, error) {
+	queues, err := state.ReadQueues(cwd)
+	if err != nil {
+		return nil, err
+	}
+	var queue *state.QueueState
+	for i := range queues {
+		if queues[i].EndReason == nil || *queues[i].EndReason == "" {
+			queue = &queues[i]
+			break
+		}
+	}
+	if queue == nil {
+		return nil, nil
+	}
+	goalID := ""
+	if queue.Current != nil {
+		goalID = queue.Current.GoalID
+	} else {
+		for _, goal := range queue.Goals {
+			if goal.Status == plan.GoalPending {
+				goalID = goal.ID
+				break
+			}
+		}
+	}
+	index := -1
+	if goalID != "" {
+		for i, goal := range queue.Goals {
+			if goal.ID == goalID {
+				index = i
+				break
+			}
+		}
+	}
+	phase := "pending"
+	if queue.Current != nil {
+		phase = queue.Current.Phase
+	}
+	out := &queueStatus{QueueID: queue.QueueID, Total: len(queue.Goals), Phase: phase, CostUsd: queue.CostUsd, LastStop: queue.LastStop}
+	if goalID != "" {
+		out.GoalID = &goalID
+	}
+	if index >= 0 {
+		position := index + 1
+		out.Position = &position
+	}
+	return out, nil
+}
+
+// renderQueueStatus is the queue line of `kalfa status`.
+func renderQueueStatus(queue *queueStatus) string {
+	goal := ""
+	if truthy(queue.GoalID) {
+		position := "undefined"
+		if queue.Position != nil {
+			position = strconv.Itoa(*queue.Position)
+		}
+		goal = " · goal " + *queue.GoalID + " (" + position + " of " + strconv.Itoa(queue.Total) + ")"
+	}
+	stop := ""
+	if queue.LastStop != nil {
+		stop = " · stopped (" + string(queue.LastStop.Reason) + "), continue with kalfa auto --queue --resume"
+	}
+	return "queue " + queue.QueueID + goal + " · " + queue.Phase + stop + "\n"
+}
+
+// showStatus is `kalfa status`, once. It returns the process exit code and
+// writes everything, errors included. An error is where the TypeScript
+// throws past showStatus.
+//
+// A run with no finishedAt is only "in progress" if a live process still
+// holds its lock (ADR 0003).
+func showStatus(opts statusOptions) (int, error) {
+	cwd, write := opts.Cwd, opts.Write
+	stateDir := opts.StateDir
+	if stateDir == "" {
+		stateDir = state.StateDir
+	}
+	fail := func(message string) int {
+		write("kalfa: " + message + "\n")
+		return 1
+	}
+
+	queue, err := unfinishedQueue(cwd)
+	if err != nil {
+		// An unreadable queue file must not hide the run's status.
+		queue = nil
+		if !opts.JSON {
+			write("kalfa: " + err.Error() + "\n")
+		}
+	}
+
+	run, err := state.ReadRunRecord(cwd, stateDir)
+	if err != nil {
+		var stateErr *state.StateError
+		if errors.As(err, &stateErr) {
+			return fail(stateErr.Message + "\n  " + state.RemedyFor(stateErr.Problem)), nil
+		}
+		return 1, err
+	}
+	if run == nil {
+		// A queue planning its first goal has started no run yet.
+		if queue != nil {
+			if opts.JSON {
+				obj := jsstr.NewObject()
+				q, err := jsstr.FromGo(queue)
+				if err != nil {
+					return 1, err
+				}
+				obj.Set("queue", q)
+				write(stringifyObject(obj))
+			} else {
+				write(renderQueueStatus(queue))
+			}
+			return 0, nil
+		}
+		return fail("no run state found — nothing has been run in this repository yet"), nil
+	}
+
+	// A finished run is not live whatever holds the lock; an unfinished one is
+	// live only while its own process holds it.
+	live := !truthy(run.FinishedAt) &&
+		state.IsRunLive(cwd, run.RunID, state.LiveOptions{StateDir: stateDir, IsAlive: opts.IsAlive})
+
+	// Only a follow-up run has a chain worth showing (SPEC W6).
+	var ancestors *state.ChainCost
+	if truthy(run.ParentRunID) {
+		cost := state.AncestorCost(cwd, *run.ParentRunID, stateDir)
+		ancestors = &cost
+	}
+	chains, err := state.ReadChains(cwd, stateDir)
+	if err != nil {
+		return 1, err
+	}
+	var chainState *state.ChainState
+	roundIndex := -1
+	for i := range chains {
+		for j, round := range chains[i].Runs {
+			if round.RunID == run.RunID {
+				chainState, roundIndex = &chains[i], j
+				break
+			}
+		}
+		if chainState != nil {
+			break
+		}
+	}
+	var autopilot *autopilotStatus
+	if chainState != nil {
+		autopilot = &autopilotStatus{
+			ChainID:   chainState.ChainID,
+			Round:     roundIndex,
+			MaxRounds: chainState.Settings.MaxRounds,
+			Phase:     chainState.Phase,
+		}
+		if chainState.EndReason != nil && *chainState.EndReason != "" {
+			autopilot.EndReason = chainState.EndReason
+		}
+		if truthy(chainState.LastStop) {
+			autopilot.LastStop = chainState.LastStop
+		}
+	}
+
+	if opts.JSON {
+		obj, err := jsstr.FromGo(run)
+		if err != nil {
+			return 1, err
+		}
+		record, ok := obj.(*jsstr.Object)
+		if !ok {
+			return 1, errors.New("status: the run record is not an object")
+		}
+		record.Set("live", live)
+		if ancestors != nil {
+			record.Set("chainCostUsd", state.RecordCostUsd(run)+ancestors.CostUsd)
+		}
+		if autopilot != nil {
+			v, err := jsstr.FromGo(autopilot)
+			if err != nil {
+				return 1, err
+			}
+			record.Set("autopilot", v)
+		}
+		if queue != nil {
+			v, err := jsstr.FromGo(queue)
+			if err != nil {
+				return 1, err
+			}
+			record.Set("queue", v)
+		}
+		write(stringifyObject(record))
+		return 0, nil
+	}
+
+	var round *state.AutoRound
+	if autopilot != nil {
+		round = &chainState.Runs[autopilot.Round]
+	}
+	p, err := statusPlan(cwd, opts.PlanPath, run, round, chainState)
+	if err != nil {
+		return fail("run " + run.RunID + " exists but " + opts.PlanPath + " could not be read — pass --plan"), nil
+	}
+
+	resume := ""
+	if autopilot != nil && autopilot.EndReason == nil {
+		resume = "kalfa auto --resume"
+	}
+	write(renderStatus(p, run, live, ancestors, resume))
+	if autopilot != nil {
+		write("autopilot " + autopilot.ChainID + " · round " + strconv.Itoa(autopilot.Round) +
+			" of at most " + strconv.Itoa(autopilot.MaxRounds) + " · " + string(autopilot.Phase) + "\n")
+	}
+	if queue != nil {
+		write(renderQueueStatus(queue))
+	}
+	return 0, nil
+}
+
+// statusPlan is the plan a run is reported against. A replanned run is
+// reported against the plan it is following, which is not necessarily the
+// plan file on whatever branch is checked out.
+func statusPlan(cwd, planPath string, run *state.RunRecord, round *state.AutoRound, chain *state.ChainState) (plan.Plan, error) {
+	if run.ActivePlan != nil {
+		return planning.LoadRevision(cwd, run.ActivePlan.Path)
+	}
+	if round != nil && truthy(round.ParentRunID) {
+		text, err := git.ShowHeadAt(cwd, round.StartPoint, followup.PlanFile)
+		if err != nil {
+			return plan.Plan{}, err
+		}
+		var raw any
+		if err := json.Unmarshal([]byte(text), &raw); err != nil {
+			return plan.Plan{}, err
+		}
+		p, issues := plan.ParsePlan(raw)
+		if len(issues) > 0 {
+			return plan.Plan{}, errors.New(validation.FormatValidationErrors(issues))
+		}
+		return p, nil
+	}
+	path := planPath
+	if chain != nil {
+		path = chain.PlanPath
+	}
+	p, _, err := config.LoadPlan(cwd, path)
+	return p, err
+}
+
+// stringifyObject is `${JSON.stringify(obj, null, 2)}\n`.
+func stringifyObject(obj *jsstr.Object) string {
+	text, err := jsstr.StringifyIndent([]byte(jsstr.Encode(obj)), "  ")
+	if err != nil {
+		// Encode writes valid JSON; StringifyIndent re-reads it.
+		panic(err)
+	}
+	return text + "\n"
+}
+
+// renderStatus is the human-readable report, for a run whose liveness is
+// already known. ancestors is nil for no chain, and an empty resume is the
+// TypeScript's default, `kalfa run --run-id <id>`.
+func renderStatus(p plan.Plan, run *state.RunRecord, live bool, ancestors *state.ChainCost, resume string) string {
+	if resume == "" {
+		resume = "kalfa run --run-id " + run.RunID
+	}
+	var out strings.Builder
+	write := func(text string) { out.WriteString(text) }
+
+	status := func(id string) state.TaskStatus {
+		if task, ok := run.Tasks.Get(id); ok && task != nil {
+			return task.Status
+		}
+		return state.TaskPending
+	}
+	counts := map[state.TaskStatus]int{}
+	// A replan takes the task that blocked out of the plan; it still counts.
+	shown := append(append([]plan.Task{}, p.Tasks...), board.RetiredWithHistory(p, run)...)
+	for _, task := range shown {
+		counts[status(task.ID)]++
+	}
+	cost := state.RecordCostUsd(run)
+
+	// `running` means running only while something is: after the run ended, or
+	// after its process died, those tasks are interrupted and a resume restarts them.
+	interrupted := !live
+	finished := truthy(run.FinishedAt)
+	runState := "interrupted"
+	if finished {
+		runState = "finished"
+	} else if live {
+		runState = "in progress"
+	}
+
+	write("run " + run.RunID)
+	if truthy(run.Branch) {
+		write("  branch " + *run.Branch)
+	}
+	write("  " + runState + "\n")
+	write(p.Goal + "\n\n")
+	write(board.RenderBoardPlain(p, run, board.PlainOptions{Interrupted: interrupted}) + "\n\n")
+	line := strconv.Itoa(counts[state.TaskDone]) + "/" + strconv.Itoa(len(shown)) + " done"
+	if n := counts[state.TaskBlocked]; n > 0 {
+		line += ", " + strconv.Itoa(n) + " blocked"
+	}
+	if n := counts[state.TaskSkipped]; n > 0 {
+		line += ", " + strconv.Itoa(n) + " skipped"
+	}
+	if n := counts[state.TaskRunning]; n > 0 {
+		if interrupted {
+			line += ", " + strconv.Itoa(n) + " interrupted (a resume restarts them)"
+		} else {
+			line += ", " + strconv.Itoa(n) + " running"
+		}
+	}
+	write(line + "  ·  " + board.CostLabel(cost, run, statusUsd) + "\n")
+	if truthy(run.ParentRunID) && ancestors != nil {
+		chain := "chain total " + statusUsd(cost+ancestors.CostUsd) + " over " + strconv.Itoa(1+len(ancestors.Found)) +
+			" run(s), following up " + *run.ParentRunID
+		if len(ancestors.Missing) > 0 {
+			chain += " — no readable state for " + strings.Join(ancestors.Missing, ", ") + ", counted as $0"
+		}
+		write(chain + "\n")
+	}
+	if caveat, ok := board.CostCaveat(run); ok {
+		write(caveat + "\n")
+	}
+	if truthy(run.StoppedEarly) {
+		write("stopped early: " + *run.StoppedEarly + "\n")
+	}
+
+	if !finished && !live {
+		var stuck []string
+		for _, task := range shown {
+			if status(task.ID) == state.TaskRunning {
+				stuck = append(stuck, task.ID)
+			}
+		}
+		write("\nno live process holds this run's lock — it was stopped, killed or crashed.\n")
+		if len(stuck) > 0 {
+			write("interrupted: " + strings.Join(stuck, ", ") + "\n")
+		}
+	}
+
+	protected := func(id string) []string {
+		if task, ok := run.Tasks.Get(id); ok && task != nil {
+			return task.ProtectedPaths
+		}
+		return nil
+	}
+	var withTests []plan.Task
+	for _, task := range p.Tasks {
+		if len(protected(task.ID)) > 0 {
+			withTests = append(withTests, task)
+		}
+	}
+	if len(withTests) > 0 {
+		write("\n" + strconv.Itoa(len(withTests)) + " task(s) modified tests or checks — read those diffs first:\n")
+		for _, task := range withTests {
+			write("  " + task.ID + "  " + strings.Join(protected(task.ID), ", ") + "\n")
+		}
+	}
+	if hints := runner.ReviewHints(run, runner.ReviewHintsOptions{}); len(hints) > 0 {
+		write("\n" + strings.Join(hints, "\n") + "\n")
+	}
+	if truthy(run.RunDir) {
+		write("\nfull evidence per attempt in " + *run.RunDir + "/artifacts/\n")
+	}
+	if live {
+		write("follow it with: kalfa status --watch\n")
+	}
+	resumable := counts[state.TaskBlocked] + counts[state.TaskSkipped] + counts[state.TaskPending]
+	if interrupted {
+		resumable += counts[state.TaskRunning]
+	}
+	if resumable > 0 || (!finished && !live) {
+		write("\nresume with: " + resume + "\n")
+		where := ""
+		if truthy(run.Worktree) {
+			where = " in the worktree"
+		}
+		write("details in TASKS.md and BLOCKED.md" + where + "\n")
+	}
+	return out.String()
+}

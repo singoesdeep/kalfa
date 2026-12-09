@@ -261,6 +261,7 @@ this index before starting work; open only the records that bear on it.
 | [0251](./0251-write-starter-files-returns-an-error-where-typescript-throws.md) | `WriteStarterFiles` returns `([]StarterFile, error)`, and `kalfa init` prints nothing but the error when it fails | accepted | T3 |
 | [0252](./0252-kalfa-stop-lives-in-internal-runner-stop.md) | `kalfa stop` lives in its own package, `internal/runner/stop`, not in `internal/runner` | accepted | T4 |
 | [0253](./0253-stop-run-returns-an-error-and-the-real-tree-kill-is-synchronous.md) | `StopRun` returns `(int, error)`, and the real tree kill is a synchronous executor separate from `process.KillTree` | accepted | T4 |
+| [0254](./0254-status-watch-cases-are-ported-against-showstatus-until-watch-lands.md) | The two `status --watch` cases of status-liveness are ported against `showStatus` until `watchRun` is ported | accepted | T5 |
 
 ## Superseding a decision
 

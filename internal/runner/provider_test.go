@@ -296,11 +296,9 @@ func TestProviderStopsOnTheRealClaudeOAuthResultAndResumesTheSameRun(t *testing.
 	if n := len(h.events("task_blocked")); n != 0 {
 		t.Fatalf("task_blocked events = %d, want 0", n)
 	}
-	// G5: the renderStatus assertions (the status names the stop and
-	// `kalfa run --run-id provider-test`) need internal/cli's renderStatus.
-	//   const status = renderStatus(plan, store.run, false);
-	//   expect(status).toContain(summary.stoppedEarly);
-	//   expect(status).toContain('kalfa run --run-id provider-test');
+	// The renderStatus assertions (the status names the stop and
+	// `kalfa run --run-id provider-test`) are in internal/cli's
+	// TestProviderUnavailableStatus: internal/cli imports this package.
 
 	resumed := providerHarness(t, repo, clock, providerOverrides{
 		makeInvoker: claudeWorker(func(opts agents.InvokeOptions, _ string) types.AgentRun { return writeChange(t, repo)(opts) }),

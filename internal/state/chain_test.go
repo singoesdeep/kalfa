@@ -11,8 +11,8 @@ import (
 
 // Ports describe('ancestor state') of tests/chain-cost.test.ts. The rest of
 // that file — "parentRunId in run state", "the chain ceiling" and "kalfa
-// status" — drives the Runner and `kalfa status`, and belongs to G3 (the
-// runner port) and G5 (the status command port).
+// status" — drives the Runner and `kalfa status`, and is ported in
+// internal/runner/chaincost_test.go and internal/cli/status_test.go.
 
 // ancestor writes an ancestor run's state where a chain walk looks for it.
 func ancestor(t *testing.T, repo, runID string, costUsd float64, parentRunID string) {
