@@ -106,3 +106,66 @@ ABANDONED WORK: parked in stash 7f24b7786beda8f1ec1a6db649ba1bbcb984a8f5
   git stash apply 7f24b7786beda8f1ec1a6db649ba1bbcb984a8f5
                           bring it back into the working tree
 ```
+
+## T5: internal/followup: building the follow-up plan, the findings doc and the trend, with parity goldens
+- **When:** 2026-12-09T03:46:30.541Z
+- **Reason:** no attempt passed verification in 3 attempts
+
+```
+GATES: failed — go-test
+
+GATE (go-test):
+Gate "go-test" timed out after 600000ms.
+?   	github.com/singoesdeep/kalfa/cmd/kalfa	[no test files]
+ok  	github.com/singoesdeep/kalfa/internal/adr	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/agents	9.647s
+ok  	github.com/singoesdeep/kalfa/internal/board	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/config	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/followup	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/gates	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/gc	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/git	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/journal	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/jsstr	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/notify	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/plan	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/planning	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/process	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/prompts	(cached)
+ok  	github.com/singoesdeep/kalfa/internal/review	7.286s
+
+FULL EVIDENCE: .kalfa/runs/20261209-041334/artifacts/T5/3/
+  (paths are under C:\Users\singo\Desktop\kalfa)
+  .kalfa/runs/20261209-041334/artifacts/T5/3/builder.stdout.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/builder.stderr.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/builder.tools.jsonl
+  .kalfa/runs/20261209-041334/artifacts/T5/3/builder.report.md
+  .kalfa/runs/20261209-041334/artifacts/T5/3/diff.patch
+  .kalfa/runs/20261209-041334/artifacts/T5/3/diff.stat.txt
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/typecheck.stdout.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/typecheck.stderr.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/test.stdout.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/test.stderr.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/build.stdout.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/build.stderr.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/gofmt.stdout.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/gofmt.stderr.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/go-vet.stdout.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/go-vet.stderr.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/go-test.stdout.log
+  .kalfa/runs/20261209-041334/artifacts/T5/3/gates/go-test.stderr.log
+
+WORKER'S FINAL REPORT:
+# T5 attempt 3: the port was already complete; the go-test timeouts came from `internal/runner`
+
+All six verification commands pass in this worktree: `go test ./...`, `go vet ./...`, `node scripts/gofmt-check.mjs`, `npm run typecheck`, `npm run build` and the TS test gate. Every Go package reports `ok`.
+
+**What attempt 2 left was correct.** `internal/followup/plan.go` exports `SourceArea`, `BuildFollowupPlan`, `SeverityCounts`, `RenderFindingsDoc`, `RunCostUsd`, `RoundTrend`, `RoundTrends` and `RenderTrend`. The unit tests, the byte-for-byte parity test, the `followup` section in `scripts/parity.mjs` and the goldens under `testdata/parity/followup/` were all in place. Running `npm run parity` again produced identical goldens, and no other golden changed.
+
+**What failed the gate.** Both earlier attempts timed out on `go test ./...` before `internal/runner` finished. Nothing in that package depends on `internal/followup`, so this task's code doesn't slow it. It runs many real git commands, and two other kalfa workers (T8's `go test ./...` and a queue gate) were running tests on the machine at the same time. Alone, it took 490s of the 600s budget. Earlier attempts never got it to finish here, so it was never cached; it ran fresh inside the gate each time. I ran it to completion and then ran the full `go test ./...` in this worktree, which passed with `internal/runner` reported as cached. I changed no test or check.
+
+**Changes in this attempt:**
+- **ADR numbers:** attempt 2 numbe
+
+If the worker is right and the blocker above is wrong, the work is on the branch below and o
+```
