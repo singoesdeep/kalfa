@@ -227,6 +227,8 @@ this index before starting work; open only the records that bear on it.
 | [0217](./0217-runner-fake-provider-clis-are-the-test-binary-scripted-by-environment.md) | The runner's fake provider CLIs are the test binary on PATH, scripted by environment variables | accepted | T10 |
 | [0218](./0218-notify-hook-lives-in-internal-notify-and-takes-a-pre-rendered-body.md) | The notify hook lives in `internal/notify` and takes a pre-rendered JSON body plus an `Env` of the KALFA_* fields | accepted | T1 |
 | [0219](./0219-notify-timeout-kills-the-hook-process-tree-and-settles-through-waitdelay.md) | A timed-out notify hook has its whole process tree killed, and `Notify` settles through `exec.Cmd.WaitDelay` | accepted | T1 |
+| [0220](./0220-gc-is-its-own-package-reusing-runner-realpath-and-git-link-checks.md) | `internal/gc` imports `internal/runner`, and reuses the runner's real path and git's link check through thin exported wrappers | accepted | T2 |
+| [0221](./0221-gc-port-limits-where-the-typescript-throws-or-uses-v8-and-icu.md) | Where gc.ts throws past a fixed Go signature, or leans on V8's `Date.parse` and ICU's `localeCompare`, the Go port keeps going or approximates | accepted | T2 |
 
 ## Superseding a decision
 

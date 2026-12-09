@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-041334` · branch `kalfa/20261209-041334` · started 2026-12-09T01:13:35.556Z
 **Status:** in progress
 
-1/16 done · 2 running · 13 pending · $3.8098
+2/16 done · 2 running · 12 pending · $13.4780
 
 Up to 3 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -16,12 +16,12 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: internal/notify: port src/cli/notify.ts (the notify hook) | done | 1 | `1144da7d` | $3.8098 |
-| 2 | `[~]` T2: internal/gc: planGc, applyGc, collectGarbage, formatBytes, plus runner.TasksRootFor | running | 0 | — | $0.0000 |
+| 2 | `[x]` T2: internal/gc: planGc, applyGc, collectGarbage, formatBytes, plus runner.TasksRootFor | done | 1 | `f2685cad` | $9.6683 |
 | 3 | `[ ]` T3: internal/gc: the body of kalfa gc (runGc) with its tests and a formatBytes parity golden | pending | 0 | — | — |
 | 4 | `[~]` T4: internal/followup: ledger merging and collecting a run's findings | running | 0 | — | $0.0000 |
 | 5 | `[ ]` T5: internal/followup: building the follow-up plan, the findings doc and the trend, with parity goldens | pending | 0 | — | — |
 | 6 | `[ ]` T6: internal/followup: followup() itself and the rest of tests/followup.test.ts | pending | 0 | — | — |
-| 7 | `[ ]` T7: internal/planning: the interview and plan generation (rest of src/plan/generate.ts) | pending | 0 | — | — |
+| 7 | `[~]` T7: internal/planning: the interview and plan generation (rest of src/plan/generate.ts) | running | 0 | — | $0.0000 |
 | 8 | `[ ]` T8: internal/planning: spec generation (specPrompt, validateSpec, generateSpec, writeSpec) | pending | 0 | — | — |
 | 9 | `[ ]` T9: internal/queue: planGoal (planning one queued goal) | pending | 0 | — | — |
 | 10 | `[ ]` T10: internal/auto: stop requests and acknowledgements (auto/stop.ts) and REPORT.md (auto/report.ts) | pending | 0 | — | — |
