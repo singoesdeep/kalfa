@@ -233,6 +233,9 @@ this index before starting work; open only the records that bear on it.
 | [0223](./0223-followup-api-returns-errors-and-reads-zero-values-as-absent.md) | `internal/followup` returns errors where the TypeScript throws, validates merged entries through `internal/plan`, and reads zero options as absent | accepted | T4 |
 | [0224](./0224-a-null-journal-line-fails-followup-as-the-typescript-does.md) | A journal line that is JSON `null` fails `RenumberMapFor` and `ReadRunFindings`, as the TypeScript throws | accepted | T4 |
 | [0225](./0225-followup-collecting-drops-unsafe-integers-and-keeps-go-error-text.md) | Collecting drops numbers past `Number.MAX_SAFE_INTEGER` and keeps Go's text after the TypeScript's error prefixes | accepted | T4 |
+| [0226](./0226-planner-unavailable-error-matches-plan-generation-error-through-an-as-method.md) | `*PlannerUnavailableError` matches `*PlanGenerationError` through an `As` method, not by embedding | accepted | T7 |
+| [0227](./0227-plan-generation-returns-an-invoke-error-unchanged.md) | `GeneratePlan` and `AskQuestions` return an error from `Invoke` unchanged | accepted | T7 |
+| [0228](./0228-runner-tests-run-in-parallel-except-those-that-script-the-fake-cli.md) | Run `internal/runner`'s top-level tests in parallel, except those that script the fake provider CLI | accepted | T7 |
 
 ## Superseding a decision
 

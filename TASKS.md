@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-041334` · branch `kalfa/20261209-041334` · started 2026-12-09T01:13:35.556Z
 **Status:** in progress
 
-3/16 done · 2 running · 11 pending · $23.3395
+4/16 done · 2 running · 10 pending · $39.0908
 
 Up to 3 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -17,11 +17,11 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: internal/notify: port src/cli/notify.ts (the notify hook) | done | 1 | `1144da7d` | $3.8098 |
 | 2 | `[x]` T2: internal/gc: planGc, applyGc, collectGarbage, formatBytes, plus runner.TasksRootFor | done | 1 | `f2685cad` | $9.6683 |
-| 3 | `[~]` T3: internal/gc: the body of kalfa gc (runGc) with its tests and a formatBytes parity golden | running | 0 | — | $0.0000 |
+| 3 | `[~]` T3: internal/gc: the body of kalfa gc (runGc) with its tests and a formatBytes parity golden | running | 1 | — | $2.8765 |
 | 4 | `[x]` T4: internal/followup: ledger merging and collecting a run's findings | done | 1 | `509e6909` | $9.8615 |
-| 5 | `[ ]` T5: internal/followup: building the follow-up plan, the findings doc and the trend, with parity goldens | pending | 0 | — | — |
+| 5 | `[~]` T5: internal/followup: building the follow-up plan, the findings doc and the trend, with parity goldens | running | 1 | — | $5.4385 |
 | 6 | `[ ]` T6: internal/followup: followup() itself and the rest of tests/followup.test.ts | pending | 0 | — | — |
-| 7 | `[~]` T7: internal/planning: the interview and plan generation (rest of src/plan/generate.ts) | running | 0 | — | $0.0000 |
+| 7 | `[x]` T7: internal/planning: the interview and plan generation (rest of src/plan/generate.ts) | done | 2 | `ecc350af` | $7.4363 |
 | 8 | `[ ]` T8: internal/planning: spec generation (specPrompt, validateSpec, generateSpec, writeSpec) | pending | 0 | — | — |
 | 9 | `[ ]` T9: internal/queue: planGoal (planning one queued goal) | pending | 0 | — | — |
 | 10 | `[ ]` T10: internal/auto: stop requests and acknowledgements (auto/stop.ts) and REPORT.md (auto/report.ts) | pending | 0 | — | — |
