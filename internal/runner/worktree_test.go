@@ -108,6 +108,7 @@ func strPtrIs(p *string, want string) bool { return p != nil && *p == want }
 
 // tests/worktree.test.ts, describe('worktree: where the run happens').
 func TestWorktreeRunWhereTheRunHappens(t *testing.T) {
+	t.Parallel()
 	t.Run("never switches or edits the user's checkout, and commits land on the run branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{tasks: []any{task("T1", "first"), task("T2", "second")}})
@@ -214,6 +215,7 @@ func TestWorktreeRunWhereTheRunHappens(t *testing.T) {
 
 // tests/worktree.test.ts, describe('worktree: resume').
 func TestWorktreeRunResume(t *testing.T) {
+	t.Parallel()
 	t.Run("reuses the existing worktree", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		first := f.run(t, worktreeRunOptions{})
@@ -261,6 +263,7 @@ func TestWorktreeRunResume(t *testing.T) {
 
 // tests/worktree.test.ts, describe('worktree: after the run').
 func TestWorktreeRunAfterTheRun(t *testing.T) {
+	t.Parallel()
 	t.Run("removes the worktree on request and keeps the branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{})

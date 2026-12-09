@@ -54,6 +54,7 @@ import {
 } from '../src/agents/provider.ts';
 import { classifyProviderFailure, codexProviderFailure, providerResetAt } from '../src/agents/provider-failure.ts';
 import { AgentSchema, ConfigSchema, DEFAULT_DENY_COMMANDS } from '../src/config/schema.ts';
+import { interviewPrompt, planPrompt } from '../src/plan/generate.ts';
 import { ADR_DIR, adrInstructions, applyAdrRenumbering, citesAdr, parseAdr, renderAdrIndex } from '../src/adr/adr.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -455,6 +456,33 @@ function boardCases() {
   counted('board cases', cases.length);
 }
 
+// (k) generate: interviewPrompt and planPrompt for each case. An argument a
+// case leaves out is passed as undefined, so the TypeScript default applies.
+function generate() {
+  const root = join(PARITY, 'generate');
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'))
+    .slice()
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const seen = new Set();
+  for (const { name, fn, args } of cases) {
+    if (seen.has(name)) throw new Error(`generate/cases.json: duplicate case ${name}`);
+    seen.add(name);
+    let prompt;
+    switch (fn) {
+      case 'interview':
+        prompt = interviewPrompt(args.goal, args.maxQuestions);
+        break;
+      case 'plan':
+        prompt = planPrompt(args.goal, args.answers, args.repair, args.spec);
+        break;
+      default:
+        throw new Error(`generate/cases.json: ${name} has unknown fn ${fn}`);
+    }
+    writeGolden(join(root, `${name}.expected.txt`), prompt);
+  }
+  counted('generate cases', cases.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -466,3 +494,4 @@ review();
 agents();
 adr();
 boardCases();
+generate();

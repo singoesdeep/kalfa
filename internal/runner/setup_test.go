@@ -122,6 +122,7 @@ func setupErr(t *testing.T, err error) *SetupError {
 }
 
 func TestWorktreeSetup(t *testing.T) {
+	t.Parallel()
 	t.Run("runs setup in the worktree before the first task, and records it", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		sawInstall := false

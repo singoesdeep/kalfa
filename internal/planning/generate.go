@@ -3,18 +3,23 @@
 // model's reply, and replanning a run after a task blocks.
 //
 // It is not internal/plan because internal/config and internal/state import
-// internal/plan, and planning needs both (ADR 0204). G4's plan generation
-// (the planner, the interview) belongs here too.
+// internal/plan, and planning needs both (ADR 0204). It also holds G4's plan
+// generation: the interview and the plan prompt with its repair loop.
 package planning
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/singoesdeep/kalfa/internal/agents"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/types"
+	"github.com/singoesdeep/kalfa/internal/validation"
 )
 
 // plannerDeniedTools is PLANNER_DENIED_TOOLS: the tools a claude planner is
@@ -149,4 +154,356 @@ func ExtractJSON(text string) (value any, ok bool) {
 // says the planner's provider, not the plan, is the problem.
 func PlannerUnavailableMessage(provider string, failure types.ProviderFailure) string {
 	return "planner unavailable: " + provider + ": " + failure.Message
+}
+
+// Question is one entry of QuestionSchema: a question the interview asks.
+type Question struct {
+	ID       string `json:"id"`
+	Question string `json:"question"`
+	// Why the answer changes the plan. Shown so you can judge if it matters.
+	Why string `json:"why"`
+	// The planner's own answer if you press Enter. Never empty.
+	Suggested string `json:"suggested"`
+}
+
+// Answer is one answer the user gave to the interview.
+type Answer struct {
+	Question string
+	Answer   string
+	// True when the user pressed Enter and took the planner's suggestion.
+	Defaulted bool
+}
+
+// parseQuestionsPayload is QuestionsPayload.safeParse: an object whose
+// `questions` is an array of questions, each with string `id` and
+// `question`, and `why` and `suggested` that are strings or absent (then
+// empty). Unknown keys are stripped. ok is false where the parse fails.
+func parseQuestionsPayload(raw any) ([]Question, bool) {
+	root, isObj := raw.(map[string]any)
+	if !isObj {
+		return nil, false
+	}
+	list, isArr := root["questions"].([]any)
+	if !isArr {
+		return nil, false
+	}
+	out := make([]Question, 0, len(list))
+	for _, item := range list {
+		entry, isObj := item.(map[string]any)
+		if !isObj {
+			return nil, false
+		}
+		id, okID := entry["id"].(string)
+		question, okQuestion := entry["question"].(string)
+		if !okID || !okQuestion {
+			return nil, false
+		}
+		why, okWhy := optionalString(entry, "why")
+		suggested, okSuggested := optionalString(entry, "suggested")
+		if !okWhy || !okSuggested {
+			return nil, false
+		}
+		out = append(out, Question{ID: id, Question: question, Why: why, Suggested: suggested})
+	}
+	return out, true
+}
+
+// optionalString is z.string().default(""): an absent key is empty, and
+// a present one must be a string (null is not).
+func optionalString(entry map[string]any, key string) (string, bool) {
+	v, present := entry[key]
+	if !present {
+		return "", true
+	}
+	s, isStr := v.(string)
+	return s, isStr
+}
+
+// plannerRole is PLANNER_ROLE, the shared preamble. The planner is writing
+// FOR an agent that cannot ask.
+const plannerRole = `You are planning work for Kalfa, an unattended build runner.
+
+Kalfa will execute your plan with no human present. Each task is handed to a
+coding agent that CANNOT ask questions: anything you leave vague becomes an
+assumption that agent makes alone, at 3am, and files as an ADR. Your job
+is to leave as little to assumption as possible.
+
+Tasks run ONE AT A TIME, in dependency order, each starting from the commit the
+previous task produced. After each task, configured gates (typecheck, tests)
+run, and a second model (ideally another vendor's) reviews the diff. A task that fails
+its gates three times is abandoned and stashed.`
+
+// InterviewPrompt is interviewPrompt: the single batch of questions, asked
+// once.
+func InterviewPrompt(goal string, maxQuestions int) string {
+	return plannerRole + `
+
+## The goal
+` + goal + `
+
+## Your job right now
+Inspect this repository — its structure, conventions, test setup, existing
+patterns — and work out what you would need to know to write a plan you would
+not have to guess at.
+
+Then ask AT MOST ` + strconv.Itoa(maxQuestions) + ` questions. This is the ONLY time you may ask.
+There is no follow-up round.
+
+Ask only about things that:
+- change what gets built or how it is structured, AND
+- you genuinely cannot determine by reading the repository
+
+Do NOT ask about: code style, naming, formatting, library choice where the repo
+already shows a preference, or anything a conventional default settles. Those
+are your call — make them.
+
+For every question, provide a "suggested" answer: the choice you would make if
+nobody replied. It must be a real, specific answer, not "it depends". Most
+users will press Enter, so treat the suggestion as your actual recommendation.
+
+Reply with ONLY this JSON, no prose:
+{"questions":[{"id":"q1","question":"...","why":"what this changes about the plan","suggested":"..."}]}
+
+If the repository and goal are clear enough that you would not benefit from
+asking anything, reply {"questions":[]}. That is a good outcome, not a failure.`
+}
+
+// PlanPrompt is planPrompt. An empty repair or spec is the TypeScript's
+// undefined (both are only tested for truthiness there).
+func PlanPrompt(goal string, answers []Answer, repair, spec string) string {
+	// A spec, when one exists, is the source of truth — the goal line is only a
+	// pointer into it. Non-goals in particular have to reach the planner: they
+	// are what stop it inventing tasks nobody asked for.
+	specBlock := ""
+	if spec != "" {
+		specBlock = "\n## The specification\nThis is authoritative. Plan to it, and to nothing beyond it —\nespecially respect its non-goals.\n\n" + spec + "\n"
+	}
+	context := ""
+	if len(answers) > 0 {
+		lines := make([]string, len(answers))
+		for i, a := range answers {
+			accepted := ""
+			if a.Defaulted {
+				accepted = " (user accepted your suggestion)"
+			}
+			lines[i] = "- Q: " + a.Question + "\n  A: " + a.Answer + accepted
+		}
+		context = "\n## Answers you were given\n" + strings.Join(lines, "\n") + "\n"
+	}
+
+	repairBlock := ""
+	if repair != "" {
+		repairBlock = "\n## Your previous attempt was rejected\nThe plan you produced failed validation:\n```\n" + repair + "\n```\nFix exactly these problems. Do not restructure the rest.\n"
+	}
+
+	return plannerRole + `
+
+## The goal
+` + goal + `
+` + specBlock + context + repairBlock + `
+## Your job right now
+Write the plan. Inspect the repository first if you have not already.
+
+### What makes a good task
+- **Small enough to verify.** One coherent change a reviewer can check in one
+  sitting. If a task needs three unrelated things, it is three tasks.
+- **Ordered by real dependency.** ` + bt + `deps` + bt + ` means "cannot start until that
+  commit exists". Do not invent dependencies for tidiness — independent tasks
+  should stay independent.
+- **Self-contained ` + bt + `details` + bt + `.** Written for an agent that has never seen this
+  plan, cannot see other tasks, and cannot ask you anything. Name the files,
+  the existing patterns to follow, the edge cases that matter. This is the
+  single highest-leverage field in the plan.
+- **Machine-checkable ` + bt + `acceptance` + bt + `.** Prefer "returns 429 when over the
+  limit" over "handles rate limiting well". Each criterion should be something
+  a test could assert or a reviewer could confirm from the diff.
+- **Tests belong inside the task that needs them**, not batched into a final
+  "write tests" task. A task whose tests come later is a task that ships
+  unverified.
+
+### Hard rules
+- The first task must be runnable against the repository as it exists today.
+- Every ` + bt + `deps` + bt + ` entry must be an id defined in this same plan.
+- No cycles.
+- Prefer 3-12 tasks. If the goal genuinely needs more, split the goal instead
+  and say so in the goal field.
+
+Reply with ONLY the JSON plan, no prose, no code fence:
+{"version":1,"goal":"one sentence","tasks":[{"id":"T1","title":"...","details":"...","deps":[],"files":["..."],"acceptance":["..."]}]}`
+}
+
+// PlanGenerationError is PlanGenerationError: the planner did not produce
+// what was asked for. LastOutput keeps its last raw reply, so the work is
+// not lost.
+type PlanGenerationError struct {
+	Message    string
+	LastOutput string
+}
+
+func (e *PlanGenerationError) Error() string { return e.Message }
+
+// PlannerUnavailableError is PlannerUnavailableError: the planner's provider
+// failed (docs/AUTOPILOT.md A0): logged out, out of quota, unreachable.
+// Repairing the prompt cannot fix that, so no retry.
+//
+// It is also a PlanGenerationError, as the TypeScript subclass is: errors.As
+// with a **PlanGenerationError target matches it through As (ADR 0226).
+type PlannerUnavailableError struct {
+	Provider   string
+	Failure    types.ProviderFailure
+	LastOutput string
+}
+
+func (e *PlannerUnavailableError) Error() string {
+	return PlannerUnavailableMessage(e.Provider, e.Failure)
+}
+
+// As lets errors.As match a *PlannerUnavailableError as a
+// *PlanGenerationError: the target receives a new PlanGenerationError with
+// this error's message and last output.
+func (e *PlannerUnavailableError) As(target any) bool {
+	if t, ok := target.(**PlanGenerationError); ok {
+		*t = &PlanGenerationError{Message: e.Error(), LastOutput: e.LastOutput}
+		return true
+	}
+	return false
+}
+
+// jsSliceEnd is the end index Array.prototype.slice(0, end) uses on a list
+// of length n.
+func jsSliceEnd(end, n int) int {
+	if end < 0 {
+		end += n
+		if end < 0 {
+			end = 0
+		}
+	}
+	if end > n {
+		end = n
+	}
+	return end
+}
+
+// AskQuestions is askQuestions: the interview, in one batch. An error that
+// Invoke returns is returned unchanged (ADR 0227).
+func AskQuestions(ctx context.Context, planner agents.Invoker, goal, cwd string, maxQuestions int) ([]Question, float64, error) {
+	run, err := planner.Invoke(ctx, InterviewPrompt(goal, maxQuestions), agents.InvokeOptions{Cwd: cwd})
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if run.ProviderFailure != nil {
+		return nil, 0, &PlannerUnavailableError{Provider: planner.Provider(), Failure: *run.ProviderFailure, LastOutput: run.Text}
+	}
+	if !run.Ok {
+		msg := "planner failed"
+		if run.Error != nil {
+			msg = *run.Error
+		}
+		return nil, 0, &PlanGenerationError{Message: msg, LastOutput: run.Text}
+	}
+
+	value, ok := ExtractJSON(run.Text)
+	var questions []Question
+	if ok {
+		questions, ok = parseQuestionsPayload(value)
+	}
+	if !ok {
+		// An unreadable question list is not worth a retry round-trip; falling
+		// through to generation without answers is a valid, cheaper outcome.
+		return []Question{}, run.CostUsd, nil
+	}
+	return questions[:jsSliceEnd(maxQuestions, len(questions))], run.CostUsd, nil
+}
+
+// GenerateOptions is GenerateOptions. The TypeScript signal is the ctx
+// argument of GeneratePlan.
+type GenerateOptions struct {
+	Goal    string
+	Cwd     string
+	Answers []Answer
+	// The SPEC.md contents, when the project has one. Authoritative if
+	// present. Empty means absent.
+	Spec string
+	// Validation-repair attempts. A plan that never validates is not
+	// written. 0 means the default, 3.
+	MaxAttempts int
+	// Called before each attempt with the problems the previous one left;
+	// errors is empty on the first attempt.
+	OnAttempt func(attempt int, errors string)
+}
+
+// GenerateResult is GenerateResult.
+type GenerateResult struct {
+	Plan     plan.Plan
+	CostUsd  float64
+	Attempts int
+}
+
+// GeneratePlan is generatePlan: ask for a plan, and hand each invalid one
+// back with its problems until one validates or the attempts run out. An
+// error that Invoke returns is returned unchanged (ADR 0227).
+func GeneratePlan(ctx context.Context, planner agents.Invoker, opts GenerateOptions) (GenerateResult, error) {
+	maxAttempts := opts.MaxAttempts
+	if maxAttempts == 0 {
+		maxAttempts = 3
+	}
+	var repair *string
+	costUsd := 0.0
+	lastOutput := ""
+
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		repairText := ""
+		if repair != nil {
+			repairText = *repair
+		}
+		if opts.OnAttempt != nil {
+			opts.OnAttempt(attempt, repairText)
+		}
+
+		run, err := planner.Invoke(ctx, PlanPrompt(opts.Goal, opts.Answers, repairText, opts.Spec), agents.InvokeOptions{Cwd: opts.Cwd})
+		if err != nil {
+			return GenerateResult{}, err
+		}
+		costUsd += run.CostUsd
+		lastOutput = run.Text
+
+		if run.ProviderFailure != nil {
+			return GenerateResult{}, &PlannerUnavailableError{Provider: planner.Provider(), Failure: *run.ProviderFailure, LastOutput: run.Text}
+		}
+		if !run.Ok {
+			msg := "the planner process failed"
+			if run.Error != nil {
+				msg = *run.Error
+			}
+			repair = &msg
+			continue
+		}
+
+		value, ok := ExtractJSON(run.Text)
+		if !ok {
+			msg := "Your reply contained no parseable JSON object. Reply with JSON only."
+			repair = &msg
+			continue
+		}
+
+		parsed, issues := plan.ParsePlan(value)
+		if len(issues) == 0 {
+			return GenerateResult{Plan: parsed, CostUsd: costUsd, Attempts: attempt}, nil
+		}
+
+		msg := validation.FormatValidationErrors(issues)
+		repair = &msg
+	}
+
+	// Refusing to write an invalid plan is the point: an unattended run against
+	// a broken plan fails slowly and expensively, hours from now.
+	problems := "unknown"
+	if repair != nil {
+		problems = *repair
+	}
+	return GenerateResult{}, &PlanGenerationError{
+		Message:    "planner did not produce a valid plan in " + strconv.Itoa(maxAttempts) + " attempts. Last problems:\n" + problems,
+		LastOutput: lastOutput,
+	}
 }

@@ -165,6 +165,7 @@ func outcomes(rec *state.TaskRecord) []state.AttemptOutcome {
 }
 
 func TestRunnerTheHappyPath(t *testing.T) {
+	t.Parallel()
 	t.Run("commits one commit per task and reports done", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first"), task("T2", "second")},
@@ -225,6 +226,7 @@ func TestRunnerTheHappyPath(t *testing.T) {
 }
 
 func TestRunnerKalfaKeepsItsOwnStateOutOfTheRepository(t *testing.T) {
+	t.Parallel()
 	// Regression guard. `git add --all` once committed run state into the
 	// user's history, and `git stash --include-untracked` once deleted it.
 	t.Run("never commits .kalfa and survives a stash", func(t *testing.T) {
@@ -257,6 +259,7 @@ func flagGate(name, flag string) map[string]any {
 }
 
 func TestRunnerFailureHandling(t *testing.T) {
+	t.Parallel()
 	t.Run("retries on a failing gate and commits once it passes", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
@@ -413,6 +416,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 }
 
 func TestRunnerResume(t *testing.T) {
+	t.Parallel()
 	t.Run("skips tasks already marked done by an earlier run of the same id", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		tasks := []any{task("T1", "a"), task("T2", "b")}
@@ -445,6 +449,7 @@ func TestRunnerResume(t *testing.T) {
 }
 
 func TestRunnerAResumedRunIsRunningAgain(t *testing.T) {
+	t.Parallel()
 	t.Run("clears the earlier finish, so a watcher does not take the resume for over", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		// A finished run with a blocked task, the shape a resume is for.
@@ -482,6 +487,7 @@ func TestRunnerAResumedRunIsRunningAgain(t *testing.T) {
 }
 
 func TestRunnerHonestAccounting(t *testing.T) {
+	t.Parallel()
 	// The TypeScript's unknown cost comes from a codex reviewer; that form is
 	// in review_test.go. Here the builder reports the unknown cost, through
 	// the same noteCost. See ADR 0212.
@@ -508,6 +514,7 @@ func TestRunnerHonestAccounting(t *testing.T) {
 }
 
 func TestRunnerRetriesSeeTheWholeHistory(t *testing.T) {
+	t.Parallel()
 	t.Run("tells attempt 3 what attempt 1 failed on, not just attempt 2", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		prompts := []string{}
@@ -538,6 +545,7 @@ func TestRunnerRetriesSeeTheWholeHistory(t *testing.T) {
 }
 
 func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
+	t.Parallel()
 	commitsItself := func(t *testing.T, repo, name string) func(string) types.AgentRun {
 		return func(string) types.AgentRun {
 			writeFile(t, filepath.Join(repo, name), "work\n")
@@ -637,6 +645,7 @@ func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
 }
 
 func TestRunnerTheBlockedReportMatchesReality(t *testing.T) {
+	t.Parallel()
 	t.Run("does not send you to an empty stash when nothing was stashed", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
@@ -670,6 +679,7 @@ func TestRunnerTheBlockedReportMatchesReality(t *testing.T) {
 }
 
 func TestRunnerDecisionRecordsSurviveABlock(t *testing.T) {
+	t.Parallel()
 	// A builder that reasons in writing and then fails its gate anyway.
 	arguesAndFails := func(t *testing.T, repo string) func(string) types.AgentRun {
 		return func(string) types.AgentRun {
@@ -767,6 +777,7 @@ func firstEvent(t *testing.T, repo, typ string) *jsstr.Object {
 // Go-only: the journal events the runner writes have the keys of the
 // TypeScript object literals, in their order, with undefined fields left out.
 func TestRunnerJournalKeyOrder(t *testing.T) {
+	t.Parallel()
 	repo := newRunnerRepo(t)
 	attempt := 0
 	builder := newStub(func(string) types.AgentRun {
@@ -841,6 +852,7 @@ func TestRunnerJournalKeyOrder(t *testing.T) {
 // Go-only: parallel lanes are not ported yet, and a run in a worktree that
 // would use them says so instead of running one task at a time silently.
 func TestRunnerRefusesParallelLanes(t *testing.T) {
+	t.Parallel()
 	repo := newRunnerRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "kalfa/testrun", wt)

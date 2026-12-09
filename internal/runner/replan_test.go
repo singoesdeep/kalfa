@@ -212,6 +212,7 @@ func status(t *testing.T, store *state.StateStore, id string) state.TaskStatus {
 }
 
 func TestReplanningAfterABlock(t *testing.T) {
+	t.Parallel()
 	t.Run("rewrites the blocked task, runs it, and runs the dependents instead of skipping them", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		writeFile(t, filepath.Join(repo, "docs", "SPEC.md"),
@@ -499,6 +500,7 @@ func TestReplanningAfterABlock(t *testing.T) {
 // With MakeInvoker set and no MakePlanner, a block never reaches a planner —
 // least of all a real CLI — and the dependents are skipped as before.
 func TestReplanWithoutAPlannerSkipsTheDependents(t *testing.T) {
+	t.Parallel()
 	repo := newRunnerRepo(t)
 	builder := newScripted("stub", writesFile(t, repo, "a.txt"), writesFile(t, repo, "bad.txt"))
 	h := setupReplan(t, repo, replanSetup{tasks: three(), builder: builder})

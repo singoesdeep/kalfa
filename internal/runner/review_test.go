@@ -149,6 +149,7 @@ func finding(severity, summary string, kv ...string) map[string]any {
 }
 
 func TestRunnerTheReviewGate(t *testing.T) {
+	t.Parallel()
 	t.Run("retries when the reviewer reports a blocking finding, then commits when clean", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
@@ -209,6 +210,7 @@ func TestRunnerTheReviewGate(t *testing.T) {
 // The one check on the reviewer: a blocking finding is a claim about a diff,
 // and some of those claims the diff itself can settle.
 func TestRunnerAReviewerClaimGitCanRefute(t *testing.T) {
+	t.Parallel()
 	fabricated := func(kv ...string) map[string]any {
 		f := map[string]any{
 			"severity": "blocker",
@@ -305,6 +307,7 @@ func TestRunnerAReviewerClaimGitCanRefute(t *testing.T) {
 }
 
 func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
+	t.Parallel()
 	blocks := func(summary string) func(string) types.AgentRun {
 		return func(string) types.AgentRun {
 			run := reviewJSON(t, 0, finding("major", summary))
@@ -476,6 +479,7 @@ func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
 }
 
 func TestRunnerTheReviewerGetsItsProjectInstructions(t *testing.T) {
+	t.Parallel()
 	reviewerSeeing := func(seen *[]string) *funcAgent {
 		return &funcAgent{label: "reviewer", provider: "codex", fn: func(_ string, opts agents.InvokeOptions) types.AgentRun {
 			*seen = append(*seen, opts.SystemPrompt)
@@ -524,6 +528,7 @@ func TestRunnerTheReviewerGetsItsProjectInstructions(t *testing.T) {
 }
 
 func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
+	t.Parallel()
 	blocks := func(string) types.AgentRun {
 		return types.AgentRun{Text: `{"findings":[{"severity":"blocker","summary":"invented problem"}]}`, Ok: true,
 			CostUsd: 0, CostKnown: boolPtr(false), DurationMs: 1}
@@ -641,6 +646,7 @@ func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
 }
 
 func TestRunnerATaskThatRewritesTestsNeverDoesItQuietly(t *testing.T) {
+	t.Parallel()
 	seeing := func(seen *string) *funcAgent {
 		return &funcAgent{label: "stub", provider: "codex", fn: func(prompt string, _ agents.InvokeOptions) types.AgentRun {
 			*seen = prompt
@@ -704,6 +710,7 @@ func TestRunnerATaskThatRewritesTestsNeverDoesItQuietly(t *testing.T) {
 // The reviewer cases of describe('runner: failure handling'), and the
 // reviewer-driven forms of the three cases ADR 0212 drove without one.
 func TestRunnerFailureHandlingWithAReviewer(t *testing.T) {
+	t.Parallel()
 	t.Run("records the dispute in BLOCKED.md so a human can adjudicate", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
@@ -795,6 +802,7 @@ func TestRunnerFailureHandlingWithAReviewer(t *testing.T) {
 
 // From tests/artifacts.test.ts, describe('per-attempt artifacts').
 func TestArtifactsPerAttemptReviewer(t *testing.T) {
+	t.Parallel()
 	dir := ".kalfa/runs/testrun/artifacts/T1/1"
 
 	t.Run("keeps the reviewer's complete response, not just the count", func(t *testing.T) {
@@ -860,6 +868,7 @@ func TestArtifactsPerAttemptReviewer(t *testing.T) {
 }
 
 func TestArtifactsTheReviewerIsAsVisibleAsTheBuilder(t *testing.T) {
+	t.Parallel()
 	// A reviewer that prints as it goes, the way a real CLI does.
 	talkingReviewer := func(text string, chatter []string, note string) *funcAgent {
 		return &funcAgent{label: "codex", provider: "codex", fn: func(_ string, opts agents.InvokeOptions) types.AgentRun {

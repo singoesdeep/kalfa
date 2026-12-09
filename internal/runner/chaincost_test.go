@@ -66,6 +66,7 @@ func withPolicy(gated bool, pol map[string]any) map[string]any {
 }
 
 func TestChainCostParentRunIDInRunState(t *testing.T) {
+	t.Parallel()
 	t.Run("is copied from the plan when the run starts", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0, "")
@@ -120,6 +121,7 @@ func TestChainCostParentRunIDInRunState(t *testing.T) {
 }
 
 func TestChainCostTheChainCeiling(t *testing.T) {
+	t.Parallel()
 	t.Run("stops attempts once this run plus its ancestors reach it, naming the chain cap", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0.04, "")

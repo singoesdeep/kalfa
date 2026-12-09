@@ -317,6 +317,7 @@ func TestProviderStopsOnTheRealClaudeOAuthResultAndResumesTheSameRun(t *testing.
 }
 
 func TestProviderRetriesWithinOneAttemptUsingTheFullBackoffCadence(t *testing.T) {
+	t.Parallel()
 	repo := newProviderRepo(t)
 	clock := newProviderClock(t)
 	calls := 0
@@ -522,6 +523,7 @@ func TestProviderCodexFailures(t *testing.T) {
 }
 
 func TestProviderHonoursResetWithinTheCap(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		reset   string
 		minutes int64
@@ -566,6 +568,7 @@ func TestProviderHonoursResetWithinTheCap(t *testing.T) {
 }
 
 func TestProviderParksABuilderDiffAndRetainsItsSpendWhenReviewCannotStart(t *testing.T) {
+	t.Parallel()
 	repo := newProviderRepo(t)
 	clock := newProviderClock(t)
 	cfg := providerConfig(t, nil, true)
@@ -603,6 +606,7 @@ func TestProviderParksABuilderDiffAndRetainsItsSpendWhenReviewCannotStart(t *tes
 // The run the TypeScript runner left interrupted (docs/GOPORT.md G3): a
 // state file it wrote, resumed by the Go runner in place.
 func TestProviderLoadsAndResumesTheInterruptedStateFixture(t *testing.T) {
+	t.Parallel()
 	repo := newProviderRepo(t)
 	clock := newProviderClock(t)
 	fixture, err := filepath.Abs(filepath.Join("..", "..", "tests", "fixtures", "state", "interrupted-run.state.json"))

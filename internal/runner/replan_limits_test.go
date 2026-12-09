@@ -24,6 +24,7 @@ import (
 // worktree') of tests/replan.test.ts.
 
 func TestReplanningLimits(t *testing.T) {
+	t.Parallel()
 	t.Run("honours max_replans: a rewritten task that blocks again is not replanned past the limit", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		revision := map[string]any{
@@ -304,6 +305,7 @@ func TestReplanningLimits(t *testing.T) {
 }
 
 func TestResumingAReplannedRun(t *testing.T) {
+	t.Parallel()
 	t.Run("loads the revised plan from state rather than the plan it was started with", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		original, issues := plan.ParsePlan(map[string]any{"version": 1, "goal": "test", "tasks": three()})
@@ -412,6 +414,7 @@ func lastLineWith(t *testing.T, path, needle string) string {
 }
 
 func TestReplanningInsideAWorktree(t *testing.T) {
+	t.Parallel()
 	t.Run("writes the revised plan on the run branch, and the revision into the main checkout state", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		repo := f.repo

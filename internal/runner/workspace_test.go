@@ -25,6 +25,7 @@ import (
 // 'writes BLOCKED.md and parks failed work in the worktree, not the
 // checkout'. describe('worktree: setup') is in setup_test.go.
 func TestWorktreeWhereTheRunHappens(t *testing.T) {
+	t.Parallel()
 	t.Run("creates the worktree outside the repository, on the run branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		ws := f.prepare(t, "run1", "")
@@ -84,6 +85,7 @@ func TestWorktreeWhereTheRunHappens(t *testing.T) {
 // existing worktree', 'recreates a deleted worktree from the branch, with
 // the earlier commits'.
 func TestWorktreeResume(t *testing.T) {
+	t.Parallel()
 	t.Run("refuses a recorded path that is a checkout of some other branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		cfg := mustConfig(t, nil)
@@ -116,6 +118,7 @@ func TestWorktreeResume(t *testing.T) {
 // it' (the run record the Runner writes). worktree_test.go also has this
 // case with the Runner run first, as the TypeScript does.
 func TestWorktreeAfterTheRun(t *testing.T) {
+	t.Parallel()
 	t.Run("will not remove a worktree with uncommitted work in it", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		ws := f.prepare(t, "run1", "")
@@ -135,6 +138,7 @@ func TestWorktreeAfterTheRun(t *testing.T) {
 // Go-only: RemoveRunWorktree and ReviewHints on a worktree no Runner has
 // used, with the exact hint lines.
 func TestWorktreeAfterTheRunWithoutARunner(t *testing.T) {
+	t.Parallel()
 	t.Run("removes a clean worktree and keeps the branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		ws := f.prepare(t, "run1", "")
@@ -199,6 +203,7 @@ func TestWorktreeAfterTheRunWithoutARunner(t *testing.T) {
 // project file into .kalfa/ as a change', 'doctor warns when a lockfile has
 // no setup to install it'.
 func TestWorktreeConfigAndDoctor(t *testing.T) {
+	t.Parallel()
 	t.Run("is the default", func(t *testing.T) {
 		c := mustConfig(t, nil)
 		if c.Isolation.Mode != "worktree" || c.Isolation.Dir != nil || c.Isolation.Setup == nil ||
@@ -227,6 +232,7 @@ func TestWorktreeConfigAndDoctor(t *testing.T) {
 // of realpathSync.native — on Windows, through a junction, which
 // filepath.EvalSymlinks no longer follows (ADR 0209).
 func TestIsInsideFollowsLinks(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	link := filepath.Join(f.base, "link to repo")
 	if runtime.GOOS == "windows" {
@@ -260,6 +266,7 @@ func TestIsInsideFollowsLinks(t *testing.T) {
 // Go-only: a component Windows rejects (`a?b`) is ENOENT to libuv, so the
 // containment check walks up past it instead of failing (ADR 0209).
 func TestIsInsideWalksUpPastANameWindowsRejects(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("`?` is a valid file name character outside Windows")
 	}
@@ -276,6 +283,7 @@ func TestIsInsideWalksUpPastANameWindowsRejects(t *testing.T) {
 
 // Go-only: the PrepareWorktree paths the ported cases do not reach.
 func TestPrepareWorktreeGitPaths(t *testing.T) {
+	t.Parallel()
 	t.Run("names the checkout that holds the run branch", func(t *testing.T) {
 		f := newWorktreeFixture(t)
 		cfg := mustConfig(t, nil)
@@ -319,6 +327,7 @@ func TestPrepareWorktreeGitPaths(t *testing.T) {
 // Go-only: DetectSetup and SetupWarning, whose TypeScript cases are the
 // doctor's (G4).
 func TestSetupDetection(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if got := DetectSetup(dir); got == nil || len(got) != 0 {
 		t.Fatalf("detectSetup(empty) = %#v", got)
@@ -346,6 +355,7 @@ func TestSetupDetection(t *testing.T) {
 
 // Go-only: RunBranch follows String.prototype.replace with a string pattern.
 func TestRunBranch(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ branch, runID, want string }{
 		{"kalfa/{run_id}", "run1", "kalfa/run1"},
 		{"kalfa/{run_id}/{run_id}", "r", "kalfa/r/{run_id}"},
@@ -387,6 +397,7 @@ func mustChanges(t *testing.T, dir string) []git.StatusEntry {
 
 // tests/git-status.test.ts, describe('uncommittedWarning').
 func TestUncommittedWarning(t *testing.T) {
+	t.Parallel()
 	t.Run("names docs/SPEC.md when it is modified and unstaged", func(t *testing.T) {
 		dir := newStatusRepo(t)
 		writeFile(t, filepath.Join(dir, "docs", "SPEC.md"), "# spec, edited\n")

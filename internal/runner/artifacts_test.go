@@ -130,6 +130,7 @@ func failedRun(message string) func(string) types.AgentRun {
 }
 
 func TestArtifactsPerAttempt(t *testing.T) {
+	t.Parallel()
 	// The reviewer half of the original ("the diff the reviewer was shown")
 	// is the diff captured before review; here policy.review is false and
 	// the same capture runs.
@@ -287,6 +288,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 }
 
 func TestArtifactsTheEventStream(t *testing.T) {
+	t.Parallel()
 	t.Run("journals phases and commands, not only outcomes", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, map[string]any{"gates": []any{gate("check", "echo hi")}},
@@ -400,6 +402,7 @@ func (b *talkingBuilder) Invoke(_ context.Context, _ string, opts agents.InvokeO
 // spawn, a stream or a tool call, so this is what shows the builder's
 // sinks land and are cited.
 func TestArtifactsBuilderStreams(t *testing.T) {
+	t.Parallel()
 	repo := newRunnerRepo(t)
 	h := newArtifactsHarness(t, repo, map[string]any{"observability": map[string]any{"capture_prompts": true}},
 		[]any{task("T1", "first")}, &talkingBuilder{repo: repo})
