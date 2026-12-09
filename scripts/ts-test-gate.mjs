@@ -5,7 +5,9 @@
 // Gates see the task's work uncommitted, so `git status` is what it changed.
 import { execFileSync } from 'node:child_process';
 
-const PATHS = ['src', 'tests', 'scripts', 'package.json', 'package-lock.json', 'tsconfig.json', 'vitest.config.ts'];
+// Of scripts/, vitest covers only copy-panel-assets.mjs; scripts/parity.mjs, which
+// most port tasks edit, is not tested by it and must not pull in the suite.
+const PATHS = ['src', 'tests', 'scripts/copy-panel-assets.mjs', 'package.json', 'package-lock.json', 'tsconfig.json', 'vitest.config.ts'];
 
 const changed = execFileSync('git', ['status', '--porcelain', '--', ...PATHS], { encoding: 'utf8' }).trim();
 if (!changed) {
