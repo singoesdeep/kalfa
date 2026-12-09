@@ -68,7 +68,9 @@ type Options struct {
 	OnEvent    func(runner.Event)
 	// Receives each chain and round journal event the autopilot writes.
 	OnChainEvent func(map[string]any)
-	OnRoundStart func(runner.Options, runner.Workspace)
+	// Called before each round's run starts. An error is the TypeScript
+	// callback throwing: the round fails as a run that threw does (ADR 0239).
+	OnRoundStart func(runner.Options, runner.Workspace) error
 	// Called once a round's worktree is final for this invocation: after
 	// cleanup tried to remove it, or when the chain ends without cleaning it.
 	// kept is whether the worktree still exists.
@@ -80,6 +82,20 @@ type Options struct {
 	// Test seam: the collection isolation.gc.auto runs when a chain ends. nil
 	// means gc.CollectGarbage.
 	CollectGarbage func(cwd string, isolation config.Isolation, opts gc.Options) (gc.GcTotals, error)
+	// Test seam, the TypeScript tests' spy on Journal.prototype.event: called
+	// with each event type autopilot itself journals, before the event is
+	// appended. An error is returned in place of the append (ADR 0240).
+	journalEvent func(typ string) error
+}
+
+// event is j.event(typ, fields): the append, through Options.journalEvent.
+func (o Options) event(j *journal.Journal, typ string, fields ...journal.Field) error {
+	if o.journalEvent != nil {
+		if err := o.journalEvent(typ); err != nil {
+			return err
+		}
+	}
+	return j.Event(typ, fields...)
 }
 
 // asciiFold is a pattern matching word case-insensitively in ASCII only, as
@@ -561,7 +577,7 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 	if err := store.SetRunMeta(meta); err != nil {
 		return runner.RunSummary{}, err
 	}
-	if err := j.Event("worktree_ready",
+	if err := rc.opts.event(j, "worktree_ready",
 		journal.Field{Key: "action", Value: workspace.Action},
 		journal.Field{Key: "worktree", Value: workspace.WorkDir},
 		journal.Field{Key: "branch", Value: round.Branch},
@@ -621,10 +637,13 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 		options.Setup = setup
 		options.SetupTimeoutMs = cfg.Isolation.SetupTimeoutMs
 	}
+	var summary runner.RunSummary
 	if rc.opts.OnRoundStart != nil {
-		rc.opts.OnRoundStart(options, workspace)
+		err = rc.opts.OnRoundStart(options, workspace)
 	}
-	summary, err := run(rc.signal, options)
+	if err == nil {
+		summary, err = run(rc.signal, options)
+	}
 	if err != nil {
 		announce("failed", err.Error())
 		return runner.RunSummary{}, err
@@ -922,7 +941,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		return AutoSummary{}, err
 	}
 	if !opts.Resume {
-		if err := chainJournal.Event("auto_start",
+		if err := opts.event(chainJournal, "auto_start",
 			journal.Field{Key: "chainId", Value: chain.ChainID},
 			journal.Field{Key: "settings", Value: chain.Settings},
 		); err != nil {
@@ -1025,7 +1044,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		if result.FinalBranch != nil {
 			fields = append(fields, journal.Field{Key: "finalBranch", Value: *result.FinalBranch})
 		}
-		if err := endJournal.Event("auto_end", fields...); err != nil {
+		if err := opts.event(endJournal, "auto_end", fields...); err != nil {
 			return AutoSummary{}, err
 		}
 		payload := jsstr.NewObject()
@@ -1144,7 +1163,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 				} else {
 					problem := err.Error()
 					write("kalfa.yaml no longer loads: " + problem + "; keeping the configuration the chain started with\n")
-					if err := roundJournal.Event("config_reload_failed",
+					if err := opts.event(roundJournal, "config_reload_failed",
 						journal.Field{Key: "path", Value: config.FindConfigPath(cwd, opts.ConfigPath)},
 						journal.Field{Key: "problem", Value: problem},
 					); err != nil {
@@ -1177,7 +1196,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 				if round.ParentRunID != nil {
 					fields = append(fields, journal.Field{Key: "parentRunId", Value: *round.ParentRunID})
 				}
-				if err := roundJournal.Event("auto_round", fields...); err != nil {
+				if err := opts.event(roundJournal, "auto_round", fields...); err != nil {
 					return stopResult{}, err
 				}
 			}
@@ -1313,7 +1332,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 				return event["type"] == "auto_followup" && event["chainId"] == chain.ChainID &&
 					event["runId"] == round.RunID && event["commit"] == follow.tip
 			}) {
-				if err := roundJournal.Event("auto_followup",
+				if err := opts.event(roundJournal, "auto_followup",
 					journal.Field{Key: "chainId", Value: chain.ChainID}, journal.Field{Key: "runId", Value: round.RunID},
 					journal.Field{Key: "open", Value: round.Open}, journal.Field{Key: "tasksPlanned", Value: follow.tasks},
 					journal.Field{Key: "commit", Value: follow.tip},

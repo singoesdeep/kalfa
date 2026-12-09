@@ -33,6 +33,9 @@ type fixture struct {
 	cwd        string
 	head       string
 	baseBranch string
+	// onBuild, when set, is called on every builder invocation of the
+	// stub options() builds; the resume tests count them.
+	onBuild func()
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -254,6 +257,9 @@ func (f *fixture) options(
 					})
 				}
 				return stub(func(prompt string, invocation agents.InvokeOptions) types.AgentRun {
+					if f.onBuild != nil {
+						f.onBuild()
+					}
 					mu.Lock()
 					built++
 					n := built

@@ -25,7 +25,8 @@ import (
 )
 
 // Ported from tests/auto.test.ts, lines 103-552 and 1242 to the end. Lines
-// 561-1240 (resume and stop) come with the next task.
+// 561-1240 (resume, and the writes refused through linked directories) are
+// in resume_test.go.
 
 func run(t *testing.T, opts Options) AutoSummary {
 	t.Helper()

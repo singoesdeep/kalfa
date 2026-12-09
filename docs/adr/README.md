@@ -246,6 +246,8 @@ this index before starting work; open only the records that bear on it.
 | [0236](./0236-queue-imports-runner-for-real-paths-and-keeps-its-own-lexical-checks.md) | `internal/queue` imports `internal/runner` for `RealPath`, and keeps its own lexical `isInside` and `resolveFrom` | accepted | T9 |
 | [0237](./0237-auto-stop-watch-is-a-detached-context-and-optional-ts-values-are-pointers-or-zero.md) | `StopWatch` owns a context detached from its parent on `Close`, a zero `now` means the clock, and `AutoSummary`'s optional fields are pointers | accepted | T10 |
 | [0238](./0238-run-autopilot-takes-a-context-returns-errors-and-reads-settings-through-pointers.md) | `RunAutopilot` takes a context as its signal, returns errors where the TypeScript throws, and reads optional settings through pointers | accepted | T11 |
+| [0239](./0239-on-round-start-returns-an-error-that-fails-the-round.md) | `Options.OnRoundStart` returns an error, and an error fails the round as a run that threw does | accepted | T12 |
+| [0240](./0240-autopilot-journal-fault-injection-is-an-unexported-per-invocation-seam.md) | Autopilot's journal writes go through an unexported per-invocation seam, `Options.journalEvent`, for fault injection in tests | accepted | T12 |
 
 ## Superseding a decision
 
