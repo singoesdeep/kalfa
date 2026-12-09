@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-041334` · branch `kalfa/20261209-041334` · started 2026-12-09T01:13:35.556Z
 **Status:** in progress
 
-4/16 done · 12 pending · $59.1966+
+4/16 done · 1 running · 11 pending · $59.1966+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -20,7 +20,7 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: internal/notify: port src/cli/notify.ts (the notify hook) | done | 1 | `1144da7d` | $3.8098 |
 | 2 | `[x]` T2: internal/gc: planGc, applyGc, collectGarbage, formatBytes, plus runner.TasksRootFor | done | 1 | `f2685cad` | $9.6683 |
-| 3 | `[ ]` T3: internal/gc: the body of kalfa gc (runGc) with its tests and a formatBytes parity golden | pending | 5 | — | $6.3901 |
+| 3 | `[~]` T3: internal/gc: the body of kalfa gc (runGc) with its tests and a formatBytes parity golden | running | 5 | — | $6.3901 |
 | 4 | `[x]` T4: internal/followup: ledger merging and collecting a run's findings | done | 1 | `509e6909` | $9.8615 |
 | 5 | `[ ]` T5: internal/followup: building the follow-up plan, the findings doc and the trend, with parity goldens | pending | 5 | — | $11.5404 |
 | 6 | `[ ]` T6: internal/followup: followup() itself and the rest of tests/followup.test.ts | pending | 0 | — | — |
