@@ -2,6 +2,7 @@ package runner
 
 import (
 	"github.com/singoesdeep/kalfa/internal/gates"
+	"github.com/singoesdeep/kalfa/internal/review"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
 
@@ -37,8 +38,12 @@ type taskContext struct {
 	costStop  *costStop
 	// What the block reported, handed to the planner if it replans.
 	blockDetail string
-	// G3:review
-	// reviewRounds and nonConvergence are added with the review step.
+	// The blocking findings of each attempt the reviewer blocked, in order.
+	// When every attempt ended there with nothing repeated, the block says the
+	// review did not converge.
+	reviewRounds [][]types.ReviewFinding
+	// Set by the block when the review did not converge.
+	nonConvergence *review.NonConvergence
 	// G3:lanes
 	// lane is added with parallel lanes.
 }
@@ -50,6 +55,7 @@ func newTaskContext(dir string) *taskContext {
 		lastGateResults:  []types.GateResult{},
 		lastEvidence:     []string{},
 		previousEvidence: []string{},
+		reviewRounds:     [][]types.ReviewFinding{},
 		gateSinks:        map[string]*gates.GateSinks{},
 	}
 }

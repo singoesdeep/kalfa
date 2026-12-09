@@ -137,8 +137,10 @@ func (r *Runner) blockTaskNow(task plan.Task, reason string, adrsBefore int, ctx
 	}
 
 	sections := []string{}
-	// G3:review
 	// A review that did not converge puts its explanation first.
+	if ctx.nonConvergence != nil {
+		sections = append(sections, r.nonConvergenceDetail(ctx.nonConvergence))
+	}
 	if d := r.blockedDetail(ctx); d != "" {
 		sections = append(sections, d)
 	}

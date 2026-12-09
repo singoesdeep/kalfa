@@ -25,8 +25,8 @@ import (
 // Left out here:
 //   - 'keeps the reviewer's complete response, not just the count', 'keeps
 //     the reviewer's raw text even when it could not be parsed' and
-//     describe('artifacts: the reviewer is as visible as the builder') belong
-//     to the review step.
+//     describe('artifacts: the reviewer is as visible as the builder') are in
+//     review_test.go, with the reviewer harness.
 //   - describe('kalfa followup reads what a real run left behind') needs
 //     kalfa followup, which is G4.
 

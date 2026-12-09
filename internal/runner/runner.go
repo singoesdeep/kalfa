@@ -82,8 +82,8 @@ type Runner struct {
 	// Built by Run, which is handed the context it watches. See ADR 0211.
 	providerWait *agents.ProviderWait
 	builder      agents.Invoker
-	// G3:review
-	// The reviewer invoker is added with the review step.
+	// Nil unless policy.review is set and agents.reviewer is configured.
+	reviewer agents.Invoker
 
 	// The plan being executed. Starts as Options.Plan.
 	plan plan.Plan
@@ -107,14 +107,18 @@ func New(opts Options) *Runner {
 	makeInvoker := opts.MakeInvoker
 	if makeInvoker == nil {
 		makeInvoker = func(role string) agents.Invoker {
-			// G3:review
-			// Only the builder is made here; the reviewer comes with review.
-			return agents.NewAgentInvoker(opts.Config.Agents.Builder, opts.Config.Pricing)
+			agent := opts.Config.Agents.Builder
+			if role != "builder" {
+				// Only asked for when agents.reviewer is configured; see below.
+				agent = *opts.Config.Agents.Reviewer
+			}
+			return agents.NewAgentInvoker(agent, opts.Config.Pricing)
 		}
 	}
 	r.builder = makeInvoker("builder")
-	// G3:review
-	// `if (policy.review && agents.reviewer) this.reviewer = make('reviewer')`.
+	if opts.Config.Policy.Review && opts.Config.Agents.Reviewer != nil {
+		r.reviewer = makeInvoker("reviewer")
+	}
 	return r
 }
 

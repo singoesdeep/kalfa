@@ -327,9 +327,8 @@ func TestRunnerFailureHandling(t *testing.T) {
 	// From a live run: attempt 2 correctly concluded the earlier fix was
 	// right and changed nothing, and was scored as having done nothing.
 	//
-	// The TypeScript drives the retry with a reviewer's false blocker. The
-	// review step is ported in T8 (G3:review), so here a gate that attempt 1
-	// fails drives it instead: the flag the gate looks for is inside .git,
+	// The TypeScript drives the retry with a reviewer's false blocker; that
+	// form is in review_test.go. Here a gate that attempt 1 fails drives it: the flag the gate looks for is inside .git,
 	// where the tree hash cannot see it, so attempt 2 still leaves the tree
 	// exactly as attempt 1 did. The code under test — the "no work" check
 	// measured against the last commit — is the same. See ADR 0212.
@@ -370,8 +369,8 @@ func TestRunnerFailureHandling(t *testing.T) {
 		}
 	})
 
-	// 'records the dispute in BLOCKED.md so a human can adjudicate' needs the
-	// review step; it is ported with it in T8.
+	// 'records the dispute in BLOCKED.md so a human can adjudicate' needs a
+	// reviewer; it is in review_test.go.
 
 	t.Run("skips a task whose dependency was blocked, instead of building on sand", func(t *testing.T) {
 		repo := newRunnerRepo(t)
@@ -483,9 +482,9 @@ func TestRunnerAResumedRunIsRunningAgain(t *testing.T) {
 }
 
 func TestRunnerHonestAccounting(t *testing.T) {
-	// The TypeScript's unknown cost comes from a codex reviewer. The review
-	// step is ported in T8 (G3:review); here the builder reports the unknown
-	// cost, through the same noteCost. See ADR 0212.
+	// The TypeScript's unknown cost comes from a codex reviewer; that form is
+	// in review_test.go. Here the builder reports the unknown cost, through
+	// the same noteCost. See ADR 0212.
 	t.Run("flags the run total as incomplete when an agent cannot report its cost", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first")}, newStub(func(string) types.AgentRun {
@@ -566,9 +565,9 @@ func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
 		}
 	})
 
-	// The TypeScript reads what the reviewer sees. The review step is ported
-	// in T8 (G3:review); a gate sees the same uncommitted diff, so here a
-	// gate reports it. See ADR 0212.
+	// The TypeScript reads what the reviewer sees; that form is in
+	// review_test.go. A gate sees the same uncommitted diff, so here a gate
+	// reports it too. See ADR 0212.
 	t.Run("lets the gates and the reviewer see work that was committed away", func(t *testing.T) {
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,

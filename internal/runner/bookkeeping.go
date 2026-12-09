@@ -84,12 +84,23 @@ func (r *Runner) completedSoFar() []prompts.TaskRef {
 	return out
 }
 
-// markTaskDone sets the task done with extra applied to its record.
-func (r *Runner) markTaskDone(taskID string, extra func(*state.TaskRecord)) error {
-	// G3:review
-	// A task landed over review also records landedOverReview here and
-	// journals task_landed_over_review.
-	return r.opts.Store.SetStatus(taskID, state.TaskDone, extra)
+// markTaskDone sets the task done with extra applied to its record. A task
+// landed over a review that did not converge records it and says so in the
+// journal.
+func (r *Runner) markTaskDone(taskID string, extra func(*state.TaskRecord), landedOverReview *state.LandedOverReview) error {
+	if err := r.opts.Store.SetStatus(taskID, state.TaskDone, func(t *state.TaskRecord) {
+		extra(t)
+		if landedOverReview != nil {
+			t.LandedOverReview = landedOverReview
+		}
+	}); err != nil {
+		return err
+	}
+	if landedOverReview == nil {
+		return nil
+	}
+	return r.event("task_landed_over_review", field("taskId", taskID), field("attempts", landedOverReview.Attempts),
+		field("findings", landedOverReview.Findings))
 }
 
 // commitMessage is the commit message a passed task lands with.
@@ -111,7 +122,7 @@ func adrCount(dir string) (int, error) {
 }
 
 // completeTask lands a passed task: its commit, its record, the board.
-func (r *Runner) completeTask(task plan.Task, attempt, adrsBefore int, ctx *taskContext) (state.TaskStatus, error) {
+func (r *Runner) completeTask(task plan.Task, attempt, adrsBefore int, ctx *taskContext, landedOverReview *state.LandedOverReview) (state.TaskStatus, error) {
 	count, err := adrCount(ctx.dir)
 	if err != nil {
 		return "", err
@@ -123,7 +134,7 @@ func (r *Runner) completeTask(task plan.Task, attempt, adrsBefore int, ctx *task
 	}
 
 	if !r.opts.Config.Policy.CommitPerTask {
-		if err := r.markTaskDone(task.ID, func(t *state.TaskRecord) { t.AdrsWritten = &adrsWritten }); err != nil {
+		if err := r.markTaskDone(task.ID, func(t *state.TaskRecord) { t.AdrsWritten = &adrsWritten }, landedOverReview); err != nil {
 			return "", err
 		}
 		if err := r.refreshBoard(false); err != nil {
@@ -150,7 +161,7 @@ func (r *Runner) completeTask(task plan.Task, attempt, adrsBefore int, ctx *task
 		if commit != "" {
 			t.Commit = &commit
 		}
-	}); err != nil {
+	}, landedOverReview); err != nil {
 		return "", err
 	}
 	if err := r.refreshBoard(false); err != nil {

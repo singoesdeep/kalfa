@@ -104,11 +104,12 @@ type decisionGate struct {
 }
 
 // decision is what an attempt concluded and what happens next. Reason is
-// left out when nil, Gates when empty.
+// left out when nil, Blocking when nil, Gates when empty.
 type decision struct {
 	Outcome  state.AttemptOutcome
 	Next     string
 	Reason   *string
+	Blocking []types.ReviewFinding
 	Gates    []decisionGate
 	Evidence []string
 }
@@ -116,14 +117,15 @@ type decision struct {
 // decisionFile is decision.json, keys in the TypeScript's order: taskId,
 // attempt, at, then the decision literal's own keys.
 type decisionFile struct {
-	TaskID   string               `json:"taskId"`
-	Attempt  int                  `json:"attempt"`
-	At       string               `json:"at"`
-	Outcome  state.AttemptOutcome `json:"outcome"`
-	Next     string               `json:"next"`
-	Reason   *string              `json:"reason,omitempty"`
-	Gates    []decisionGate       `json:"gates,omitempty"`
-	Evidence []string             `json:"evidence"`
+	TaskID   string                `json:"taskId"`
+	Attempt  int                   `json:"attempt"`
+	At       string                `json:"at"`
+	Outcome  state.AttemptOutcome  `json:"outcome"`
+	Next     string                `json:"next"`
+	Reason   *string               `json:"reason,omitempty"`
+	Blocking []types.ReviewFinding `json:"blocking,omitempty"`
+	Gates    []decisionGate        `json:"gates,omitempty"`
+	Evidence []string              `json:"evidence"`
 }
 
 // recordDecision writes decision.json beside the attempt's evidence: the
@@ -133,13 +135,14 @@ func (r *Runner) recordDecision(taskID string, attempt int, d decision) error {
 		return nil
 	}
 	file := decisionFile{
-		TaskID:  taskID,
-		Attempt: attempt,
-		At:      jsstr.ISOString(time.Now()),
-		Outcome: d.Outcome,
-		Next:    d.Next,
-		Reason:  d.Reason,
-		Gates:   d.Gates,
+		TaskID:   taskID,
+		Attempt:  attempt,
+		At:       jsstr.ISOString(time.Now()),
+		Outcome:  d.Outcome,
+		Next:     d.Next,
+		Reason:   d.Reason,
+		Blocking: d.Blocking,
+		Gates:    d.Gates,
 		// Deduplicated: a gate that both streams to disk and appears in the
 		// evidence list would otherwise be cited twice.
 		Evidence: unique(d.Evidence),

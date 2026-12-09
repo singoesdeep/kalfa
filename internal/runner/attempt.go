@@ -13,6 +13,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/prompts"
+	"github.com/singoesdeep/kalfa/internal/review"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
@@ -81,8 +82,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 	for i, g := range taskGates {
 		gateCommands[i] = g.Run
 	}
-	// G3:review
-	// wantsReview is task.review ?? policy.review.
+	wantsReview := cfg.Policy.Review
+	if task.Review != nil {
+		wantsReview = *task.Review
+	}
 
 	// G3:lanes
 	// In a lane the task's own worktree is cut here instead.
@@ -109,6 +112,8 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 	// Every attempt's failure, not just the last, so a worker can recognise
 	// when it is going round in circles.
 	prior := []prompts.PriorAttempt{}
+	allGatesPassed := true
+	reviewsWithout := []reviewWithoutArtifacts{}
 
 	maxAttempts := cfg.Policy.MaxAttempts
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -260,27 +265,32 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			return "", err
 		}
 
-		record := func(outcome state.AttemptOutcome, gateResults []types.GateResult) error {
-			records := make([]state.GateRecord, len(gateResults))
-			for i, g := range gateResults {
+		record := func(outcome state.AttemptOutcome, extra attemptExtra) error {
+			records := make([]state.GateRecord, len(extra.gates))
+			for i, g := range extra.gates {
 				records[i] = state.GateRecord{GateResult: g}
 			}
 			a := state.AttemptRecord{
-				Attempt:       float64(attempt),
-				AgentCostUsd:  run.CostUsd,
-				ReviewCostUsd: 0,
-				DurationMs:    float64(sinceMs(attemptStart)),
-				Gates:         records,
-				Outcome:       outcome,
+				Attempt:          float64(attempt),
+				AgentCostUsd:     run.CostUsd,
+				ReviewCostUsd:    extra.reviewCostUsd,
+				DurationMs:       float64(sinceMs(attemptStart)),
+				Gates:            records,
+				ReviewFindings:   float64(extra.reviewFindings),
+				BlockingFindings: float64(extra.blockingFindings),
+				Outcome:          outcome,
 			}
 			if artifactsDir != "" {
 				a.ArtifactsDir = &artifactsDir
+			}
+			if extra.stoppedBy != "" {
+				a.StoppedBy = &extra.stoppedBy
 			}
 			return store.AddAttempt(task.ID, a)
 		}
 
 		if !run.Ok {
-			if err := record(state.OutcomeAgentFailed, nil); err != nil {
+			if err := record(state.OutcomeAgentFailed, attemptExtra{}); err != nil {
 				return "", err
 			}
 			// Stopped at its own --max-budget-usd: that is the ceiling, not a
@@ -336,7 +346,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			return "", err
 		}
 		if tree == headTree {
-			if err := record(state.OutcomeAgentFailed, nil); err != nil {
+			if err := record(state.OutcomeAgentFailed, attemptExtra{}); err != nil {
 				return "", err
 			}
 			feedback = []types.Feedback{{
@@ -403,11 +413,13 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		}
 
 		failed := gates.BlockingFailures(gateResults, taskGates)
-		// G3:review
-		// allGatesPassed is tracked here for landing over a review that does
-		// not converge.
+		for _, g := range gateResults {
+			if !g.Ok && (g.Skipped == nil || !*g.Skipped) {
+				allGatesPassed = false
+			}
+		}
 		if len(failed) > 0 {
-			if err := record(state.OutcomeGateFailed, gateResults); err != nil {
+			if err := record(state.OutcomeGateFailed, attemptExtra{gates: gateResults}); err != nil {
 				return "", err
 			}
 			feedback = make([]types.Feedback, len(failed))
@@ -437,7 +449,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		}
 
 		// Detected before the review, because it changes what the review is
-		// told to do.
+		// told to do: a test that moves with the implementation is the one
+		// thing a reviewer must not take on trust. Read once and used twice:
+		// the files this diff touches decide both what the reviewer is warned
+		// about and, afterwards, which of its findings survive.
 		pendingFiles, err := git.PendingFiles(cwd)
 		if err != nil {
 			return "", err
@@ -457,23 +472,233 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			r.emit(Event{Type: "protected_touched", Fields: fields{}.add("taskId", task.ID).add("files", touched)})
 		}
 
-		// G3:review
-		// With review wanted and a reviewer, the reviewer (and on the last
-		// attempt a second opinion) runs here; a blocking finding is fed back
-		// and retried. Until then every task proceeds as if review were off.
+		var callout *string
+		if len(touched) > 0 {
+			text := gates.ProtectedPathsCallout(touched)
+			callout = &text
+		}
+
+		var passed attemptExtra
+		var landedOverReview *state.LandedOverReview
+		if wantsReview && r.reviewer != nil {
+			label := r.reviewer.Label()
+			// The builder's spend this attempt is real but not yet in the store.
+			// budget() makes the review ceiling check; its stub is in cost.go.
+			reviewAllowance := r.budget(task.ID, run.CostUsd)
+			if reviewAllowance.hit != nil {
+				// Recorded, so the builder's cost lands in the totals; then the
+				// task stops the way an interrupted one does — stashed and
+				// reported.
+				if err := record(state.OutcomeReviewFailed, attemptExtra{gates: gateResults, stoppedBy: "cost_ceiling"}); err != nil {
+					return "", err
+				}
+				reason := reviewAllowance.hit.reason + " before review — the work is unreviewed"
+				if err := r.recordDecision(task.ID, attempt, decision{
+					Outcome: state.OutcomeReviewFailed, Next: "block", Reason: &reason, Evidence: evidence,
+				}); err != nil {
+					return "", err
+				}
+				ctx.costStop = reviewAllowance.hit
+				break
+			}
+			if err := r.phase(task.ID, attempt, state.PhaseReview, label); err != nil {
+				return "", err
+			}
+			// G3:lanes
+			// The review's budget is granted to its lane here.
+			rv, err := r.invokeReview(reviewCall{
+				ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
+				evidence: &evidence, changedFiles: pendingFiles, spentUsd: run.CostUsd,
+				maxBudgetUsd: reviewAllowance.remaining,
+			})
+			ctx.lastEvidence = evidence
+			if err != nil {
+				return "", err
+			}
+			if rv.BudgetExceeded != nil && *rv.BudgetExceeded {
+				ctx.costStop = r.exhausted(task.ID, run.CostUsd+rv.CostUsd, reviewAllowance.binding)
+			}
+			emitted := fields{}.add("taskId", task.ID).add("attempt", attempt).add("findings", len(rv.Findings)).
+				add("blocking", len(rv.Blocking)).add("details", rv.Findings)
+			if hasText(rv.Error) {
+				emitted = emitted.add("error", *rv.Error)
+			}
+			if hasText(rv.FindingsPath) {
+				emitted = emitted.add("findingsPath", *rv.FindingsPath)
+			}
+			if hasText(rv.RawPath) {
+				emitted = emitted.add("rawPath", *rv.RawPath)
+			}
+			r.emit(Event{Type: "review_done", Fields: emitted})
+			if err := r.noteCost(rv.Quality()); err != nil {
+				return "", err
+			}
+			if err := r.event("review_done", fields{}.add("taskId", task.ID).add("attempt", attempt).
+				add("phase", string(state.PhaseReview)).add("findings", rv.Findings).add("blocking", len(rv.Blocking)).
+				ptr("error", rv.Error).ptr("findingsPath", rv.FindingsPath).ptr("rawPath", rv.RawPath)...); err != nil {
+				return "", err
+			}
+
+			if hasText(rv.Error) {
+				// The run was stopped for an unavailable provider while this
+				// review was in flight. The task pauses for the resume, with
+				// this attempt's spend kept, instead of being blocked on an
+				// error that came after the stop.
+				if r.providerWait.Reason() != "" {
+					if err := store.AddTaskCost(task.ID, run.CostUsd+rv.CostUsd); err != nil {
+						return "", err
+					}
+					if err := r.providerWait.Check(); err != nil {
+						return "", err
+					}
+				}
+				// A reviewer that cannot run must not be a silent pass. It is
+				// also not the builder's fault, so it does not consume a retry
+				// as a code failure — it is surfaced and the task is blocked.
+				if err := record(state.OutcomeReviewFailed, attemptExtra{gates: gateResults, reviewCostUsd: rv.CostUsd}); err != nil {
+					return "", err
+				}
+				reason := "reviewer could not run: " + *rv.Error
+				if err := r.recordDecision(task.ID, attempt, decision{
+					Outcome: state.OutcomeReviewFailed, Next: "block", Reason: &reason, Evidence: evidence,
+				}); err != nil {
+					return "", err
+				}
+				return r.blockTask(task, reason, adrsBefore, ctx)
+			}
+
+			blocking := rv.Blocking
+			reviewCostUsd := rv.CostUsd
+
+			// Second opinion, but only where it changes the outcome. On the
+			// last attempt a blocking finding does not cost a retry, it costs
+			// the work: everything gets stashed. And a reviewer is not an
+			// oracle — re-asking once, when the gates are green and the
+			// alternative is throwing the work away, is worth one extra
+			// review call. ADR 0182: the runner orchestrates it.
+			lastChance := attempt == maxAttempts
+			wantsSecond := len(blocking) > 0 && lastChance && cfg.Policy.ReviewSecondOpinion
+			// A second opinion is a review like any other and gets the same
+			// check. Without the budget for it the first finding stands.
+			secondAllowance := r.budget(task.ID, run.CostUsd+reviewCostUsd)
+			if wantsSecond && secondAllowance.hit != nil {
+				if err := r.event("second_opinion_skipped", field("taskId", task.ID), field("attempt", attempt),
+					field("reason", secondAllowance.hit.reason)); err != nil {
+					return "", err
+				}
+				if secondAllowance.hit.scope == "run" {
+					ctx.costStop = secondAllowance.hit
+				}
+			}
+			if wantsSecond && secondAllowance.hit == nil {
+				r.emit(Event{Type: "second_opinion", Fields: fields{}.add("taskId", task.ID).add("attempt", attempt)})
+				if err := r.phase(task.ID, attempt, state.PhaseSecondOpinion, label); err != nil {
+					return "", err
+				}
+				// G3:lanes
+				// The second opinion's budget is granted to its lane here.
+				second, err := r.invokeReview(reviewCall{
+					ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
+					evidence: &evidence, changedFiles: pendingFiles, second: true,
+					spentUsd: run.CostUsd + reviewCostUsd, maxBudgetUsd: secondAllowance.remaining,
+				})
+				ctx.lastEvidence = evidence
+				if err != nil {
+					return "", err
+				}
+				if err := r.noteCost(second.Quality()); err != nil {
+					return "", err
+				}
+				if second.BudgetExceeded != nil && *second.BudgetExceeded {
+					ctx.costStop = r.exhausted(task.ID, run.CostUsd+reviewCostUsd+second.CostUsd, secondAllowance.binding)
+				}
+				reviewCostUsd += second.CostUsd
+				// Only a clean second read overturns the block. An unreadable
+				// one is not evidence of anything, so the original finding
+				// stands.
+				withdrawn := !hasText(second.Error) && len(second.Blocking) == 0
+				if err := r.event("second_opinion", fields{}.add("taskId", task.ID).add("attempt", attempt).
+					add("phase", string(state.PhaseSecondOpinion)).add("firstFindings", rv.Blocking).
+					add("secondFindings", second.Blocking).ptr("error", second.Error).
+					ptr("findingsPath", second.FindingsPath).ptr("rawPath", second.RawPath).
+					add("withdrawn", withdrawn)...); err != nil {
+					return "", err
+				}
+				if withdrawn {
+					blocking = []types.ReviewFinding{}
+					done := fields{}.add("taskId", task.ID).add("attempt", attempt).add("findings", len(second.Findings)).
+						add("blocking", 0).add("details", second.Findings)
+					if hasText(second.FindingsPath) {
+						done = done.add("findingsPath", *second.FindingsPath)
+					}
+					r.emit(Event{Type: "review_done", Fields: done})
+				}
+			}
+
+			passed = attemptExtra{
+				gates: gateResults, reviewCostUsd: reviewCostUsd,
+				reviewFindings: len(rv.Findings), blockingFindings: len(blocking),
+			}
+			if len(blocking) > 0 {
+				ctx.reviewRounds = append(ctx.reviewRounds, blocking)
+				if cfg.Policy.OnReviewChurn == "land" {
+					if !hasText(rv.FindingsPath) {
+						reviewsWithout = append(reviewsWithout, reviewWithoutArtifacts{attempt: attempt, findings: rv.Findings})
+					}
+					if lastChance && allGatesPassed && ctx.costStop == nil && !r.aborted() &&
+						len(ctx.reviewRounds) == attempt {
+						if churn := review.DetectNonConvergence(ctx.reviewRounds); churn != nil {
+							if err := r.providerWait.Check(); err != nil {
+								return "", err
+							}
+							if err := r.recordNonConvergence(task.ID, churn); err != nil {
+								return "", err
+							}
+							landedOverReview, err = r.reviewLanding(task.ID, churn, ctx.reviewRounds, reviewsWithout)
+							if err != nil {
+								return "", err
+							}
+						}
+					}
+				}
+				if landedOverReview == nil {
+					if err := record(state.OutcomeReviewFailed, passed); err != nil {
+						return "", err
+					}
+					detail := review.FormatFindings(blocking)
+					feedback = []types.Feedback{{Kind: "review", Source: label, Detail: detail}}
+					ctx.lastFeedback = feedback
+					if err := r.recordDecision(task.ID, attempt, decision{
+						Outcome: state.OutcomeReviewFailed, Next: retryOrBlock(attempt, maxAttempts), Reason: &detail,
+						Blocking: blocking, Evidence: evidence,
+					}); err != nil {
+						return "", err
+					}
+					continue
+				}
+			}
+		} else {
+			passed = attemptExtra{gates: gateResults}
+		}
 
 		// G3:lanes
 		// In a lane the passed attempt lands on the run branch here.
 
-		if err := record(state.OutcomePassed, gateResults); err != nil {
+		outcome := state.OutcomePassed
+		var landedBlocking []types.ReviewFinding
+		if landedOverReview != nil {
+			outcome = state.OutcomeReviewFailed
+			landedBlocking = ctx.reviewRounds[len(ctx.reviewRounds)-1]
+		}
+		if err := record(outcome, passed); err != nil {
 			return "", err
 		}
 		if err := r.recordDecision(task.ID, attempt, decision{
-			Outcome: state.OutcomePassed, Next: "commit", Evidence: evidence,
+			Outcome: outcome, Next: "commit", Blocking: landedBlocking, Evidence: evidence,
 		}); err != nil {
 			return "", err
 		}
-		return r.completeTask(task, attempt, adrsBefore, ctx)
+		return r.completeTask(task, attempt, adrsBefore, ctx, landedOverReview)
 	}
 
 	if err := r.providerWait.Check(); err != nil {
@@ -482,15 +707,41 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 	// G3:lanes
 	// An interrupted lane is left running, with its worktree, for a resume.
 
-	// G3:review
-	// A review that did not converge is detected and journalled here.
+	// Every attempt reached review and blocked there, each time on something
+	// new: the work kept passing its gates while the bar kept moving.
+	if ctx.costStop == nil && len(ctx.reviewRounds) == maxAttempts {
+		ctx.nonConvergence = review.DetectNonConvergence(ctx.reviewRounds)
+	}
+	if ctx.nonConvergence != nil {
+		if err := r.recordNonConvergence(task.ID, ctx.nonConvergence); err != nil {
+			return "", err
+		}
+	}
 
-	reason := "no attempt passed verification in " + strconv.Itoa(maxAttempts) + " attempts"
-	if ctx.costStop != nil {
+	var reason string
+	switch {
+	case ctx.costStop != nil:
 		reason = ctx.costStop.reason + " — stopped after " + strconv.Itoa(len(store.Task(task.ID).Attempts)) +
 			" attempt(s), before the task passed"
+	case ctx.nonConvergence != nil:
+		reason = "reviewer not converging: gates passed on all " + strconv.Itoa(ctx.nonConvergence.Attempts) +
+			" attempts, and each review blocked on new findings (" + joinInts(ctx.nonConvergence.BlockingPerAttempt) +
+			"), none repeated from an earlier attempt"
+	default:
+		reason = "no attempt passed verification in " + strconv.Itoa(maxAttempts) + " attempts"
 	}
 	return r.blockTask(task, reason, adrsBefore, ctx)
+}
+
+// attemptExtra is what an attempt record carries beyond the builder's run:
+// the `extra` of the TypeScript's record(outcome, extra).
+type attemptExtra struct {
+	gates            []types.GateResult
+	reviewCostUsd    float64
+	reviewFindings   int
+	blockingFindings int
+	// "" is absent.
+	stoppedBy string
 }
 
 // builderRun is what invokeBuilder returns: the agent's run and how many
