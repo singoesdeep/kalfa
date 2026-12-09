@@ -70,8 +70,11 @@ gates:
     run: node scripts/gofmt-check.mjs
   - name: go-vet
     run: go vet ./...
+  # 30 min, not the default 10: internal/runner alone takes 90s, and three
+  # parallel lanes running it at once pushed go test ./... past 600s (G4, 2026-12-09).
   - name: go-test
     run: go test ./...
+    timeout_ms: 1800000
 
 policy:
   max_attempts: 3             # attempts per task, including the first
