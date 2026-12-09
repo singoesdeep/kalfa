@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-011002` · branch `kalfa/20261209-011002` · started 2026-12-08T22:10:02.859Z
 **Status:** in progress
 
-10/12 done · 2 pending · $87.8965
+11/12 done · 1 running · $90.5783
 
 Up to 3 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -24,11 +24,10 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 | 7 | `[x]` T7: internal/runner: per-attempt evidence (artifacts, phases, command events, decisions, diffs) and isolation.setup | done | 1 | `cb836544` | $9.9470 |
 | 8 | `[x]` T8: internal/runner: the review step (reviewer, blocking findings, claim verification, second opinion, non-convergence, protected paths) | done | 1 | `0c883bd7` | $11.4887 |
 | 9 | `[x]` T9: internal/runner: cost ceilings (run, task, chain), per-call budgets, cost quality, parentRunId | done | 1 | `699aa0a8` | $4.4965 |
-| 10 | `[ ]` T10: internal/runner: worktree runs, provider stops and resume, including the run the TypeScript runner left interrupted | pending | 0 | — | — |
+| 10 | `[~]` T10: internal/runner: worktree runs, provider stops and resume, including the run the TypeScript runner left interrupted | running | 0 | — | $0.0000 |
 | 11 | `[x]` T11: Replanning after a block: requestRevision and replanAfterBlock in internal/planning, wired into the runner | done | 1 | `b8b89755` | $8.1961 |
-| 12 | `[ ]` T12: Replanning limits and resuming a replanned run (activePlan), in place and in a worktree | pending | 0 | — | — |
+| 12 | `[x]` T12: Replanning limits and resuming a replanned run (activePlan), in place and in a worktree | done | 1 | `5f4000da` | $2.6817 |
 
 ## Next
 
-- `kalfa run --run-id 20261209-011002` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
