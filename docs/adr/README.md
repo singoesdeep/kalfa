@@ -259,6 +259,8 @@ this index before starting work; open only the records that bear on it.
 | [0249](./0249-queue-cli-spec-check-keeps-a-private-lexical-is-inside.md) | `kalfa queue add --spec` keeps a private lexical `isInside` in `internal/cli` and resolves links with `runner.RealPath` | accepted | T2 |
 | [0250](./0250-init-lives-in-internal-config-initfiles.md) | Port `src/config/init.ts` as `internal/config/initfiles`, with the templates in `internal/config` | accepted | T3 |
 | [0251](./0251-write-starter-files-returns-an-error-where-typescript-throws.md) | `WriteStarterFiles` returns `([]StarterFile, error)`, and `kalfa init` prints nothing but the error when it fails | accepted | T3 |
+| [0252](./0252-kalfa-stop-lives-in-internal-runner-stop.md) | `kalfa stop` lives in its own package, `internal/runner/stop`, not in `internal/runner` | accepted | T4 |
+| [0253](./0253-stop-run-returns-an-error-and-the-real-tree-kill-is-synchronous.md) | `StopRun` returns `(int, error)`, and the real tree kill is a synchronous executor separate from `process.KillTree` | accepted | T4 |
 
 ## Superseding a decision
 
