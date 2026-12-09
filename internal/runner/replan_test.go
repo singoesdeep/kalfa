@@ -98,6 +98,8 @@ type replanSetup struct {
 	builder       agents.Invoker
 	planner       agents.Invoker
 	providerClock agents.ProviderClock
+	// The plan to run instead of one parsed from tasks.
+	plan *plan.Plan
 }
 
 type replanRun struct {
@@ -126,6 +128,9 @@ func setupReplan(t *testing.T, repo string, opts replanSetup) replanRun {
 	p, issues := plan.ParsePlan(map[string]any{"version": 1, "goal": "test", "tasks": opts.tasks})
 	if len(issues) > 0 {
 		t.Fatalf("plan: %s", validation.FormatValidationErrors(issues))
+	}
+	if opts.plan != nil {
+		p = *opts.plan
 	}
 	planFile := filepath.Join(repo, "kalfa.plan.json")
 	if _, err := os.Stat(planFile); err != nil {

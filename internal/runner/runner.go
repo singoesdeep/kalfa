@@ -14,6 +14,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/journal"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/planning"
 	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
@@ -191,9 +192,24 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 	if err := store.Reopen(); err != nil {
 		return RunSummary{}, err
 	}
-	// G3:activeplan
-	// A replanned run resumes on store.Run().ActivePlan, journalling
-	// plan_resumed.
+	// A replanned run resumes on its revision. The plan it was started with
+	// still names the task that revision retired.
+	if active := store.Run().ActivePlan; active != nil {
+		loaded, err := planning.LoadRevision(r.opts.Cwd, active.Path)
+		if err != nil {
+			return RunSummary{}, err
+		}
+		r.plan = loaded
+		// Said out loud: a plan file edited since the replan is not followed.
+		ignored, err := planDiffers(r.opts.Plan, r.plan)
+		if err != nil {
+			return RunSummary{}, err
+		}
+		if err := r.event("plan_resumed", field("revision", active.Revision), field("path", active.Path),
+			field("planFileIgnored", ignored)); err != nil {
+			return RunSummary{}, err
+		}
+	}
 	p := r.plan
 	tasks := plan.TopoOrder(p)
 
@@ -375,6 +391,21 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 		BaseCommit:   baseCommit,
 		StoppedEarly: stoppedEarly,
 	}, nil
+}
+
+// planDiffers is `JSON.stringify(a) !== JSON.stringify(b)`: both plans
+// encoded as JavaScript writes them, keys in schema order and absent fields
+// left out.
+func planDiffers(a, b plan.Plan) (bool, error) {
+	ja, err := jsstr.FromGo(a)
+	if err != nil {
+		return false, err
+	}
+	jb, err := jsstr.FromGo(b)
+	if err != nil {
+		return false, err
+	}
+	return jsstr.Encode(ja) != jsstr.Encode(jb), nil
 }
 
 // countsObject is the counts in the key order store.counts() builds them:
