@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "goal": "Follow up the 1 open review finding(s) of run r-only (round 2).",
+  "parentRunId": "r-only",
+  "tasks": [
+    {
+      "id": "F2.1",
+      "title": "Challenges to earlier decisions",
+      "details": "1 open review finding(s) from run r-only (round 2) reopen findings an earlier round rejected with an ADR: each is in the same file as the rejected one, and within 15 lines of it or citing its ADR. Each is recorded in kalfa.findings.json under its id, with \"reopens\" naming the rejected entry.\n\nFor every finding listed below:\n1. Re-examine it against the code and against the ADR that rejected the finding it reopens. Either may be wrong.\n2. To reverse the decision: write a new ADR in docs/adr/ that names the record it supersedes, set that record's Status to \"superseded by NNNN\", fix the code with a regression test on the real code path, and set the finding's \"status\" to \"fixed\", its \"test\" to that test and its \"adr\" to the new ADR number.\n3. To keep the decision: set the finding's \"status\" to \"rejected\" and its \"adr\" to the ADR that stands.\n4. Never weaken or delete an existing assertion.\n5. Change no other entry in kalfa.findings.json.\n\nFindings:\n- [r-only:T1:1] major a.ts:2: contradicts ADR-0012\n  reopens: old:T1:1, rejected with ADR 0012",
+      "deps": [],
+      "files": [
+        "a.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\" and a superseding \"adr\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a reversed decision has a superseding ADR that names the record it replaces",
+        "no existing assertion weakened or deleted"
+      ]
+    }
+  ]
+}

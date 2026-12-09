@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "goal": "Follow up the 5 open review finding(s) of run r-two (round 3).",
+  "parentRunId": "r-two",
+  "tasks": [
+    {
+      "id": "F3.1",
+      "title": "Review findings in src/cli (1)",
+      "details": "Follow up 1 open review finding(s) from run r-two (round 3) in src/cli. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [r-two:T3:1] minor src/cli/main.ts: an area task",
+      "deps": [],
+      "files": [
+        "src/cli/main.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F3.2",
+      "title": "Review findings in src/runner (1)",
+      "details": "Follow up 1 open review finding(s) from run r-two (round 3) in src/runner. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [r-two:T1:2] minor src/runner/lanes.ts:10: an ordinary finding in the same file",
+      "deps": [],
+      "files": [
+        "src/runner/lanes.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F3.3",
+      "title": "Challenges to earlier decisions",
+      "details": "3 open review finding(s) from run r-two (round 3) reopen findings an earlier round rejected with an ADR: each is in the same file as the rejected one, and within 15 lines of it or citing its ADR. Each is recorded in kalfa.findings.json under its id, with \"reopens\" naming the rejected entry.\n\nFor every finding listed below:\n1. Re-examine it against the code and against the ADR that rejected the finding it reopens. Either may be wrong.\n2. To reverse the decision: write a new ADR in docs/adr/ that names the record it supersedes, set that record's Status to \"superseded by NNNN\", fix the code with a regression test on the real code path, and set the finding's \"status\" to \"fixed\", its \"test\" to that test and its \"adr\" to the new ADR number.\n3. To keep the decision: set the finding's \"status\" to \"rejected\" and its \"adr\" to the ADR that stands.\n4. Never weaken or delete an existing assertion.\n5. Change no other entry in kalfa.findings.json.\n\nFindings:\n- [r-two:T1:1] major src/runner/lanes.ts:405: lanes still land out of order\n  reopens: old:T1:1, rejected with ADR 0004\n- [r-two:T2:1] blocker src/cli/main.ts:22: reopens an entry with an empty adr\n  suggestion: see src/runner/lanes.ts\n  reopens: old:T1:3\n- [r-two:T2:2] major: reopens an entry the ledger no longer has\n  reopens: gone:T9:1",
+      "deps": [
+        "F3.1",
+        "F3.2"
+      ],
+      "files": [
+        "src/cli/main.ts",
+        "src/runner/lanes.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\" and a superseding \"adr\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a reversed decision has a superseding ADR that names the record it replaces",
+        "no existing assertion weakened or deleted"
+      ]
+    }
+  ]
+}

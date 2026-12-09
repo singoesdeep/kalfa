@@ -57,6 +57,7 @@ import { AgentSchema, ConfigSchema, DEFAULT_DENY_COMMANDS } from '../src/config/
 import { interviewPrompt, planPrompt } from '../src/plan/generate.ts';
 import { formatBytes } from '../src/gc/gc.ts';
 import { ADR_DIR, adrInstructions, applyAdrRenumbering, citesAdr, parseAdr, renderAdrIndex } from '../src/adr/adr.ts';
+import { buildFollowupPlan, renderFindingsDoc, renderTrend, sourceArea } from '../src/followup/followup.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -494,6 +495,26 @@ function gc() {
   counted('gc formatBytes cases', sizes.length);
 }
 
+// (m) followup: buildFollowupPlan and renderFindingsDoc for each ledger-entry
+// case, renderTrend over a fixed trend (a null cost is passed as undefined,
+// the unknown cost), and a sourceArea table (a null input is undefined).
+function followupCases() {
+  const root = join(PARITY, 'followup');
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'));
+  for (const { name, runId, round, open, ledger, maxFindingsPerTask } of cases.plans) {
+    const plan = buildFollowupPlan(runId, round, open, ledger, maxFindingsPerTask);
+    const planPath = join(root, `${name}.plan.json`);
+    if (plan === undefined) rmSync(planPath, { force: true });
+    else writeGolden(planPath, JSON.stringify(plan, null, 2));
+    writeGolden(join(root, `${name}.findings.md`), renderFindingsDoc(runId, round, open));
+  }
+  const trend = cases.trend.map((t) => ({ ...t, costUsd: t.costUsd ?? undefined }));
+  writeGolden(join(root, 'trend.txt'), renderTrend(trend));
+  const areas = cases.sourceArea.map((input) => ({ input, area: sourceArea(input ?? undefined) }));
+  writeGolden(join(root, 'sourceArea.json'), json(areas));
+  counted('followup cases', cases.plans.length + 1 + cases.sourceArea.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -507,3 +528,4 @@ adr();
 boardCases();
 generate();
 gc();
+followupCases();
