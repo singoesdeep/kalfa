@@ -1,0 +1,10 @@
+Usage: kalfa queue add [options] <goal>
+
+Append a pending goal and print its id
+
+Arguments:
+  goal           the sentence the planner gets
+
+Options:
+  --spec <path>  repository path to a document the planner must follow
+  -h, --help     display help for command

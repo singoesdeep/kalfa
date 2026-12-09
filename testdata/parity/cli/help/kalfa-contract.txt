@@ -1,0 +1,6 @@
+Usage: kalfa contract [options]
+
+Print the autonomy contract handed to every agent
+
+Options:
+  -h, --help  display help for command

@@ -1,0 +1,35 @@
+Usage: kalfa [options] [command]
+
+Unattended, gate-driven build runner. One agent writes, another reviews.
+
+Options:
+  -V, --version          output the version number
+  -h, --help             display help for command
+
+Commands:
+  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the
+                         agent skill
+  validate [options]     Check the config and plan without running anything
+  contract               Print the autonomy contract handed to every agent
+  doctor [options]       Check that this repository and machine are ready for a
+                         run
+  status [options]       Where the current run got to
+  followup [options]     Carry a run's review findings forward: the
+                         kalfa.findings.json ledger, a findings list and a
+                         follow-up plan
+  stop                   Stop the running build or autopilot chain and leave it
+                         resumable
+  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this
+                         repository
+  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting
+                         this repository
+  run [options]          Run the plan unattended
+  auto [options]         Run the plan and follow up on review findings until
+                         the chain stops
+  queue                  Manage kalfa.queue.json, the goals the autopilot works
+                         through
+  gc [options]           Remove worktrees (and with --artifacts, artifacts) of
+                         finished runs; lists only, unless --yes
+  panel [options]        Serve a local web panel for this repository on
+                         127.0.0.1
+  help [command]         display help for command

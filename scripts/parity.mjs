@@ -62,6 +62,8 @@ import { buildFollowupPlan, renderFindingsDoc, renderTrend, sourceArea } from '.
 import { writeReport } from '../src/auto/report.ts';
 import { autoDir } from '../src/auto/state.ts';
 import { renderReport } from '../src/doctor/render.ts';
+import { buildProgram } from '../src/cli/program.ts';
+import { CommanderError } from 'commander';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -560,6 +562,145 @@ function doctorCases() {
   counted('doctor render cases', cases.length);
 }
 
+// (p) cli: the commander program's help for every command, at width 80, as
+// cli/help/<names joined by '-'>.txt; and for each argv of CLI_ERROR_CASES
+// (each fails or exits while parsing, so no action runs), what a fresh
+// program writes and its exit code. The argv list is written as
+// cli/errors/cases.json, the results as expected.json. gc has no cases for
+// bad --keep or --older-than values: gc.ts checks those in its action.
+const CLI_ERROR_CASES = [
+  [],
+  ['--version'],
+  ['-V'],
+  ['--version', 'run'],
+  ['--help'],
+  ['-h'],
+  ['help'],
+  ['help', 'run'],
+  ['help', 'queue'],
+  ['help', 'queue', 'add'],
+  ['help', 'bogus'],
+  ['run', '--help'],
+  ['run', '-h'],
+  ['queue', 'add', '--help'],
+  ['queue', 'help'],
+  ['queue', 'help', 'add'],
+  ['rnu'],
+  ['bogus'],
+  ['qeue'],
+  ['--bogus'],
+  ['run', '--bogus'],
+  ['run', '--bogus=1'],
+  ['run', '--plna'],
+  ['run', '--no-artifact'],
+  ['run', '-x'],
+  ['run', '-vx'],
+  ['run', '-V'],
+  ['run', '--plan'],
+  ['run', '-p'],
+  ['spec'],
+  ['spec', '--no-interveiw'],
+  ['plan', '--out'],
+  ['queue'],
+  ['queue', '--bogus'],
+  ['queue', 'add'],
+  ['queue', 'add', 'x', '--bogus'],
+  ['queue', 'ad'],
+  ['queue', 'bogus'],
+  ['queue', 'remove'],
+  ['queue', 'skip'],
+  ['status', '--interval'],
+  ['panel', '--port'],
+  ['auto', '--max-rounds', 'x'],
+  ['auto', '--max-rounds', '-1'],
+  ['auto', '--max-rounds', '1.5'],
+  ['auto', '--max-rounds', ''],
+  ['auto', '--max-rounds'],
+  ['auto', '--max-goals', '0'],
+  ['auto', '--max-goals', 'x'],
+  ['auto', '--max-cost', 'abc'],
+  ['auto', '--max-cost', '-1'],
+  ['auto', '--max-cost', '1e999'],
+  ['auto', '--fix-severity', 'trivial'],
+  ['auto', '--fix-severity'],
+  ['auto', '--resume', '--plan', 'p.json'],
+  ['auto', '--plan', 'p.json', '--resume'],
+  ['auto', '--resume', '--max-rounds', '2'],
+  ['auto', '--resume', '--fix-severity', 'major'],
+  ['auto', '--resume', '--max-cost', '5'],
+  ['auto', '--resume', '--max-goals', '2'],
+  ['auto', '--queue', '--plan', 'p.json'],
+  ['auto', '--plan', 'p.json', '--queue'],
+  ['gc', '--keep'],
+  ['gc', '--older-than'],
+  ['gc', '--bogus'],
+  ['run', '--bogus', '--help'],
+  ['auto', '--max-rounds', 'x', '--help'],
+  ['--help', 'run'],
+  ['--bogus', '-V'],
+  ['auto', '--resume', '--plan', 'p', '--bogus'],
+  ['auto', '--max-rounds', '9007199254740993'],
+  ['auto', '--queue', '--resume', '--max-goals', '0'],
+  ['run', '-p', '-V'],
+  ['queue', 'add', '--help', 'x'],
+  ['spec', '--help'],
+  ['init', '--bogus'],
+  ['help', 'help'],
+  ['queue', 'help', 'bogus'],
+];
+
+async function cliCases() {
+  const root = join(PARITY, 'cli');
+  const helpDir = join(root, 'help');
+  rmSync(helpDir, { recursive: true, force: true });
+  mkdirSync(helpDir, { recursive: true });
+  const width = { getOutHelpWidth: () => 80, getErrHelpWidth: () => 80 };
+  // commander copies settings to a subcommand only when .command() is
+  // called, so every command of the tree is configured by walking it.
+  const walk = (cmd, visit, path = []) => {
+    const names = [...path, cmd.name()];
+    visit(cmd, names);
+    for (const sub of cmd.commands) walk(sub, visit, names);
+  };
+  let helps = 0;
+  walk(buildProgram(), (cmd, names) => {
+    cmd.configureOutput(width);
+    writeGolden(join(helpDir, `${names.join('-')}.txt`), cmd.helpInformation());
+    helps += 1;
+  });
+  counted('cli help pages', helps);
+
+  const errorsDir = join(root, 'errors');
+  mkdirSync(errorsDir, { recursive: true });
+  const cases = CLI_ERROR_CASES;
+  writeGolden(join(errorsDir, 'cases.json'), json(cases));
+  const results = [];
+  for (const args of cases) {
+    let stdout = '';
+    let stderr = '';
+    const program = buildProgram();
+    walk(program, (cmd) => {
+      cmd.exitOverride();
+      cmd.configureOutput({
+        ...width,
+        writeOut: (text) => void (stdout += text),
+        writeErr: (text) => void (stderr += text),
+      });
+    });
+    let exitCode;
+    try {
+      await program.parseAsync(args, { from: 'user' });
+    } catch (err) {
+      if (!(err instanceof CommanderError)) throw err;
+      exitCode = err.exitCode;
+    }
+    if (exitCode === undefined) throw new Error(`cli: ${JSON.stringify(args)} parsed without an error; an action ran`);
+    results.push({ args, stdout, stderr, exitCode });
+  }
+  writeGolden(join(errorsDir, 'expected.json'), json(results));
+  counted('cli parse-error cases', cases.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -576,3 +717,4 @@ gc();
 followupCases();
 autoCases();
 doctorCases();
+await cliCases();

@@ -253,6 +253,9 @@ this index before starting work; open only the records that bear on it.
 | [0243](./0243-probe-cli-kills-the-tree-on-timeout-and-cancels-with-its-context.md) | `ProbeCli` kills the probe's process tree on timeout, honours its context, and decodes output once | accepted | T15 |
 | [0244](./0244-run-doctor-returns-only-the-config-loads-unexpected-error-and-guards-returned-errors.md) | `RunDoctor` returns only the config load's unexpected error, and its guards turn returned errors into `check errored` entries | accepted | T16 |
 | [0245](./0245-gate-script-lookup-keeps-the-in-operators-prototype-chain.md) | The npm gate script lookup keeps the `in` operator's prototype-chain matches | accepted | T16 |
+| [0246](./0246-go-cli-help-wraps-at-a-fixed-width-of-80.md) | The Go CLI wraps help at a fixed width of 80 columns | accepted | T1 |
+| [0247](./0247-go-cli-reproduces-commander-parsing-with-its-own-parser-over-a-cobra-tree.md) | The Go CLI keeps its tree in cobra but parses argv with a port of commander's parser | accepted | T1 |
+| [0248](./0248-go-cli-reports-an-unexpected-action-error-as-kalfa-prefix-and-exit-1.md) | An action error that is not an ExitError prints `kalfa: <err>` and exits 1 | accepted | T1 |
 
 ## Superseding a decision
 

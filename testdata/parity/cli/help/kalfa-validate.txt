@@ -1,0 +1,8 @@
+Usage: kalfa validate [options]
+
+Check the config and plan without running anything
+
+Options:
+  -c, --config <path>  config file
+  -p, --plan <path>    plan file (default: "kalfa.plan.json")
+  -h, --help           display help for command

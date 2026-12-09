@@ -1,0 +1,9 @@
+Usage: kalfa followup [options]
+
+Carry a run's review findings forward: the kalfa.findings.json ledger, a
+findings list and a follow-up plan
+
+Options:
+  --run-id <id>  the run to follow up (default: the most recent one)
+  --force        overwrite an existing kalfa.plan.json
+  -h, --help     display help for command

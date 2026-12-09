@@ -1,0 +1,7 @@
+Usage: kalfa queue list [options]
+
+Show the queued goals and their status
+
+Options:
+  --json      print the queue file as JSON
+  -h, --help  display help for command

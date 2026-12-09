@@ -1,0 +1,13 @@
+Usage: kalfa spec [options] <goal>
+
+Write docs/PRD.md and docs/SPEC.md by inspecting this repository
+
+Arguments:
+  goal                 what you want built, in a sentence or two
+
+Options:
+  -m, --model <model>  model for the planner
+  --no-interview       skip the questions
+  -q, --questions <n>  maximum questions to ask (default: "6")
+  -f, --force          overwrite existing documents
+  -h, --help           display help for command

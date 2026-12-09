@@ -1,0 +1,11 @@
+Usage: kalfa status [options]
+
+Where the current run got to
+
+Options:
+  -p, --plan <path>  plan file (default: "kalfa.plan.json")
+  --json             machine-readable output
+  -w, --watch        follow the run until it finishes; exits 0 clean, 2 needs
+                     you, 3 the run died
+  --interval <ms>    how often --watch checks for new events (default: "1000")
+  -h, --help         display help for command
