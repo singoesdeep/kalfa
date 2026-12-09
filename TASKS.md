@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Go port G3, part 1 of 2 (docs/GOPORT.md), the sequential runner. Ports internal/adr, internal/board, the runner's prerequisites (ArtifactStore, ProviderWait, replanning in a new internal/planning package) and the one-at-a-time internal/runner, with attempts, gates, evidence, setup, review, cost ceilings, replanning, provider stops and resume. Resume includes the run in tests/fixtures/state/interrupted-run.state.json, which the TypeScript runner wrote. The goal is split because it needs more than 12 tasks of 45 minutes or less. A follow-up goal G3b must port parallel lanes and landing: the rest of src/runner/lanes.ts; runLanes, laneCut, laneDiscard, laneLand, landingFailed and recoverInterruptedLanes in runner.ts; tests/parallel.test.ts; the parallel cases of tests/provider-unavailable.test.ts; the rewriteAdrReferences cases of tests/adr-renumber.test.ts; and the restoreTree cases of tests/git-status.test.ts. src/runner/stop.ts ('kalfa stop') is not in this plan because it imports src/auto/stop.ts, so it moves to G4 with internal/auto.
 
 **Run:** `20261209-011002` · branch `kalfa/20261209-011002` · started 2026-12-08T22:10:02.859Z
-**Status:** in progress
+**Finished:** 2026-12-09T01:00:49.713Z
 
 12/12 done · $96.7805
 
