@@ -222,8 +222,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if err := r.phase(task.ID, attempt, state.PhaseBuilder, r.builder.Label()); err != nil {
 			return "", err
 		}
-		// G3:lanes
-		// The invocation's budget is granted to its lane here.
+		r.grant(task.ID, 0, allow.remaining)
 		run, err := r.invokeBuilder(ctx, task.ID, attempt, prompt, &evidence, allow.remaining)
 		if err != nil {
 			return "", err
@@ -483,7 +482,6 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if wantsReview && r.reviewer != nil {
 			label := r.reviewer.Label()
 			// The builder's spend this attempt is real but not yet in the store.
-			// budget() makes the review ceiling check; its stub is in cost.go.
 			reviewAllowance := r.budget(task.ID, run.CostUsd)
 			if reviewAllowance.hit != nil {
 				// Recorded, so the builder's cost lands in the totals; then the
@@ -504,8 +502,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			if err := r.phase(task.ID, attempt, state.PhaseReview, label); err != nil {
 				return "", err
 			}
-			// G3:lanes
-			// The review's budget is granted to its lane here.
+			r.grant(task.ID, run.CostUsd, reviewAllowance.remaining)
 			rv, err := r.invokeReview(reviewCall{
 				ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
 				evidence: &evidence, changedFiles: pendingFiles, spentUsd: run.CostUsd,
@@ -595,8 +592,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				if err := r.phase(task.ID, attempt, state.PhaseSecondOpinion, label); err != nil {
 					return "", err
 				}
-				// G3:lanes
-				// The second opinion's budget is granted to its lane here.
+				r.grant(task.ID, run.CostUsd+reviewCostUsd, secondAllowance.remaining)
 				second, err := r.invokeReview(reviewCall{
 					ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
 					evidence: &evidence, changedFiles: pendingFiles, second: true,

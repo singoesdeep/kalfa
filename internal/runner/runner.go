@@ -91,8 +91,9 @@ type Runner struct {
 	workDir string
 	// G3:lanes
 	// The lane host is added with parallel lanes.
-	// G3:budget
-	// ancestorsUsd is added with the chain ceiling.
+	// What the runs before this one in its chain spent, read once at start
+	// when policy.max_chain_cost_usd is set. A missing ancestor counts as $0.
+	ancestorsUsd float64
 
 	// ctx is the context Run was called with: the TypeScript AbortSignal.
 	ctx context.Context
@@ -203,9 +204,20 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 			return RunSummary{}, err
 		}
 	}
-	// G3:budget
-	// With policy.max_chain_cost_usd the ancestors' cost is read here, and
-	// each missing ancestor journalled as chain_ancestor_missing.
+	if r.opts.Config.Policy.MaxChainCostUsd != nil {
+		parent := ""
+		if store.Run().ParentRunID != nil {
+			parent = *store.Run().ParentRunID
+		}
+		ancestors := state.AncestorCost(r.opts.Cwd, parent, "")
+		r.ancestorsUsd = ancestors.CostUsd
+		for _, missing := range ancestors.Missing {
+			if err := r.event("chain_ancestor_missing", field("ancestor", missing)); err != nil {
+				return RunSummary{}, err
+			}
+			r.emit(Event{Type: "chain_ancestor_missing", Fields: fields{}.add("runId", missing)})
+		}
+	}
 
 	// Where the run STARTED, kept across resumes.
 	var baseCommit string
