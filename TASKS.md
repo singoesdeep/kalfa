@@ -7,14 +7,14 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
 **Status:** in progress
 
-0/19 done · 1 blocked · 18 pending · $0.0000+
+0/19 done · 1 running · 18 pending · $0.0000+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[!]` T1: internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens | blocked | 1 | — | $0.0000 |
+| 1 | `[~]` T1: internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens | running | 1 | — | $0.0000 |
 | 2 | `[ ]` T2: CLI: contract, validate, doctor, followup, gc and queue add/list/remove/skip | pending | 0 | — | — |
 | 3 | `[ ]` T3: kalfa init: starter files, templates and the init command | pending | 0 | — | — |
 | 4 | `[ ]` T4: kalfa stop: port src/runner/stop.ts and the stop command | pending | 0 | — | — |
@@ -33,15 +33,6 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 17 | `[ ]` T17: kalfa panel command: wiring the Go panel into the CLI | pending | 0 | — | — |
 | 18 | `[ ]` T18: End-to-end parity harness: fake providers, the TypeScript golden generator and the Go comparison, with the first scenarios | pending | 0 | — | — |
 | 19 | `[ ]` T19: End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel | pending | 0 | — | — |
-
-## Needs you
-
-### T1: internal/cli skeleton on cobra: the full command tree, commander-identical help, parse errors, --version, with parity goldens
-
-- **Status:** blocked
-- **Reason:** no attempt passed verification in 3 attempts
-- **Last attempt:** the worker did not complete
-
 
 ## Next
 
