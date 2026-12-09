@@ -306,42 +306,58 @@ func TestStatusLivenessOnTheInterruptedTohumRun(t *testing.T) {
 	})
 }
 
-// describe('status --watch uses the injected pid check'). watchRun is not
-// ported to Go yet (ADR 0254), so these assert what showStatus decides from
-// the same state and the same injected check; the watchRun exit codes are
-// left for the task that ports --watch:
-//
-//	expect(code).toBe(WATCH_EXIT.died);       // first case
-//	expect(ticks).toBe(2); expect(code).toBe(WATCH_EXIT.needsYou); // second
+// describe('status --watch uses the injected pid check').
 func TestStatusWatchUsesTheInjectedPidCheck(t *testing.T) {
 	t.Run("reports the fixture run as died when its pid is not alive", func(t *testing.T) {
 		dir := statusRepo(t)
 		var checked []int
-		_, out := runStatus(t, dir, func(pid int) bool {
-			checked = append(checked, pid)
-			return false
-		}, false)
+		var out strings.Builder
+		code, err := watchRun(watchOptions{
+			Cwd:   dir,
+			Write: func(text string) { out.WriteString(text) },
+			Sleep: func(context.Context, int) {},
+			IsAlive: func(pid int) bool {
+				checked = append(checked, pid)
+				return false
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code != watchExit.Died {
+			t.Errorf("code = %d, want %d", code, watchExit.Died)
+		}
 		if !reflect.DeepEqual(checked, []int{45632}) {
 			t.Errorf("checked = %v, want [45632]", checked)
 		}
-		mustContain(t, out, "kalfa run --run-id "+statusRunID)
+		mustContain(t, out.String(), "kalfa run --run-id "+statusRunID)
 	})
 
 	t.Run("keeps watching while the injected check says the pid is alive", func(t *testing.T) {
 		dir := statusRepo(t)
-		_, out := runStatus(t, dir, func(int) bool { return true }, false)
-		if !strings.HasSuffix(firstLine(out), " in progress") {
-			t.Errorf("first line %q does not end in in progress", firstLine(out))
+		ticks := 0
+		code, err := watchRun(watchOptions{
+			Cwd:   dir,
+			Write: func(string) {},
+			// The run "finishes" on the second tick, so the loop has a way out.
+			Sleep: func(context.Context, int) {
+				ticks++
+				if ticks == 2 {
+					finishRun(t, dir)
+				}
+			},
+			IsAlive: func(int) bool { return true },
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		// The run "finishes": R1 and R5 are still `running` in a finished
-		// record, interrupted, and a resume is offered.
-		finishRun(t, dir)
-		_, out = runStatus(t, dir, func(int) bool { return true }, false)
-		if !strings.HasSuffix(firstLine(out), " finished") {
-			t.Errorf("first line %q does not end in finished", firstLine(out))
+		if ticks != 2 {
+			t.Errorf("ticks = %d, want 2", ticks)
 		}
-		mustContain(t, out, "2 interrupted (a resume restarts them)")
-		mustContain(t, out, "resume with: kalfa run --run-id "+statusRunID)
+		// R1 and R5 are still `running` in a finished record: interrupted, needs you.
+		if code != watchExit.NeedsYou {
+			t.Errorf("code = %d, want %d", code, watchExit.NeedsYou)
+		}
 	})
 }
 
@@ -686,9 +702,9 @@ func TestStatusCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("--watch is still not ported", func(t *testing.T) {
+	t.Run("--watch writes its nothing-to-watch line to stdout", func(t *testing.T) {
 		out, errOut, code := run(t, t.TempDir(), "--watch")
-		if want := "kalfa: kalfa status --watch is not ported to Go yet\n"; out != "" || errOut != want || code != 1 {
+		if want := "kalfa: no run state found — nothing has been run in this repository yet\n"; out != want || errOut != "" || code != 1 {
 			t.Errorf("got %q %q %d", out, errOut, code)
 		}
 	})

@@ -1,6 +1,6 @@
 # 0254. The two `status --watch` cases of status-liveness are ported against `showStatus` until `watchRun` is ported
 
-- **Status:** accepted
+- **Status:** superseded by 0257
 - **Task:** T5
 - **Reversal cost:** trivial
 

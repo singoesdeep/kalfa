@@ -345,3 +345,78 @@ func TestNotify(t *testing.T) {
 		}
 	})
 }
+
+// watchPayloadBody is JSON.stringify(payload(event), null, 2) of
+// tests/watch.test.ts.
+func watchPayloadBody(event string) string {
+	return `{
+  "event": "` + event + `",
+  "runId": "r1",
+  "paths": {
+    "tasks": "TASKS.md",
+    "blocked": "BLOCKED.md",
+    "journal": ".kalfa/journal.jsonl",
+    "adrs": "docs/adr/README.md"
+  }
+}`
+}
+
+// describe('notify') of tests/watch.test.ts. The hooks there are node
+// one-liners; here the test binary is the hook, as above.
+func TestWatchTestNotify(t *testing.T) {
+	t.Run("does nothing when no command is configured", func(t *testing.T) {
+		cfg := config.Notify{On: []string{"completed"}, TimeoutMs: 1000}
+		if warning := Notify(cfg, Env{Event: "completed", RunID: "r1"}, watchPayloadBody("completed"), t.TempDir()); warning != "" {
+			t.Fatalf("warning = %q, want none", warning)
+		}
+	})
+
+	t.Run("does not fire for an event the user did not ask about", func(t *testing.T) {
+		dir := t.TempDir()
+		marker := filepath.Join(dir, "fired.txt")
+		t.Setenv(hookOutEnv, marker)
+		cfg := notifyConfig(hookCommand(t, "record"), []string{"failed"}, 5000)
+		Notify(cfg, Env{Event: "completed", RunID: "r1"}, watchPayloadBody("completed"), dir)
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("the hook fired (stat: %v)", err)
+		}
+	})
+
+	t.Run("hands the run summary to the command on stdin", func(t *testing.T) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "payload.json")
+		t.Setenv(hookOutEnv, out)
+		cfg := notifyConfig(hookCommand(t, "record"), []string{"completed", "blocked", "failed"}, 10000)
+		warning := Notify(cfg, Env{Event: "blocked", RunID: "r1"}, watchPayloadBody("blocked"), dir)
+		if warning != "" {
+			t.Fatalf("warning = %q, want none", warning)
+		}
+		var received map[string]any
+		if err := json.Unmarshal([]byte(readReceived(t, out).Stdin), &received); err != nil {
+			t.Fatal(err)
+		}
+		if received["event"] != "blocked" || received["runId"] != "r1" {
+			t.Fatalf("received = %v", received)
+		}
+		if paths, _ := received["paths"].(map[string]any); paths["blocked"] != "BLOCKED.md" {
+			t.Fatalf("paths = %v", received["paths"])
+		}
+	})
+
+	t.Run("reports a failing hook without letting it change the run", func(t *testing.T) {
+		command := "exit 3"
+		cfg := notifyConfig(&command, []string{"completed"}, 5000)
+		warning := Notify(cfg, Env{Event: "completed", RunID: "r1"}, watchPayloadBody("completed"), t.TempDir())
+		if !strings.Contains(warning, "exited 3") {
+			t.Fatalf("warning = %q", warning)
+		}
+	})
+
+	t.Run("kills a hook that hangs", func(t *testing.T) {
+		cfg := notifyConfig(hookCommand(t, "sleep"), []string{"completed"}, 50)
+		warning := Notify(cfg, Env{Event: "completed", RunID: "r1"}, watchPayloadBody("completed"), t.TempDir())
+		if !strings.Contains(warning, "timed out") {
+			t.Fatalf("warning = %q", warning)
+		}
+	})
+}
