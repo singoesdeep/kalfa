@@ -59,6 +59,8 @@ import { specPrompt } from '../src/spec/spec.ts';
 import { formatBytes } from '../src/gc/gc.ts';
 import { ADR_DIR, adrInstructions, applyAdrRenumbering, citesAdr, parseAdr, renderAdrIndex } from '../src/adr/adr.ts';
 import { buildFollowupPlan, renderFindingsDoc, renderTrend, sourceArea } from '../src/followup/followup.ts';
+import { writeReport } from '../src/auto/report.ts';
+import { autoDir } from '../src/auto/state.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PARITY = join(REPO, 'testdata', 'parity');
@@ -519,6 +521,29 @@ function followupCases() {
   counted('followup cases', cases.plans.length + 1 + cases.sourceArea.length);
 }
 
+// (n) auto: writeReport in a temp dir over the fixed chain.json, once for
+// each case of cases.json (one per EndReason; a missing finalBranch or detail
+// is left out of the summary), saving the REPORT.md text.
+function autoCases() {
+  const root = join(PARITY, 'auto');
+  const chain = JSON.parse(readFileSync(join(root, 'chain.json'), 'utf8'));
+  const cases = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8'));
+  const seen = new Set();
+  for (const c of cases) {
+    if (seen.has(c.reason)) throw new Error(`auto/cases.json: duplicate reason ${c.reason}`);
+    seen.add(c.reason);
+    const tmp = mkdtempSync(join(tmpdir(), 'kalfa-parity-'));
+    try {
+      const reportPath = join(autoDir(tmp), chain.chainId, 'REPORT.md');
+      writeReport(tmp, chain, { chainId: chain.chainId, ...c, reportPath });
+      writeGolden(join(root, `report-${c.reason}.md`), readFileSync(reportPath, 'utf8'), [tmp]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  counted('auto report cases', cases.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -533,3 +558,4 @@ boardCases();
 generate();
 gc();
 followupCases();
+autoCases();

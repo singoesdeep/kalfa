@@ -1,0 +1,57 @@
+{
+  "chainId": "20261201-122808",
+  "startedAt": "2026-12-01T12:28:08.421Z",
+  "settings": { "fix_severity": "major", "max_rounds": 6, "stall_rounds": 2, "max_cost_usd": null },
+  "maxFindingsPerTask": 5,
+  "branchTemplate": "kalfa/{runId}",
+  "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "planPath": "kalfa.plan.json",
+  "runs": [
+    {
+      "runId": "20261201-122808",
+      "branch": "kalfa/20261201-122808",
+      "startPoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "worktree": "wt/20261201-122808",
+      "status": "finished",
+      "costUsd": 1.23456,
+      "done": 4,
+      "blocked": [
+        { "taskId": "T2", "reason": "needs a  credential\nfor the API and more  ", "parked": "kalfa/parked-T2:BLOCKED.md" },
+        { "taskId": "T5" }
+      ],
+      "protected": [ { "taskId": "T3", "paths": ["kalfa.yaml", ".github/workflows/ci.yml"] } ],
+      "raised": 3,
+      "fixed": 0,
+      "rejected": 1,
+      "open": { "blocker": 1, "major": 1, "minor": 1 },
+      "openAtThreshold": 2,
+      "openIds": ["20261201-122808:T1:1", "20261201-122808:T4:1"]
+    },
+    {
+      "runId": "20261201-140000",
+      "parentRunId": "20261201-122808",
+      "branch": "kalfa/odd|branch|name",
+      "startPoint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "worktree": "wt/20261201-140000",
+      "status": "finished",
+      "costUsd": 0.00005,
+      "done": 2,
+      "blocked": [ { "taskId": "F1", "reason": "" } ],
+      "protected": [],
+      "raised": 1,
+      "fixed": 2,
+      "rejected": 0,
+      "open": { "blocker": 0, "major": 1, "minor": 1 },
+      "openAtThreshold": 1,
+      "openIds": ["20261201-122808:T4:1"]
+    }
+  ],
+  "residual": [
+    { "id": "20261201-122808:T4:1", "round": 1, "runId": "20261201-122808", "task": "T4", "severity": "major", "file": "src/a.ts", "line": 12, "message": "off by one\n  in the\tloop", "status": "open" },
+    { "id": "20261201-122808:T1:1", "round": 1, "runId": "20261201-122808", "task": "T1", "severity": "minor", "file": "src/b.ts", "message": "naming", "status": "open" },
+    { "id": "20261201-140000:F1:1", "round": 2, "runId": "20261201-140000", "task": "F1", "severity": "blocker", "message": " no file here ", "status": "open" },
+    { "id": "20261201-140000:F1:2", "round": 2, "runId": "20261201-140000", "task": "F1", "severity": "minor", "file": "", "line": 3, "message": "empty file", "status": "open" }
+  ],
+  "phase": "ended",
+  "endReason": "converged"
+}
