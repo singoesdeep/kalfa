@@ -17,7 +17,7 @@ import (
 )
 
 // tests/gc.test.ts. The cases whose body calls runGc (the CLI) are ported
-// with the CLI, not here.
+// in command_test.go, against RunCommand.
 
 func mustPlan(t *testing.T, f *gcFixture, opts Options) GcPlan {
 	t.Helper()

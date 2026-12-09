@@ -236,6 +236,7 @@ this index before starting work; open only the records that bear on it.
 | [0226](./0226-planner-unavailable-error-matches-plan-generation-error-through-an-as-method.md) | `*PlannerUnavailableError` matches `*PlanGenerationError` through an `As` method, not by embedding | accepted | T7 |
 | [0227](./0227-plan-generation-returns-an-invoke-error-unchanged.md) | `GeneratePlan` and `AskQuestions` return an error from `Invoke` unchanged | accepted | T7 |
 | [0228](./0228-runner-tests-run-in-parallel-except-those-that-script-the-fake-cli.md) | Run `internal/runner`'s top-level tests in parallel, except those that script the fake provider CLI | accepted | T7 |
+| [0229](./0229-gc-command-body-lives-in-internal-gc-and-the-cli-keeps-prefix-and-exit-code.md) | The body of `kalfa gc` lives in `internal/gc` as `RunCommand`; the CLI keeps the `kalfa: ` prefix and the exit code | accepted | T3 |
 
 ## Superseding a decision
 

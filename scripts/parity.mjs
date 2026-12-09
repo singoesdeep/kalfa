@@ -55,6 +55,7 @@ import {
 import { classifyProviderFailure, codexProviderFailure, providerResetAt } from '../src/agents/provider-failure.ts';
 import { AgentSchema, ConfigSchema, DEFAULT_DENY_COMMANDS } from '../src/config/schema.ts';
 import { interviewPrompt, planPrompt } from '../src/plan/generate.ts';
+import { formatBytes } from '../src/gc/gc.ts';
 import { ADR_DIR, adrInstructions, applyAdrRenumbering, citesAdr, parseAdr, renderAdrIndex } from '../src/adr/adr.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -483,6 +484,16 @@ function generate() {
   counted('generate cases', cases.length);
 }
 
+// (l) gc: formatBytes over fixed sizes, B through the TB cap.
+function gc() {
+  const root = join(PARITY, 'gc');
+  mkdirSync(root, { recursive: true });
+  const sizes = [0, 1, 1023, 1024, 1536, 1048576, 5905580032, 3298534883328, 1125899906842624];
+  const golden = sizes.map((bytes) => ({ bytes, text: formatBytes(bytes) }));
+  writeGolden(join(root, 'format-bytes.json'), json(golden));
+  counted('gc formatBytes cases', sizes.length);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -495,3 +506,4 @@ agents();
 adr();
 boardCases();
 generate();
+gc();
