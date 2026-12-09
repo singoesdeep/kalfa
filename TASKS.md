@@ -2,12 +2,12 @@
 
 Written by Kalfa. Regenerated on every status change — edits here are lost.
 
-**Goal:** Go port G3, part 1 of 2 (docs/GOPORT.md), the sequential runner. Ports internal/adr, internal/board, the runner's prerequisites (ArtifactStore, ProviderWait, replanning in a new internal/planning package) and the one-at-a-time internal/runner, with attempts, gates, evidence, setup, review, cost ceilings, replanning, provider stops and resume. Resume includes the run in tests/fixtures/state/interrupted-run.state.json, which the TypeScript runner wrote. The goal is split because it needs more than 12 tasks of 45 minutes or less. A follow-up goal G3b must port parallel lanes and landing: the rest of src/runner/lanes.ts; runLanes, laneCut, laneDiscard, laneLand, landingFailed and recoverInterruptedLanes in runner.ts; tests/parallel.test.ts; the parallel cases of tests/provider-unavailable.test.ts; the rewriteAdrReferences cases of tests/adr-renumber.test.ts; and the restoreTree cases of tests/git-status.test.ts. src/runner/stop.ts ('kalfa stop') is not in this plan because it imports src/auto/stop.ts, so it moves to G4 with internal/auto.
+**Goal:** Port G4 of docs/GOPORT.md to Go: internal/notify, internal/gc, internal/followup, internal/planning (plan and spec generation), internal/queue, internal/auto and internal/doctor, each with its TypeScript tests. The plan has 16 tasks instead of 3-12 because each one must fit a single 45-minute builder attempt; G4 already sits between G3 and G5 in the queue, so it is not split into more goals.
 
-**Run:** `20261209-011002` · branch `kalfa/20261209-011002` · started 2026-12-08T22:10:02.859Z
-**Finished:** 2026-12-09T01:00:49.713Z
+**Run:** `20261209-041334` · branch `kalfa/20261209-041334` · started 2026-12-09T01:13:35.556Z
+**Status:** in progress
 
-12/12 done · $96.7805
+0/16 done · 16 pending · $0.0000
 
 Up to 3 tasks run at once, each in its own worktree, and land on the
 run branch one at a time. This board is rewritten at every landing, block and skip;
@@ -15,19 +15,24 @@ run branch one at a time. This board is rewritten at every landing, block and sk
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[x]` T1: internal/adr: decision records, the index, worker instructions and renumbering, with parity goldens | done | 1 | `d2ee5cd3` | $7.1852 |
-| 2 | `[x]` T2: Runner prerequisites: ArtifactStore in internal/state and ProviderWait in internal/agents | done | 1 | `0a277565` | $5.2432 |
-| 3 | `[x]` T3: internal/planning: the pure half of src/plan/replan.ts, the generate.ts helpers it needs, and internal/spec.ReadSpec | done | 1 | `dc4a8454` | $11.2098 |
-| 4 | `[x]` T4: internal/board: TASKS.md rendering, plain board, cost labels and caveats, with parity goldens | done | 2 | `8748fcf4` | $9.2593 |
-| 5 | `[x]` T5: internal/runner workspace: worktree paths, run branch, prepare/remove worktree, uncommitted warnings, setup detection | done | 1 | `31ae524c` | $8.1218 |
-| 6 | `[x]` T6: internal/runner: the Runner and the one-at-a-time loop (attempts, gates, commit per task, stash, skip, consecutive-block stop, resume) | done | 1 | `4f40eb69` | $12.7490 |
-| 7 | `[x]` T7: internal/runner: per-attempt evidence (artifacts, phases, command events, decisions, diffs) and isolation.setup | done | 1 | `cb836544` | $9.9470 |
-| 8 | `[x]` T8: internal/runner: the review step (reviewer, blocking findings, claim verification, second opinion, non-convergence, protected paths) | done | 1 | `0c883bd7` | $11.4887 |
-| 9 | `[x]` T9: internal/runner: cost ceilings (run, task, chain), per-call budgets, cost quality, parentRunId | done | 1 | `699aa0a8` | $4.4965 |
-| 10 | `[x]` T10: internal/runner: worktree runs, provider stops and resume, including the run the TypeScript runner left interrupted | done | 1 | `8b7c8956` | $6.2023 |
-| 11 | `[x]` T11: Replanning after a block: requestRevision and replanAfterBlock in internal/planning, wired into the runner | done | 1 | `b8b89755` | $8.1961 |
-| 12 | `[x]` T12: Replanning limits and resuming a replanned run (activePlan), in place and in a worktree | done | 1 | `5f4000da` | $2.6817 |
+| 1 | `[ ]` T1: internal/notify: port src/cli/notify.ts (the notify hook) | pending | 0 | — | — |
+| 2 | `[ ]` T2: internal/gc: planGc, applyGc, collectGarbage, formatBytes, plus runner.TasksRootFor | pending | 0 | — | — |
+| 3 | `[ ]` T3: internal/gc: the body of kalfa gc (runGc) with its tests and a formatBytes parity golden | pending | 0 | — | — |
+| 4 | `[ ]` T4: internal/followup: ledger merging and collecting a run's findings | pending | 0 | — | — |
+| 5 | `[ ]` T5: internal/followup: building the follow-up plan, the findings doc and the trend, with parity goldens | pending | 0 | — | — |
+| 6 | `[ ]` T6: internal/followup: followup() itself and the rest of tests/followup.test.ts | pending | 0 | — | — |
+| 7 | `[ ]` T7: internal/planning: the interview and plan generation (rest of src/plan/generate.ts) | pending | 0 | — | — |
+| 8 | `[ ]` T8: internal/planning: spec generation (specPrompt, validateSpec, generateSpec, writeSpec) | pending | 0 | — | — |
+| 9 | `[ ]` T9: internal/queue: planGoal (planning one queued goal) | pending | 0 | — | — |
+| 10 | `[ ]` T10: internal/auto: stop requests and acknowledgements (auto/stop.ts) and REPORT.md (auto/report.ts) | pending | 0 | — | — |
+| 11 | `[ ]` T11: internal/auto: runAutopilot (all of src/auto/index.ts) with the non-resume autopilot tests | pending | 0 | — | — |
+| 12 | `[ ]` T12: internal/auto: port the autopilot resume tests and fix what they expose | pending | 0 | — | — |
+| 13 | `[ ]` T13: internal/queue: runQueue and the queue report, with the first half of the engine tests | pending | 0 | — | — |
+| 14 | `[ ]` T14: internal/queue: the rest of the queue engine tests (planning-path safety, resume, budgets, gc) | pending | 0 | — | — |
+| 15 | `[ ]` T15: internal/doctor: headToken, resolveExecutable, probeCli, sameVendorWarning, report types and renderReport | pending | 0 | — | — |
+| 16 | `[ ]` T16: internal/doctor: runDoctor with its tests and the doctor-and-planner cases | pending | 0 | — | — |
 
 ## Next
 
-- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
+- `kalfa run --run-id 20261209-041334` — retry what is unfinished; done tasks are skipped
+- Fix the plan first if a task blocked because it was wrong, not because it was hard
