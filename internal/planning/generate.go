@@ -4,7 +4,8 @@
 //
 // It is not internal/plan because internal/config and internal/state import
 // internal/plan, and planning needs both (ADR 0204). It also holds G4's plan
-// generation: the interview and the plan prompt with its repair loop.
+// generation: the interview and the plan prompt with its repair loop, and
+// the generating half of src/spec/spec.ts (spec.go, ADR 0233).
 package planning
 
 import (

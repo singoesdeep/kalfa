@@ -1,6 +1,6 @@
 // Package spec ports the reading half of src/spec/spec.ts: where the PRD and
 // SPEC live, and ReadSpec. Generating and writing them (specPrompt,
-// validateSpec, generateSpec, writeSpec) is G4's.
+// validateSpec, generateSpec, writeSpec) is in internal/planning (ADR 0233).
 //
 // A one-line goal string is a thin contract to hand an agent that will work
 // unsupervised for hours. Two documents carry what it cannot infer:

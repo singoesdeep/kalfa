@@ -414,8 +414,8 @@ func TestAPlannerProviderFailure(t *testing.T) {
 		}
 	})
 
-	// 'makes generateSpec throw PlannerUnavailableError after one invoke'
-	// drives generateSpec (src/spec/spec.ts), which a later task ports.
+	// 'makes generateSpec throw PlannerUnavailableError after one invoke' is
+	// in spec_test.go, with the rest of src/spec/spec.ts.
 
 	t.Run("leaves a failure without providerFailure on the repair path", func(t *testing.T) {
 		var repairs []string
@@ -448,7 +448,7 @@ func TestAPlannerProviderFailure(t *testing.T) {
 	})
 
 	// 'leaves a generateSpec failure without providerFailure on the repair
-	// path' drives generateSpec (src/spec/spec.ts), which a later task ports.
+	// path' is in spec_test.go, with the rest of src/spec/spec.ts.
 
 	// Not in the TypeScript: Invoke's own error is returned as it is.
 	t.Run("returns an error from Invoke unchanged", func(t *testing.T) {

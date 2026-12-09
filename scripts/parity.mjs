@@ -55,6 +55,7 @@ import {
 import { classifyProviderFailure, codexProviderFailure, providerResetAt } from '../src/agents/provider-failure.ts';
 import { AgentSchema, ConfigSchema, DEFAULT_DENY_COMMANDS } from '../src/config/schema.ts';
 import { interviewPrompt, planPrompt } from '../src/plan/generate.ts';
+import { specPrompt } from '../src/spec/spec.ts';
 import { formatBytes } from '../src/gc/gc.ts';
 import { ADR_DIR, adrInstructions, applyAdrRenumbering, citesAdr, parseAdr, renderAdrIndex } from '../src/adr/adr.ts';
 import { buildFollowupPlan, renderFindingsDoc, renderTrend, sourceArea } from '../src/followup/followup.ts';
@@ -458,7 +459,7 @@ function boardCases() {
   counted('board cases', cases.length);
 }
 
-// (k) generate: interviewPrompt and planPrompt for each case. An argument a
+// (k) generate: interviewPrompt, planPrompt and specPrompt for each case. An argument a
 // case leaves out is passed as undefined, so the TypeScript default applies.
 function generate() {
   const root = join(PARITY, 'generate');
@@ -476,6 +477,9 @@ function generate() {
         break;
       case 'plan':
         prompt = planPrompt(args.goal, args.answers, args.repair, args.spec);
+        break;
+      case 'spec':
+        prompt = specPrompt(args.goal, args.answers, args.repair);
         break;
       default:
         throw new Error(`generate/cases.json: ${name} has unknown fn ${fn}`);

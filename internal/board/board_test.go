@@ -13,8 +13,8 @@ import (
 )
 
 // Ported from tests/board.test.ts. Its describe('spec validation') and
-// describe('specPrompt') test src/spec, not the board; they move with
-// src/spec in G4.
+// describe('specPrompt') test src/spec, not the board; they are ported in
+// internal/planning/spec_test.go.
 
 func ptr[T any](v T) *T { return &v }
 

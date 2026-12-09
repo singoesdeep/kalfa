@@ -28,7 +28,7 @@ type generateParityCase struct {
 	} `json:"args"`
 }
 
-// TestGenerateParity compares InterviewPrompt and PlanPrompt with the
+// TestGenerateParity compares InterviewPrompt, PlanPrompt and SpecPrompt with the
 // TypeScript goldens byte for byte.
 func TestGenerateParity(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(generateParityDir, "cases.json"))
@@ -58,6 +58,12 @@ func TestGenerateParity(t *testing.T) {
 					answers[i] = Answer{Question: a.Question, Answer: a.Answer, Defaulted: a.Defaulted}
 				}
 				got = PlanPrompt(c.Args.Goal, answers, c.Args.Repair, c.Args.Spec)
+			case "spec":
+				answers := make([]Answer, len(c.Args.Answers))
+				for i, a := range c.Args.Answers {
+					answers[i] = Answer{Question: a.Question, Answer: a.Answer, Defaulted: a.Defaulted}
+				}
+				got = SpecPrompt(c.Args.Goal, answers, c.Args.Repair)
 			default:
 				t.Fatalf("unknown fn %q", c.Fn)
 			}

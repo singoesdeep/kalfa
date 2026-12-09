@@ -37,5 +37,30 @@
       "answers": [],
       "spec": "# Specification\n\n## Behaviour\n\nGET /health returns 200.\n\n## Non-goals\n\n- no readiness probe"
     }
+  },
+  {
+    "name": "spec-no-answers",
+    "fn": "spec",
+    "args": { "goal": "Add a /health endpoint", "answers": [] }
+  },
+  {
+    "name": "spec-answers",
+    "fn": "spec",
+    "args": {
+      "goal": "Add a /health endpoint",
+      "answers": [
+        { "question": "Which path should the endpoint use?", "answer": "/healthz", "defaulted": false },
+        { "question": "Should it check the database?", "answer": "No, liveness only", "defaulted": true }
+      ]
+    }
+  },
+  {
+    "name": "spec-repair",
+    "fn": "spec",
+    "args": {
+      "goal": "Add a /health endpoint",
+      "answers": [],
+      "repair": "SPEC.md has no \"Non-goals\" section.\nprd: PRD is too short to be useful"
+    }
   }
 ]
