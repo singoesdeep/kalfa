@@ -225,6 +225,8 @@ this index before starting work; open only the records that bear on it.
 | [0215](./0215-setup-options-and-setup-error.md) | `Options.Setup` and `Options.SetupTimeoutMs`, with zero as the 30-minute default, and `*SetupError` as a returned error | accepted | T7 |
 | [0216](./0216-review-capture-and-spawn-errors-are-held-until-the-review-returns.md) | Review artifact and spawn-journal errors are held until the review returns, then end the run | accepted | T8 |
 | [0217](./0217-runner-fake-provider-clis-are-the-test-binary-scripted-by-environment.md) | The runner's fake provider CLIs are the test binary on PATH, scripted by environment variables | accepted | T10 |
+| [0218](./0218-notify-hook-lives-in-internal-notify-and-takes-a-pre-rendered-body.md) | The notify hook lives in `internal/notify` and takes a pre-rendered JSON body plus an `Env` of the KALFA_* fields | accepted | T1 |
+| [0219](./0219-notify-timeout-kills-the-hook-process-tree-and-settles-through-waitdelay.md) | A timed-out notify hook has its whole process tree killed, and `Notify` settles through `exec.Cmd.WaitDelay` | accepted | T1 |
 
 ## Superseding a decision
 
