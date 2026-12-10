@@ -225,6 +225,17 @@ wrong, beyond the hardware:
   A gate failure while the machine was saturated (load above a threshold
   during the gate) is reported as such in the retry prompt.
 
+- **Lanes start without looking at the machine.** A new lane (and a heavy
+  gate) is admitted only while free memory stays above
+  `policy.min_free_memory_mb` (default: 25% of RAM) and the CPU is not
+  saturated; otherwise it waits, and the wait is shown in `kalfa status`
+  and the journal. `parallel` is a ceiling, not a promise.
+
+Done means: this repository's own Go suite runs with `parallel: 3` for a
+full goal on the 16 GB development machine without a gate timeout, a builder
+timeout or a crash, and peak memory stays under 80% (sampled into the run's
+artifacts). Only then does this repository go back above `parallel: 1`.
+
 Tests: the gate slot serialises gates of two lanes (stubbed gates that record
 their start and end); the CPU share reaches the gate's environment; a
 builder stub that leaves a background child behind has it killed when its
