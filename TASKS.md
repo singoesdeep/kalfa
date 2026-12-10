@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Go port G5 (docs/GOPORT.md): the cmd/kalfa CLI with every command, flag, help text and exit code (internal/cli), the panel HTTP API in internal/panel serving the embedded src/panel/ui, and the end-to-end parity suite against the TypeScript CLI. The plan has 19 tasks, more than the usual 12, because each task has to fit one 45-minute builder attempt. G5 still has to port src/config/init.ts, src/runner/stop.ts and src/cli/{status,watch,render,run-note,run-prose,auto,queue,gc}.ts, which earlier goals never ported, plus about 3,000 lines of panel server code and roughly 300 test cases. Splitting G5 into two queue goals would let the queue mark the CLI done while the panel and the parity suite were still missing.
 
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
-**Status:** in progress
+**Finished:** 2026-12-10T08:14:23.330Z
 
-11/19 done · 1 running · 7 pending · $83.6969+
+11/19 done · 8 pending · $88.1261+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -25,14 +25,14 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 9 | `[x]` T9: kalfa spec and kalfa plan: the planner commands and the interview | done | 1 | `7f8acc26` | $4.7074 |
 | 10 | `[x]` T10: kalfa auto (including --queue): port src/cli/auto.ts | done | 3 | `73bf00a5` | $11.9329 |
 | 11 | `[x]` T11: internal/panel foundation: route matching, HttpError, security rules and SSE | done | 1 | `92f6639b` | $5.9239 |
-| 12 | `[~]` T12: internal/panel server: admission rules, API dispatch, embedded static UI and ping | running | 0 | — | $0.0000 |
-| 13 | `[ ]` T13: Panel read API, part 1: runs, artifacts and the journal (including the SSE stream) | pending | 0 | — | — |
-| 14 | `[ ]` T14: Panel read API, part 2: overview, autopilot, queue, plan, config, doctor, contract, findings and docs | pending | 0 | — | — |
-| 15 | `[ ]` T15: Panel command catalog: CATALOG, EXCLUDED, buildArgv and isDangerous | pending | 0 | — | — |
-| 16 | `[ ]` T16: Panel jobs: JobManager and the /api/commands and /api/jobs routes | pending | 0 | — | — |
-| 17 | `[ ]` T17: kalfa panel command: wiring the Go panel into the CLI | pending | 0 | — | — |
-| 18 | `[ ]` T18: End-to-end parity harness: fake providers, the TypeScript golden generator and the Go comparison, with the first scenarios | pending | 0 | — | — |
-| 19 | `[ ]` T19: End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel | pending | 0 | — | — |
+| 12 | `[ ]` T12: internal/panel server: admission rules, API dispatch, embedded static UI and ping | pending | 0 | — | $4.4292 |
+| 13 | `[ ]` T13: Panel read API, part 1: runs, artifacts and the journal (including the SSE stream) | pending | 0 | — | $0.0000 |
+| 14 | `[ ]` T14: Panel read API, part 2: overview, autopilot, queue, plan, config, doctor, contract, findings and docs | pending | 0 | — | $0.0000 |
+| 15 | `[ ]` T15: Panel command catalog: CATALOG, EXCLUDED, buildArgv and isDangerous | pending | 0 | — | $0.0000 |
+| 16 | `[ ]` T16: Panel jobs: JobManager and the /api/commands and /api/jobs routes | pending | 0 | — | $0.0000 |
+| 17 | `[ ]` T17: kalfa panel command: wiring the Go panel into the CLI | pending | 0 | — | $0.0000 |
+| 18 | `[ ]` T18: End-to-end parity harness: fake providers, the TypeScript golden generator and the Go comparison, with the first scenarios | pending | 0 | — | $0.0000 |
+| 19 | `[ ]` T19: End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel | pending | 0 | — | $0.0000 |
 
 ## Next
 
