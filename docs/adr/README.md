@@ -220,7 +220,7 @@ this index before starting work; open only the records that bear on it.
 | [0210](./0210-board-api-takes-the-run-record-and-reports-absence-with-a-boolean.md) | `internal/board` takes `*state.RunRecord` everywhere, reports "no caveat" with a boolean, and `WriteBoard` returns its error | accepted | T4 |
 | [0211](./0211-runner-api-is-options-new-and-run-with-a-context-and-ordered-events.md) | The Go runner is `New(Options)` and `Run(ctx) (RunSummary, error)`, with ordered-field events, errors in place of throws, and `ProviderWait` built in `Run` | accepted | T6 |
 | [0212](./0212-runner-tests-that-need-a-reviewer-drive-the-same-path-without-one-until-t8.md) | Three ported runner tests that use a reviewer drive the same code path without one until the review step lands | accepted | T6 |
-| [0213](./0213-replan-after-block-returns-errors-and-the-host-callbacks-keep-the-first-error.md) | `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks | accepted | T11 |
+| [0213](./0213-replan-after-block-returns-errors-and-the-host-callbacks-keep-the-first-error.md) | `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks | superseded by 0292 | T11 |
 | [0214](./0214-artifact-write-errors-end-the-run-and-gate-observer-errors-are-held.md) | Artifact write errors end the run, gate observer errors are held until the gates finish, and a diff that cannot be captured is journalled | accepted | T7 |
 | [0215](./0215-setup-options-and-setup-error.md) | `Options.Setup` and `Options.SetupTimeoutMs`, with zero as the 30-minute default, and `*SetupError` as a returned error | accepted | T7 |
 | [0216](./0216-review-capture-and-spawn-errors-are-held-until-the-review-returns.md) | Review artifact and spawn-journal errors are held until the review returns, then end the run | accepted | T8 |
@@ -299,6 +299,8 @@ this index before starting work; open only the records that bear on it.
 | [0289](./0289-missing-cli-detection-excludes-a-non-executable-entry-on-path.md) | A provider CLI that is on PATH but not executable is not a missing CLI: `Invoke` returns the error | accepted | T3 |
 | [0290](./0290-isstateentry-takes-origpath-as-a-string-like-git-statusentry.md) | `IsStateEntry` takes `origPath` as a plain string, `""` meaning absent, as `git.StatusEntry` does | accepted | T4 |
 | [0291](./0291-redact-patterns-skip-digit-escapes-v8-and-re2-read-differently.md) | Skip a redact pattern whose digit escape V8 and RE2 read differently, bounding capture groups by every unescaped `(` | accepted | T4 |
+| [0292](./0292-request-revision-returns-the-on-try-error-and-stops.md) | `RequestRevision` returns `OnTry`'s error and stops the revision loop at once | accepted | T5 |
+| [0293](./0293-runner-parallel-tests-audited-process-wide-writes-stay-sequential.md) | Keep `t.Parallel()` on every runner test that writes no process-wide state; the three that do stay sequential | accepted | T5 |
 
 ## Superseding a decision
 

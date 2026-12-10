@@ -1,6 +1,6 @@
 # 0213. `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks
 
-- **Status:** accepted
+- **Status:** superseded by 0292
 - **Task:** T11
 - **Reversal cost:** moderate
 

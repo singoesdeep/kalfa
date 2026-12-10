@@ -34,7 +34,7 @@ type SpecDocuments struct {
 // SpecPrompt is specPrompt. An empty repair is the TypeScript's undefined
 // (it is only tested for truthiness there).
 func SpecPrompt(goal string, answers []Answer, repair string) string {
-	context := ""
+	answersBlock := ""
 	if len(answers) > 0 {
 		lines := make([]string, len(answers))
 		for i, a := range answers {
@@ -44,7 +44,7 @@ func SpecPrompt(goal string, answers []Answer, repair string) string {
 			}
 			lines[i] = "- Q: " + a.Question + "\n  A: " + a.Answer + accepted
 		}
-		context = "\n## Answers you were given\n" + strings.Join(lines, "\n") + "\n"
+		answersBlock = "\n## Answers you were given\n" + strings.Join(lines, "\n") + "\n"
 	}
 
 	repairBlock := ""
@@ -57,7 +57,7 @@ be executed by autonomous agents with no human present.
 
 ## The goal
 ` + goal + `
-` + context + repairBlock + `
+` + answersBlock + repairBlock + `
 ## Your job
 Inspect this repository first — its purpose, stack, conventions, existing
 features. Then write two documents.

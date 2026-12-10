@@ -31,16 +31,20 @@ type RequestOptions struct {
 	Cwd string
 	// At most this many tries; 0 means 3.
 	MaxTries int
-	// Called before each try. errors is nil on the first try, as the
-	// TypeScript's undefined, and the previous try's problems after it.
-	OnTry func(attempt int, errors *string)
+	// Called before each try. errs is nil on the first try, as the
+	// TypeScript's undefined, and the previous try's problems after it. An
+	// error is what the TypeScript onTry throws: RequestRevision returns it
+	// at once, without invoking the planner again.
+	OnTry func(attempt int, errs *string) error
 }
 
 // RequestRevision is requestRevision: the repair loop from generatePlan,
 // pointed at a revision. Validation errors go back verbatim, at most
 // MaxTries times, then it gives up. ctx is the TypeScript AbortSignal (ADR
-// 0170); nil is no signal.
-func RequestRevision(ctx context.Context, planner agents.Invoker, input ReplanInput, opts RequestOptions) RequestResult {
+// 0170); nil is no signal. The error is only ever OnTry's, as the
+// TypeScript's only throw is onTry's (ADR 0292); every other way the loop
+// ends is in the RequestResult.
+func RequestRevision(ctx context.Context, planner agents.Invoker, input ReplanInput, opts RequestOptions) (RequestResult, error) {
 	maxTries := opts.MaxTries
 	if maxTries == 0 {
 		maxTries = 3
@@ -57,10 +61,12 @@ func RequestRevision(ctx context.Context, planner agents.Invoker, input ReplanIn
 
 	for attempt := 1; attempt <= maxTries; attempt++ {
 		if ctx.Err() != nil {
-			return RequestResult{Error: "aborted by user", Tries: tries, CostUsd: costUsd, CostKnown: costKnown}
+			return RequestResult{Error: "aborted by user", Tries: tries, CostUsd: costUsd, CostKnown: costKnown}, nil
 		}
 		if opts.OnTry != nil {
-			opts.OnTry(attempt, repair)
+			if err := opts.OnTry(attempt, repair); err != nil {
+				return RequestResult{}, err
+			}
 		}
 		tries = attempt
 
@@ -77,11 +83,11 @@ func RequestRevision(ctx context.Context, planner agents.Invoker, input ReplanIn
 				// (docs/QUEUE.md Q1, ADR 0151).
 				if paused.Failure != nil {
 					msg := PlannerUnavailableMessage(paused.Provider, *paused.Failure)
-					return RequestResult{Paused: true, PlannerUnavailable: true, Error: msg, Tries: tries, CostUsd: costUsd, CostKnown: costKnown}
+					return RequestResult{Paused: true, PlannerUnavailable: true, Error: msg, Tries: tries, CostUsd: costUsd, CostKnown: costKnown}, nil
 				}
-				return RequestResult{Paused: true, Error: paused.Message, Tries: tries, CostUsd: costUsd, CostKnown: costKnown}
+				return RequestResult{Paused: true, Error: paused.Message, Tries: tries, CostUsd: costUsd, CostKnown: costKnown}, nil
 			}
-			return RequestResult{Error: "the planner could not be started: " + err.Error(), Tries: tries, CostUsd: costUsd, CostKnown: costKnown}
+			return RequestResult{Error: "the planner could not be started: " + err.Error(), Tries: tries, CostUsd: costUsd, CostKnown: costKnown}, nil
 		}
 		costUsd += run.CostUsd
 		if run.CostKnown != nil && !*run.CostKnown {
@@ -90,7 +96,7 @@ func RequestRevision(ctx context.Context, planner agents.Invoker, input ReplanIn
 
 		// A provider failure is not a bad revision: asking again cannot fix it.
 		if run.ProviderFailure != nil {
-			return RequestResult{Error: PlannerUnavailableMessage(planner.Provider(), *run.ProviderFailure), Tries: tries, CostUsd: costUsd, CostKnown: costKnown}
+			return RequestResult{Error: PlannerUnavailableMessage(planner.Provider(), *run.ProviderFailure), Tries: tries, CostUsd: costUsd, CostKnown: costKnown}, nil
 		}
 		if !run.Ok {
 			if run.Error != nil {
@@ -107,7 +113,7 @@ func RequestRevision(ctx context.Context, planner agents.Invoker, input ReplanIn
 		}
 		revision, errs, valid := ValidateRevision(input, json)
 		if valid {
-			return RequestResult{Revision: &revision, Tries: tries, CostUsd: costUsd, CostKnown: costKnown}
+			return RequestResult{Revision: &revision, Tries: tries, CostUsd: costUsd, CostKnown: costKnown}, nil
 		}
 		setRepair(errs)
 	}
@@ -121,5 +127,5 @@ func RequestRevision(ctx context.Context, planner agents.Invoker, input ReplanIn
 		Tries:     tries,
 		CostUsd:   costUsd,
 		CostKnown: costKnown,
-	}
+	}, nil
 }
