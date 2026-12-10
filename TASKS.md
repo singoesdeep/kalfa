@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Go port G5 (docs/GOPORT.md): the cmd/kalfa CLI with every command, flag, help text and exit code (internal/cli), the panel HTTP API in internal/panel serving the embedded src/panel/ui, and the end-to-end parity suite against the TypeScript CLI. The plan has 19 tasks, more than the usual 12, because each task has to fit one 45-minute builder attempt. G5 still has to port src/config/init.ts, src/runner/stop.ts and src/cli/{status,watch,render,run-note,run-prose,auto,queue,gc}.ts, which earlier goals never ported, plus about 3,000 lines of panel server code and roughly 300 test cases. Splitting G5 into two queue goals would let the queue mark the CLI done while the panel and the parity suite were still missing.
 
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
-**Status:** in progress
+**Finished:** 2026-12-10T21:14:30.969Z
 
-18/19 done · 1 running · $156.9437+
+19/19 done · $164.2289+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -32,7 +32,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 16 | `[x]` T16: Panel jobs: JobManager and the /api/commands and /api/jobs routes | done | 1 | `636603a3` | $12.9396 |
 | 17 | `[x]` T17: kalfa panel command: wiring the Go panel into the CLI | done | 1 | `c390329b` | $2.7658 |
 | 18 | `[x]` T18: End-to-end parity harness: fake providers, the TypeScript golden generator and the Go comparison, with the first scenarios | done | 1 | `49916b0d` | $8.9435 |
-| 19 | `[~]` T19: End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel | running | 0 | — | $0.0000 |
+| 19 | `[x]` T19: End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel | done | 1 | `797d2fbf` | $7.2852 |
 
 ## Next
 
