@@ -75,11 +75,21 @@ func (s *SSEStream) SendID(event string, data any, id string) error {
 }
 
 func (s *SSEStream) send(event string, data any, id *string) error {
+	frame, err := encodeFrame(event, data, id)
+	if err != nil {
+		return err
+	}
+	s.write(frame)
+	return nil
+}
+
+// encodeFrame is the wire text of one event, as send writes it.
+func encodeFrame(event string, data any, id *string) (string, error) {
 	payload, ok := data.(string)
 	if !ok {
 		v, err := jsstr.FromGo(data)
 		if err != nil {
-			return err
+			return "", err
 		}
 		payload = jsstr.Encode(v)
 	}
@@ -92,14 +102,18 @@ func (s *SSEStream) send(event string, data any, id *string) error {
 		frame.WriteString("data: " + line + "\n")
 	}
 	frame.WriteString("\n")
-	s.write(frame.String())
-	return nil
+	return frame.String(), nil
 }
 
 // Comment writes a comment line — ignored by EventSource, used as a
 // keep-alive. CR and LF in text become spaces.
 func (s *SSEStream) Comment(text string) {
-	s.write(": " + spaceCRLF.Replace(text) + "\n\n")
+	s.write(commentFrame(text))
+}
+
+// commentFrame is the wire text of one comment, as Comment writes it.
+func commentFrame(text string) string {
+	return ": " + spaceCRLF.Replace(text) + "\n\n"
 }
 
 // KeepAlive writes a ": keep-alive" comment every interval until the stream

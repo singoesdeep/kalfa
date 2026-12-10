@@ -61,6 +61,8 @@ type Context struct {
 	Version string
 	Clock   Clock
 	CLI     CliInvocation
+	// Spawner starts job processes; the jobs use DefaultSpawner when nil.
+	Spawner Spawner
 	// OnClose registers cleanup that must run when the server closes — a
 	// file watcher, a timer, a child process. The server's close waits for
 	// every one of them.

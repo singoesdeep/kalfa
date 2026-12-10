@@ -25,10 +25,11 @@ type pingBody struct {
 
 // BuildRoutes is the panel's whole route table. Each feature lives in its
 // own module and is appended here by name, so the modules can grow
-// independently; the data and job routes join as they are ported.
+// independently.
 func BuildRoutes(ctx *Context) []Route {
 	var routes []Route
 	routes = append(routes, coreRoutes(ctx)...)
 	routes = append(routes, DataRoutes(ctx, DataDeps{})...)
+	routes = append(routes, JobRoutes(ctx, JobDeps{})...)
 	return routes
 }

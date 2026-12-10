@@ -57,6 +57,8 @@ type ServerOptions struct {
 	Clock Clock
 	// CLI is DefaultCLI() when its Path is empty.
 	CLI CliInvocation
+	// Spawner starts job processes; DefaultSpawner when nil.
+	Spawner Spawner
 	// UI is the static file tree; the embedded src/panel/ui when nil. It is
 	// trusted to keep its files inside it: give a UI on disk as an
 	// (*os.Root).FS(). See ADR 0271.
@@ -118,6 +120,7 @@ func NewServer(opts ServerOptions) *Server {
 		Version:  opts.Version,
 		Clock:    opts.Clock,
 		CLI:      opts.CLI,
+		Spawner:  opts.Spawner,
 		OnClose: func(fn func() error) {
 			s.mu.Lock()
 			s.cleanups = append(s.cleanups, fn)
