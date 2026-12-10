@@ -173,6 +173,18 @@ delivery:
   gates passed. A review that cannot run for budget reasons must not cost
   the work: reserve a review share of the task ceiling before the builder
   starts, or give the review its own ceiling.
+- **An internet outage fails the goal.** On 2026-12-10 DNS failed for about
+  three hours (`ENOTFOUND`); the provider wait gave up, the chain ended
+  `provider_unavailable`, the queue marked G5 `failed` with 10 of 19 tasks
+  done, and only `kalfa run --run-id <id> --plan <plan>` could continue it
+  (H3's resumable `provider_unavailable` covers this; the queue must keep
+  such a goal `running`, not `failed`, so `kalfa auto --queue --resume`
+  picks it up).
+- **`kalfa status` cannot read a queue goal's plan.** It prefers the chain's
+  `planPath`, which for a queue goal is inside the planning worktree the
+  queue removed after planning, so status fails with `could not be read —
+  pass --plan` and `--plan` does not help. Read the plan from the plan
+  commit (`kalfa: plan goal <id>`) instead.
 - **`kalfa queue list` shows the file, not the queue.** While a queue runs,
   its goals live in `.kalfa/queue/<id>.json`; `queue list` reads
   `kalfa.queue.json` and shows every goal `pending`. It should show the
