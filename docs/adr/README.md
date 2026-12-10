@@ -266,6 +266,8 @@ this index before starting work; open only the records that bear on it.
 | [0256](./0256-status-watch-cancels-on-the-first-relayed-signal-then-stops-relaying.md) | `kalfa status --watch` cancels its watch on the first relayed signal, then stops relaying | accepted | T6 |
 | [0257](./0257-status-watch-pid-check-cases-run-against-watch-run.md) | The two `status --watch` cases of status-liveness run against `watchRun` | accepted | T6 |
 | [0258](./0258-the-renderer-reads-events-through-their-json-form-and-clocks-are-injected.md) | The renderer reads runner events through their JSON form, and its clocks are injected | accepted | T7 |
+| [0259](./0259-kalfa-run-relays-signals-through-env-and-exits-130-through-a-seam.md) | `kalfa run` handles signals through `env.NotifySignals` and exits 130 through a replaceable seam | accepted | T8 |
+| [0260](./0260-cli-test-stand-ins-are-the-test-binary-chosen-by-the-name-it-runs-as.md) | `internal/cli`'s test stand-ins for `claude` and the notify hook are the test binary, chosen by the name it runs as | accepted | T8 |
 
 ## Superseding a decision
 
