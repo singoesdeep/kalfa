@@ -7,13 +7,13 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261211-002454` · branch `kalfa/20261211-002454` · started 2026-12-10T21:24:55.737Z
 **Status:** in progress
 
-1/7 done · 1 running · 5 pending · $6.2343
+2/7 done · 1 running · 4 pending · $15.8495
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: Doctor and notify parity: Windows path resolution, probe timeout tests, notify error prefix | done | 1 | `9a31f8f9` | $6.2343 |
-| 2 | `[~]` T2: Text and encoding parity: JSON escaping, U+2028/2029, invalid UTF-8 decoding | running | 0 | — | $0.0000 |
-| 3 | `[ ]` T3: Agents, gates and process: Windows kill exit code, reset-time quirk, missing-CLI detection, test names | pending | 0 | — | — |
+| 2 | `[x]` T2: Text and encoding parity: JSON escaping, U+2028/2029, invalid UTF-8 decoding | done | 1 | `e83b76f3` | $9.6152 |
+| 3 | `[~]` T3: Agents, gates and process: Windows kill exit code, reset-time quirk, missing-CLI detection, test names | running | 0 | — | $0.0000 |
 | 4 | `[ ]` T4: State, journal, plan and parity tooling findings | pending | 0 | — | — |
 | 5 | `[ ]` T5: Planning and runner findings | pending | 0 | — | — |
 | 6 | `[ ]` T6: Panel and CLI findings: Origin header, OPTIONS *, directory listings, job cancel, SIGTERM, status test names | pending | 0 | — | — |
