@@ -128,6 +128,34 @@ func TestRedactorGoPort(t *testing.T) {
 		}
 	})
 
+	// Review finding 20261208-214933 T2: digit escapes. V8's Annex B reads
+	// `\400` as `\40` then `0` where RE2 reads one octal rune, U+0100, and reads
+	// `\10` as a backreference once the pattern has ten groups where RE2 reads
+	// an octal backspace.
+	t.Run("reports digit escapes both dialects compile with different meanings", func(t *testing.T) {
+		tenGroups := strings.Repeat("(a)", 10)
+		patterns := []string{`x\400`, `[\777]`, tenGroups + `\10`, tenGroups + `[\10]`,
+			`y\40`, `\377`, `\012`, `\0`, `(z)\12`, tenGroups + `\11`}
+		want := patterns[:4]
+		if got := InvalidPatterns(patterns); !reflect.DeepEqual(got, want) {
+			t.Errorf("InvalidPatterns = %q, want %q", got, want)
+		}
+		cases := []struct {
+			patterns   []string
+			text, want string
+		}{
+			{[]string{`x\400`, `y\40`}, "xĀ x 0 y 0", "xĀ x 0 [redacted]0"},
+			{[]string{tenGroups + `\10`}, strings.Repeat("a", 10) + "\b", strings.Repeat("a", 10) + "\b"},
+			{[]string{`(z)\12`}, "z\n", "[redacted]"},
+			{[]string{tenGroups + `\11`}, strings.Repeat("a", 10) + "\t", "[redacted]"},
+		}
+		for _, c := range cases {
+			if got := NewRedactor(c.patterns, nil).Redact(c.text).Text; got != c.want {
+				t.Errorf("%q on %q = %q, want %q", c.patterns, c.text, got, c.want)
+			}
+		}
+	})
+
 	t.Run("masks the longest secret first, and the first of equal ones by environment order", func(t *testing.T) {
 		env := []string{"SHORT_TOKEN=abcdefgh", "LONG_TOKEN=abcdefgh-ijkl", "OTHER_KEY=abcdefgh", "=C:=C:\\x"}
 		got := NewRedactor(nil, env).Redact("abcdefgh-ijkl abcdefgh").Text

@@ -328,6 +328,25 @@ func TestReadChains(t *testing.T) {
 		}
 	})
 
+	// Review finding 20261208-214933 T9: an empty stateDir read <cwd>/auto
+	// instead of defaulting to .kalfa, as the sibling readers and the
+	// TypeScript's `stateDir = STATE_DIR` do.
+	t.Run("an empty state dir is .kalfa", func(t *testing.T) {
+		cwd := t.TempDir()
+		dir := filepath.Join(cwd, StateDir, "auto")
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		text := minimalChain("20261208-100000", "2026-12-08T10:00:00.000Z")
+		if err := os.WriteFile(filepath.Join(dir, "20261208-100000.json"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		chains, err := ReadChains(cwd, "")
+		if err != nil || len(chains) != 1 || chains[0].ChainID != "20261208-100000" {
+			t.Fatalf("ReadChains = %v, %v", chains, err)
+		}
+	})
+
 	t.Run("reads only <run id>.json files, from the given state dir, newest first", func(t *testing.T) {
 		cwd := t.TempDir()
 		dir := filepath.Join(cwd, "other-state", "auto")

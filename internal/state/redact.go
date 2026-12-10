@@ -22,6 +22,7 @@ package state
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/singoesdeep/kalfa/internal/config"
@@ -144,7 +145,7 @@ func splitEnv(entry string) (string, string) {
 // TODO(port): JavaScript-valid patterns RE2 cannot express (lookaround,
 // backreferences, `\u` escapes, `[^]`) and patterns both dialects compile
 // with different meanings (`\z`, `\p{L}`, `[[:alpha:]]`, `[]a]`, astral
-// characters) are skipped and
+// characters, `\400`, a `\10` that V8 reads as a backreference) are skipped and
 // reported by InvalidPatterns instead of being applied; the remaining
 // patterns run with RE2's meaning (`\s` is ASCII-only, `.` matches `\r`). See
 // ADR 0187.
@@ -173,7 +174,8 @@ var posixClass = regexp.MustCompile(`^\[:\^?[a-z]+:\]`)
 // any-character class in JavaScript but a class holding `]` in RE2. A
 // character outside the BMP is two code units to JavaScript's non-unicode
 // mode, so `😀{2}` repeats only its low surrogate and `[😀]` matches either
-// half; RE2 reads it as one character.
+// half; RE2 reads it as one character. A digit escape is checked by
+// sameDigitEscape.
 func sameMeaningInRE2(source string) bool {
 	for _, r := range source {
 		if r > 0xFFFF {
@@ -194,6 +196,9 @@ func sameMeaningInRE2(source string) bool {
 			if c == 'x' && i+2 < len(source) && source[i+2] == '{' {
 				return false
 			}
+			if c >= '1' && c <= '9' && !sameDigitEscape(source, i+1) {
+				return false
+			}
 			i++
 		case '[':
 			if strings.HasPrefix(strings.TrimPrefix(source[i+1:], "^"), "]") {
@@ -207,6 +212,48 @@ func sameMeaningInRE2(source string) bool {
 		}
 	}
 	return true
+}
+
+// sameDigitEscape reports whether the escape `\` + source[at:] that starts
+// with a digit 1-9 means the same in both dialects. `\0…` always does: both
+// read up to three octal digits.
+//
+//   - V8 reads every digit that follows as one decimal number, and that is a
+//     backreference when the pattern has at least that many capture groups;
+//     RE2 has no backreferences and reads octal. Groups are counted as every
+//     unescaped `(`, an over-count that rejects some patterns needlessly
+//     (inside a class, `\10` is octal in both) but never lets one through.
+//   - Otherwise V8's Annex B reads a legacy octal escape of at most two digits
+//     when the first is 4-7 (`\400` is `\40` then `0`); RE2 reads three
+//     (`\400` is U+0100).
+//
+// The other digit escapes RE2 compiles read the same octal value as V8;
+// those it does not compile (`\1`, `\8`, `\18`) are skipped anyway.
+func sameDigitEscape(source string, at int) bool {
+	end := at
+	for end < len(source) && source[end] >= '0' && source[end] <= '9' {
+		end++
+	}
+	if n, err := strconv.Atoi(source[at:end]); err != nil || n <= captureGroupBound(source) {
+		return false
+	}
+	isOctal := func(i int) bool { return i < len(source) && source[i] >= '0' && source[i] <= '7' }
+	return !(source[at] >= '4' && source[at] <= '7' && isOctal(at+1) && isOctal(at+2))
+}
+
+// captureGroupBound is an upper bound on source's capture groups: every `(`
+// not escaped by a backslash.
+func captureGroupBound(source string) int {
+	n := 0
+	for i := 0; i < len(source); i++ {
+		switch source[i] {
+		case '\\':
+			i++
+		case '(':
+			n++
+		}
+	}
+	return n
 }
 
 // Redact replaces every secret in text.

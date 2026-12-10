@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/state"
 )
 
@@ -103,6 +105,22 @@ func TestEventFieldOrder(t *testing.T) {
 		j := fixedJournal(t, t.TempDir(), nil)
 		if err := j.Event("phase", Field{"c", make(chan int)}); err == nil {
 			t.Fatal("no error")
+		}
+		if _, err := os.Stat(j.Path()); err == nil {
+			t.Fatal("a line was written")
+		}
+	})
+
+	// Review finding 20261208-214933 T6: a *jsstr.Object field holding a value
+	// outside Parse's form panicked in Encode instead of returning an error.
+	t.Run("an Object field holding a value outside Parse's form is an error and writes nothing", func(t *testing.T) {
+		j := fixedJournal(t, t.TempDir(), nil)
+		for _, bad := range []any{int64(1), struct{ A int }{1}, []string{"x"}} {
+			obj := jsstr.NewObject()
+			obj.Set("k", bad)
+			if err := j.Event("phase", Field{"o", obj}); err == nil {
+				t.Fatalf("%T: no error", bad)
+			}
 		}
 		if _, err := os.Stat(j.Path()); err == nil {
 			t.Fatal("a line was written")
@@ -296,6 +314,39 @@ func TestAppendBlocked(t *testing.T) {
 		}
 		if got := readText(t, filepath.Join(cwd, "BLOCKED.md")); got != blockedHeading+"x\n" {
 			t.Fatalf("BLOCKED.md = %q", got)
+		}
+	})
+
+	// Review finding 20261208-214933 T6: the existence check and the append
+	// ran outside j.mu, so two goroutines blocking tasks on a tree with no
+	// BLOCKED.md could both write the heading.
+	t.Run("writes the heading once when goroutines block tasks at the same time", func(t *testing.T) {
+		const writers = 8
+		for round := 0; round < 200; round++ {
+			cwd := t.TempDir()
+			j := fixedJournal(t, cwd, nil)
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			errs := make(chan error, writers)
+			for w := 0; w < writers; w++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					errs <- j.RecordBlocked("T1", "t", "r", "", "")
+				}()
+			}
+			close(start)
+			wg.Wait()
+			close(errs)
+			for err := range errs {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := strings.Count(readText(t, filepath.Join(cwd, "BLOCKED.md")), blockedHeading); n != 1 {
+				t.Fatalf("round %d: %d headings", round, n)
+			}
 		}
 	})
 

@@ -167,8 +167,12 @@ func (p *parser) goal(v any, path []string) (Goal, validation.Status) {
 	g.EndReason = optStr("endReason")
 
 	if val, present, at := field("costUsd"); present {
-		if f, ok := numberOf(val); ok {
-			if math.IsInf(f, 0) || math.IsNaN(f) {
+		if f, ok := numberOf(val); ok && math.IsNaN(f) {
+			// zod's z.number() refuses NaN as a type, before .finite() runs.
+			p.add(validation.InvalidType(at, "number", "nan"))
+			status = status.Merge(validation.Aborted)
+		} else if ok {
+			if math.IsInf(f, 0) {
 				p.add(validation.NumberNotFinite(at))
 				status = status.Merge(validation.Dirty)
 			}

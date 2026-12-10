@@ -183,6 +183,9 @@ func (j *Journal) RecordBlocked(taskID, title, reason, detail, dir string) error
 // entry precedes it — used to say what a replan decided right below the
 // block that caused it. The '# Blocked' heading is written only when the
 // file does not exist yet. An empty dir is the journal's cwd.
+//
+// The existence check and the append hold the journal's lock, the one Event
+// appends under, so goroutines blocking tasks at once write one heading.
 func (j *Journal) AppendBlocked(markdown, dir string) error {
 	if dir == "" {
 		dir = j.cwd
@@ -191,11 +194,14 @@ func (j *Journal) AppendBlocked(markdown, dir string) error {
 	if err != nil {
 		return err
 	}
+	text := j.redactor.Redact(markdown).Text
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	heading := ""
 	if _, err := os.Stat(path); err != nil {
 		heading = "# Blocked\n\nTasks Kalfa would not finish on its own. These need you.\n"
 	}
-	return appendFile(path, heading+j.redactor.Redact(markdown).Text)
+	return appendFile(path, heading+text)
 }
 
 // appendFile is appendFileSync(path, text, 'utf8').

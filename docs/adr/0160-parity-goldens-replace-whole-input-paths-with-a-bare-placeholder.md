@@ -26,7 +26,15 @@ when it migrated the file, or from a mutating method.
     `resolve(caseDir, 'kalfa.plan.json')`.
 
   The script throws instead of writing a golden that still contains the
-  repository root, the case directory or the temp directory it created. A Go test does the
+  repository root, the case directory or the temp directory it created.
+  - *Amended in T4:* the state round-trip scrubs JSON text (the state file,
+    and `JSON.stringify` of what `readStateFile` returned), where a Windows
+    backslash is doubled, so it replaces each path as JSON spells it
+    (`scrubJson`), not the raw spelling `scrub` uses. Neither text holds those
+    paths today, so the goldens did not change when this was fixed;
+    `assertClean` already checked the escaped spelling and would have thrown.
+    The script has no test harness of its own: the check is regenerating
+    every golden with `npm run parity` and seeing no diff. A Go test does the
   same replacement with the paths it resolved itself, then compares bytes.
 - Paths that are data inside an input are not touched, for example
   `planPath` and `worktree` in a state file.

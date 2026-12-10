@@ -205,7 +205,7 @@ this index before starting work; open only the records that bear on it.
 | [0195](./0195-journal-methods-return-errors-and-decode-events-as-plain-maps.md) | `Journal` methods return their write errors, field values go through `encoding/json`, and events are decoded as plain maps | accepted | T6 |
 | [0196](./0196-describe-panics-where-the-typescript-describe-throws.md) | `Describe` panics where the TypeScript `describe` throws, with V8's message | accepted | T7 |
 | [0197](./0197-javascript-number-of-a-string-lives-in-jsstr.md) | JavaScript's `Number(string)` lives in `internal/jsstr` as `jsstr.Number` | accepted | T7 |
-| [0198](./0198-findings-ledger-and-queue-file-schemas-live-in-internal-plan.md) | The findings ledger and queue file schemas live in `internal/plan`, and G4's `internal/followup` and `internal/queue` import them from there | accepted | T8 |
+| [0198](./0198-findings-ledger-and-queue-file-schemas-live-in-internal-plan.md) | The findings ledger and queue file schemas live in `internal/plan`, and G4's `internal/followup` and `internal/queue` import them from there | accepted, in part superseded by 0200 | T8 |
 | [0199](./0199-ledger-passthrough-keys-are-a-jsstr-object-and-unsafe-integers-are-refused.md) | Ledger passthrough keys are kept in a `*jsstr.Object`, and ledger integers past `Number.MAX_SAFE_INTEGER` are refused | accepted | T8 |
 | [0200](./0200-the-queue-lock-lives-in-internal-state.md) | The queue lock (`WithQueueLock`) lives in `internal/state`, not with the queue file in `internal/plan` or in G4's `internal/queue` | accepted | T9 |
 | [0201](./0201-chain-state-structs-follow-runtime-key-order.md) | Chain state structs write keys in the TypeScript's runtime insertion order, keep unknown keys in `Extra`, and refuse values they cannot hold | accepted | T9 |
@@ -297,6 +297,8 @@ this index before starting work; open only the records that bear on it.
 | [0287](./0287-gate-fallback-kill-reports-no-exit-code-through-a-kill-tree-hook.md) | A gate whose shell the Windows fallback killed reports no exit code, through an `OnFallbackKill` hook on `KillTreeOptions` | accepted | T3 |
 | [0288](./0288-reset-hint-bare-utc-without-meridiem-is-dropped-as-in-the-typescript.md) | A reset hint's bare UTC/GMT after a time without am/pm is dropped, as in the TypeScript | accepted | T3 |
 | [0289](./0289-missing-cli-detection-excludes-a-non-executable-entry-on-path.md) | A provider CLI that is on PATH but not executable is not a missing CLI: `Invoke` returns the error | accepted | T3 |
+| [0290](./0290-isstateentry-takes-origpath-as-a-string-like-git-statusentry.md) | `IsStateEntry` takes `origPath` as a plain string, `""` meaning absent, as `git.StatusEntry` does | accepted | T4 |
+| [0291](./0291-redact-patterns-skip-digit-escapes-v8-and-re2-read-differently.md) | Skip a redact pattern whose digit escape V8 and RE2 read differently, bounding capture groups by every unescaped `(` | accepted | T4 |
 
 ## Superseding a decision
 
