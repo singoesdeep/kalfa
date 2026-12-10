@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
 **Status:** in progress
 
-12/19 done · 1 running · 6 pending · $97.9859+
+13/19 done · 1 running · 5 pending · $109.7016+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -26,8 +26,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 10 | `[x]` T10: kalfa auto (including --queue): port src/cli/auto.ts | done | 3 | `73bf00a5` | $11.9329 |
 | 11 | `[x]` T11: internal/panel foundation: route matching, HttpError, security rules and SSE | done | 1 | `92f6639b` | $5.9239 |
 | 12 | `[x]` T12: internal/panel server: admission rules, API dispatch, embedded static UI and ping | done | 1 | `47753f0b` | $14.2890 |
-| 13 | `[~]` T13: Panel read API, part 1: runs, artifacts and the journal (including the SSE stream) | running | 0 | — | $0.0000 |
-| 14 | `[ ]` T14: Panel read API, part 2: overview, autopilot, queue, plan, config, doctor, contract, findings and docs | pending | 0 | — | $0.0000 |
+| 13 | `[x]` T13: Panel read API, part 1: runs, artifacts and the journal (including the SSE stream) | done | 1 | `753153f6` | $11.7157 |
+| 14 | `[~]` T14: Panel read API, part 2: overview, autopilot, queue, plan, config, doctor, contract, findings and docs | running | 0 | — | $0.0000 |
 | 15 | `[ ]` T15: Panel command catalog: CATALOG, EXCLUDED, buildArgv and isDangerous | pending | 0 | — | $0.0000 |
 | 16 | `[ ]` T16: Panel jobs: JobManager and the /api/commands and /api/jobs routes | pending | 0 | — | $0.0000 |
 | 17 | `[ ]` T17: kalfa panel command: wiring the Go panel into the CLI | pending | 0 | — | $0.0000 |
