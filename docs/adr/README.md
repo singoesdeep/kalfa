@@ -272,6 +272,9 @@ this index before starting work; open only the records that bear on it.
 | [0262](./0262-the-interview-takes-the-suggestion-at-the-end-of-stdin.md) | The interview reads stdin line by line and takes the suggestion when input has ended | accepted | T9 |
 | [0263](./0263-auto-jsonl-prints-chain-events-from-the-journal-line.md) | `kalfa auto --jsonl` prints chain events from the line the journal wrote, through an additive `OnChainLine` seam | accepted | T10 |
 | [0264](./0264-auto-and-run-build-their-agents-through-a-test-only-new-run-invoker.md) | `kalfa auto` and `kalfa run` build their agents through a nil-by-default package variable, `newRunInvoker` | accepted | T10 |
+| [0265](./0265-panel-cli-invocation-is-an-executable-path-and-leading-args.md) | The panel's `CliInvocation` is an executable path plus leading arguments, defaulting to `os.Executable()` with none | accepted | T11 |
+| [0266](./0266-go-sse-stream-serialises-writes-and-bounds-slow-clients-by-time.md) | The Go SSE stream serialises writes under a lock, is closed by the server on disconnect, and bounds a slow client by write time instead of pending bytes | accepted | T11 |
+| [0267](./0267-panel-security-optional-inputs-are-a-nil-pointer-or-the-empty-string.md) | The panel security checks read an absent Origin as a nil pointer, and an absent Host or token as the empty string | accepted | T11 |
 
 ## Superseding a decision
 
