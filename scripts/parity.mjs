@@ -63,6 +63,7 @@ import { writeReport } from '../src/auto/report.ts';
 import { autoDir } from '../src/auto/state.ts';
 import { renderReport } from '../src/doctor/render.ts';
 import { buildProgram } from '../src/cli/program.ts';
+import { createRenderer } from '../src/cli/render.ts';
 import { AGENT_SKILL, EXAMPLE_PLAN, exampleConfig } from '../src/config/templates.ts';
 import { CommanderError } from 'commander';
 
@@ -716,6 +717,46 @@ function initCases() {
   counted('init templates', files.length);
 }
 
+// (q) render: createRenderer over each event stream of events.json
+// ("serial", and "parallel" whose run_start turns lanes on), in each mode:
+// plain, verbose, jsonl and jsonl with verbose. The clock-read `at` of a
+// jsonl line, always its first key, is replaced by RENDER_AT so the golden
+// is deterministic; the Go test renders with that time. The script fails if
+// any event type render.ts handles has no event in the serial stream.
+const RENDER_AT = '2026-12-10T00:00:00.000Z';
+
+function renderCases() {
+  const root = join(PARITY, 'render');
+  const streams = JSON.parse(readFileSync(join(root, 'events.json'), 'utf8'));
+  const body = readFileSync(join(REPO, 'src', 'cli', 'render.ts'), 'utf8');
+  const handled = [...body.matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]);
+  const present = new Set(streams.serial.map((e) => e.type));
+  for (const type of handled) {
+    if (!present.has(type)) throw new Error(`render/events.json: no ${type} event in the serial stream`);
+  }
+  const modes = {
+    plain: { verbose: false, jsonl: false },
+    verbose: { verbose: true, jsonl: false },
+    jsonl: { verbose: false, jsonl: true },
+    jsonlVerbose: { verbose: true, jsonl: true },
+  };
+  const expected = {};
+  let n = 0;
+  for (const [stream, events] of Object.entries(streams)) {
+    expected[stream] = {};
+    for (const [mode, opts] of Object.entries(modes)) {
+      let out = '';
+      const render = createRenderer({ ...opts, write: (text) => (out += text) });
+      for (const event of events) render(event);
+      if (opts.jsonl) out = out.replace(/^\{"at":"[^"]*"/gm, `{"at":"${RENDER_AT}"`);
+      expected[stream][mode] = out;
+      n++;
+    }
+  }
+  writeGolden(join(root, 'expected.json'), json(expected));
+  counted('render streams', n);
+}
+
 if (!existsSync(PARITY)) throw new Error(`${PARITY} does not exist`);
 configCases();
 planCases();
@@ -733,4 +774,5 @@ followupCases();
 autoCases();
 doctorCases();
 initCases();
+renderCases();
 await cliCases();

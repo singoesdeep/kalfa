@@ -265,6 +265,7 @@ this index before starting work; open only the records that bear on it.
 | [0255](./0255-watch-run-returns-errors-where-the-typescript-throws-and-parses-each-line-once.md) | `watchRun` returns `(int, error)` where the TypeScript throws, and keeps each journal line as a plain value plus its `JSON.stringify` text | accepted | T6 |
 | [0256](./0256-status-watch-cancels-on-the-first-relayed-signal-then-stops-relaying.md) | `kalfa status --watch` cancels its watch on the first relayed signal, then stops relaying | accepted | T6 |
 | [0257](./0257-status-watch-pid-check-cases-run-against-watch-run.md) | The two `status --watch` cases of status-liveness run against `watchRun` | accepted | T6 |
+| [0258](./0258-the-renderer-reads-events-through-their-json-form-and-clocks-are-injected.md) | The renderer reads runner events through their JSON form, and its clocks are injected | accepted | T7 |
 
 ## Superseding a decision
 
