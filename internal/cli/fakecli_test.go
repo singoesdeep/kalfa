@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The stand-ins of tests/operator-docs.test.ts and
@@ -48,6 +49,10 @@ func TestMain(m *testing.M) {
 		os.Exit(runFakeClaude())
 	case "notify-hook":
 		os.Exit(runNotifyHook())
+	case "notify-block":
+		os.Exit(runNotifyBlock())
+	case "notify-dirty":
+		os.Exit(runNotifyDirty())
 	}
 	os.Exit(m.Run())
 }
@@ -88,6 +93,34 @@ func runNotifyHook() int {
 		return 1
 	}
 	if err := os.WriteFile(os.Args[1], data, 0o644); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// runNotifyBlock is the hook.cjs of tests/auto-cli.test.ts: on auto_end it
+// waits until the file named by its one argument exists.
+func runNotifyBlock() int {
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	if os.Getenv("KALFA_EVENT") != "auto_end" || len(os.Args) < 2 {
+		return 0
+	}
+	for {
+		if _, err := os.Stat(os.Args[1]); err == nil {
+			return 0
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// runNotifyDirty is the dirty.cjs of tests/auto-cli.test.ts: on auto_end it
+// leaves an uncommitted file in the run's worktree.
+func runNotifyDirty() int {
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	if os.Getenv("KALFA_EVENT") != "auto_end" {
+		return 0
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("KALFA_WORKTREE"), "uncommitted.txt"), []byte("only here"), 0o644); err != nil {
 		return 1
 	}
 	return 0

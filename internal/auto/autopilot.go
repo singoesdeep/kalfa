@@ -68,6 +68,9 @@ type Options struct {
 	OnEvent    func(runner.Event)
 	// Receives each chain and round journal event the autopilot writes.
 	OnChainEvent func(map[string]any)
+	// Receives the same events as OnChainEvent, as the journal lines they
+	// were written as, before OnChainEvent sees each (ADR 0263).
+	OnChainLine func(line string)
 	// Called before each round's run starts. An error is the TypeScript
 	// callback throwing: the round fails as a run that threw does (ADR 0239).
 	OnRoundStart func(runner.Options, runner.Workspace) error
@@ -940,6 +943,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 	if err != nil {
 		return AutoSummary{}, err
 	}
+	chainJournal.SetOnLine(opts.OnChainLine)
 	if !opts.Resume {
 		if err := opts.event(chainJournal, "auto_start",
 			journal.Field{Key: "chainId", Value: chain.ChainID},
@@ -1037,6 +1041,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		if err != nil {
 			return AutoSummary{}, err
 		}
+		endJournal.SetOnLine(opts.OnChainLine)
 		fields := []journal.Field{
 			{Key: "chainId", Value: result.ChainID}, {Key: "reason", Value: string(reason)},
 			{Key: "rounds", Value: result.Rounds}, {Key: "costUsd", Value: result.CostUsd},
@@ -1152,6 +1157,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 			if err != nil {
 				return stopResult{}, err
 			}
+			roundJournal.SetOnLine(opts.OnChainLine)
 			if reloadsConfig {
 				// Autopilot settings stay those saved in chain state: they are never recomputed from the file.
 				reloaded, _, err := config.LoadConfig(cwd, opts.ConfigPath)

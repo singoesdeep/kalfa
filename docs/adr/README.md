@@ -270,6 +270,8 @@ this index before starting work; open only the records that bear on it.
 | [0260](./0260-cli-test-stand-ins-are-the-test-binary-chosen-by-the-name-it-runs-as.md) | `internal/cli`'s test stand-ins for `claude` and the notify hook are the test binary, chosen by the name it runs as | accepted | T8 |
 | [0261](./0261-plan-and-spec-build-their-planner-through-a-replaceable-constructor.md) | `kalfa plan` and `kalfa spec` build their planner through a replaceable package variable, `newPlannerInvoker` | accepted | T9 |
 | [0262](./0262-the-interview-takes-the-suggestion-at-the-end-of-stdin.md) | The interview reads stdin line by line and takes the suggestion when input has ended | accepted | T9 |
+| [0263](./0263-auto-jsonl-prints-chain-events-from-the-journal-line.md) | `kalfa auto --jsonl` prints chain events from the line the journal wrote, through an additive `OnChainLine` seam | accepted | T10 |
+| [0264](./0264-auto-and-run-build-their-agents-through-a-test-only-new-run-invoker.md) | `kalfa auto` and `kalfa run` build their agents through a nil-by-default package variable, `newRunInvoker` | accepted | T10 |
 
 ## Superseding a decision
 

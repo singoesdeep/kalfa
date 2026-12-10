@@ -354,7 +354,7 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		}
 	}
 
-	summary, err := runner.New(options).Run(runCtx)
+	summary, err := runner.New(withTestInvoker(options)).Run(runCtx)
 	release()
 	if err != nil {
 		// The run died mid-flight. Whoever is asleep still needs telling.

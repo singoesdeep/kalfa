@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"math"
 	"regexp"
 
@@ -23,7 +24,9 @@ func newAutoCmd(env *Env) *command {
 	c.option("--max-goals <n>", "with --queue: stop after starting this many goals").withParser(parsePositive)
 	c.option("-v, --verbose", "print every command, tool call and gate line as it happens")
 	c.option("--jsonl", "emit structured events on stdout and send prose to stderr")
-	c.setAction(notPorted(env, "auto"))
+	c.setAction(func(ctx context.Context, inv *Invocation) error {
+		return autoAction(ctx, env, autoOptionsOf(inv))
+	})
 	return c
 }
 

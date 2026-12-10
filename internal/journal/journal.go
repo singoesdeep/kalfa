@@ -44,8 +44,11 @@ type Journal struct {
 	path     string
 	redactor EventRedactor
 	onEvent  func(map[string]any)
-	now      func() time.Time
-	mu       sync.Mutex
+	// onLine, when not nil, receives each written line as it was appended,
+	// before onEvent: the key order a decoded map loses (ADR 0263).
+	onLine func(string)
+	now    func() time.Time
+	mu     sync.Mutex
 }
 
 // New opens the journal of runID under cwd's state directory (".kalfa" when
@@ -112,13 +115,24 @@ func (j *Journal) Event(typ string, fields ...Field) error {
 	if err != nil {
 		return err
 	}
-	if j.onEvent != nil {
+	if j.onEvent != nil || j.onLine != nil {
 		var decoded map[string]any
 		if err := json.Unmarshal([]byte(line), &decoded); err == nil {
-			j.onEvent(decoded)
+			if j.onLine != nil {
+				j.onLine(line)
+			}
+			if j.onEvent != nil {
+				j.onEvent(decoded)
+			}
 		}
 	}
 	return nil
+}
+
+// SetOnLine makes the journal hand each line it appends, redacted and
+// without its newline, to f. A nil f hands out nothing.
+func (j *Journal) SetOnLine(f func(line string)) {
+	j.onLine = f
 }
 
 // Read reads back the journal's events, for `kalfa report`. Blank lines,
