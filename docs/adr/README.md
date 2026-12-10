@@ -279,6 +279,9 @@ this index before starting work; open only the records that bear on it.
 | [0269](./0269-go-panel-leaves-missing-host-expect-and-unparsable-targets-to-net-http.md) | The Go panel leaves a missing Host, an unsupported Expect and an unparsable target to net/http's own answers | accepted | T12 |
 | [0270](./0270-request-bodies-parse-to-jsstr-form-and-bad-json-keeps-go-error-text.md) | Request bodies parse to `jsstr.Parse`'s form, and `bad_json` carries encoding/json's error text | accepted | T12 |
 | [0271](./0271-panel-server-serves-an-fs-fs-ui-and-takes-version-from-its-caller.md) | The panel server serves its UI from an `fs.FS` through `ResolveInsideFS`, and takes its version from the caller | accepted | T12 |
+| [0272](./0272-journal-tail-moves-to-internal-journal.md) | Move the journal tail from `internal/cli` to an exported `journal.Tail` | accepted | T13 |
+| [0273](./0273-panel-field-is-a-generic-struct-and-read-errors-follow-the-typescript-throws.md) | The panel's `Field<T>` is a generic `Field[T]` struct, and data readers return errors where the TypeScript throws | accepted | T13 |
+| [0274](./0274-journal-stream-takes-its-baseline-in-the-handler-and-its-timers-are-goroutines.md) | The journal stream reads its history in the route handler, and its timer tests count goroutines | accepted | T13 |
 
 ## Superseding a decision
 

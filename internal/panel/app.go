@@ -29,5 +29,6 @@ type pingBody struct {
 func BuildRoutes(ctx *Context) []Route {
 	var routes []Route
 	routes = append(routes, coreRoutes(ctx)...)
+	routes = append(routes, DataRoutes(ctx, DataDeps{})...)
 	return routes
 }

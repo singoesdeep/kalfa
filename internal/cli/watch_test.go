@@ -153,7 +153,8 @@ func TestJournalTail(t *testing.T) {
 	})
 
 	// Not in watch.test.ts: the checkpoint of ADR 0094, a line cut inside a
-	// multibyte character, and what readDetailed reports.
+	// multibyte character, and what readDetailed reports. The checkpoint's
+	// size is checked in internal/journal, where the tail now lives.
 	t.Run("re-reads from the start when the file is rewritten in place to a larger size", func(t *testing.T) {
 		dir := watchRepo(t)
 		path := watchJournalPath(dir)
@@ -167,22 +168,6 @@ func TestJournalTail(t *testing.T) {
 		}
 		if !out.Reset || len(out.Entries) != 2 {
 			t.Fatalf("readDetailed = %+v, want a reset with b and c", out)
-		}
-	})
-
-	t.Run("keeps only the last JOURNAL_CHECKPOINT_BYTES consumed as its checkpoint", func(t *testing.T) {
-		dir := watchRepo(t)
-		path := watchJournalPath(dir)
-		line := `{"type":"x","pad":"` + strings.Repeat("p", 300) + `"}` + "\n"
-		writeFile(t, path, line)
-		tail := newJournalTail(path)
-		tailTypes(t, tail)
-		if len(tail.checkpoint) != journalCheckpointBytes || string(tail.checkpoint) != line[len(line)-256:] {
-			t.Fatalf("checkpoint has %d bytes", len(tail.checkpoint))
-		}
-		appendRaw(t, path, `{"type":"y"}`+"\n")
-		if got := tailTypes(t, tail); !reflect.DeepEqual(got, []string{"y"}) {
-			t.Fatalf("read = %v", got)
 		}
 	})
 
