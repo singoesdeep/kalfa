@@ -59,6 +59,8 @@ func TestProviderResetAt(t *testing.T) {
 		{"resets Xyz 5, 5pm (UTC)", ""},
 		// No zone: the process's local zone.
 		{"resets 5pm", "2026-12-06T01:00:00Z"},
+		// The TypeScript quirk, kept: without am/pm a bare UTC is dropped and
+		// 7:30 is read in the local zone, not as 07:30Z (ADR 0288).
 		{"resets 7:30 utc", "2026-12-06T15:30:00Z"},
 		{"resets 5pm (+05:30)", "2026-12-06T11:30:00Z"},
 		{"resets 5pm (+05)", "2026-12-06T12:00:00Z"},

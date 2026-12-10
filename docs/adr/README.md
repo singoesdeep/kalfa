@@ -294,6 +294,9 @@ this index before starting work; open only the records that bear on it.
 | [0284](./0284-e2e-scenarios-get-setup-steps-run-id-arguments-and-lower-cased-path-spellings.md) | End-to-end scenarios get setup steps, `<RUN_ID>` arguments, a no-git flag and lower-cased path spellings | accepted | T19 |
 | [0285](./0285-notify-start-failures-follow-nodes-errno-split-and-spawn-message.md) | A notify hook that does not start is reported with Node's prefix and `spawn …` text for the errors libuv names | accepted | T1 |
 | [0286](./0286-jsstr-owns-node-compatible-json-utf8-decoding-and-lowercasing.md) | `jsstr` owns Node-compatible JSON writing, UTF-8 decoding and `toLowerCase`, and every listed port site uses it | accepted | T2 |
+| [0287](./0287-gate-fallback-kill-reports-no-exit-code-through-a-kill-tree-hook.md) | A gate whose shell the Windows fallback killed reports no exit code, through an `OnFallbackKill` hook on `KillTreeOptions` | accepted | T3 |
+| [0288](./0288-reset-hint-bare-utc-without-meridiem-is-dropped-as-in-the-typescript.md) | A reset hint's bare UTC/GMT after a time without am/pm is dropped, as in the TypeScript | accepted | T3 |
+| [0289](./0289-missing-cli-detection-excludes-a-non-executable-entry-on-path.md) | A provider CLI that is on PATH but not executable is not a missing CLI: `Invoke` returns the error | accepted | T3 |
 
 ## Superseding a decision
 

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,6 +64,12 @@ func (a *AgentInvoker) Invoke(ctx context.Context, prompt string, opts InvokeOpt
 	if !errors.As(err, &execErr) || !errors.Is(execErr.Err, exec.ErrNotFound) || execErr.Name != a.Provider() {
 		return types.AgentRun{}, err
 	}
+	// LookPath also says not found for a PATH entry that exists but cannot
+	// be executed; Node's spawn reports that as EACCES, which the
+	// TypeScript rethrows (ADR 0289).
+	if onPathButNotExecutable(a.Provider()) {
+		return types.AgentRun{}, err
+	}
 	if _, statErr := os.Stat(opts.Cwd); statErr != nil {
 		return types.AgentRun{}, err
 	}
@@ -76,6 +83,24 @@ func (a *AgentInvoker) Invoke(ctx context.Context, prompt string, opts InvokeOpt
 		Text: "", Ok: false, CostUsd: 0, CostKnown: ptr(true), DurationMs: msSince(started),
 		ToolEventsSupported: false, Error: ptr(message), ProviderFailure: failure,
 	}, nil
+}
+
+// onPathButNotExecutable reports whether some PATH directory holds an entry
+// named name. It is asked only after exec.LookPath failed, so such an entry
+// is one LookPath skipped as not executable (or a directory): libuv's
+// execvp tries it, gets EACCES, and reports EACCES rather than ENOENT. An
+// entry that cannot be stat'ed for lack of rights counts too, as execve
+// would also fail with EACCES there. Empty entries are ".", as in LookPath.
+func onPathButNotExecutable(name string) bool {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			dir = "."
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil || errors.Is(err, fs.ErrPermission) {
+			return true
+		}
+	}
+	return false
 }
 
 func ptr[T any](v T) *T { return &v }

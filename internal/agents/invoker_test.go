@@ -244,6 +244,25 @@ func TestAgentInvokerGo(t *testing.T) {
 		}
 	})
 
+	// Review finding 20261208-172111 T8. LookPath says not found for a
+	// claude that is on PATH but not executable; Node's spawn says EACCES
+	// there, and the TypeScript rethrows instead of reporting a missing CLI.
+	t.Run("returns the error when claude is on PATH but not executable", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("on Windows the shell reports a missing program on stderr")
+		}
+		dir := tempDir(t, "kalfa-noexec-claude-")
+		if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: dir})
+		if err == nil {
+			t.Fatalf("no error: run = %+v", run)
+		}
+	})
+
 	t.Run("returns the error when the cwd is gone", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("on Windows the shell reports a missing program on stderr")

@@ -87,6 +87,9 @@ type shellRun struct {
 	timedOut  bool
 	cancelled bool
 	settled   bool
+	// signalled: the Windows fallback killed the shell itself, which Node
+	// reports as a null exit code (ADR 0287).
+	signalled bool
 }
 
 func (r *shellRun) take(stream, text string) {
@@ -255,7 +258,20 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk f
 	// holds the pipes: killing only the shell leaves it running and the
 	// pipes open. Take the whole tree.
 	kill := func() {
-		process.KillTree(cmd.Process, process.KillTreeOptions{Descendants: true, Fallback: true})
+		process.KillTree(cmd.Process, process.KillTreeOptions{
+			Descendants: true,
+			Fallback:    true,
+			// Held across the kill, so the settle below cannot read the exit
+			// code between the kill landing and it being recorded.
+			OnFallbackKill: func(kill func() bool) {
+				run.mu.Lock()
+				defer run.mu.Unlock()
+				if run.settled {
+					return
+				}
+				run.signalled = kill()
+			},
+		})
 	}
 	timer := time.AfterFunc(time.Duration(timeoutMs)*time.Millisecond, func() {
 		run.mu.Lock()
@@ -310,7 +326,9 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk f
 		run.cancelled = true
 	}
 	res := shellResult{output: run.output.String(), timedOut: run.timedOut, cancelled: run.cancelled}
-	if cmd.ProcessState != nil {
+	// A shell the Windows fallback killed has exit code 1 in Go; Node's
+	// child.kill('SIGKILL') settles with a null code (ADR 0287).
+	if cmd.ProcessState != nil && !run.signalled {
 		if code := cmd.ProcessState.ExitCode(); code >= 0 {
 			res.code = &code
 		}

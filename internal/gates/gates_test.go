@@ -288,6 +288,11 @@ func TestRunGateOnWindowsWhenTaskkillFails(t *testing.T) {
 		if result.Ok {
 			t.Error("ok = true")
 		}
+		// Node's child.kill('SIGKILL') settles with a null code, which the
+		// TypeScript reports as -1; Go's Kill leaves exit code 1 (ADR 0287).
+		if result.ExitCode != -1 {
+			t.Errorf("exitCode = %d, want -1", result.ExitCode)
+		}
 		if !strings.Contains(result.Output, `Gate "hang" timed out after 500ms.`) {
 			t.Errorf("output = %q", result.Output)
 		}
