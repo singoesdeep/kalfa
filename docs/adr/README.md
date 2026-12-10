@@ -292,6 +292,7 @@ this index before starting work; open only the records that bear on it.
 | [0282](./0282-panel-command-reports-other-listen-errors-as-a-refusal.md) | `RunPanelCommand` returns only an exit code, and reports a listen error other than a taken port as a `kalfa: ` refusal | accepted | T17 |
 | [0283](./0283-end-to-end-parity-compares-the-go-binary-with-typescript-goldens.md) | End-to-end parity compares the Go binary with goldens the TypeScript CLI wrote through tsx | accepted | T18 |
 | [0284](./0284-e2e-scenarios-get-setup-steps-run-id-arguments-and-lower-cased-path-spellings.md) | End-to-end scenarios get setup steps, `<RUN_ID>` arguments, a no-git flag and lower-cased path spellings | accepted | T19 |
+| [0285](./0285-notify-start-failures-follow-nodes-errno-split-and-spawn-message.md) | A notify hook that does not start is reported with Node's prefix and `spawn …` text for the errors libuv names | accepted | T1 |
 
 ## Superseding a decision
 

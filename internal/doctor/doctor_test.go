@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The probeCli test that needs a real CLI runs `node --version` in the
@@ -18,6 +19,11 @@ import (
 const (
 	fakeCLIEnv     = "KALFA_DOCTOR_FAKE_CLI"
 	fakeCLIVersion = "v22.0.0-fake"
+	// fakeCLIHang as fakeCLIEnv makes the fake hang instead of printing.
+	fakeCLIHang = "hang"
+	// fakeCLISignal as fakeCLIEnv makes the fake kill itself with SIGKILL
+	// (POSIX only; see probe_signal_test.go).
+	fakeCLISignal = "signal"
 )
 
 var testBinary string
@@ -35,6 +41,13 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
+	switch os.Getenv(fakeCLIEnv) {
+	case fakeCLIHang:
+		// Hangs past any test's timeout; the probe has to kill it.
+		time.Sleep(time.Minute)
+	case fakeCLISignal:
+		killSelf()
+	}
 	_, _ = os.Stdout.WriteString(fakeCLIVersion + "\n")
 	os.Exit(0)
 }
@@ -177,6 +190,58 @@ func TestResolveExecutable(t *testing.T) {
 	})
 }
 
+// The expected values are node's path.win32.resolve(cwd, p), run on Node
+// 26. A drive-relative path on a drive other than cwd's resolves against
+// that drive's current directory, which depends on the process, so it is
+// not in the table.
+func TestResolveMatchesNodeOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("path.win32 forms")
+	}
+	for _, tc := range []struct{ cwd, p, want string }{
+		// Rooted without a drive.
+		{`C:\repo`, `\tools\lint.exe`, `C:\tools\lint.exe`},
+		{`C:\repo`, `/tools/lint`, `C:\tools\lint`},
+		{`c:\repo`, `\x`, `c:\x`},
+		{`C:\repo`, `\`, `C:\`},
+		// Drive-relative on cwd's drive.
+		{`C:\repo`, `C:x`, `C:\repo\x`},
+		{`C:\repo`, `c:x`, `c:\repo\x`},
+		{`c:\repo`, `C:x`, `C:\repo\x`},
+		{`C:\repo`, `C:`, `C:\repo`},
+		// Absolute with a drive.
+		{`C:\repo`, `c:\a\..\b`, `c:\b`},
+		{`C:\repo`, `C:\`, `C:\`},
+		// UNC.
+		{`C:\repo`, `\\server\share`, `\\server\share\`},
+		{`C:\repo`, `\\server\share\`, `\\server\share\`},
+		{`C:\repo`, `//server/share`, `\\server\share\`},
+		{`C:\repo`, `//server/share/x`, `\\server\share\x`},
+		{`C:\repo`, `\\server\share\x\..\..`, `\\server\share\`},
+		{`C:\repo`, `\\server\share\..`, `\\server\share\`},
+		{`\\server\share\dir`, `\x`, `\\server\share\x`},
+		{`\\server\share\dir`, `..\..\..`, `\\server\share\`},
+		{`\\server\share\dir`, `x\y\`, `\\server\share\dir\x\y`},
+		{`\\server\share\dir`, `c:\x`, `c:\x`},
+		{`\\server\share`, `x`, `\\server\share\x`},
+		{`\\server\share`, `.`, `\\server\share\`},
+		{`\\server\share\`, ``, `\\server\share\`},
+		// Device paths.
+		{`C:\repo`, `\\?\C:\x`, `\\?\C:\x`},
+		{`C:\repo`, `\\?\C:`, `\\?\C:`},
+		{`C:\repo`, `\\.\pipe\x`, `\\.\pipe\x`},
+		{`C:\repo`, `\\.\pipe`, `\\.\pipe`},
+		// Relative.
+		{`C:\repo`, `..`, `C:\`},
+		{`C:\repo`, `..\..\..`, `C:\`},
+		{`C:\repo`, `a/b/`, `C:\repo\a\b`},
+	} {
+		if got := resolve(tc.cwd, tc.p); got != tc.want {
+			t.Errorf("resolve(%q, %q) = %q; want %q", tc.cwd, tc.p, got, tc.want)
+		}
+	}
+}
+
 func TestResolveExecutableWindowsPathForms(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("rooted and drive-relative paths without a volume are Windows forms")
@@ -223,6 +288,26 @@ func TestResolveExecutableWindowsPathForms(t *testing.T) {
 		got, ok := ResolveExecutable(token, dir)
 		if !ok || got != file {
 			t.Errorf("ResolveExecutable(%q, %q) = %q, %v; want %q", token, dir, got, ok, file)
+		}
+	})
+
+	t.Run("keeps the token's spelling of the drive for a drive-relative path token", func(t *testing.T) {
+		dir := t.TempDir()
+		sub := filepath.Join(dir, "sub")
+		if err := os.Mkdir(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file := writeTool(t, sub)
+		vol := filepath.VolumeName(dir)
+		other := strings.ToLower(vol)
+		if other == vol {
+			other = strings.ToUpper(vol)
+		}
+		token := other + `sub\tool.exe`
+		want := other + file[len(vol):]
+		got, ok := ResolveExecutable(token, dir)
+		if !ok || got != want {
+			t.Errorf("ResolveExecutable(%q, %q) = %q, %v; want %q", token, dir, got, ok, want)
 		}
 	})
 
@@ -296,4 +381,107 @@ func TestHeadTokenShellForms(t *testing.T) {
 	if got, ok := HeadToken("npm test | tee x"); !ok || got != "npm" {
 		t.Errorf("HeadToken(%q) = %q, %v; want npm, true", "npm test | tee x", got, ok)
 	}
+}
+
+// installFakeNode puts the test binary on PATH as `node`, acting in mode.
+func installFakeNode(t *testing.T, mode string) {
+	t.Helper()
+	dir := t.TempDir()
+	name := "node"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	installBinary(t, filepath.Join(dir, name))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(fakeCLIEnv, mode)
+}
+
+// shortenProbeTimeout sets PROBE_TIMEOUT_MS to ms for one test.
+func shortenProbeTimeout(t *testing.T, ms int) {
+	t.Helper()
+	original := probeTimeoutMs
+	probeTimeoutMs = ms
+	t.Cleanup(func() { probeTimeoutMs = original })
+}
+
+// probeWithin runs ProbeCli and fails the test if it does not return in
+// well under the fake's one-minute hang: the probe must have killed it.
+func probeWithin(t *testing.T, ctx context.Context) ProbeResult {
+	t.Helper()
+	start := time.Now()
+	result := ProbeCli(ctx, "node")
+	if elapsed := time.Since(start); elapsed > 20*time.Second {
+		t.Errorf("ProbeCli took %v; the hung CLI was not killed", elapsed)
+	}
+	return result
+}
+
+// ProbeCli's timeout and cancellation (ADR 0243). The TypeScript has no
+// such tests; these pin the Go behaviour.
+func TestProbeCliTimeoutAndCancel(t *testing.T) {
+	t.Run("kills a hung CLI and reports the timeout", func(t *testing.T) {
+		installFakeNode(t, fakeCLIHang)
+		shortenProbeTimeout(t, 500)
+
+		result := probeWithin(t, context.Background())
+		want := ProbeResult{Found: true, Error: "timed out after 500ms"}
+		if result != want {
+			t.Errorf("got %+v, want %+v", result, want)
+		}
+	})
+
+	t.Run("kills the CLI when the context is cancelled mid-run", func(t *testing.T) {
+		installFakeNode(t, fakeCLIHang)
+		shortenProbeTimeout(t, 60_000)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		timer := time.AfterFunc(500*time.Millisecond, cancel)
+		defer timer.Stop()
+
+		result := probeWithin(t, ctx)
+		want := ProbeResult{Found: true, Error: "probe cancelled: context canceled"}
+		if result != want {
+			t.Errorf("got %+v, want %+v", result, want)
+		}
+	})
+
+	t.Run("reports a deadline that passes mid-run with the context's error", func(t *testing.T) {
+		installFakeNode(t, fakeCLIHang)
+		shortenProbeTimeout(t, 60_000)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		result := probeWithin(t, ctx)
+		want := ProbeResult{Found: true, Error: "probe cancelled: context deadline exceeded"}
+		if result != want {
+			t.Errorf("got %+v, want %+v", result, want)
+		}
+	})
+
+	t.Run("kills the CLI at once for an already-cancelled context", func(t *testing.T) {
+		installFakeNode(t, fakeCLIHang)
+		shortenProbeTimeout(t, 60_000)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		result := probeWithin(t, ctx)
+		want := ProbeResult{Found: true, Error: "probe cancelled: context canceled"}
+		if result != want {
+			t.Errorf("got %+v, want %+v", result, want)
+		}
+	})
+
+	t.Run("a CLI that exits before the timeout or a cancel is not killed", func(t *testing.T) {
+		installFakeNode(t, "1")
+		shortenProbeTimeout(t, 60_000)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		result := ProbeCli(ctx, "node")
+		cancel()
+		want := ProbeResult{Found: true, Version: fakeCLIVersion}
+		if result != want {
+			t.Errorf("got %+v, want %+v", result, want)
+		}
+	})
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -417,6 +418,57 @@ func TestWatchTestNotify(t *testing.T) {
 		warning := Notify(cfg, Env{Event: "completed", RunID: "r1"}, watchPayloadBody("completed"), t.TempDir())
 		if !strings.Contains(warning, "timed out") {
 			t.Fatalf("warning = %q", warning)
+		}
+	})
+}
+
+// nodeShell is the spawnfile of Node's spawn(command, {shell: true}): what
+// its spawn errors name.
+func nodeShell() string {
+	if runtime.GOOS != "windows" {
+		return "/bin/sh"
+	}
+	if comspec := os.Getenv("ComSpec"); comspec != "" {
+		return comspec
+	}
+	return "cmd.exe"
+}
+
+// The TypeScript's two start-failure prefixes: Node reports a missing cwd
+// or shell on the 'error' event ("failed"), and throws only for what its
+// argument validation rejects ("could not be started"). ADR 0285.
+func TestStartFailures(t *testing.T) {
+	t.Run("a missing cwd fails on the error event, as spawn reports ENOENT", func(t *testing.T) {
+		cfg := notifyConfig(hookCommand(t, "record"), nil, 5000)
+		missing := filepath.Join(t.TempDir(), "missing")
+		got := Notify(cfg, Env{Event: "completed", RunID: "r"}, "{}", missing)
+		want := "notify command failed: spawn " + nodeShell() + " ENOENT"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a missing shell fails on the error event, as spawn reports ENOENT", func(t *testing.T) {
+		shell := filepath.Join(t.TempDir(), "no-shell")
+		if runtime.GOOS == "windows" {
+			t.Setenv("ComSpec", shell+".exe")
+		} else {
+			t.Skip("the POSIX shell is always /bin/sh")
+		}
+		cfg := notifyConfig(hookCommand(t, "record"), nil, 5000)
+		got := Notify(cfg, Env{Event: "completed", RunID: "r"}, "{}", t.TempDir())
+		want := "notify command failed: spawn " + shell + ".exe ENOENT"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a NUL byte in the command could not be started, as spawn throws", func(t *testing.T) {
+		command := "echo a\x00b"
+		cfg := notifyConfig(&command, nil, 5000)
+		got := Notify(cfg, Env{Event: "completed", RunID: "r"}, "{}", t.TempDir())
+		if !strings.HasPrefix(got, "notify command could not be started: ") {
+			t.Errorf("got %q, want the could-not-be-started prefix", got)
 		}
 	})
 }
