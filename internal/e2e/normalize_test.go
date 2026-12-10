@@ -62,6 +62,7 @@ func TestNormalizeRules(t *testing.T) {
 		{"repo forward slash", "at C:/Temp/kalfa-e2e-abc/repo/a/b", "at <REPO>/a/b", win},
 		{"repo json escaped", `"C:\\Temp\\kalfa-e2e-abc\\repo\\p.json"`, `"<REPO>/p.json"`, win},
 		{"repo short form", `C:\Users\RUNNER~1\Temp\kalfa-e2e-abc\repo`, "<REPO>", win},
+		{"repo lower-cased", `"c:\\temp\\kalfa-e2e-abc\\repo\\.kalfa" c:\users\runner~1\temp\kalfa-e2e-abc\repo`, `"<REPO>/.kalfa" <REPO>`, win},
 		{"repo before tmp", "/tmp/x/repo/a /tmp/x/home /tmp/y", "<REPO>/a <TMP>/home <TMP>/y", posix},
 		{"run id", "kalfa/20261210-123456 x", "kalfa/<RUN_ID> x", posix},
 		{"time", "at 2026-12-10T01:02:03.456Z.", "at <TIME>.", posix},

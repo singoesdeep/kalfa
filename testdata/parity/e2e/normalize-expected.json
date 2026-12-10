@@ -24,6 +24,10 @@
     "output": "in <REPO>/a/b.txt and <REPO>\n"
   },
   {
+    "name": "repo-lower-cased",
+    "output": "{\"roots\": [\"<REPO>/.kalfa\"]}\n<REPO>/x <TMP>/home\n"
+  },
+  {
     "name": "tmp-paths",
     "output": "HOME=<TMP>/home TEMP=<TMP>/other.txt\n"
   },

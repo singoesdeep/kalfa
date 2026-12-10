@@ -1,6 +1,7 @@
 // Generate the end-to-end parity goldens under testdata/parity/e2e/.
 //
-// Run with `node --import tsx scripts/e2e-parity.mjs`. Every scenario in
+// Run with `node --import tsx scripts/e2e-parity.mjs [name...]`; names limit
+// the run to those scenarios (ADR 0284). Every scenario in
 // testdata/parity/e2e/<name>/scenario.json runs through the TypeScript CLI,
 // `node --import tsx src/cli/main.ts`, which is the source dist/cli/main.js is
 // built from, with no build step. What it printed, the files it left and the
@@ -48,12 +49,17 @@ const DURATION_JSON_RE = /("durationMs":\s*)\d+/g;
 const PID_JSON_RE = /("pid":\s*)\d+/g;
 const SHA_RE = /\b(?:[0-9a-f]{40}|[0-9a-f]{7,12})\b/g;
 
-/** Every spelling of `path` a program may print: as given, with either separator, JSON-escaped. */
+/**
+ * Every spelling of `path` a program may print: as given, with either
+ * separator, JSON-escaped, and each of those lower-cased (`kalfa gc` prints
+ * its roots lower-cased on Windows, where it compares paths that way).
+ */
 function pathForms(path) {
   const forms = new Set([path, path.replaceAll('\\', '/'), path.replaceAll('/', '\\')]);
   for (const form of [...forms]) {
     if (form.includes('\\')) forms.add(form.replaceAll('\\', '\\\\'));
   }
+  for (const form of [...forms]) forms.add(form.toLowerCase());
   return [...forms];
 }
 
@@ -211,6 +217,19 @@ function git(repo, env, args) {
   return run.stdout;
 }
 
+/** Block for `ms` milliseconds: a second run must not get the first one's id. */
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** The `runId` of `.kalfa/state.json`, which a step's `<RUN_ID>` argument stands for. */
+function currentRunId(name, repo) {
+  const file = join(repo, '.kalfa', 'state.json');
+  const runId = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).runId : undefined;
+  if (typeof runId !== 'string') throw new Error(`${name}: <RUN_ID> in a step, but .kalfa/state.json has no runId`);
+  return runId;
+}
+
 // ---------------------------------------------------------------------------
 
 function runScenario(name) {
@@ -229,9 +248,11 @@ function runScenario(name) {
     }
     const env = scenarioEnv(root, bin, e2eDir);
 
-    git(repo, env, ['init', '-q']);
+    // `"git": false` leaves the repository directory a plain directory.
+    const gitRepo = scenario.git !== false;
+    if (gitRepo) git(repo, env, ['init', '-q']);
     writeFiles(repo, scenario.files ?? {});
-    if (scenario.commit) {
+    if (gitRepo && scenario.commit) {
       git(repo, env, ['add', '-A']);
       git(repo, env, ['commit', '-q', '--allow-empty', '-m', 'initial']);
     }
@@ -241,7 +262,19 @@ function runScenario(name) {
 
     const steps = [];
     for (const step of scenario.steps) {
-      const run = spawnSync(process.execPath, ['--import', TSX, MAIN, ...step.args], {
+      // A step without args is setup between invocations, and is not
+      // recorded: it sleeps, writes files, then commits them.
+      if (step.args === undefined) {
+        if (step.sleepMs) sleep(step.sleepMs);
+        writeFiles(repo, step.write ?? {});
+        if (step.commit !== undefined) {
+          git(repo, env, ['add', '-A']);
+          git(repo, env, ['commit', '-q', '-m', step.commit]);
+        }
+        continue;
+      }
+      const args = step.args.map((arg) => (arg.includes('<RUN_ID>') ? arg.replaceAll('<RUN_ID>', currentRunId(name, repo)) : arg));
+      const run = spawnSync(process.execPath, ['--import', TSX, MAIN, ...args], {
         cwd: repo,
         env,
         input: step.stdin ?? '',
@@ -258,9 +291,11 @@ function runScenario(name) {
     const runIds = existsSync(runsDir)
       ? readdirSync(runsDir).filter((id) => statSync(join(runsDir, id)).isDirectory()).sort()
       : [];
-    if (runIds.length > 1) throw new Error(`${name}: more than one run: ${runIds.join(', ')}`);
     const files = {};
     for (const rel of scenario.collect?.files ?? []) {
+      if (rel.includes('<RUN_ID>') && runIds.length > 1) {
+        throw new Error(`${name}: ${rel} is ambiguous, there is more than one run: ${runIds.join(', ')}`);
+      }
       const resolved = rel.includes('<RUN_ID>') ? (runIds[0] ? rel.replaceAll('<RUN_ID>', runIds[0]) : undefined) : rel;
       const target = resolved === undefined ? undefined : join(repo, ...resolved.split('/'));
       if (target === undefined || !existsSync(target)) throw new Error(`${name}: ${rel} was not written`);
@@ -314,6 +349,8 @@ function normalizeCases() {
 normalizeCases();
 const scenarios = readdirSync(E2E)
   .filter((name) => existsSync(join(E2E, name, 'scenario.json')))
+  // Names on the command line regenerate only those scenarios.
+  .filter((name) => process.argv.length <= 2 || process.argv.slice(2).includes(name))
   .sort();
 for (const name of scenarios) runScenario(name);
 console.log(`e2e scenarios: ${scenarios.length}`);

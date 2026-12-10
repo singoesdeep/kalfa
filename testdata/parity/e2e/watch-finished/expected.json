@@ -1,0 +1,47 @@
+{
+  "steps": [
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "kalfa run <RUN_ID>\nWrite one file\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node check.cjs\n  gate     check      pass  <DURATION>\n  · committing\n  -> T1 done <SHA>\n\n\n1 done, 0 blocked, 0 skipped  ·  $0.2500  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "status",
+        "--watch",
+        "--interval",
+        "100"
+      ],
+      "stdout": "watching run <RUN_ID> on kalfa/<RUN_ID>\n15 events so far, 1/1 tasks done\n  T1/1 check ok\n  T1/1 gates pass\n  T1/1 committing\n  T1/1 DONE <SHA>\n  run finished\n\n\n  [x] T1  done      <SHA>  Write the file\n\nrun <RUN_ID> finished — 1 done, 0 blocked, 0 skipped  ·  $0.2500\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "note: run <RUN_ID> already completed 1 task(s) that are also in this plan (T1). This is a fresh run and will redo them.\n\nkalfa run <RUN_ID>\nWrite one file\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node check.cjs\n  gate     check      FAIL  <DURATION>  .kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stdout.log\n  · stashing abandoned work\n  · writing block report — no attempt passed verification in 1 attempts\n  -> BLOCKED: no attempt passed verification in 1 attempts\n     evidence .kalfa/runs/<RUN_ID>/artifacts/T1/1/\n\n\n0 done, 1 blocked, 0 skipped  ·  $0.2500  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread BLOCKED.md for what needs you\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\nresume with: kalfa run --run-id <RUN_ID>\n",
+      "stderr": "",
+      "exitCode": 2
+    },
+    {
+      "args": [
+        "status",
+        "--watch",
+        "--interval",
+        "100"
+      ],
+      "stdout": "watching run <RUN_ID> on kalfa/<RUN_ID>\n17 events so far, 0/1 tasks done\n  T1/1 stashing abandoned work\n  T1/1 writing block report — no attempt passed verification in 1 attempts\n  T1/1 BLOCKED — no attempt passed verification in 1 attempts\n  run finished\n\n\n  [!] T1  blocked   Write the file\n\nrun <RUN_ID> finished — 0 done, 1 blocked, 0 skipped  ·  $0.2500\nread BLOCKED.md for what needs you\n",
+      "stderr": "",
+      "exitCode": 2
+    }
+  ],
+  "files": {},
+  "branches": [],
+  "providerCalls": {
+    "claude": 2
+  }
+}

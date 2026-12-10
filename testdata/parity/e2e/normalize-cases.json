@@ -84,6 +84,19 @@
     }
   },
   {
+    "name": "repo-lower-cased",
+    "input": "{\"roots\": [\"c:\\\\temp\\\\kalfa-e2e-abc\\\\repo\\\\.kalfa\"]}\nC:\\Temp\\kalfa-e2e-abc\\repo\\x c:\\temp\\kalfa-e2e-abc\\home\n",
+    "paths": {
+      "repo": [
+        "C:\\Temp\\kalfa-e2e-abc\\repo"
+      ],
+      "tmp": [
+        "C:\\Temp\\kalfa-e2e-abc",
+        "C:\\Temp"
+      ]
+    }
+  },
+  {
     "name": "tmp-paths",
     "input": "HOME=C:\\Temp\\kalfa-e2e-abc\\home TEMP=C:\\Temp\\other.txt\n",
     "paths": {

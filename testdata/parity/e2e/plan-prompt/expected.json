@@ -1,0 +1,37 @@
+{
+  "steps": [
+    {
+      "args": [
+        "plan",
+        "--print-prompt",
+        "Add a thing"
+      ],
+      "stdout": "You are planning work for Kalfa, an unattended build runner.\n\nKalfa will execute your plan with no human present. Each task is handed to a\ncoding agent that CANNOT ask questions: anything you leave vague becomes an\nassumption that agent makes alone, at 3am, and files as an ADR. Your job\nis to leave as little to assumption as possible.\n\nTasks run ONE AT A TIME, in dependency order, each starting from the commit the\nprevious task produced. After each task, configured gates (typecheck, tests)\nrun, and a second model (ideally another vendor's) reviews the diff. A task that fails\nits gates three times is abandoned and stashed.\n\n## The goal\nAdd a thing\n\n## Your job right now\nWrite the plan. Inspect the repository first if you have not already.\n\n### What makes a good task\n- **Small enough to verify.** One coherent change a reviewer can check in one\n  sitting. If a task needs three unrelated things, it is three tasks.\n- **Ordered by real dependency.** `deps` means \"cannot start until that\n  commit exists\". Do not invent dependencies for tidiness — independent tasks\n  should stay independent.\n- **Self-contained `details`.** Written for an agent that has never seen this\n  plan, cannot see other tasks, and cannot ask you anything. Name the files,\n  the existing patterns to follow, the edge cases that matter. This is the\n  single highest-leverage field in the plan.\n- **Machine-checkable `acceptance`.** Prefer \"returns 429 when over the\n  limit\" over \"handles rate limiting well\". Each criterion should be something\n  a test could assert or a reviewer could confirm from the diff.\n- **Tests belong inside the task that needs them**, not batched into a final\n  \"write tests\" task. A task whose tests come later is a task that ships\n  unverified.\n\n### Hard rules\n- The first task must be runnable against the repository as it exists today.\n- Every `deps` entry must be an id defined in this same plan.\n- No cycles.\n- Prefer 3-12 tasks. If the goal genuinely needs more, split the goal instead\n  and say so in the goal field.\n\nReply with ONLY the JSON plan, no prose, no code fence:\n{\"version\":1,\"goal\":\"one sentence\",\"tasks\":[{\"id\":\"T1\",\"title\":\"...\",\"details\":\"...\",\"deps\":[],\"files\":[\"...\"],\"acceptance\":[\"...\"]}]}\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "plan",
+        "--print-prompt",
+        "Add a thing"
+      ],
+      "stdout": "You are planning work for Kalfa, an unattended build runner.\n\nKalfa will execute your plan with no human present. Each task is handed to a\ncoding agent that CANNOT ask questions: anything you leave vague becomes an\nassumption that agent makes alone, at 3am, and files as an ADR. Your job\nis to leave as little to assumption as possible.\n\nTasks run ONE AT A TIME, in dependency order, each starting from the commit the\nprevious task produced. After each task, configured gates (typecheck, tests)\nrun, and a second model (ideally another vendor's) reviews the diff. A task that fails\nits gates three times is abandoned and stashed.\n\n## The goal\nAdd a thing\n\n## The specification\nThis is authoritative. Plan to it, and to nothing beyond it —\nespecially respect its non-goals.\n\n# Spec\n\nThe thing prints hello.\n\n## Your job right now\nWrite the plan. Inspect the repository first if you have not already.\n\n### What makes a good task\n- **Small enough to verify.** One coherent change a reviewer can check in one\n  sitting. If a task needs three unrelated things, it is three tasks.\n- **Ordered by real dependency.** `deps` means \"cannot start until that\n  commit exists\". Do not invent dependencies for tidiness — independent tasks\n  should stay independent.\n- **Self-contained `details`.** Written for an agent that has never seen this\n  plan, cannot see other tasks, and cannot ask you anything. Name the files,\n  the existing patterns to follow, the edge cases that matter. This is the\n  single highest-leverage field in the plan.\n- **Machine-checkable `acceptance`.** Prefer \"returns 429 when over the\n  limit\" over \"handles rate limiting well\". Each criterion should be something\n  a test could assert or a reviewer could confirm from the diff.\n- **Tests belong inside the task that needs them**, not batched into a final\n  \"write tests\" task. A task whose tests come later is a task that ships\n  unverified.\n\n### Hard rules\n- The first task must be runnable against the repository as it exists today.\n- Every `deps` entry must be an id defined in this same plan.\n- No cycles.\n- Prefer 3-12 tasks. If the goal genuinely needs more, split the goal instead\n  and say so in the goal field.\n\nReply with ONLY the JSON plan, no prose, no code fence:\n{\"version\":1,\"goal\":\"one sentence\",\"tasks\":[{\"id\":\"T1\",\"title\":\"...\",\"details\":\"...\",\"deps\":[],\"files\":[\"...\"],\"acceptance\":[\"...\"]}]}\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "spec"
+      ],
+      "stdout": "",
+      "stderr": "error: missing required argument 'goal'\n",
+      "exitCode": 1
+    }
+  ],
+  "files": {},
+  "branches": [],
+  "providerCalls": {
+    "claude": 0
+  }
+}

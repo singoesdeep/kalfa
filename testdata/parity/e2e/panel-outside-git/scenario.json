@@ -1,0 +1,29 @@
+{
+  "files": {
+    "README.md": "# e2e\n"
+  },
+  "git": false,
+  "providers": {
+    "claude": []
+  },
+  "steps": [
+    {
+      "args": [
+        "panel",
+        "--port",
+        "0"
+      ]
+    },
+    {
+      "args": [
+        "panel",
+        "--port",
+        "70000"
+      ]
+    }
+  ],
+  "collect": {
+    "files": [],
+    "branches": false
+  }
+}

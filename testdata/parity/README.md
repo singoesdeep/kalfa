@@ -59,12 +59,25 @@ wrong and an ADR in `docs/adr/` says why.
 ```json
 {
   "files": {"relPath": "content"},
+  "git": true,
   "commit": true,
   "providers": {"claude": [{"stdout": "", "stderr": "", "exitCode": 0, "write": {"relPath": "content"}}]},
-  "steps": [{"args": ["run"], "stdin": "optional"}],
+  "steps": [
+    {"args": ["run"], "stdin": "optional"},
+    {"sleepMs": 1100, "write": {"relPath": "content"}, "commit": "message"},
+    {"args": ["run", "--run-id", "<RUN_ID>"]}
+  ],
   "collect": {"files": ["TASKS.md", ".kalfa/state.json"], "branches": true}
 }
 ```
+
+`"git": false` skips `git init` (and the initial commit). A step without
+`args` is setup between invocations and is not recorded: it sleeps `sleepMs`,
+writes `write` into the repository, then commits everything as `commit` when
+that is given. In a step's `args`, `<RUN_ID>` is the `runId` of
+`.kalfa/state.json` just before the step runs; the golden keeps the
+placeholder (ADR 0284). `node --import tsx scripts/e2e-parity.mjs <name>...`
+regenerates only the named scenarios.
 
 `scripts/e2e-parity.mjs` and `internal/e2e` set each scenario up the same
 way. A temp root holds `repo/`, `bin/`, `e2e/`, `home/` and `gitconfig`. The
@@ -87,7 +100,7 @@ identity, `commit.gpgsign=false` and `init.defaultBranch=main`. Also set:
 `e2e/<name>/expected.json` is
 `{steps: [{args, stdout, stderr, exitCode}], files: {path: content}, branches: [{name, subjects}], providerCalls: {provider: n}}`.
 A collected path may contain `<RUN_ID>`, which stands for the run's directory
-under `.kalfa/runs/`. A collected file that was not written is an error.
+under `.kalfa/runs/`; there must then be exactly one. A collected file that was not written is an error.
 Collected `.kalfa/**/*.json` files are compared as JSON values: they are
 re-serialised with sorted keys before normalising, because Go writes fresh
 run state in schema key order (ADR 0188).
@@ -98,7 +111,8 @@ Everything is normalised by `normalize` in the script and `Normalize` in
 1. CRLF becomes LF.
 2. The repository becomes `<REPO>` and the other temp directories `<TMP>`.
    Each spelling counts: as given, real path, 8.3 short form, with `/`, with
-   `\`, and JSON-escaped.
+   `\`, JSON-escaped, and each of those lower-cased (`kalfa gc` prints its
+   roots lower-cased on Windows; ADR 0284).
 3. Separators of a path right under `<REPO>`/`<TMP>` become `/`.
 4. ISO-8601 timestamps become `<TIME>`.
 5. Run ids (`\d{8}-\d{6}`) become `<RUN_ID>`.

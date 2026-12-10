@@ -1,0 +1,63 @@
+{
+  "steps": [
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "kalfa run <RUN_ID>\nWrite one file\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node -e \"process.exit(0)\"\n  gate     check      pass  <DURATION>\n  · committing\n  -> T1 done <SHA>\n\n\n1 done, 0 blocked, 0 skipped  ·  $0.2500  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "note: run <RUN_ID> already completed 1 task(s) that are also in this plan (T1). This is a fresh run and will redo them.\n\nkalfa run <RUN_ID>\nWrite one file\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node -e \"process.exit(0)\"\n  gate     check      pass  <DURATION>\n  · committing\n  -> T1 done <SHA>\n\n\n1 done, 0 blocked, 0 skipped  ·  $0.2500  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "gc"
+      ],
+      "stdout": "no finished run to collect\nnothing deleted; pass --yes to remove\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "gc",
+        "--json"
+      ],
+      "stdout": "{\n  \"cwd\": \"<REPO>\",\n  \"roots\": [\n    \"<REPO>/.kalfa\"\n  ],\n  \"candidates\": [],\n  \"kept\": [\n    {\n      \"runId\": \"<RUN_ID>\",\n      \"why\": \"current run\"\n    },\n    {\n      \"runId\": \"<RUN_ID>\",\n      \"why\": \"among the newest 3 finished runs\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "gc",
+        "--keep",
+        "1"
+      ],
+      "stdout": "run <RUN_ID> (finished <TIME>): would free 0 B\n  nothing left on disk\nin all: would free 0 B\nnothing deleted; pass --yes to remove\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "gc",
+        "--keep",
+        "1",
+        "--json"
+      ],
+      "stdout": "{\n  \"cwd\": \"<REPO>\",\n  \"roots\": [\n    \"<REPO>/.kalfa\"\n  ],\n  \"candidates\": [\n    {\n      \"runId\": \"<RUN_ID>\",\n      \"finishedAt\": \"<TIME>\",\n      \"paths\": []\n    }\n  ],\n  \"kept\": [\n    {\n      \"runId\": \"<RUN_ID>\",\n      \"why\": \"current run\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ],
+  "files": {},
+  "branches": [],
+  "providerCalls": {
+    "claude": 2
+  }
+}

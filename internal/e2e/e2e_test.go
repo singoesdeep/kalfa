@@ -24,11 +24,17 @@ const fixedDate = "2026-01-01T00:00:00Z"
 
 type scenario struct {
 	Files     map[string]string            `json:"files"`
+	Git       *bool                        `json:"git"`
 	Commit    bool                         `json:"commit"`
 	Providers map[string][]json.RawMessage `json:"providers"`
 	Steps     []struct {
-		Args  []string `json:"args"`
-		Stdin *string  `json:"stdin"`
+		// Args nil makes the step setup between invocations, not recorded:
+		// sleep SleepMs, write Write, then commit them as Commit.
+		Args    []string          `json:"args"`
+		Stdin   *string           `json:"stdin"`
+		SleepMs int               `json:"sleepMs"`
+		Write   map[string]string `json:"write"`
+		Commit  *string           `json:"commit"`
 	} `json:"steps"`
 	Collect struct {
 		Files    []string `json:"files"`
@@ -259,6 +265,23 @@ func removeAll(t *testing.T, dir string) {
 	t.Logf("could not remove %s: %v", dir, err)
 }
 
+// currentRunID is the runId of .kalfa/state.json, which a step's <RUN_ID>
+// argument stands for.
+func currentRunID(t *testing.T, repo string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(repo, ".kalfa", "state.json"))
+	if err != nil {
+		t.Fatalf("<RUN_ID> in a step, but .kalfa/state.json: %v", err)
+	}
+	var state struct {
+		RunID string `json:"runId"`
+	}
+	if err := json.Unmarshal(data, &state); err != nil || state.RunID == "" {
+		t.Fatalf("<RUN_ID> in a step, but .kalfa/state.json has no runId (%v)", err)
+	}
+	return state.RunID
+}
+
 // runScenario sets the scenario up as the generator does and runs it through
 // the binary at kalfa.
 func runScenario(t *testing.T, name, kalfa, gitDir, node string) outcome {
@@ -298,9 +321,13 @@ func runScenario(t *testing.T, name, kalfa, gitDir, node string) outcome {
 	}
 	env := scenarioEnv(t, root, bin, e2e, gitDir, filepath.Dir(node))
 
-	gitIn(t, repo, env, "init", "-q")
+	// "git": false leaves the repository directory a plain directory.
+	gitRepo := sc.Git == nil || *sc.Git
+	if gitRepo {
+		gitIn(t, repo, env, "init", "-q")
+	}
 	writeFiles(t, repo, sc.Files)
-	if sc.Commit {
+	if gitRepo && sc.Commit {
 		gitIn(t, repo, env, "add", "-A")
 		gitIn(t, repo, env, "commit", "-q", "--allow-empty", "-m", "initial")
 	}
@@ -310,8 +337,24 @@ func runScenario(t *testing.T, name, kalfa, gitDir, node string) outcome {
 
 	var got outcome
 	for _, step := range sc.Steps {
+		if step.Args == nil {
+			time.Sleep(time.Duration(step.SleepMs) * time.Millisecond)
+			writeFiles(t, repo, step.Write)
+			if step.Commit != nil {
+				gitIn(t, repo, env, "add", "-A")
+				gitIn(t, repo, env, "commit", "-q", "-m", *step.Commit)
+			}
+			continue
+		}
+		args := make([]string, len(step.Args))
+		for i, arg := range step.Args {
+			if strings.Contains(arg, "<RUN_ID>") {
+				arg = strings.ReplaceAll(arg, "<RUN_ID>", currentRunID(t, repo))
+			}
+			args[i] = arg
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		cmd := exec.CommandContext(ctx, kalfa, step.Args...)
+		cmd := exec.CommandContext(ctx, kalfa, args...)
 		cmd.Dir = repo
 		cmd.Env = env
 		stdin := ""
@@ -344,13 +387,13 @@ func runScenario(t *testing.T, name, kalfa, gitDir, node string) outcome {
 		}
 	}
 	sort.Strings(runIDs)
-	if len(runIDs) > 1 {
-		t.Fatalf("more than one run: %s", strings.Join(runIDs, ", "))
-	}
 	got.Files = map[string]string{}
 	for _, rel := range sc.Collect.Files {
 		resolved := rel
 		if strings.Contains(rel, "<RUN_ID>") {
+			if len(runIDs) > 1 {
+				t.Fatalf("%s is ambiguous, there is more than one run: %s", rel, strings.Join(runIDs, ", "))
+			}
 			if len(runIDs) == 0 {
 				t.Errorf("%s: no run directory under .kalfa/runs", rel)
 				continue

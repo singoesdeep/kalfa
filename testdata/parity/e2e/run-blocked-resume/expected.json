@@ -1,0 +1,69 @@
+{
+  "steps": [
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "kalfa run <RUN_ID>\nWrite one file\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node check.cjs\n  gate     check      FAIL  <DURATION>  .kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stdout.log\n  · stashing abandoned work\n  · writing block report — no attempt passed verification in 1 attempts\n  -> BLOCKED: no attempt passed verification in 1 attempts\n     evidence .kalfa/runs/<RUN_ID>/artifacts/T1/1/\n\n\n0 done, 1 blocked, 0 skipped  ·  $0.2500  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread BLOCKED.md for what needs you\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\nresume with: kalfa run --run-id <RUN_ID>\n",
+      "stderr": "",
+      "exitCode": 2
+    },
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "note: run <RUN_ID> shares task ids with this plan but completed none of them. This is a fresh run; nothing will be redone.\n\n",
+      "stderr": "kalfa: working tree is dirty — commit or stash first, so kalfa can tell its own work from yours:\n   M check.cjs\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "run",
+        "--run-id",
+        "<RUN_ID>"
+      ],
+      "stdout": "kalfa run <RUN_ID>\nWrite one file\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node check.cjs\n  gate     check      pass  <DURATION>\n  · committing\n  -> T1 done <SHA>\n\n\n1 done, 0 blocked, 0 skipped  ·  $0.5000  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "status"
+      ],
+      "stdout": "run <RUN_ID>  branch kalfa/<RUN_ID>  finished\nWrite one file\n\n  [x] T1  done      <SHA>  (2 attempts)  Write the file\n\n1/1 done  ·  $0.5000\n\nbranch    kalfa/<RUN_ID>  (from main)\n  git log --oneline main..kalfa/<RUN_ID>    what it committed\n  git diff main...kalfa/<RUN_ID>    everything it changed\n\nfull evidence per attempt in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ],
+  "files": {
+    ".kalfa/state.json": "{\n  \"baseBranch\": \"main\",\n  \"baseCommit\": \"<SHA>\",\n  \"branch\": \"kalfa/<RUN_ID>\",\n  \"finishedAt\": \"<TIME>\",\n  \"isolation\": \"none\",\n  \"planPath\": \"<REPO>/kalfa.plan.json\",\n  \"replans\": [],\n  \"runDir\": \".kalfa/runs/<RUN_ID>\",\n  \"runId\": \"<RUN_ID>\",\n  \"schemaVersion\": 2,\n  \"startedAt\": \"<TIME>\",\n  \"tasks\": {\n    \"T1\": {\n      \"adrsWritten\": 0,\n      \"attempts\": [\n        {\n          \"agentCostUsd\": 0.25,\n          \"artifactsDir\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1\",\n          \"attempt\": 1,\n          \"blockingFindings\": 0,\n          \"durationMs\": <DURATION>,\n          \"gates\": [\n            {\n              \"command\": \"node check.cjs\",\n              \"durationMs\": <DURATION>,\n              \"exitCode\": 1,\n              \"name\": \"check\",\n              \"ok\": false,\n              \"output\": \"\",\n              \"stderrPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stderr.log\",\n              \"stdoutPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stdout.log\"\n            }\n          ],\n          \"outcome\": \"gate_failed\",\n          \"reviewCostUsd\": 0,\n          \"reviewFindings\": 0\n        },\n        {\n          \"agentCostUsd\": 0.25,\n          \"artifactsDir\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1\",\n          \"attempt\": 1,\n          \"blockingFindings\": 0,\n          \"durationMs\": <DURATION>,\n          \"gates\": [\n            {\n              \"command\": \"node check.cjs\",\n              \"durationMs\": <DURATION>,\n              \"exitCode\": 0,\n              \"name\": \"check\",\n              \"ok\": true,\n              \"output\": \"\",\n              \"stderrPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stderr.log\",\n              \"stdoutPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stdout.log\"\n            }\n          ],\n          \"outcome\": \"passed\",\n          \"reviewCostUsd\": 0,\n          \"reviewFindings\": 0\n        }\n      ],\n      \"commit\": \"<SHA>\",\n      \"costUsd\": 0.5,\n      \"durationMs\": <DURATION>,\n      \"id\": \"T1\",\n      \"reason\": \"no attempt passed verification in 1 attempts\",\n      \"stashRef\": \"<SHA>\",\n      \"status\": \"done\"\n    }\n  }\n}",
+    "BLOCKED.md": "# Blocked\n\nTasks Kalfa would not finish on its own. These need you.\n\n## T1: Write the file\n- **When:** <TIME>\n- **Reason:** no attempt passed verification in 1 attempts\n\n```\nGATES: failed — check\n\nGATE (check):\nexited 1 with no output\n\nFULL EVIDENCE: .kalfa/runs/<RUN_ID>/artifacts/T1/1/\n  .kalfa/runs/<RUN_ID>/artifacts/T1/1/builder.stdout.log\n  .kalfa/runs/<RUN_ID>/artifacts/T1/1/builder.stderr.log\n  .kalfa/runs/<RUN_ID>/artifacts/T1/1/builder.report.md\n  .kalfa/runs/<RUN_ID>/artifacts/T1/1/diff.patch\n  .kalfa/runs/<RUN_ID>/artifacts/T1/1/diff.stat.txt\n  .kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stdout.log\n  .kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stderr.log\n\nWORKER'S FINAL REPORT:\nImplemented the change.\n\nIf the worker is right and the blocker above is wrong, the work is in the stash below and only needs committing.\n\nABANDONED WORK: parked in stash <SHA>\n  git stash list          find it\n  git stash apply <SHA>\n                          bring it back into the working tree\n```\n",
+    "TASKS.md": "# Tasks\n\nWritten by Kalfa. Regenerated on every status change — edits here are lost.\n\n**Goal:** Write one file\n\n**Run:** `<RUN_ID>` · branch `kalfa/<RUN_ID>` · started <TIME>\n**Finished:** <TIME>\n\n1/1 done · $0.5000\n\n| # | Task | Status | Attempts | Commit | Cost |\n|---|---|---|---|---|---|\n| 1 | `[x]` T1: Write the file | done | 2 | `<SHA>` | $0.5000 |\n\n## No decisions were recorded\n\n1 task(s) completed and none produced a decision record.\nThat is the right outcome if the spec left nothing open. If it did leave\nsomething open, the assumption was made anyway and is now only visible in\nthe diff.\n\n\n## Next\n\n- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.\n"
+  },
+  "branches": [
+    {
+      "name": "kalfa/<RUN_ID>",
+      "subjects": [
+        "kalfa: finish run <RUN_ID>",
+        "T1: Write the file",
+        "kalfa: start T1",
+        "kalfa: begin run <RUN_ID>",
+        "fix check",
+        "kalfa: finish run <RUN_ID>",
+        "kalfa: blocked T1",
+        "kalfa: start T1",
+        "kalfa: begin run <RUN_ID>",
+        "initial"
+      ]
+    },
+    {
+      "name": "main",
+      "subjects": [
+        "initial"
+      ]
+    }
+  ],
+  "providerCalls": {
+    "claude": 2
+  }
+}

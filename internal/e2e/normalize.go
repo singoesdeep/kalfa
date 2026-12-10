@@ -34,7 +34,8 @@ var (
 )
 
 // pathForms is every spelling of path a program may print: as given, with
-// either separator, and JSON-escaped.
+// either separator, JSON-escaped, and each of those lower-cased (kalfa gc
+// prints its roots lower-cased on Windows, where it compares paths that way).
 func pathForms(path string) []string {
 	var forms []string
 	seen := map[string]bool{}
@@ -51,6 +52,9 @@ func pathForms(path string) []string {
 		if strings.Contains(form, `\`) {
 			add(strings.ReplaceAll(form, `\`, `\\`))
 		}
+	}
+	for _, form := range append([]string(nil), forms...) {
+		add(strings.ToLower(form))
 	}
 	return forms
 }
