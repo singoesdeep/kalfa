@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261211-002454` · branch `kalfa/20261211-002454` · started 2026-12-10T21:24:55.737Z
 **Status:** in progress
 
-0/7 done · 7 pending · $0.0000
+0/7 done · 1 running · 6 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: Doctor and notify parity: Windows path resolution, probe timeout tests, notify error prefix | pending | 0 | — | — |
+| 1 | `[~]` T1: Doctor and notify parity: Windows path resolution, probe timeout tests, notify error prefix | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: Text and encoding parity: JSON escaping, U+2028/2029, invalid UTF-8 decoding | pending | 0 | — | — |
 | 3 | `[ ]` T3: Agents, gates and process: Windows kill exit code, reset-time quirk, missing-CLI detection, test names | pending | 0 | — | — |
 | 4 | `[ ]` T4: State, journal, plan and parity tooling findings | pending | 0 | — | — |
