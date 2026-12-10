@@ -1,5 +1,11 @@
 # Kalfa
 
+<p align="center">
+  <img src="docs/assets/kalfa-mascot.webp" alt="Kalfa's mascot: a gopher in a K hoodie and headphones, working at a laptop beside a passing check" width="320">
+  <br>
+  <sub>Based on the Go gopher by Renée French, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</sub>
+</p>
+
 **An unattended build runner. One agent writes, a different one reviews, machines approve.**
 
 Kalfa takes a frozen plan and works through it while you are not there. It never
