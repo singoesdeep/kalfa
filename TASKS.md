@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261211-002454` · branch `kalfa/20261211-002454` · started 2026-12-10T21:24:55.737Z
 **Status:** in progress
 
-4/7 done · 1 running · 2 pending · $28.2615
+5/7 done · 1 running · 1 pending · $31.1918
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -15,8 +15,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` T2: Text and encoding parity: JSON escaping, U+2028/2029, invalid UTF-8 decoding | done | 1 | `e83b76f3` | $9.6152 |
 | 3 | `[x]` T3: Agents, gates and process: Windows kill exit code, reset-time quirk, missing-CLI detection, test names | done | 1 | `0da104da` | $4.7480 |
 | 4 | `[x]` T4: State, journal, plan and parity tooling findings | done | 1 | `159f6de6` | $7.6641 |
-| 5 | `[~]` T5: Planning and runner findings | running | 0 | — | $0.0000 |
-| 6 | `[ ]` T6: Panel and CLI findings: Origin header, OPTIONS *, directory listings, job cancel, SIGTERM, status test names | pending | 0 | — | — |
+| 5 | `[x]` T5: Planning and runner findings | done | 1 | `f9406c38` | $2.9302 |
+| 6 | `[~]` T6: Panel and CLI findings: Origin header, OPTIONS *, directory listings, job cancel, SIGTERM, status test names | running | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: Make go test ./... fast | pending | 0 | — | — |
 
 ## Next
