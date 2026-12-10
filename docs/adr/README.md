@@ -284,6 +284,8 @@ this index before starting work; open only the records that bear on it.
 | [0274](./0274-journal-stream-takes-its-baseline-in-the-handler-and-its-timers-are-goroutines.md) | The journal stream reads its history in the route handler, and its timer tests count goroutines | accepted | T13 |
 | [0275](./0275-panel-serves-the-chain-checkpoint-as-written-and-validates-it-through-state.md) | The panel serves a chain checkpoint as written, minus its plan, after validating it through `state.ParseChainFile` | accepted | T14 |
 | [0276](./0276-panel-read-tests-replace-node-fs-spies-with-an-open-seam-and-observable-state.md) | The panel read tests replace node:fs spies with an `openFile` seam, the index's own counters and a journal held open without sharing | accepted | T14 |
+| [0277](./0277-cli-exposes-command-tree-and-parse-only-for-the-panel-catalog-test.md) | `internal/cli` exports `CommandTree` and `ParseOnly` so the panel's catalog test can check itself against the real CLI | accepted | T15 |
+| [0278](./0278-panel-build-argv-reads-values-in-jsstr-parse-form.md) | `BuildArgv` reads its values in `jsstr.Parse`'s form, and the catalog's Go shape encodes like the TypeScript | accepted | T15 |
 
 ## Superseding a decision
 
