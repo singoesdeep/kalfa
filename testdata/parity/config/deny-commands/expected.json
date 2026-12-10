@@ -1,0 +1,81 @@
+{
+  "ok": true,
+  "config": {
+    "agents": {
+      "builder": {
+        "provider": "claude",
+        "permission_mode": "bypassPermissions",
+        "sandbox": "workspace-write",
+        "add_dirs": [],
+        "timeout_ms": 1800000
+      },
+      "reviewer": {
+        "provider": "codex",
+        "permission_mode": "bypassPermissions",
+        "sandbox": "workspace-write",
+        "add_dirs": [],
+        "timeout_ms": 1800000
+      }
+    },
+    "gates": [],
+    "policy": {
+      "max_attempts": 3,
+      "review": true,
+      "blocking_severity": "major",
+      "on_review_churn": "block",
+      "review_second_opinion": true,
+      "verify_review_claims": true,
+      "commit_per_task": true,
+      "branch": "kalfa/{run_id}",
+      "use_current_branch": false,
+      "stash_failed_work": true,
+      "abort_after_consecutive_blocks": 3,
+      "provider_wait_minutes": 180,
+      "protected_paths": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/test/**",
+        "**/tests/**",
+        "**/__tests__/**",
+        "**/check.*",
+        "**/conftest.py"
+      ],
+      "replan": true,
+      "max_replans": 2,
+      "max_followup_rounds": 3,
+      "followup_max_findings_per_task": 6,
+      "deny_commands": [
+        "Bash(git push:*)",
+        "Bash(terraform apply:*)"
+      ],
+      "parallel": 1
+    },
+    "autopilot": {
+      "fix_severity": "major",
+      "max_rounds": 6,
+      "stall_rounds": 2,
+      "max_cost_usd": null
+    },
+    "observability": {
+      "artifacts": true,
+      "capture_prompts": false,
+      "redact_patterns": []
+    },
+    "notify": {
+      "on": [
+        "completed",
+        "blocked",
+        "failed"
+      ],
+      "timeout_ms": 30000
+    },
+    "isolation": {
+      "mode": "worktree",
+      "dir": null,
+      "setup": [],
+      "setup_timeout_ms": 1800000,
+      "keep": true
+    },
+    "pricing": {}
+  }
+}

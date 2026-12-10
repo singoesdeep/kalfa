@@ -1,0 +1,15 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+isolation:
+  mode: worktree
+  dir: ../wt
+  setup: ["npm ci", "npm run build"]
+  keep: false
+  gc:
+    keep: 0
+    older_than_days: 14
+    artifacts: true
+    auto: true

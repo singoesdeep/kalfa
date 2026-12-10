@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "goal": "Two independent tasks",
+  "tasks": [
+    { "id": "A", "title": "Alpha", "files": ["a.ts"] },
+    { "id": "B", "title": "Beta", "files": ["b.ts"] }
+  ]
+}

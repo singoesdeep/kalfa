@@ -1,0 +1,8 @@
+agents:
+  builder:
+    provider: claude
+    temperature: 0.2
+  reviewer:
+    provider: codex
+policy:
+  max_attemps: 3

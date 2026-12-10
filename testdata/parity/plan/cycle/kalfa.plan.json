@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "goal": "A cycle",
+  "tasks": [
+    { "id": "A", "title": "a", "deps": ["C"] },
+    { "id": "B", "title": "b", "deps": ["A"] },
+    { "id": "C", "title": "c", "deps": ["B"] }
+  ]
+}

@@ -1,0 +1,745 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/state"
+)
+
+// This file ports tests/status-liveness.test.ts and describe('kalfa status')
+// of tests/chain-cost.test.ts. The interrupted tohum run was killed by hand,
+// and `kalfa status` went on printing "in progress" for a run nothing was
+// running, with a lock naming the dead pid 45632. These use that run's real
+// state and lock from tests/fixtures/state. Every liveness check in the
+// ported cases is injected; TestStatusCommand runs cli.Run with real pids.
+
+var statusFixtures = filepath.Join("..", "..", "tests", "fixtures", "state")
+
+const statusRunID = "20261201-152808"
+
+const statusPlanJSON = `{"version":1,"goal":"Fix the QUIC findings","tasks":[` +
+	`{"id":"R1","title":"Fix stream limits"},` +
+	`{"id":"R2","title":"Fix idle timeout overflow"},` +
+	`{"id":"R5","title":"Fix close reason length"}]}`
+
+func copyFixture(t *testing.T, name, to string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(statusFixtures, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// statusRepo is the beforeEach: the fixture state and stale lock, and the plan.
+func statusRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if _, err := state.EnsureStateDir(dir, state.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	copyFixture(t, "interrupted-run.state.json", statePathOf(dir))
+	copyFixture(t, "stale.run.lock", lockPathOf(dir))
+	writeFile(t, filepath.Join(dir, "kalfa.plan.json"), statusPlanJSON)
+	return dir
+}
+
+func statePathOf(dir string) string { return filepath.Join(dir, ".kalfa", "state.json") }
+func lockPathOf(dir string) string  { return filepath.Join(dir, ".kalfa", "run.lock") }
+
+// runStatus is status() of the test file: showStatus with every write collected.
+func runStatus(t *testing.T, dir string, isAlive func(int) bool, asJSON bool) (int, string) {
+	t.Helper()
+	var out strings.Builder
+	code, err := showStatus(statusOptions{
+		Cwd: dir, PlanPath: "kalfa.plan.json", JSON: asJSON, IsAlive: isAlive,
+		Write: func(text string) { out.WriteString(text) },
+	})
+	if err != nil {
+		t.Fatalf("showStatus: %v", err)
+	}
+	return code, out.String()
+}
+
+func parseJSONObject(t *testing.T, text string) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("parse %q: %v", text, err)
+	}
+	return out
+}
+
+func firstLine(s string) string { return strings.SplitN(s, "\n", 2)[0] }
+
+func mustContain(t *testing.T, out, want string) {
+	t.Helper()
+	if !strings.Contains(out, want) {
+		t.Errorf("output does not contain %q:\n%s", want, out)
+	}
+}
+
+func mustNotContain(t *testing.T, out, unwanted string) {
+	t.Helper()
+	if strings.Contains(out, unwanted) {
+		t.Errorf("output contains %q:\n%s", unwanted, out)
+	}
+}
+
+// finishRun is `{ ...record, finishedAt: '2026-12-01T13:00:00Z' }` written back.
+func finishRun(t *testing.T, dir string) {
+	t.Helper()
+	data, err := os.ReadFile(statePathOf(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := jsstr.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := parsed.(*jsstr.Object)
+	record.Set("finishedAt", "2026-12-01T13:00:00Z")
+	writeFile(t, statePathOf(dir), jsstr.Encode(record))
+}
+
+func parsedStatusPlan(t *testing.T) plan.Plan {
+	t.Helper()
+	var raw any
+	if err := json.Unmarshal([]byte(statusPlanJSON), &raw); err != nil {
+		t.Fatal(err)
+	}
+	p, issues := plan.ParsePlan(raw)
+	if len(issues) > 0 {
+		t.Fatalf("plan: %v", issues)
+	}
+	return p
+}
+
+func TestStatusLivenessOnTheInterruptedTohumRun(t *testing.T) {
+	t.Run("reports the run as interrupted, lists R1 and R5, and prints the resume command", func(t *testing.T) {
+		dir := statusRepo(t)
+		var checked []int
+		code, out := runStatus(t, dir, func(pid int) bool {
+			checked = append(checked, pid)
+			return false
+		}, false)
+
+		if code != 0 {
+			t.Errorf("code = %d, want 0", code)
+		}
+		if !reflect.DeepEqual(checked, []int{45632}) {
+			t.Errorf("checked = %v, want [45632]", checked)
+		}
+		mustContain(t, out, "run "+statusRunID)
+		if !strings.HasSuffix(firstLine(out), " interrupted") {
+			t.Errorf("first line %q does not end in interrupted", firstLine(out))
+		}
+		mustNotContain(t, out, "in progress")
+		// The board agrees with the header: nothing is running any more.
+		mustNotContain(t, out, "running now")
+		if regexp.MustCompile(`\] R1\s+running`).MatchString(out) {
+			t.Errorf("R1 shown as running:\n%s", out)
+		}
+		if !regexp.MustCompile(`\] R1\s+interrupted`).MatchString(out) {
+			t.Errorf("R1 not shown as interrupted:\n%s", out)
+		}
+		mustContain(t, out, "interrupted: R1, R5")
+		mustContain(t, out, "2 interrupted (a resume restarts them)")
+		mustContain(t, out, "resume with: kalfa run --run-id "+statusRunID)
+		// Nothing to follow: a watcher would only report that it died.
+		mustNotContain(t, out, "kalfa status --watch")
+	})
+
+	t.Run("--json carries live: false alongside the unchanged record", func(t *testing.T) {
+		dir := statusRepo(t)
+		code, out := runStatus(t, dir, func(int) bool { return false }, true)
+		parsed := parseJSONObject(t, out)
+		if code != 0 {
+			t.Errorf("code = %d, want 0", code)
+		}
+		if parsed["live"] != false {
+			t.Errorf("live = %v, want false", parsed["live"])
+		}
+		if parsed["runId"] != statusRunID {
+			t.Errorf("runId = %v", parsed["runId"])
+		}
+		if _, ok := parsed["finishedAt"]; ok {
+			t.Errorf("finishedAt is present")
+		}
+	})
+
+	t.Run("leaves the state and the lock byte-for-byte as they were, and the state still loads", func(t *testing.T) {
+		dir := statusRepo(t)
+		stateBefore, _ := os.ReadFile(statePathOf(dir))
+		lockBefore, _ := os.ReadFile(lockPathOf(dir))
+
+		runStatus(t, dir, func(int) bool { return false }, false)
+		runStatus(t, dir, func(int) bool { return false }, true)
+
+		stateAfter, _ := os.ReadFile(statePathOf(dir))
+		lockAfter, _ := os.ReadFile(lockPathOf(dir))
+		if !bytes.Equal(stateAfter, stateBefore) || !bytes.Equal(lockAfter, lockBefore) {
+			t.Fatal("status changed the state or the lock")
+		}
+
+		run, err := state.ReadRunRecord(dir, "")
+		if err != nil || run == nil {
+			t.Fatalf("ReadRunRecord: %v %v", run, err)
+		}
+		text, err := run.Stringify()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := parseJSONObject(t, text)
+		raw := parseJSONObject(t, string(stateBefore))
+		// The only difference is the schema's long-standing default for `replans`.
+		raw["replans"] = []any{}
+		if !reflect.DeepEqual(got, raw) {
+			t.Errorf("record = %v\nwant %v", got, raw)
+		}
+		if run.SchemaVersion != 2 {
+			t.Errorf("schemaVersion = %d", run.SchemaVersion)
+		}
+		if run.FinishedAt != nil {
+			t.Errorf("finishedAt = %q", *run.FinishedAt)
+		}
+		for id, want := range map[string]state.TaskStatus{"R1": state.TaskRunning, "R2": state.TaskDone, "R5": state.TaskRunning} {
+			if task, ok := run.Tasks.Get(id); !ok || task.Status != want {
+				t.Errorf("%s status wrong, want %s", id, want)
+			}
+		}
+	})
+
+	t.Run("still says in progress while the lock holder is alive", func(t *testing.T) {
+		dir := statusRepo(t)
+		_, out := runStatus(t, dir, func(int) bool { return true }, false)
+		if !strings.HasSuffix(firstLine(out), " in progress") {
+			t.Errorf("first line %q does not end in in progress", firstLine(out))
+		}
+		mustContain(t, out, "2 running")
+		mustContain(t, out, "running now: 2")
+		if !regexp.MustCompile(`\] R1\s+running`).MatchString(out) {
+			t.Errorf("R1 not shown as running:\n%s", out)
+		}
+		mustContain(t, out, "follow it with: kalfa status --watch")
+		mustNotContain(t, out, "interrupted: ")
+
+		_, text := runStatus(t, dir, func(int) bool { return true }, true)
+		if parseJSONObject(t, text)["live"] != true {
+			t.Error("live is not true")
+		}
+	})
+
+	t.Run("is interrupted when no lock exists at all", func(t *testing.T) {
+		dir := statusRepo(t)
+		if err := os.Remove(lockPathOf(dir)); err != nil {
+			t.Fatal(err)
+		}
+		asked := false
+		_, out := runStatus(t, dir, func(int) bool { asked = true; return true }, false)
+		if asked {
+			t.Error("the pid check was asked with no lock")
+		}
+		if !strings.HasSuffix(firstLine(out), " interrupted") {
+			t.Errorf("first line %q does not end in interrupted", firstLine(out))
+		}
+	})
+
+	t.Run("is interrupted when a live process holds the lock for a different run", func(t *testing.T) {
+		dir := statusRepo(t)
+		writeFile(t, lockPathOf(dir), `{"pid":777,"runId":"someone-else","startedAt":"","command":"kalfa run"}`)
+		if state.IsRunLive(dir, statusRunID, state.LiveOptions{IsAlive: func(int) bool { return true }}) {
+			t.Error("IsRunLive is true for a lock naming another run")
+		}
+		_, out := runStatus(t, dir, func(int) bool { return true }, false)
+		if !strings.HasSuffix(firstLine(out), " interrupted") {
+			t.Errorf("first line %q does not end in interrupted", firstLine(out))
+		}
+	})
+
+	t.Run("a finished run stays finished and is never live", func(t *testing.T) {
+		dir := statusRepo(t)
+		finishRun(t, dir)
+		_, out := runStatus(t, dir, func(int) bool { return true }, false)
+		if !strings.HasSuffix(firstLine(out), " finished") {
+			t.Errorf("first line %q does not end in finished", firstLine(out))
+		}
+		_, text := runStatus(t, dir, func(int) bool { return true }, true)
+		if parseJSONObject(t, text)["live"] != false {
+			t.Error("live is not false")
+		}
+	})
+
+	t.Run("renders the same report from a record directly", func(t *testing.T) {
+		dir := statusRepo(t)
+		run, err := state.ReadRunRecord(dir, "")
+		if err != nil || run == nil {
+			t.Fatalf("ReadRunRecord: %v %v", run, err)
+		}
+		mustContain(t, renderStatus(parsedStatusPlan(t), run, false, nil, ""), "interrupted: R1, R5")
+	})
+
+	t.Run("exits 1 with a message when there is no run state", func(t *testing.T) {
+		dir := statusRepo(t)
+		if err := os.Remove(statePathOf(dir)); err != nil {
+			t.Fatal(err)
+		}
+		code, out := runStatus(t, dir, func(int) bool { return false }, false)
+		if code != 1 {
+			t.Errorf("code = %d, want 1", code)
+		}
+		mustContain(t, out, "no run state found")
+	})
+}
+
+// describe('status --watch uses the injected pid check').
+func TestStatusWatchUsesTheInjectedPidCheck(t *testing.T) {
+	t.Run("reports the fixture run as died when its pid is not alive", func(t *testing.T) {
+		dir := statusRepo(t)
+		var checked []int
+		var out strings.Builder
+		code, err := watchRun(watchOptions{
+			Cwd:   dir,
+			Write: func(text string) { out.WriteString(text) },
+			Sleep: func(context.Context, int) {},
+			IsAlive: func(pid int) bool {
+				checked = append(checked, pid)
+				return false
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code != watchExit.Died {
+			t.Errorf("code = %d, want %d", code, watchExit.Died)
+		}
+		if !reflect.DeepEqual(checked, []int{45632}) {
+			t.Errorf("checked = %v, want [45632]", checked)
+		}
+		mustContain(t, out.String(), "kalfa run --run-id "+statusRunID)
+	})
+
+	t.Run("keeps watching while the injected check says the pid is alive", func(t *testing.T) {
+		dir := statusRepo(t)
+		ticks := 0
+		code, err := watchRun(watchOptions{
+			Cwd:   dir,
+			Write: func(string) {},
+			// The run "finishes" on the second tick, so the loop has a way out.
+			Sleep: func(context.Context, int) {
+				ticks++
+				if ticks == 2 {
+					finishRun(t, dir)
+				}
+			},
+			IsAlive: func(int) bool { return true },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ticks != 2 {
+			t.Errorf("ticks = %d, want 2", ticks)
+		}
+		// R1 and R5 are still `running` in a finished record: interrupted, needs you.
+		if code != watchExit.NeedsYou {
+			t.Errorf("code = %d, want %d", code, watchExit.NeedsYou)
+		}
+	})
+}
+
+func strPtr(s string) *string { return &s }
+
+// fabricateQueue is fabricate() of the test file.
+func fabricateQueue(t *testing.T, dir string, edit func(*state.QueueState)) {
+	t.Helper()
+	queue := state.QueueState{
+		Version: 1, QueueID: "20261207-120000", StartedAt: "2026-12-07T12:00:00.000Z",
+		BaseSha: strings.Repeat("a", 40), BaseBranch: "main", CostUsd: 1.25,
+		Goals: []plan.Goal{
+			{ID: "G1", Goal: "first", Status: plan.GoalDone, StartedAt: strPtr("2026-12-07T12:00:01.000Z"), ChainID: strPtr("20261207-120001")},
+			{ID: "G2", Goal: "second", Status: plan.GoalRunning, StartedAt: strPtr("2026-12-07T12:10:00.000Z")},
+			{ID: "G3", Goal: "third", Status: plan.GoalPending},
+		},
+		Current: &state.QueueCurrent{GoalID: "G2", Phase: "running", ChainID: strPtr("20261207-121000")},
+	}
+	if edit != nil {
+		edit(&queue)
+	}
+	if err := state.SaveQueueState(dir, queue); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatusWhileAQueueIsUnfinished(t *testing.T) {
+	never := func(int) bool { return false }
+
+	t.Run("prints the queue line and adds a queue object to --json", func(t *testing.T) {
+		dir := statusRepo(t)
+		fabricateQueue(t, dir, func(q *state.QueueState) {
+			q.LastStop = &state.QueueLastStop{Reason: state.QueueStopInterrupted, Detail: "killed"}
+		})
+		code, out := runStatus(t, dir, never, false)
+		if code != 0 {
+			t.Errorf("code = %d", code)
+		}
+		mustContain(t, out, "run "+statusRunID)
+		mustContain(t, out, "queue 20261207-120000 · goal G2 (2 of 3) · running")
+
+		code, text := runStatus(t, dir, never, true)
+		if code != 0 {
+			t.Errorf("code = %d", code)
+		}
+		parsed := parseJSONObject(t, text)
+		if parsed["runId"] != statusRunID {
+			t.Errorf("runId = %v", parsed["runId"])
+		}
+		want := map[string]any{
+			"queueId": "20261207-120000", "goalId": "G2", "position": 2.0, "total": 3.0, "phase": "running", "costUsd": 1.25,
+			"lastStop": map[string]any{"reason": "interrupted", "detail": "killed"},
+		}
+		if !reflect.DeepEqual(parsed["queue"], want) {
+			t.Errorf("queue = %v, want %v", parsed["queue"], want)
+		}
+	})
+
+	t.Run("shows the next pending goal between goals", func(t *testing.T) {
+		dir := statusRepo(t)
+		fabricateQueue(t, dir, func(q *state.QueueState) { q.Current = nil })
+		_, out := runStatus(t, dir, never, false)
+		mustContain(t, out, "queue 20261207-120000 · goal G3 (3 of 3) · pending")
+	})
+
+	t.Run("shows the unfinished queue even when a newer queue has ended", func(t *testing.T) {
+		dir := statusRepo(t)
+		// The queue `kalfa auto --queue --resume` would continue: the newest without an endReason.
+		fabricateQueue(t, dir, nil)
+		ended := state.QueueEndNoPending
+		if err := state.SaveQueueState(dir, state.QueueState{
+			Version: 1, QueueID: "20261207-130000", StartedAt: "2026-12-07T13:00:00.000Z",
+			BaseSha: strings.Repeat("a", 40), BaseBranch: "main", CostUsd: 0,
+			Goals:     []plan.Goal{{ID: "G1", Goal: "other", Status: plan.GoalDone}},
+			EndReason: &ended, FinishedAt: strPtr("2026-12-07T13:05:00.000Z"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, out := runStatus(t, dir, never, false)
+		mustContain(t, out, "queue 20261207-120000 · goal G2 (2 of 3) · running")
+		_, text := runStatus(t, dir, never, true)
+		queue, _ := parseJSONObject(t, text)["queue"].(map[string]any)
+		for key, want := range map[string]any{"queueId": "20261207-120000", "goalId": "G2", "position": 2.0, "total": 3.0, "phase": "running"} {
+			if queue[key] != want {
+				t.Errorf("queue.%s = %v, want %v", key, queue[key], want)
+			}
+		}
+	})
+
+	t.Run("leaves text and --json unchanged once the queue has ended", func(t *testing.T) {
+		dir := statusRepo(t)
+		_, beforeText := runStatus(t, dir, never, false)
+		_, beforeJSON := runStatus(t, dir, never, true)
+		ended := state.QueueEndNoPending
+		fabricateQueue(t, dir, func(q *state.QueueState) {
+			q.Current = nil
+			q.EndReason = &ended
+			q.FinishedAt = strPtr("2026-12-07T13:00:00.000Z")
+		})
+		_, text := runStatus(t, dir, never, false)
+		_, js := runStatus(t, dir, never, true)
+		if text != beforeText {
+			t.Errorf("text changed:\n%s\nwas\n%s", text, beforeText)
+		}
+		mustNotContain(t, text, "queue ")
+		if js != beforeJSON {
+			t.Errorf("json changed")
+		}
+		if _, ok := parseJSONObject(t, js)["queue"]; ok {
+			t.Error("json has a queue")
+		}
+	})
+}
+
+// describe('kalfa status') of tests/chain-cost.test.ts.
+func TestChainCostKalfaStatus(t *testing.T) {
+	ancestorState := func(t *testing.T, repo, runID string, costUsd float64) {
+		t.Helper()
+		record := `{"schemaVersion":2,"runId":"` + runID + `","startedAt":"2026-12-01T00:00:00.000Z",` +
+			`"finishedAt":"2026-12-01T01:00:00.000Z","planPath":"kalfa.plan.json",` +
+			`"tasks":{"A":{"id":"A","status":"done","attempts":[],"costUsd":` + strconv.FormatFloat(costUsd, 'f', -1, 64) +
+			`,"durationMs":0}},"replans":[]}`
+		writeFile(t, filepath.Join(repo, ".kalfa", "runs", runID, "state.json"), record)
+	}
+	fixtureRecord := func(t *testing.T) *state.RunRecord {
+		t.Helper()
+		loaded, err := state.ReadStateFile(filepath.Join(statusFixtures, "interrupted-run.state.json"))
+		if err != nil || loaded == nil {
+			t.Fatalf("ReadStateFile: %v", err)
+		}
+		return &loaded.Record
+	}
+	const chainPlan = `{"version":1,"goal":"Fix the QUIC findings","tasks":[{"id":"R1","title":"Fix stream limits"}]}`
+	statusOf := func(t *testing.T, repo, parentRunID string) string {
+		t.Helper()
+		record := fixtureRecord(t)
+		text, err := record.Stringify()
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := jsstr.Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parentRunID != "" {
+			parsed.(*jsstr.Object).Set("parentRunId", parentRunID)
+		}
+		if _, err := state.EnsureStateDir(repo, state.StateDir); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, statePathOf(repo), jsstr.Encode(parsed))
+		writeFile(t, filepath.Join(repo, "kalfa.plan.json"), chainPlan)
+		_, out := runStatus(t, repo, func(int) bool { return false }, false)
+		return out
+	}
+
+	t.Run("shows the chain total when the run has a parent", func(t *testing.T) {
+		repo := t.TempDir()
+		ancestorState(t, repo, "parent", 10)
+		own := state.RecordCostUsd(fixtureRecord(t))
+		out := statusOf(t, repo, "parent")
+		mustContain(t, out, "chain total $"+jsstr.ToFixed(own+10, 4)+" over 2 run(s), following up parent")
+	})
+
+	t.Run("says which ancestor counted as $0", func(t *testing.T) {
+		repo := t.TempDir()
+		out := statusOf(t, repo, "gone")
+		if !regexp.MustCompile(`chain total .* over 1 run\(s\), following up gone — no readable state for gone`).MatchString(out) {
+			t.Errorf("no missing-ancestor chain line:\n%s", out)
+		}
+	})
+
+	t.Run("shows no chain line without a parent", func(t *testing.T) {
+		repo := t.TempDir()
+		mustNotContain(t, statusOf(t, repo, ""), "chain total")
+		var raw any
+		if err := json.Unmarshal([]byte(chainPlan), &raw); err != nil {
+			t.Fatal(err)
+		}
+		p, _ := plan.ParsePlan(raw)
+		mustNotContain(t, renderStatus(p, fixtureRecord(t), false, nil, ""), "chain total")
+	})
+}
+
+// exitedPid is the pid of a process that has exited.
+func exitedPid(t *testing.T) int {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^$")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.Process.Pid
+}
+
+// TestStatusCommand runs `kalfa status` through cli.Run, with the real pid
+// check and the stream split.
+func TestStatusCommand(t *testing.T) {
+	run := func(t *testing.T, dir string, args ...string) (string, string, int) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		code := Run(context.Background(), append([]string{"status"}, args...),
+			Env{Cwd: dir, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut})
+		return out.String(), errOut.String(), code
+	}
+	lockFor := func(t *testing.T, dir string, pid int) {
+		t.Helper()
+		writeFile(t, lockPathOf(dir), `{"pid":`+strconv.Itoa(pid)+`,"runId":"`+statusRunID+`","startedAt":"2026-12-01T12:28:08.421Z","command":"kalfa run"}`)
+	}
+
+	t.Run("with no run state, prints the TypeScript message on stderr and exits 1", func(t *testing.T) {
+		out, errOut, code := run(t, t.TempDir())
+		want := "kalfa: no run state found — nothing has been run in this repository yet\n"
+		if out != "" || errOut != want || code != 1 {
+			t.Errorf("got %q %q %d, want no stdout, %q and 1", out, errOut, code, want)
+		}
+	})
+
+	t.Run("a broken state.json prints the message and its remedy on stderr and exits 1", func(t *testing.T) {
+		dir := statusRepo(t)
+		writeFile(t, statePathOf(dir), "{ not json")
+		_, readErr := state.ReadRunRecord(dir, "")
+		stateErr, ok := readErr.(*state.StateError)
+		if !ok {
+			t.Fatalf("ReadRunRecord error = %v, want a StateError", readErr)
+		}
+		out, errOut, code := run(t, dir)
+		want := "kalfa: " + stateErr.Message + "\n  " + state.RemedyFor(state.ProblemUnreadable) + "\n"
+		if out != "" || errOut != want || code != 1 {
+			t.Errorf("got %q %q %d, want no stdout, %q and 1", out, errOut, code, want)
+		}
+	})
+
+	t.Run("a live lock holder is in progress", func(t *testing.T) {
+		dir := statusRepo(t)
+		lockFor(t, dir, os.Getpid())
+		out, errOut, code := run(t, dir)
+		if !strings.HasSuffix(firstLine(out), " in progress") || errOut != "" || code != 0 {
+			t.Errorf("got %q %q %d", out, errOut, code)
+		}
+	})
+
+	t.Run("a dead lock holder is interrupted", func(t *testing.T) {
+		dir := statusRepo(t)
+		lockFor(t, dir, exitedPid(t))
+		out, errOut, code := run(t, dir)
+		if !strings.HasSuffix(firstLine(out), " interrupted") || errOut != "" || code != 0 {
+			t.Errorf("got %q %q %d", out, errOut, code)
+		}
+		mustContain(t, out, "interrupted: R1, R5")
+	})
+
+	t.Run("--json is the record, live and the queue, indented as JSON.stringify(x, null, 2)", func(t *testing.T) {
+		dir := statusRepo(t)
+		lockFor(t, dir, exitedPid(t))
+		fabricateQueue(t, dir, nil)
+		out, errOut, code := run(t, dir, "--json")
+		if errOut != "" || code != 0 {
+			t.Fatalf("got %q %d", errOut, code)
+		}
+		run, err := state.ReadRunRecord(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := run.Stringify()
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := jsstr.Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		queue, err := jsstr.Parse([]byte(`{"queueId":"20261207-120000","goalId":"G2","position":2,"total":3,"phase":"running","costUsd":1.25}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		record.(*jsstr.Object).Set("live", false)
+		record.(*jsstr.Object).Set("queue", queue)
+		want, err := jsstr.StringifyIndent([]byte(jsstr.Encode(record)), "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != want+"\n" {
+			t.Errorf("--json output differs:\n%s\nwant\n%s", out, want)
+		}
+	})
+
+	t.Run("with no run state, a queue planning its first goal prints only the queue line", func(t *testing.T) {
+		dir := t.TempDir()
+		fabricateQueue(t, dir, func(q *state.QueueState) { q.Current.Phase = "planning" })
+		out, errOut, code := run(t, dir)
+		if want := "queue 20261207-120000 · goal G2 (2 of 3) · planning\n"; out != want || errOut != "" || code != 0 {
+			t.Errorf("got %q %q %d, want %q", out, errOut, code, want)
+		}
+		out, _, code = run(t, dir, "--json")
+		want := "{\n  \"queue\": {\n    \"queueId\": \"20261207-120000\",\n    \"goalId\": \"G2\",\n    \"position\": 2,\n" +
+			"    \"total\": 3,\n    \"phase\": \"planning\",\n    \"costUsd\": 1.25\n  }\n}\n"
+		if out != want || code != 0 {
+			t.Errorf("got %q %d, want %q", out, code, want)
+		}
+	})
+
+	t.Run("an unreadable plan names --plan", func(t *testing.T) {
+		dir := statusRepo(t)
+		out, errOut, code := run(t, dir, "--plan", "missing.json")
+		want := "kalfa: run " + statusRunID + " exists but missing.json could not be read — pass --plan\n"
+		if out != "" || errOut != want || code != 1 {
+			t.Errorf("got %q %q %d, want %q", out, errOut, code, want)
+		}
+	})
+
+	t.Run("an autopilot round reports its chain, resumes with kalfa auto and reads the chain's plan", func(t *testing.T) {
+		dir := statusRepo(t)
+		lockFor(t, dir, exitedPid(t))
+		round := `{"runId":"` + statusRunID + `","branch":"kalfa/x","startPoint":"` + strings.Repeat("a", 40) + `","worktree":"C:/w",` +
+			`"status":"running","costUsd":0,"done":0,"blocked":[],"protected":[],"raised":0,"fixed":0,"rejected":0,` +
+			`"open":{"blocker":0,"major":0,"minor":0},"openAtThreshold":0,"openIds":[]}`
+		writeFile(t, filepath.Join(dir, ".kalfa", "auto", statusRunID+".json"), `{"chainId":"`+statusRunID+`",`+
+			`"startedAt":"2026-12-01T12:00:00.000Z","settings":{"fix_severity":"major","max_rounds":3,"stall_rounds":2,"max_cost_usd":null},`+
+			`"maxFindingsPerTask":5,"branchTemplate":"kalfa/{runId}","baseCommit":"`+strings.Repeat("a", 40)+`",`+
+			`"planPath":"chainplan.json","runs":[`+round+`],"residual":[],"phase":"run","lastStop":"interrupted"}`)
+		writeFile(t, filepath.Join(dir, "chainplan.json"), strings.Replace(statusPlanJSON, "Fix the QUIC findings", "chain plan goal", 1))
+
+		out, errOut, code := run(t, dir)
+		if errOut != "" || code != 0 {
+			t.Fatalf("got %q %d", errOut, code)
+		}
+		mustContain(t, out, "\nchain plan goal\n")
+		if want := "\nresume with: kalfa auto --resume\ndetails in TASKS.md and BLOCKED.md in the worktree\n" +
+			"autopilot " + statusRunID + " · round 0 of at most 3 · run\n"; !strings.HasSuffix(out, want) {
+			t.Errorf("output does not end in %q:\n%s", want, out)
+		}
+
+		out, _, _ = run(t, dir, "--json")
+		autopilot := parseJSONObject(t, out)["autopilot"]
+		want := map[string]any{"chainId": statusRunID, "round": 0.0, "maxRounds": 3.0, "phase": "run", "lastStop": "interrupted"}
+		if !reflect.DeepEqual(autopilot, want) {
+			t.Errorf("autopilot = %v, want %v", autopilot, want)
+		}
+	})
+
+	t.Run("--watch writes its nothing-to-watch line to stdout", func(t *testing.T) {
+		out, errOut, code := run(t, t.TempDir(), "--watch")
+		if want := "kalfa: no run state found — nothing has been run in this repository yet\n"; out != want || errOut != "" || code != 1 {
+			t.Errorf("got %q %q %d", out, errOut, code)
+		}
+	})
+}
+
+// The renderStatus assertions of 'stops on the real Claude OAuth result and
+// resumes the same run' in tests/provider-unavailable.test.ts.
+// internal/runner's TestProviderStopsOnTheRealClaudeOAuthResultAndResumesTheSameRun
+// ports the run itself; internal/cli imports internal/runner, so the status
+// half lives here, on the record that run leaves: run provider-test, finished,
+// stopped early on the provider, both tasks never started.
+func TestProviderUnavailableStatus(t *testing.T) {
+	t.Run("stops on the real Claude OAuth result and resumes the same run", func(t *testing.T) {
+		repo := t.TempDir()
+		store, err := state.NewStateStore(repo, "provider-test", "kalfa.plan.json", state.StateDir, state.StoreOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const oauth = "Failed to authenticate: OAuth session expired and could not be refreshed"
+		stoppedEarly := "provider unavailable: claude: " + oauth
+		finishedAt := "2026-12-10T00:00:00.000Z"
+		if err := store.SetRunMeta(state.RunMeta{FinishedAt: &finishedAt, StoppedEarly: &stoppedEarly}); err != nil {
+			t.Fatal(err)
+		}
+		var raw any
+		if err := json.Unmarshal([]byte(`{"version":1,"goal":"Build two tasks","tasks":[`+
+			`{"id":"T1","title":"First"},{"id":"T2","title":"Second","deps":["T1"]}]}`), &raw); err != nil {
+			t.Fatal(err)
+		}
+		p, issues := plan.ParsePlan(raw)
+		if len(issues) > 0 {
+			t.Fatalf("plan: %v", issues)
+		}
+		status := renderStatus(p, store.Run(), false, nil, "")
+		mustContain(t, status, stoppedEarly)
+		mustContain(t, status, "kalfa run --run-id provider-test")
+	})
+}

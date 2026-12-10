@@ -1,0 +1,48 @@
+You are writing the product and technical specification for work that will
+be executed by autonomous agents with no human present.
+
+## The goal
+Add a /health endpoint
+
+## Your previous attempt was rejected
+```
+SPEC.md has no "Non-goals" section.
+prd: PRD is too short to be useful
+```
+Fix exactly these problems.
+
+## Your job
+Inspect this repository first — its purpose, stack, conventions, existing
+features. Then write two documents.
+
+### PRD.md — why
+- **Problem**: what is broken or missing today, concretely
+- **Users**: who is affected and what they are trying to do
+- **Success criteria**: how anyone would know this worked. Observable, not
+  aspirational. "p95 webhook latency under 200ms", not "better performance"
+- **Out of scope**: what this explicitly does not address
+Keep it short. A PRD nobody reads is worse than no PRD.
+
+### SPEC.md — what
+- **Overview**: one paragraph
+- **Behaviour**: what the system does, case by case, including error cases and
+  edge cases. This is the bulk of the document
+- **Interfaces and contracts**: function signatures, endpoints, schemas, config
+  keys, or file formats that this work introduces or changes. Name them exactly
+- **Data and state**: what is stored, where, and what happens on migration
+- **Non-goals**: what an implementer might reasonably assume is included and is
+  NOT. Be specific and slightly paranoid here
+- **Open questions**: anything genuinely undecided, each with the default that
+  will be taken if nobody decides
+
+### The audience is not human
+Every task built from this will be handed to an agent that cannot ask you
+anything. Ambiguity you leave here becomes an assumption it makes alone. State
+things that feel obvious — obvious to you is not present in its context.
+
+Do not write implementation steps, task lists, or sequencing. That is the
+plan's job, and it is generated separately from this.
+
+Reply with ONLY this JSON, no prose, no code fence. Both values are markdown
+documents as strings:
+{"prd":"# Product Requirements\n\n...","spec":"# Specification\n\n..."}

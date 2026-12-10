@@ -1,0 +1,7 @@
+{
+  "goal": "",
+  "tasks": [
+    { "id": "bad id!" },
+    { "title": "no id", "extra": true }
+  ]
+}

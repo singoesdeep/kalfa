@@ -1,0 +1,5 @@
+agents:
+  builder:
+    provider: gemini
+policy:
+  blocking_severity: critical

@@ -1,0 +1,19 @@
+Usage: kalfa run [options]
+
+Run the plan unattended
+
+Options:
+  -c, --config <path>  config file
+  -p, --plan <path>    plan file (default: "kalfa.plan.json")
+  --run-id <id>        resume an existing run instead of starting a new one
+  --dry-run            print the execution order and exit
+  --force              take the run lock even if another run appears to hold it
+  --new                start a fresh run even though an earlier one was
+                       interrupted
+  -v, --verbose        print every command, tool call and gate line as it
+                       happens
+  --jsonl              emit the structured event stream on stdout instead of
+                       prose
+  --no-artifacts       do not persist per-attempt stdout, gate output or
+                       reviews
+  -h, --help           display help for command

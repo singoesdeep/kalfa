@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "kalfa run <RUN_ID>\nWrite one file\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node -e \"process.exit(0)\"\n  gate     check      pass  <DURATION>\n  · reviewer running — claude\n  review   clean (1 finding)  .kalfa/runs/<RUN_ID>/artifacts/T1/1/review.findings.json\n           [major] one.txt:1 one.txt has no trailing context\n  · committing\n  -> T1 done <SHA>\n\n\n1 done, 0 blocked, 0 skipped  ·  $0.3000  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "followup"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: kalfa.plan.json already exists; not overwriting it. Pass --force to replace it.\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "followup",
+        "--force"
+      ],
+      "stdout": "run <RUN_ID>, round 1: 1 finding(s) in the ledger, 1 new.\nopen: 1 (0 blocker, 1 major, 0 minor)\ntrend: round 1: 1 findings $0.30\n\nwrote kalfa.findings.json\nwrote docs/review/findings-<RUN_ID>.md\nwrote kalfa.plan.json (parentRunId <RUN_ID>):\n  F1.1: Review findings in the repository root (1)\n\nnext:\n  kalfa validate\n  git add kalfa.findings.json docs/review/findings-<RUN_ID>.md kalfa.plan.json\n  git commit -m \"kalfa: follow up review findings of run <RUN_ID>\"\n  kalfa run\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ],
+  "files": {
+    "kalfa.findings.json": "{\n  \"version\": 1,\n  \"findings\": [\n    {\n      \"id\": \"<RUN_ID>:T1:1\",\n      \"round\": 1,\n      \"runId\": \"<RUN_ID>\",\n      \"task\": \"T1\",\n      \"attempt\": 1,\n      \"severity\": \"major\",\n      \"file\": \"one.txt\",\n      \"line\": 1,\n      \"message\": \"one.txt has no trailing context\",\n      \"suggestion\": \"Say what the file is for.\",\n      \"status\": \"open\"\n    }\n  ]\n}\n",
+    "docs/review/findings-<RUN_ID>.md": "# Open review findings: run <RUN_ID>\n\nRound 1. Written by `kalfa followup` from `kalfa.findings.json`; the ledger is the record, this list is regenerated from it.\n\n1 open finding(s): 0 blocker, 1 major, 0 minor.\n\n## T1\n\n- **major** `one.txt:1`: one.txt has no trailing context (`<RUN_ID>:T1:1`)\n  - suggestion: Say what the file is for.\n",
+    "kalfa.plan.json": "{\n  \"version\": 1,\n  \"goal\": \"Follow up the 1 open review finding(s) of run <RUN_ID> (round 1).\",\n  \"parentRunId\": \"<RUN_ID>\",\n  \"tasks\": [\n    {\n      \"id\": \"F1.1\",\n      \"title\": \"Review findings in the repository root (1)\",\n      \"details\": \"Follow up 1 open review finding(s) from run <RUN_ID> (round 1) in the repository root. Each is recorded in kalfa.findings.json under its id.\\n\\nFor every finding listed below:\\n1. Verify the claim against the code first. A finding can be wrong.\\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\\n4. Never weaken or delete an existing assertion.\\n5. In kalfa.findings.json, set each handled finding's \\\"status\\\" to \\\"fixed\\\" and its \\\"test\\\" to the regression test (file and test name), or set it to \\\"rejected\\\" and its \\\"adr\\\" to the ADR number. Change no other entry.\\n\\nFindings:\\n- [<RUN_ID>:T1:1] major one.txt:1: one.txt has no trailing context\\n  suggestion: Say what the file is for.\",\n      \"deps\": [],\n      \"files\": [\n        \"one.txt\"\n      ],\n      \"acceptance\": [\n        \"every finding listed in the details has status \\\"fixed\\\" with a \\\"test\\\", or \\\"rejected\\\" with an \\\"adr\\\", in kalfa.findings.json\",\n        \"a fixed finding has a regression test on the real code path that fails without the fix\",\n        \"no existing assertion weakened or deleted\"\n      ]\n    }\n  ]\n}\n"
+  },
+  "branches": [],
+  "providerCalls": {
+    "claude": 2
+  }
+}

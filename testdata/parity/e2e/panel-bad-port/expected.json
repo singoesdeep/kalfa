@@ -1,0 +1,29 @@
+{
+  "steps": [
+    {
+      "args": [
+        "panel",
+        "--port",
+        "70000"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: --port must be a whole number from 0 to 65535, not \"70000\"\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "panel",
+        "--port",
+        "abc"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: --port must be a whole number from 0 to 65535, not \"abc\"\n",
+      "exitCode": 1
+    }
+  ],
+  "files": {},
+  "branches": [],
+  "providerCalls": {
+    "claude": 0
+  }
+}

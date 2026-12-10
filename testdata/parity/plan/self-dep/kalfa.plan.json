@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "goal": "A task that depends on itself",
+  "tasks": [
+    { "id": "A", "title": "a", "deps": ["A"] }
+  ]
+}

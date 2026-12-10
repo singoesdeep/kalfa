@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  version: Invalid literal value, expected 1\n  goal: String must contain at least 1 character(s)\n  tasks.0.id: task id must be filename-safe (A-Z a-z 0-9 . _ -)\n  tasks.0.title: Required\n  tasks.1.id: Required\n  tasks.1: Unrecognized key(s) in object: 'extra'"
+}

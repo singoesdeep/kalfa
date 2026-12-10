@@ -1,0 +1,13 @@
+Usage: kalfa queue [options] [command]
+
+Manage kalfa.queue.json, the goals the autopilot works through
+
+Options:
+  -h, --help            display help for command
+
+Commands:
+  add [options] <goal>  Append a pending goal and print its id
+  list [options]        Show the queued goals and their status
+  remove <id>           Remove a pending goal from the queue
+  skip <id>             Mark a pending goal skipped
+  help [command]        display help for command

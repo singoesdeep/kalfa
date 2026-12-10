@@ -1,0 +1,877 @@
+{
+  "generatedBy": "new RegExp(pattern, 'g') on Node v26.12.1",
+  "cases": [
+    {
+      "pattern": "",
+      "error": null
+    },
+    {
+      "pattern": "a\nb",
+      "error": null
+    },
+    {
+      "pattern": "\n(",
+      "error": "Invalid regular expression: /\n(/g: Unterminated group"
+    },
+    {
+      "pattern": "(",
+      "error": "Invalid regular expression: /(/g: Unterminated group"
+    },
+    {
+      "pattern": ")",
+      "error": "Invalid regular expression: /)/g: Unmatched ')'"
+    },
+    {
+      "pattern": "a)",
+      "error": "Invalid regular expression: /a)/g: Unmatched ')'"
+    },
+    {
+      "pattern": "*",
+      "error": "Invalid regular expression: /*/g: Nothing to repeat"
+    },
+    {
+      "pattern": "a**",
+      "error": "Invalid regular expression: /a**/g: Nothing to repeat"
+    },
+    {
+      "pattern": "[a",
+      "error": "Invalid regular expression: /[a/g: Unterminated character class"
+    },
+    {
+      "pattern": "\\",
+      "error": "Invalid regular expression: /\\/g: \\ at end of pattern"
+    },
+    {
+      "pattern": "a\\",
+      "error": "Invalid regular expression: /a\\/g: \\ at end of pattern"
+    },
+    {
+      "pattern": "[z-a]",
+      "error": "Invalid regular expression: /[z-a]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "a{3,1}",
+      "error": "Invalid regular expression: /a{3,1}/g: numbers out of order in {} quantifier"
+    },
+    {
+      "pattern": "(?x)",
+      "error": "Invalid regular expression: /(?x)/g: Invalid group"
+    },
+    {
+      "pattern": "(?<1a>x)",
+      "error": "Invalid regular expression: /(?<1a>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a>x)(?<a>y)",
+      "error": "Invalid regular expression: /(?<a>x)(?<a>y)/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?<a>x)|(?<a>y)",
+      "error": null
+    },
+    {
+      "pattern": "\\k<b>(?<a>x)",
+      "error": "Invalid regular expression: /\\k<b>(?<a>x)/g: Invalid named capture referenced"
+    },
+    {
+      "pattern": "(?<a>x)\\k",
+      "error": "Invalid regular expression: /(?<a>x)\\k/g: Invalid named reference"
+    },
+    {
+      "pattern": "\\k",
+      "error": null
+    },
+    {
+      "pattern": "^*",
+      "error": "Invalid regular expression: /^*/g: Nothing to repeat"
+    },
+    {
+      "pattern": "$+",
+      "error": "Invalid regular expression: /$+/g: Nothing to repeat"
+    },
+    {
+      "pattern": "\\b*",
+      "error": "Invalid regular expression: /\\b*/g: Nothing to repeat"
+    },
+    {
+      "pattern": "\\B+",
+      "error": "Invalid regular expression: /\\B+/g: Nothing to repeat"
+    },
+    {
+      "pattern": "(?<=a)*",
+      "error": "Invalid regular expression: /(?<=a)*/g: Invalid quantifier"
+    },
+    {
+      "pattern": "(?=a)*",
+      "error": null
+    },
+    {
+      "pattern": "(?",
+      "error": "Invalid regular expression: /(?/g: Invalid group"
+    },
+    {
+      "pattern": "(?<",
+      "error": "Invalid regular expression: /(?</g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a",
+      "error": "Invalid regular expression: /(?<a/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?i:a)",
+      "error": null
+    },
+    {
+      "pattern": "(?-i:a)",
+      "error": null
+    },
+    {
+      "pattern": "(?ii:a)",
+      "error": "Invalid regular expression: /(?ii:a)/g: Repeated flag in flag group"
+    },
+    {
+      "pattern": "[\\",
+      "error": "Invalid regular expression: /[\\/g: \\ at end of pattern"
+    },
+    {
+      "pattern": "{1}",
+      "error": "Invalid regular expression: /{1}/g: Nothing to repeat"
+    },
+    {
+      "pattern": "a{1}{2}",
+      "error": "Invalid regular expression: /a{1}{2}/g: Nothing to repeat"
+    },
+    {
+      "pattern": "a{",
+      "error": null
+    },
+    {
+      "pattern": "}",
+      "error": null
+    },
+    {
+      "pattern": "]",
+      "error": null
+    },
+    {
+      "pattern": "[\\d-z]",
+      "error": null
+    },
+    {
+      "pattern": "[a-\\d]",
+      "error": null
+    },
+    {
+      "pattern": "x{2,1",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>",
+      "error": "Invalid regular expression: /(?<a>/g: Unterminated group"
+    },
+    {
+      "pattern": "(a",
+      "error": "Invalid regular expression: /(a/g: Unterminated group"
+    },
+    {
+      "pattern": "((a)",
+      "error": "Invalid regular expression: /((a)/g: Unterminated group"
+    },
+    {
+      "pattern": "a|*",
+      "error": "Invalid regular expression: /a|*/g: Nothing to repeat"
+    },
+    {
+      "pattern": "\\u{12}",
+      "error": null
+    },
+    {
+      "pattern": "\\p{L}",
+      "error": null
+    },
+    {
+      "pattern": "[]",
+      "error": null
+    },
+    {
+      "pattern": "[^]",
+      "error": null
+    },
+    {
+      "pattern": "(?:",
+      "error": "Invalid regular expression: /(?:/g: Unterminated group"
+    },
+    {
+      "pattern": "(?<$a>x)",
+      "error": null
+    },
+    {
+      "pattern": "(?<ab>x)",
+      "error": null
+    },
+    {
+      "pattern": "(?<=a",
+      "error": "Invalid regular expression: /(?<=a/g: Unterminated group"
+    },
+    {
+      "pattern": "a{99999999999999999999,1}",
+      "error": "Invalid regular expression: /a{99999999999999999999,1}/g: numbers out of order in {} quantifier"
+    },
+    {
+      "pattern": "a{99999999999999999999,99999999999999999999}",
+      "error": null
+    },
+    {
+      "pattern": "a(?!b)+",
+      "error": null
+    },
+    {
+      "pattern": "\\1(a)",
+      "error": null
+    },
+    {
+      "pattern": "[b-a-c]",
+      "error": "Invalid regular expression: /[b-a-c]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\w-a]",
+      "error": null
+    },
+    {
+      "pattern": "(?m:^a)",
+      "error": null
+    },
+    {
+      "pattern": "(?i-i:a)",
+      "error": "Invalid regular expression: /(?i-i:a)/g: Repeated flag in flag group"
+    },
+    {
+      "pattern": "(?-:a)",
+      "error": "Invalid regular expression: /(?-:a)/g: Invalid flag group"
+    },
+    {
+      "pattern": "(?i)",
+      "error": "Invalid regular expression: /(?i)/g: Invalid group"
+    },
+    {
+      "pattern": "(?s:a)",
+      "error": null
+    },
+    {
+      "pattern": "(?g:a)",
+      "error": "Invalid regular expression: /(?g:a)/g: Invalid group"
+    },
+    {
+      "pattern": "\\k<a>",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>x)\\k<a",
+      "error": "Invalid regular expression: /(?<a>x)\\k<a/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a>x)\\k<b>",
+      "error": "Invalid regular expression: /(?<a>x)\\k<b>/g: Invalid named capture referenced"
+    },
+    {
+      "pattern": "(?<a>x)\\k<a>",
+      "error": null
+    },
+    {
+      "pattern": "(?<é>x)",
+      "error": null
+    },
+    {
+      "pattern": "(?<a-b>x)",
+      "error": "Invalid regular expression: /(?<a-b>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "[a-]",
+      "error": null
+    },
+    {
+      "pattern": "[-a]",
+      "error": null
+    },
+    {
+      "pattern": "a{,5}",
+      "error": null
+    },
+    {
+      "pattern": "a{1,2}?",
+      "error": null
+    },
+    {
+      "pattern": "a??",
+      "error": null
+    },
+    {
+      "pattern": "a?+",
+      "error": "Invalid regular expression: /a?+/g: Nothing to repeat"
+    },
+    {
+      "pattern": "(?<!a)?",
+      "error": "Invalid regular expression: /(?<!a)?/g: Invalid quantifier"
+    },
+    {
+      "pattern": "\\c",
+      "error": null
+    },
+    {
+      "pattern": "[\\c]",
+      "error": null
+    },
+    {
+      "pattern": "\\0",
+      "error": null
+    },
+    {
+      "pattern": "\\8",
+      "error": null
+    },
+    {
+      "pattern": "(?:a",
+      "error": "Invalid regular expression: /(?:a/g: Unterminated group"
+    },
+    {
+      "pattern": "[a-z",
+      "error": "Invalid regular expression: /[a-z/g: Unterminated character class"
+    },
+    {
+      "pattern": "a{2}*",
+      "error": "Invalid regular expression: /a{2}*/g: Nothing to repeat"
+    },
+    {
+      "pattern": "(|)",
+      "error": null
+    },
+    {
+      "pattern": "x(?<=a)+",
+      "error": "Invalid regular expression: /x(?<=a)+/g: Invalid quantifier"
+    },
+    {
+      "pattern": "a/b",
+      "error": null
+    },
+    {
+      "pattern": "/",
+      "error": null
+    },
+    {
+      "pattern": "[/]",
+      "error": null
+    },
+    {
+      "pattern": "(?<>x)",
+      "error": "Invalid regular expression: /(?<>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a>x)(?<a>y)(",
+      "error": "Invalid regular expression: /(?<a>x)(?<a>y)(/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?<=a){2,1}",
+      "error": "Invalid regular expression: /(?<=a){2,1}/g: numbers out of order in {} quantifier"
+    },
+    {
+      "pattern": "(?<=a){2}?",
+      "error": "Invalid regular expression: /(?<=a){2}?/g: Invalid quantifier"
+    },
+    {
+      "pattern": "[\\k]",
+      "error": null
+    },
+    {
+      "pattern": "[\\k](?<a>x)",
+      "error": "Invalid regular expression: /[\\k](?<a>x)/g: Invalid escape"
+    },
+    {
+      "pattern": "\\k<a>(?<a>x)",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>x)[\\k<a>]",
+      "error": "Invalid regular expression: /(?<a>x)[\\k<a>]/g: Invalid escape"
+    },
+    {
+      "pattern": "(?<𝒜>x)",
+      "error": null
+    },
+    {
+      "pattern": "(?<a𝒜>x)",
+      "error": null
+    },
+    {
+      "pattern": "(?<\\u{1D49C}>x)",
+      "error": null
+    },
+    {
+      "pattern": "[\\x41-\\x40]",
+      "error": "Invalid regular expression: /[\\x41-\\x40]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[B-A]",
+      "error": "Invalid regular expression: /[B-A]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\cA-\\cB]",
+      "error": null
+    },
+    {
+      "pattern": "[\\c1]",
+      "error": null
+    },
+    {
+      "pattern": "[\\c_-a]",
+      "error": null
+    },
+    {
+      "pattern": "[\\0-\\1]",
+      "error": null
+    },
+    {
+      "pattern": "[\\7-\\1]",
+      "error": "Invalid regular expression: /[\\7-\\1]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\8-\\1]",
+      "error": "Invalid regular expression: /[\\8-\\1]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\x4-a]",
+      "error": null
+    },
+    {
+      "pattern": "[\\101-\\100]",
+      "error": "Invalid regular expression: /[\\101-\\100]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\377-\\376]",
+      "error": "Invalid regular expression: /[\\377-\\376]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\400-\\377]",
+      "error": null
+    },
+    {
+      "pattern": "a(?=b){2,1}",
+      "error": "Invalid regular expression: /a(?=b){2,1}/g: numbers out of order in {} quantifier"
+    },
+    {
+      "pattern": "(?<😀>x)",
+      "error": "Invalid regular expression: /(?<😀>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "[😀-a]",
+      "error": "Invalid regular expression: /[😀-a]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "😀{2}",
+      "error": null
+    },
+    {
+      "pattern": "(?<_>x)(?<$>y)",
+      "error": null
+    },
+    {
+      "pattern": "a{1,2}{3}",
+      "error": "Invalid regular expression: /a{1,2}{3}/g: Nothing to repeat"
+    },
+    {
+      "pattern": "a|",
+      "error": null
+    },
+    {
+      "pattern": "(?m-s:x)",
+      "error": null
+    },
+    {
+      "pattern": "(?mm:x)",
+      "error": "Invalid regular expression: /(?mm:x)/g: Repeated flag in flag group"
+    },
+    {
+      "pattern": "(?m-m:x)",
+      "error": "Invalid regular expression: /(?m-m:x)/g: Repeated flag in flag group"
+    },
+    {
+      "pattern": "(?i-m-s:x)",
+      "error": "Invalid regular expression: /(?i-m-s:x)/g: Multiple dashes in flag group"
+    },
+    {
+      "pattern": "(?--i:a)",
+      "error": "Invalid regular expression: /(?--i:a)/g: Multiple dashes in flag group"
+    },
+    {
+      "pattern": "(?i",
+      "error": "Invalid regular expression: /(?i/g: Invalid group"
+    },
+    {
+      "pattern": "(?i-m",
+      "error": "Invalid regular expression: /(?i-m/g: Invalid group"
+    },
+    {
+      "pattern": "(?ix:a)",
+      "error": "Invalid regular expression: /(?ix:a)/g: Invalid group"
+    },
+    {
+      "pattern": "(?-",
+      "error": "Invalid regular expression: /(?-/g: Invalid group"
+    },
+    {
+      "pattern": "(?:)",
+      "error": null
+    },
+    {
+      "pattern": "(?i-)",
+      "error": "Invalid regular expression: /(?i-)/g: Invalid group"
+    },
+    {
+      "pattern": "(?<a>x)(?<a>y)\\k<zz>",
+      "error": "Invalid regular expression: /(?<a>x)(?<a>y)\\k<zz>/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "\\k<zz>(?<a>x)(?<a>y)",
+      "error": "Invalid regular expression: /\\k<zz>(?<a>x)(?<a>y)/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?<a>x)\\k<",
+      "error": "Invalid regular expression: /(?<a>x)\\k</g: Invalid capture group name"
+    },
+    {
+      "pattern": "[\\c-a]",
+      "error": "Invalid regular expression: /[\\c-a]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "(?<a>x)\\k<a>*",
+      "error": null
+    },
+    {
+      "pattern": "(?=a)?",
+      "error": null
+    },
+    {
+      "pattern": "(?!a){2}",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>x)|(?<a>y)|(?<a>z)",
+      "error": null
+    },
+    {
+      "pattern": "((?<a>x))(?<a>y)",
+      "error": "Invalid regular expression: /((?<a>x))(?<a>y)/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?:(?<a>x))|(?<a>y)",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>x)(?:|(?<a>y))",
+      "error": "Invalid regular expression: /(?<a>x)(?:|(?<a>y))/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?:(?<a>x)|(?<a>y))",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>x)(?:(?<a>y)|z)",
+      "error": "Invalid regular expression: /(?<a>x)(?:(?<a>y)|z)/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?<a>(?<a>x))",
+      "error": "Invalid regular expression: /(?<a>(?<a>x))/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "((?<a>x)|y)(?<a>z)",
+      "error": "Invalid regular expression: /((?<a>x)|y)(?<a>z)/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?<a>x)|(?:(?<a>y)|(?<a>z))",
+      "error": null
+    },
+    {
+      "pattern": "[\\u{41}-a]",
+      "error": "Invalid regular expression: /[\\u{41}-a]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\uD83D-\\uDE00]",
+      "error": null
+    },
+    {
+      "pattern": "[\\x-a]",
+      "error": "Invalid regular expression: /[\\x-a]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\-a]",
+      "error": null
+    },
+    {
+      "pattern": "[a-z-0]",
+      "error": null
+    },
+    {
+      "pattern": "[--a]",
+      "error": null
+    },
+    {
+      "pattern": "[\\s-\\d]",
+      "error": null
+    },
+    {
+      "pattern": "(?<ab",
+      "error": "Invalid regular expression: /(?<ab/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a$>x)",
+      "error": null
+    },
+    {
+      "pattern": "\\u{",
+      "error": null
+    },
+    {
+      "pattern": "(?<a\\u{1F600}>x)",
+      "error": "Invalid regular expression: /(?<a\\u{1F600}>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<\\u{61}>x)",
+      "error": null
+    },
+    {
+      "pattern": "(?<a\\u{62}>x)",
+      "error": null
+    },
+    {
+      "pattern": "\"max_rounds\":\\d+",
+      "error": null
+    },
+    {
+      "pattern": "acme_[A-Za-z0-9]{20,}",
+      "error": null
+    },
+    {
+      "pattern": "(?<=foo)bar",
+      "error": null
+    },
+    {
+      "pattern": "(\\d+)\\1",
+      "error": null
+    },
+    {
+      "pattern": "sk-[a-zA-Z0-9]{20,}",
+      "error": null
+    },
+    {
+      "pattern": "^\\s*$",
+      "error": null
+    },
+    {
+      "pattern": "[[]",
+      "error": null
+    },
+    {
+      "pattern": "[]]",
+      "error": null
+    },
+    {
+      "pattern": "\\/",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>.)(?<b>.)\\k<b>\\k<a>",
+      "error": null
+    },
+    {
+      "pattern": "a{0}",
+      "error": null
+    },
+    {
+      "pattern": "a{1,}",
+      "error": null
+    },
+    {
+      "pattern": "{",
+      "error": null
+    },
+    {
+      "pattern": "{a}",
+      "error": null
+    },
+    {
+      "pattern": "x{1}{",
+      "error": null
+    },
+    {
+      "pattern": "\\cJ",
+      "error": null
+    },
+    {
+      "pattern": "[\\b]",
+      "error": null
+    },
+    {
+      "pattern": "(?<a\\u{>x)",
+      "error": "Invalid regular expression: /(?<a\\u{>x)/g: Invalid Unicode escape"
+    },
+    {
+      "pattern": "(?<a\\u00>x)",
+      "error": "Invalid regular expression: /(?<a\\u00>x)/g: Invalid Unicode escape"
+    },
+    {
+      "pattern": "(?<a\\x41>x)",
+      "error": "Invalid regular expression: /(?<a\\x41>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a>\\k<a>)",
+      "error": null
+    },
+    {
+      "pattern": "(?=)",
+      "error": null
+    },
+    {
+      "pattern": "(?!)*",
+      "error": null
+    },
+    {
+      "pattern": "(?<=)",
+      "error": null
+    },
+    {
+      "pattern": "()*",
+      "error": null
+    },
+    {
+      "pattern": "(?:)+",
+      "error": null
+    },
+    {
+      "pattern": "(?<a\\u{110000}>x)",
+      "error": "Invalid regular expression: /(?<a\\u{110000}>x)/g: Invalid Unicode escape"
+    },
+    {
+      "pattern": "(?<a\\u{}>x)",
+      "error": "Invalid regular expression: /(?<a\\u{}>x)/g: Invalid Unicode escape"
+    },
+    {
+      "pattern": "(?<a\\uD83D>x)",
+      "error": "Invalid regular expression: /(?<a\\uD83D>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a\\q>x)",
+      "error": "Invalid regular expression: /(?<a\\q>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a\\uD835\\uDC9>x)",
+      "error": "Invalid regular expression: /(?<a\\uD835\\uDC9>x)/g: Invalid capture group name"
+    },
+    {
+      "pattern": "(?<a>x)(?<b>y)\\k<a>",
+      "error": null
+    },
+    {
+      "pattern": "a{1,2",
+      "error": null
+    },
+    {
+      "pattern": "[\\d-\\w]",
+      "error": null
+    },
+    {
+      "pattern": "[a-\\w]",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>[)",
+      "error": "Invalid regular expression: /(?<a>[)/g: Unterminated character class"
+    },
+    {
+      "pattern": "(?<a>x)[\\b-\\k]",
+      "error": "Invalid regular expression: /(?<a>x)[\\b-\\k]/g: Invalid escape"
+    },
+    {
+      "pattern": "(?i:(?<a>x))\\k<a>",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>a)(?i:(?<a>b))",
+      "error": "Invalid regular expression: /(?<a>a)(?i:(?<a>b))/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "x*?",
+      "error": null
+    },
+    {
+      "pattern": "x+?+",
+      "error": "Invalid regular expression: /x+?+/g: Nothing to repeat"
+    },
+    {
+      "pattern": "(?:a|b)*?",
+      "error": null
+    },
+    {
+      "pattern": "\\(",
+      "error": null
+    },
+    {
+      "pattern": "\\)",
+      "error": null
+    },
+    {
+      "pattern": "\\[",
+      "error": null
+    },
+    {
+      "pattern": "[\\]]",
+      "error": null
+    },
+    {
+      "pattern": "[^\\]]",
+      "error": null
+    },
+    {
+      "pattern": "^$",
+      "error": null
+    },
+    {
+      "pattern": "x$*",
+      "error": "Invalid regular expression: /x$*/g: Nothing to repeat"
+    },
+    {
+      "pattern": "(?i-ims:x)",
+      "error": "Invalid regular expression: /(?i-ims:x)/g: Repeated flag in flag group"
+    },
+    {
+      "pattern": "(?ims-:x)",
+      "error": null
+    },
+    {
+      "pattern": "(?s-i:x)(?-s:y)",
+      "error": null
+    },
+    {
+      "pattern": "a{2,}?",
+      "error": null
+    },
+    {
+      "pattern": "(?<a>x)(?=(?<a>y))",
+      "error": "Invalid regular expression: /(?<a>x)(?=(?<a>y))/g: Duplicate capture group name"
+    },
+    {
+      "pattern": "(?<=(?<a>x))",
+      "error": null
+    },
+    {
+      "pattern": "\\1",
+      "error": null
+    },
+    {
+      "pattern": "[\\1-\\0]",
+      "error": "Invalid regular expression: /[\\1-\\0]/g: Range out of order in character class"
+    },
+    {
+      "pattern": "[\\x]",
+      "error": null
+    }
+  ]
+}

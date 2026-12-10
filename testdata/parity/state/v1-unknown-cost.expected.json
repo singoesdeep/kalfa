@@ -1,0 +1,58 @@
+{
+  "loaded": {
+    "record": {
+      "schemaVersion": 2,
+      "runId": "20261105-220000",
+      "costIncomplete": true,
+      "costEstimated": true,
+      "startedAt": "2026-11-05T22:00:00.000Z",
+      "planPath": "kalfa.plan.json",
+      "isolation": "none",
+      "tasks": {
+        "A": {
+          "id": "A",
+          "status": "done",
+          "attempts": [
+            {
+              "attempt": 1,
+              "agentCostUsd": 0,
+              "reviewCostUsd": 0,
+              "durationMs": 61000,
+              "gates": [],
+              "reviewFindings": 0,
+              "blockingFindings": 0,
+              "outcome": "passed"
+            }
+          ],
+          "commit": "3333333333333333333333333333333333333333",
+          "costUsd": 0,
+          "durationMs": 61000
+        },
+        "B": {
+          "id": "B",
+          "status": "running",
+          "attempts": [
+            {
+              "attempt": 1,
+              "agentCostUsd": 0.4321,
+              "reviewCostUsd": 0,
+              "durationMs": 30000,
+              "gates": [],
+              "reviewFindings": 0,
+              "blockingFindings": 0,
+              "outcome": "agent_failed",
+              "stoppedBy": "cost_ceiling"
+            }
+          ],
+          "costUsd": 0.4321,
+          "durationMs": 30000
+        }
+      },
+      "replans": []
+    },
+    "diskVersion": 1,
+    "migrated": true
+  },
+  "rewritten": "{\n  \"schemaVersion\": 2,\n  \"runId\": \"20261105-220000\",\n  \"costIncomplete\": true,\n  \"costEstimated\": true,\n  \"startedAt\": \"2026-11-05T22:00:00.000Z\",\n  \"planPath\": \"kalfa.plan.json\",\n  \"isolation\": \"none\",\n  \"tasks\": {\n    \"A\": {\n      \"id\": \"A\",\n      \"status\": \"done\",\n      \"attempts\": [\n        {\n          \"attempt\": 1,\n          \"agentCostUsd\": 0,\n          \"reviewCostUsd\": 0,\n          \"durationMs\": 61000,\n          \"gates\": [],\n          \"reviewFindings\": 0,\n          \"blockingFindings\": 0,\n          \"outcome\": \"passed\"\n        }\n      ],\n      \"commit\": \"3333333333333333333333333333333333333333\",\n      \"costUsd\": 0,\n      \"durationMs\": 61000\n    },\n    \"B\": {\n      \"id\": \"B\",\n      \"status\": \"running\",\n      \"attempts\": [\n        {\n          \"attempt\": 1,\n          \"agentCostUsd\": 0.4321,\n          \"reviewCostUsd\": 0,\n          \"durationMs\": 30000,\n          \"gates\": [],\n          \"reviewFindings\": 0,\n          \"blockingFindings\": 0,\n          \"outcome\": \"agent_failed\",\n          \"stoppedBy\": \"cost_ceiling\"\n        }\n      ],\n      \"costUsd\": 0.4321,\n      \"durationMs\": 30000\n    }\n  },\n  \"replans\": []\n}",
+  "costUsd": 0.4321
+}

@@ -1,0 +1,1310 @@
+{
+  "classifyProviderFailure": [
+    {
+      "name": "api-error-status",
+      "failure": {
+        "kind": "transient",
+        "message": "API Error: 500 {\"type\":\"error\"}"
+      }
+    },
+    {
+      "name": "cmd-not-recognized",
+      "failure": {
+        "kind": "fatal",
+        "message": "'codex' is not recognized as an internal or external command"
+      }
+    },
+    {
+      "name": "econnrefused",
+      "failure": {
+        "kind": "transient",
+        "message": "connect ECONNREFUSED 127.0.0.1:443"
+      }
+    },
+    {
+      "name": "http-status",
+      "failure": {
+        "kind": "transient",
+        "message": "upstream said HTTP/1.1 503"
+      }
+    },
+    {
+      "name": "none",
+      "failure": null
+    },
+    {
+      "name": "not-logged-in",
+      "failure": {
+        "kind": "fatal",
+        "message": "Not logged in · Please run /login"
+      }
+    },
+    {
+      "name": "overloaded",
+      "failure": {
+        "kind": "transient",
+        "message": "Overloaded"
+      }
+    },
+    {
+      "name": "pattern-order-beats-message-order",
+      "failure": {
+        "kind": "fatal",
+        "message": "Invalid API key"
+      }
+    },
+    {
+      "name": "quota",
+      "failure": {
+        "kind": "transient",
+        "message": "You exceeded your current quota, please check your plan"
+      }
+    },
+    {
+      "name": "rate-limit",
+      "failure": {
+        "kind": "transient",
+        "message": "429 Too Many Requests"
+      }
+    },
+    {
+      "name": "skips-blank-and-non-strings",
+      "failure": {
+        "kind": "transient",
+        "message": "You've hit your usage limit. Upgrade or wait."
+      }
+    },
+    {
+      "name": "spawn-enoent",
+      "failure": {
+        "kind": "fatal",
+        "message": "Error: spawn claude ENOENT"
+      }
+    },
+    {
+      "name": "stream-disconnected",
+      "failure": {
+        "kind": "transient",
+        "message": "stream disconnected before completion"
+      }
+    },
+    {
+      "name": "unrelated",
+      "failure": null
+    }
+  ],
+  "claudeArgs": [
+    {
+      "name": "accept-edits-empty-model-budget-floor",
+      "args": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "acceptEdits",
+        "--max-budget-usd",
+        "0.0001"
+      ],
+      "quoted": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "acceptEdits",
+        "--max-budget-usd",
+        "0.0001"
+      ]
+    },
+    {
+      "name": "dont-ask-system-prompt-only",
+      "args": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "sonnet",
+        "--append-system-prompt-file",
+        "system.md"
+      ],
+      "quoted": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "sonnet",
+        "--append-system-prompt-file",
+        "system.md"
+      ]
+    },
+    {
+      "name": "full-agent-with-extras",
+      "args": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "bypassPermissions",
+        "--model",
+        "claude-opus-5-5",
+        "--max-turns",
+        "80",
+        "--append-system-prompt-file",
+        "C:\\tmp\\kalfa scratch\\system.md",
+        "--json-schema",
+        "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"findings\"],\"properties\":{\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\",\"description\":\"a \\\"quoted\\\" <b>&</b> thing\"}}}}}}",
+        "--settings",
+        "/tmp/kalfa/settings.json",
+        "--max-budget-usd",
+        "1.2345",
+        "--tools",
+        "Read,Edit,Bash",
+        "--strict-mcp-config",
+        "--allowed-tools",
+        "Read",
+        "Bash(npm test:*)",
+        "--disallowed-tools",
+        "WebFetch",
+        "Bash(git push:*)",
+        "--add-dir",
+        "../shared",
+        "--add-dir",
+        "C:\\work dir\\extra",
+        "--dangerously-skip-permissions"
+      ],
+      "quoted": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "bypassPermissions",
+        "--model",
+        "claude-opus-5-5",
+        "--max-turns",
+        "80",
+        "--append-system-prompt-file",
+        "\"C:\\tmp\\kalfa scratch\\system.md\"",
+        "--json-schema",
+        "\"{\\\"type\\\":\\\"object\\\",\\\"additionalProperties\\\":false,\\\"required\\\":[\\\"findings\\\"],\\\"properties\\\":{\\\"findings\\\":{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"summary\\\":{\\\"type\\\":\\\"string\\\",\\\"description\\\":\\\"a \\\\\\\"quoted\\\\\\\" ^<b^>^&^</b^> thing\\\"}}}}}}\"",
+        "--settings",
+        "/tmp/kalfa/settings.json",
+        "--max-budget-usd",
+        "1.2345",
+        "--tools",
+        "Read,Edit,Bash",
+        "--strict-mcp-config",
+        "--allowed-tools",
+        "Read",
+        "\"Bash(npm test:*)\"",
+        "--disallowed-tools",
+        "WebFetch",
+        "\"Bash(git push:*)\"",
+        "--add-dir",
+        "../shared",
+        "--add-dir",
+        "\"C:\\work dir\\extra\"",
+        "--dangerously-skip-permissions"
+      ]
+    },
+    {
+      "name": "minimal-defaults",
+      "args": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "bypassPermissions",
+        "--dangerously-skip-permissions"
+      ],
+      "quoted": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "bypassPermissions",
+        "--dangerously-skip-permissions"
+      ]
+    },
+    {
+      "name": "reviewer-defaults-through-config",
+      "args": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "claude-sonnet-5-5",
+        "--json-schema",
+        "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"findings\"],\"properties\":{\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\",\"description\":\"a \\\"quoted\\\" <b>&</b> thing\"}}}}}}",
+        "--settings",
+        "settings.json",
+        "--max-budget-usd",
+        "0.5",
+        "--tools",
+        "Read,Grep,Glob,Bash",
+        "--strict-mcp-config",
+        "--allowed-tools",
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+        "Bash(git show:*)",
+        "Bash(git status:*)",
+        "--disallowed-tools",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit"
+      ],
+      "quoted": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "claude-sonnet-5-5",
+        "--json-schema",
+        "\"{\\\"type\\\":\\\"object\\\",\\\"additionalProperties\\\":false,\\\"required\\\":[\\\"findings\\\"],\\\"properties\\\":{\\\"findings\\\":{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"summary\\\":{\\\"type\\\":\\\"string\\\",\\\"description\\\":\\\"a \\\\\\\"quoted\\\\\\\" ^<b^>^&^</b^> thing\\\"}}}}}}\"",
+        "--settings",
+        "settings.json",
+        "--max-budget-usd",
+        "0.5",
+        "--tools",
+        "Read,Grep,Glob,Bash",
+        "--strict-mcp-config",
+        "--allowed-tools",
+        "Read",
+        "Grep",
+        "Glob",
+        "\"Bash(git diff:*)\"",
+        "\"Bash(git log:*)\"",
+        "\"Bash(git show:*)\"",
+        "\"Bash(git status:*)\"",
+        "--disallowed-tools",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit"
+      ]
+    },
+    {
+      "name": "reviewer-explicit-tools-through-config",
+      "args": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "auto",
+        "--strict-mcp-config",
+        "--disallowed-tools",
+        "Write",
+        "--add-dir",
+        "docs"
+      ],
+      "quoted": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "auto",
+        "--strict-mcp-config",
+        "--disallowed-tools",
+        "Write",
+        "--add-dir",
+        "docs"
+      ]
+    }
+  ],
+  "claudeTranscripts": [
+    {
+      "name": "budget-stop",
+      "stream": {
+        "text": "",
+        "costUsd": 2.0004,
+        "sessionId": "sess-budget",
+        "subtype": "error_max_budget_usd",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": true
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-budget\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}]}}\n{\"type\":\"result\",\"subtype\":\"error_max_budget_usd\",\"is_error\":true,\"total_cost_usd\":2.0004,\"session_id\":\"sess-budget\"}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "error-max-turns",
+      "stream": {
+        "text": "",
+        "costUsd": 1.5,
+        "sessionId": "sess-turns",
+        "subtype": "error_max_turns",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-turns\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{\"file_path\":\"src/a.ts\"}}]}}\n{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":false,\"total_cost_usd\":1.5,\"session_id\":\"sess-turns\",\"num_turns\":40}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "init-only",
+      "stream": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-init\",\"cwd\":\"/work\"}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-init\",\"cwd\":\"/work\"}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "is-error-api-status",
+      "stream": {
+        "text": "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}",
+        "costUsd": 0.02,
+        "sessionId": "sess-api",
+        "subtype": "error_during_execution",
+        "aborted": true,
+        "providerFailure": {
+          "kind": "transient",
+          "message": "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}"
+        },
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-api\"}\n{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"API Error: 529 {\\\"type\\\":\\\"error\\\",\\\"error\\\":{\\\"type\\\":\\\"overloaded_error\\\"}}\",\"errors\":[\"first error\",42,\"second error\"],\"total_cost_usd\":0.02,\"session_id\":\"sess-api\"}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "is-error-auth",
+      "stream": {
+        "text": "Invalid API key · Please run /login",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "success",
+        "aborted": true,
+        "providerFailure": {
+          "kind": "fatal",
+          "message": "Invalid API key · Please run /login"
+        },
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "Invalid API key · Please run /login",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "success",
+        "aborted": true,
+        "providerFailure": {
+          "kind": "fatal",
+          "message": "Invalid API key · Please run /login"
+        },
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "is-error-terminal-reason",
+      "stream": {
+        "text": "The request could not be completed. Try again later.",
+        "costUsd": 0,
+        "sessionId": "sess-limit",
+        "subtype": "success",
+        "aborted": true,
+        "providerFailure": {
+          "kind": "transient",
+          "message": "The request could not be completed. Try again later."
+        },
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-limit\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"The request could not be completed. Try again later.\",\"terminal_reason\":\"rate_limit\",\"total_cost_usd\":0,\"session_id\":\"sess-limit\"}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "legacy-object",
+      "stream": {
+        "text": "Legacy output.",
+        "costUsd": 0.25,
+        "sessionId": "sess-legacy",
+        "subtype": "success",
+        "aborted": false,
+        "providerFailure": null,
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "Legacy output.",
+        "costUsd": 0.25,
+        "sessionId": "sess-legacy",
+        "subtype": "success",
+        "aborted": false,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "no-result",
+      "stream": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-crash\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"README.md\"}}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading files\"}]}}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-crash\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"README.md\"}}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading files\"}]}}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "result-then-noise",
+      "stream": {
+        "text": "second",
+        "costUsd": 0.2,
+        "sessionId": "sess-noise",
+        "subtype": "success",
+        "aborted": false,
+        "providerFailure": null,
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-noise\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"first\",\"total_cost_usd\":0.1,\"session_id\":\"sess-noise\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"second\",\"total_cost_usd\":0.2,\"session_id\":\"sess-noise\"}\n{not json\nwarning: trailing text",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "structured-output",
+      "stream": {
+        "text": "{\"summary\":\"looks fine\",\"findings\":[{\"severity\":\"minor\",\"summary\":\"nit: \\\"quoted\\\" <tag> & more\",\"line\":3}],\"approved\":true}",
+        "costUsd": 0.0912,
+        "sessionId": "sess-review",
+        "subtype": "success",
+        "aborted": false,
+        "providerFailure": null,
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-review\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"StructuredOutput\",\"input\":{\"findings\":[]}}]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Here is my review.\",\"structured_output\":{\"summary\":\"looks fine\",\"findings\":[{\"severity\":\"minor\",\"summary\":\"nit: \\\"quoted\\\" <tag> & more\",\"line\":3}],\"approved\":true},\"total_cost_usd\":0.0912,\"session_id\":\"sess-review\"}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    },
+    {
+      "name": "success",
+      "stream": {
+        "text": "Implemented the change.\nTests pass.",
+        "costUsd": 0.4213,
+        "sessionId": "sess-success",
+        "subtype": "success",
+        "aborted": false,
+        "providerFailure": null,
+        "budgetExceeded": null
+      },
+      "result": {
+        "text": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-success\",\"model\":\"claude-opus-5-5\",\"tools\":[\"Read\",\"Bash\"]}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"plan\"},{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"npm test\"}}]}}\n{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"ok\"}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"All done.\"}]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Implemented the change.\\nTests pass.\",\"total_cost_usd\":0.4213,\"session_id\":\"sess-success\",\"num_turns\":4}",
+        "costUsd": 0,
+        "sessionId": null,
+        "subtype": "unparseable",
+        "aborted": true,
+        "providerFailure": null,
+        "budgetExceeded": null
+      }
+    }
+  ],
+  "codexArgs": [
+    {
+      "name": "minimal-defaults",
+      "args": [
+        "exec",
+        "-",
+        "--json",
+        "--sandbox",
+        "workspace-write",
+        "--skip-git-repo-check"
+      ]
+    },
+    {
+      "name": "model-schema-add-dirs",
+      "args": [
+        "exec",
+        "-",
+        "--json",
+        "--sandbox",
+        "danger-full-access",
+        "--skip-git-repo-check",
+        "--model",
+        "gpt-5-codex",
+        "--output-schema",
+        "C:\\tmp\\kalfa\\review-schema.json",
+        "--add-dir",
+        "../a",
+        "--add-dir",
+        "C:\\b c"
+      ]
+    },
+    {
+      "name": "read-only-empty-model",
+      "args": [
+        "exec",
+        "-",
+        "--json",
+        "--sandbox",
+        "read-only",
+        "--skip-git-repo-check"
+      ]
+    },
+    {
+      "name": "reviewer-through-config",
+      "args": [
+        "exec",
+        "-",
+        "--json",
+        "--sandbox",
+        "workspace-write",
+        "--skip-git-repo-check",
+        "--model",
+        "gpt-5",
+        "--output-schema",
+        "/tmp/schema.json"
+      ]
+    }
+  ],
+  "codexMessageFromJsonl": [
+    {
+      "name": "agent-message",
+      "message": "{\"findings\":[]}"
+    },
+    {
+      "name": "claude-transcript",
+      "message": null
+    },
+    {
+      "name": "last-message-wins",
+      "message": "final answer"
+    },
+    {
+      "name": "legacy-assistant-message",
+      "message": "legacy answer"
+    },
+    {
+      "name": "none",
+      "message": null
+    }
+  ],
+  "codexOutcome": [
+    {
+      "name": "budget-kill-with-answer",
+      "result": {
+        "text": "answer on disk",
+        "ok": true,
+        "lingered": false,
+        "budgetExceeded": true,
+        "note": "codex killed: estimated cost ~$0.1235 passed the remaining budget $0.1000; its written answer used",
+        "error": null
+      }
+    },
+    {
+      "name": "budget-kill-without-answer",
+      "result": {
+        "text": "events",
+        "ok": false,
+        "lingered": false,
+        "budgetExceeded": true,
+        "note": null,
+        "error": "codex killed: estimated cost ~$2.0000 passed the remaining budget $2.0000"
+      }
+    },
+    {
+      "name": "clean-exit-empty-answer-file",
+      "result": {
+        "text": "from stdout",
+        "ok": true,
+        "lingered": false,
+        "budgetExceeded": null,
+        "note": null,
+        "error": null
+      }
+    },
+    {
+      "name": "clean-exit-stdout-fallback",
+      "result": {
+        "text": "plain answer",
+        "ok": true,
+        "lingered": false,
+        "budgetExceeded": null,
+        "note": null,
+        "error": null
+      }
+    },
+    {
+      "name": "clean-exit-with-answer",
+      "result": {
+        "text": "{\"findings\":[]}",
+        "ok": true,
+        "lingered": false,
+        "budgetExceeded": null,
+        "note": null,
+        "error": null
+      }
+    },
+    {
+      "name": "long-stderr-tail",
+      "result": {
+        "text": "",
+        "ok": false,
+        "lingered": false,
+        "budgetExceeded": null,
+        "note": null,
+        "error": "codex exited 1: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-tail"
+      }
+    },
+    {
+      "name": "non-zero-exit",
+      "result": {
+        "text": "partial",
+        "ok": false,
+        "lingered": false,
+        "budgetExceeded": null,
+        "note": null,
+        "error": "codex exited 2: error: bad flag --x"
+      }
+    },
+    {
+      "name": "null-code",
+      "result": {
+        "text": "out",
+        "ok": false,
+        "lingered": false,
+        "budgetExceeded": null,
+        "note": null,
+        "error": "codex exited null: killed by signal"
+      }
+    },
+    {
+      "name": "timed-out-with-answer",
+      "result": {
+        "text": "the review",
+        "ok": true,
+        "lingered": true,
+        "budgetExceeded": null,
+        "note": "codex produced its answer but did not exit; killed after 1800000ms and its written answer used",
+        "error": null
+      }
+    },
+    {
+      "name": "timed-out-without-answer",
+      "result": {
+        "text": "stuck",
+        "ok": false,
+        "lingered": false,
+        "budgetExceeded": null,
+        "note": null,
+        "error": "timed out after 1800000ms"
+      }
+    }
+  ],
+  "codexProviderFailure": [
+    {
+      "name": "agent-message-quote-ignored",
+      "failure": null
+    },
+    {
+      "name": "clean",
+      "failure": null
+    },
+    {
+      "name": "error-event-message",
+      "failure": {
+        "kind": "transient",
+        "message": "stream disconnected before completion: retrying"
+      }
+    },
+    {
+      "name": "error-non-string-skipped",
+      "failure": null
+    },
+    {
+      "name": "error-string",
+      "failure": {
+        "kind": "fatal",
+        "message": "Unauthorized"
+      }
+    },
+    {
+      "name": "event-before-stderr",
+      "failure": {
+        "kind": "transient",
+        "message": "429 Too Many Requests"
+      }
+    },
+    {
+      "name": "stderr-line-start",
+      "failure": {
+        "kind": "transient",
+        "message": "503 Service Unavailable\nresets in 5 minutes"
+      }
+    },
+    {
+      "name": "stderr-missing-cli",
+      "failure": {
+        "kind": "fatal",
+        "message": "bash: codex: command not found"
+      }
+    },
+    {
+      "name": "stderr-pattern-earlier-than-event",
+      "failure": {
+        "kind": "fatal",
+        "message": "error: invalid api key"
+      }
+    },
+    {
+      "name": "turn-completed-wins",
+      "failure": null
+    },
+    {
+      "name": "turn-failed-error-message",
+      "failure": {
+        "kind": "transient",
+        "message": "You've hit your usage limit. Try again at 2026-12-05T18:00:00Z."
+      }
+    }
+  ],
+  "codexUsage": [
+    {
+      "name": "both-user-pricing-overrides-default",
+      "seen": true,
+      "total": {
+        "input": 6000,
+        "cachedInput": 3500,
+        "output": 2100
+      },
+      "price": {
+        "input_per_mtok": 3,
+        "cached_input_per_mtok": 0.3,
+        "output_per_mtok": 15
+      },
+      "costUsd": 0.04005
+    },
+    {
+      "name": "both-user-pricing-without-cached-rate",
+      "seen": true,
+      "total": {
+        "input": 6000,
+        "cachedInput": 3500,
+        "output": 2100
+      },
+      "price": {
+        "input_per_mtok": 2,
+        "output_per_mtok": 8
+      },
+      "costUsd": 0.0288
+    },
+    {
+      "name": "claude-provider-no-price",
+      "seen": true,
+      "total": {
+        "input": 15000,
+        "cachedInput": 10500,
+        "output": 1050
+      },
+      "price": null,
+      "costUsd": null
+    },
+    {
+      "name": "noise-unknown-model",
+      "seen": true,
+      "total": {
+        "input": 0,
+        "cachedInput": 0,
+        "output": 0
+      },
+      "price": null,
+      "costUsd": null
+    },
+    {
+      "name": "token-count-gpt-5-mini",
+      "seen": true,
+      "total": {
+        "input": 11000,
+        "cachedInput": 4500,
+        "output": 800
+      },
+      "price": {
+        "input_per_mtok": 0.25,
+        "cached_input_per_mtok": 0.025,
+        "output_per_mtok": 2
+      },
+      "costUsd": 0.0033375
+    },
+    {
+      "name": "turn-completed-codex-default",
+      "seen": true,
+      "total": {
+        "input": 15000,
+        "cachedInput": 10500,
+        "output": 1050
+      },
+      "price": {
+        "input_per_mtok": 1.25,
+        "cached_input_per_mtok": 0.125,
+        "output_per_mtok": 10
+      },
+      "costUsd": 0.0174375
+    }
+  ],
+  "denySettings": [
+    {
+      "name": "default-deny-commands",
+      "settings": {
+        "permissions": {
+          "deny": [
+            "Bash(git push)",
+            "Bash(git push:*)",
+            "Bash(git reset --hard:*)",
+            "Bash(git clean:*)",
+            "Bash(git rebase:*)",
+            "Bash(git filter-branch:*)",
+            "Bash(git stash drop:*)",
+            "Bash(git stash clear:*)",
+            "Bash(npm publish:*)",
+            "Bash(pnpm publish:*)",
+            "Bash(yarn publish:*)",
+            "Bash(rm -rf:*)",
+            "PowerShell(git push)",
+            "PowerShell(git push:*)",
+            "PowerShell(git reset --hard:*)",
+            "PowerShell(git clean:*)",
+            "PowerShell(git rebase:*)",
+            "PowerShell(git filter-branch:*)",
+            "PowerShell(git stash drop:*)",
+            "PowerShell(git stash clear:*)",
+            "PowerShell(npm publish:*)",
+            "PowerShell(pnpm publish:*)",
+            "PowerShell(yarn publish:*)"
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty",
+      "settings": {
+        "permissions": {
+          "deny": []
+        }
+      }
+    },
+    {
+      "name": "explicit",
+      "settings": {
+        "permissions": {
+          "deny": [
+            "Bash(git push:*)",
+            "PowerShell(rm -rf:*)"
+          ]
+        }
+      }
+    }
+  ],
+  "describeAbort": [
+    {
+      "name": "error-during-execution",
+      "subtype": "error_during_execution",
+      "text": "the worker hit an error partway through — its work is incomplete."
+    },
+    {
+      "name": "error-max-budget-usd",
+      "subtype": "error_max_budget_usd",
+      "text": "the agent reached the cost budget it was given (--max-budget-usd) and was stopped — its work is incomplete. The run or task cost ceiling is what set that budget."
+    },
+    {
+      "name": "error-max-structured-output-retries",
+      "subtype": "error_max_structured_output_retries",
+      "text": "the agent could not produce output matching the required JSON schema, and gave up after retrying."
+    },
+    {
+      "name": "error-max-turns",
+      "subtype": "error_max_turns",
+      "text": "the worker ran out of turns before finishing — its work is incomplete. Either the task is too large for one task, or max_turns is too low."
+    },
+    {
+      "name": "unknown",
+      "subtype": "error_something_new",
+      "text": "the worker ended with subtype \"error_something_new\" rather than completing."
+    },
+    {
+      "name": "unparseable",
+      "subtype": "unparseable",
+      "text": "the claude CLI ended without a result object, so the work cannot be taken as complete. Its cost is unknown."
+    }
+  ],
+  "formatBudget": [
+    {
+      "name": "fraction",
+      "usd": 0.123456,
+      "output": "0.1234"
+    },
+    {
+      "name": "integer",
+      "usd": 3,
+      "output": "3"
+    },
+    {
+      "name": "just-below-one",
+      "usd": 0.99999,
+      "output": "0.9999"
+    },
+    {
+      "name": "tiny",
+      "usd": 0.00004,
+      "output": "0.0001"
+    },
+    {
+      "name": "twelve-and-a-half",
+      "usd": 12.5,
+      "output": "12.5"
+    },
+    {
+      "name": "zero",
+      "usd": 0,
+      "output": "0.0001"
+    }
+  ],
+  "providerResetAt": [
+    {
+      "name": "clock-24h-utc-lowercase",
+      "message": "resets 15:45 (utc)",
+      "resetAt": "2026-12-06T15:45:00.000Z"
+    },
+    {
+      "name": "clock-bad-hour",
+      "message": "resets 13pm (UTC)",
+      "resetAt": null
+    },
+    {
+      "name": "clock-bad-month",
+      "message": "resets Foo 6, 5pm (UTC)",
+      "resetAt": null
+    },
+    {
+      "name": "clock-dst-zone-past-time",
+      "message": "resets 7am (Europe/London)",
+      "resetAt": "2026-12-06T07:00:00.000Z"
+    },
+    {
+      "name": "clock-gmt-suffix",
+      "message": "resets 11pm GMT",
+      "resetAt": "2026-12-05T23:00:00.000Z"
+    },
+    {
+      "name": "clock-minutes-istanbul",
+      "message": "resets 3:30am (Europe/Istanbul)",
+      "resetAt": "2026-12-06T00:30:00.000Z"
+    },
+    {
+      "name": "clock-month-day-utc",
+      "message": "resets Dec 6, 5pm (UTC)",
+      "resetAt": "2026-12-06T17:00:00.000Z"
+    },
+    {
+      "name": "clock-named-zone-today",
+      "message": "You've hit your limit · resets 5pm (America/Los_Angeles)",
+      "resetAt": "2026-12-06T01:00:00.000Z"
+    },
+    {
+      "name": "clock-named-zone-tomorrow",
+      "message": "resets 9am (Asia/Tokyo)",
+      "resetAt": "2026-12-06T00:00:00.000Z"
+    },
+    {
+      "name": "clock-unknown-zone",
+      "message": "resets 5pm (Mars/Olympus)",
+      "resetAt": null
+    },
+    {
+      "name": "iso-offset-no-colon",
+      "message": "resets on 2026-12-05T20:00-0500 or so",
+      "resetAt": "2026-12-06T01:00:00.000Z"
+    },
+    {
+      "name": "iso-space-offset-fraction",
+      "message": "resets at 2026-12-06 09:15:30.1239+02:00",
+      "resetAt": "2026-12-06T07:15:30.123Z"
+    },
+    {
+      "name": "iso-z",
+      "message": "Try again at 2026-12-05T18:30:00Z.",
+      "resetAt": "2026-12-05T18:30:00.000Z"
+    },
+    {
+      "name": "no-hint",
+      "message": "something failed",
+      "resetAt": null
+    },
+    {
+      "name": "relative-fraction-minutes",
+      "message": "retry after 2.5 minutes",
+      "resetAt": "2026-12-05T16:02:30.000Z"
+    },
+    {
+      "name": "relative-hours-letter",
+      "message": "usage limit reached; resets in 3h",
+      "resetAt": "2026-12-05T19:00:00.000Z"
+    },
+    {
+      "name": "relative-retry-in-seconds-letter",
+      "message": "Retry in 45s please",
+      "resetAt": "2026-12-05T16:00:45.000Z"
+    },
+    {
+      "name": "relative-seconds",
+      "message": "Rate limited. resets in 90 seconds",
+      "resetAt": "2026-12-05T16:01:30.000Z"
+    }
+  ],
+  "quoteForCmd": [
+    {
+      "name": "ampersand",
+      "input": "a&b",
+      "output": "\"a&b\""
+    },
+    {
+      "name": "backslashes-before-quote",
+      "input": "a\\\\\"b\\\"c",
+      "output": "\"a\\\\\\\\\\\"b\\\\\\\"c\""
+    },
+    {
+      "name": "bang",
+      "input": "hi!",
+      "output": "\"hi!\""
+    },
+    {
+      "name": "caret",
+      "input": "a^b",
+      "output": "\"a^b\""
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "output": ""
+    },
+    {
+      "name": "greater-than",
+      "input": "a>b",
+      "output": "\"a>b\""
+    },
+    {
+      "name": "json-schema",
+      "input": "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"findings\"],\"properties\":{\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\",\"description\":\"a \\\"quoted\\\" <b>&</b> thing\"}}}}}}",
+      "output": "\"{\\\"type\\\":\\\"object\\\",\\\"additionalProperties\\\":false,\\\"required\\\":[\\\"findings\\\"],\\\"properties\\\":{\\\"findings\\\":{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"summary\\\":{\\\"type\\\":\\\"string\\\",\\\"description\\\":\\\"a \\\\\\\"quoted\\\\\\\" ^<b^>^&^</b^> thing\\\"}}}}}}\""
+    },
+    {
+      "name": "json-with-metachars",
+      "input": "{\"cmd\":\"a & b | c > d < e ^ f (g) %h% i!\"}",
+      "output": "\"{\\\"cmd\\\":\\\"a ^& b ^| c ^> d ^< e ^^ f ^(g^) ^%h^% i^!\\\"}\""
+    },
+    {
+      "name": "less-than",
+      "input": "a<b",
+      "output": "\"a<b\""
+    },
+    {
+      "name": "parens",
+      "input": "(group)",
+      "output": "\"(group)\""
+    },
+    {
+      "name": "percent",
+      "input": "%PATH%",
+      "output": "\"%PATH%\""
+    },
+    {
+      "name": "pipe",
+      "input": "a|b",
+      "output": "\"a|b\""
+    },
+    {
+      "name": "plain-flag",
+      "input": "--output-format",
+      "output": "--output-format"
+    },
+    {
+      "name": "quote",
+      "input": "say \"hi\"",
+      "output": "\"say \\\"hi\\\"\""
+    },
+    {
+      "name": "quote-trailing-backslashes",
+      "input": "say \"x\" C:\\dir\\\\",
+      "output": "\"say \\\"x\\\" C:\\dir\\\\\\\\\""
+    },
+    {
+      "name": "space-path",
+      "input": "C:\\Program Files\\kalfa\\x.md",
+      "output": "\"C:\\Program Files\\kalfa\\x.md\""
+    },
+    {
+      "name": "tab",
+      "input": "a\tb",
+      "output": "\"a\tb\""
+    },
+    {
+      "name": "trailing-backslash-no-quote",
+      "input": "C:\\dir with space\\",
+      "output": "\"C:\\dir with space\\\""
+    },
+    {
+      "name": "unicode-space",
+      "input": "héllo wörld x",
+      "output": "\"héllo wörld x\""
+    }
+  ],
+  "toolEventsFromLine": [
+    {
+      "name": "content-not-array",
+      "events": []
+    },
+    {
+      "name": "detail-keys",
+      "events": [
+        {
+          "name": "Bash",
+          "detail": "npm test -- -x"
+        },
+        {
+          "name": "Read",
+          "detail": "src/a.ts"
+        },
+        {
+          "name": "LS",
+          "detail": "src"
+        },
+        {
+          "name": "Grep",
+          "detail": "TODO\\(port\\)"
+        },
+        {
+          "name": "WebFetch",
+          "detail": "https://example.com/x"
+        },
+        {
+          "name": "Task",
+          "detail": "explore"
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "events": []
+    },
+    {
+      "name": "long-command-cut",
+      "events": [
+        {
+          "name": "Bash",
+          "detail": "echo abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcde…"
+        }
+      ]
+    },
+    {
+      "name": "no-detail-and-precedence",
+      "events": [
+        {
+          "name": "Glob",
+          "detail": null
+        },
+        {
+          "name": "TodoWrite",
+          "detail": null
+        },
+        {
+          "name": "Edit",
+          "detail": null
+        },
+        {
+          "name": "Mixed",
+          "detail": "wins.ts"
+        }
+      ]
+    },
+    {
+      "name": "no-message",
+      "events": []
+    },
+    {
+      "name": "not-json",
+      "events": []
+    },
+    {
+      "name": "user-line",
+      "events": []
+    }
+  ]
+}

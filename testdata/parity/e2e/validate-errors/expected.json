@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "args": [
+        "validate",
+        "-c",
+        "bad.yaml",
+        "-p",
+        "cycle.json"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: <REPO>/bad.yaml is not valid:\n  (root): Unrecognized key(s) in object: 'unknown_key'\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "validate",
+        "-p",
+        "cycle.json"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: <REPO>/cycle.json is not valid:\n  (root): dependency cycle: T1 -> T2 -> T1\n",
+      "exitCode": 1
+    }
+  ],
+  "files": {},
+  "branches": [],
+  "providerCalls": {
+    "claude": 0
+  }
+}

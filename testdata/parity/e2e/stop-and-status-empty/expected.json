@@ -1,0 +1,43 @@
+{
+  "steps": [
+    {
+      "args": [
+        "stop"
+      ],
+      "stdout": "nothing is running: no run lock in this repository\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "status"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: no run state found — nothing has been run in this repository yet\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "status",
+        "--watch"
+      ],
+      "stdout": "kalfa: no run state found — nothing has been run in this repository yet\n",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "status",
+        "--json"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: no run state found — nothing has been run in this repository yet\n",
+      "exitCode": 1
+    }
+  ],
+  "files": {},
+  "branches": [],
+  "providerCalls": {
+    "claude": 0
+  }
+}

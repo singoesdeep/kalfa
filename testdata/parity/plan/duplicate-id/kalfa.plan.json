@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "goal": "Duplicate ids",
+  "tasks": [
+    { "id": "A", "title": "first" },
+    { "id": "A", "title": "second" }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "files": {
+    "README.md": "# e2e\n"
+  },
+  "commit": true,
+  "providers": {
+    "claude": []
+  },
+  "steps": [
+    {
+      "args": [
+        "queue",
+        "add",
+        "first goal"
+      ]
+    },
+    {
+      "args": [
+        "queue",
+        "add",
+        "second goal",
+        "--spec",
+        "docs/missing.md"
+      ]
+    },
+    {
+      "args": [
+        "queue",
+        "list"
+      ]
+    },
+    {
+      "args": [
+        "queue",
+        "list",
+        "--json"
+      ]
+    },
+    {
+      "args": [
+        "queue",
+        "skip",
+        "G1"
+      ]
+    },
+    {
+      "args": [
+        "queue",
+        "remove",
+        "G1"
+      ]
+    },
+    {
+      "args": [
+        "queue",
+        "remove",
+        "G9"
+      ]
+    }
+  ],
+  "collect": {
+    "files": [
+      "kalfa.queue.json"
+    ],
+    "branches": false
+  }
+}

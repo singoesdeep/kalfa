@@ -1,0 +1,9 @@
+Usage: kalfa doctor [options]
+
+Check that this repository and machine are ready for a run
+
+Options:
+  -c, --config <path>  config file
+  -p, --plan <path>    plan file (default: "kalfa.plan.json")
+  --json               machine-readable output
+  -h, --help           display help for command

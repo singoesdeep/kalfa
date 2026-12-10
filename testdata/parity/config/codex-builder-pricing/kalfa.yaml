@@ -1,0 +1,18 @@
+agents:
+  builder:
+    provider: codex
+    model: gpt-5-codex
+    sandbox: workspace-write
+    add_dirs: ['/tmp/scratch']
+    timeout_ms: 2700000
+  reviewer:
+    provider: claude
+    model: opus
+pricing:
+  gpt-5-codex:
+    input_per_mtok: 1.25
+    cached_input_per_mtok: 0.125
+    output_per_mtok: 10
+  codex:
+    input_per_mtok: 2
+    output_per_mtok: 8

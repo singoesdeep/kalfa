@@ -1,0 +1,82 @@
+{
+  "steps": [
+    {
+      "args": [
+        "queue",
+        "add",
+        "first goal"
+      ],
+      "stdout": "G1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "queue",
+        "add",
+        "second goal",
+        "--spec",
+        "docs/missing.md"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: --spec docs/missing.md: no such file in <REPO>\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "queue",
+        "list"
+      ],
+      "stdout": "G1  pending  first goal\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "queue",
+        "list",
+        "--json"
+      ],
+      "stdout": "{\n  \"version\": 1,\n  \"goals\": [\n    {\n      \"id\": \"G1\",\n      \"goal\": \"first goal\",\n      \"status\": \"pending\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "queue",
+        "skip",
+        "G1"
+      ],
+      "stdout": "skipped G1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "queue",
+        "remove",
+        "G1"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: goal G1 is skipped; only a pending goal can be removed\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "queue",
+        "remove",
+        "G9"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: no goal G9 in the queue\n",
+      "exitCode": 1
+    }
+  ],
+  "files": {
+    "kalfa.queue.json": "{\n  \"version\": 1,\n  \"goals\": [\n    {\n      \"id\": \"G1\",\n      \"goal\": \"first goal\",\n      \"status\": \"skipped\"\n    }\n  ]\n}\n"
+  },
+  "branches": [],
+  "providerCalls": {
+    "claude": 0
+  }
+}

@@ -1,0 +1,10 @@
+  ok    git repo    /tmp/x
+  FAIL  clean tree  2 uncommitted changes
+                     M a.ts
+                    ?? b.ts
+                    → commit or stash first
+  skip  gates       config could not be loaded
+
+1 ok, 1 failed, 1 skipped
+
+not ready — fix the FAIL lines above before running.

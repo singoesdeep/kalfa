@@ -1,0 +1,13 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+policy:
+  max_run_cost_usd: 50
+  max_task_cost_usd: 7.5
+  max_chain_cost_usd: 120
+autopilot:
+  fix_severity: blocker
+  max_rounds: 4
+  max_cost_usd: 80

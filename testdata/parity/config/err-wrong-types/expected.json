@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  agents.builder.timeout_ms: Expected number, received string\n  gates: Expected array, received string\n  policy.review: Expected boolean, received string\n  policy.parallel: Expected integer, received float"
+}

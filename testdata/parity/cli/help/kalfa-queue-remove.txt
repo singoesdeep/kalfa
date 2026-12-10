@@ -1,0 +1,9 @@
+Usage: kalfa queue remove [options] <id>
+
+Remove a pending goal from the queue
+
+Arguments:
+  id          goal id, e.g. G1
+
+Options:
+  -h, --help  display help for command

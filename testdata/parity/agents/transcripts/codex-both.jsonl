@@ -1,0 +1,5 @@
+{"type":"turn.completed","usage":{"input_tokens":4000,"cached_input_tokens":3000,"output_tokens":2000}}
+{"info":{"total_token_usage":{"input_tokens":6000,"cached_input_tokens":1000,"output_tokens":500}}}
+{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":500,"output_tokens":100}}
+{"type":"item.completed","item":{"type":"agent_message","text":"first"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"final answer"}}

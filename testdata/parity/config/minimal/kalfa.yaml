@@ -1,0 +1,3 @@
+agents:
+  builder:
+    provider: claude

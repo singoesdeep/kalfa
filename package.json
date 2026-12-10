@@ -21,7 +21,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "node bench/run.mjs",
-    "bench:report": "node bench/report.mjs"
+    "bench:report": "node bench/report.mjs",
+    "parity": "tsx scripts/parity.mjs"
   },
   "dependencies": {
     "commander": "^12.1.0",

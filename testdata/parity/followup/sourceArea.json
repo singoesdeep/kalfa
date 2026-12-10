@@ -1,0 +1,74 @@
+[
+  {
+    "input": null,
+    "area": "(no file)"
+  },
+  {
+    "input": "",
+    "area": "(no file)"
+  },
+  {
+    "input": "a.ts",
+    "area": "."
+  },
+  {
+    "input": "README.md",
+    "area": "."
+  },
+  {
+    "input": "src/main.ts",
+    "area": "src"
+  },
+  {
+    "input": "src/panel/x/a.ts",
+    "area": "src/panel"
+  },
+  {
+    "input": "crates/tohum-proto/src/frame.rs",
+    "area": "crates/tohum-proto"
+  },
+  {
+    "input": "src\\runner\\lanes.ts",
+    "area": "src/runner"
+  },
+  {
+    "input": "./src/a.ts",
+    "area": "src"
+  },
+  {
+    "input": ".//src/a.ts",
+    "area": "src"
+  },
+  {
+    "input": "././/src/panel/a.ts",
+    "area": "src/panel"
+  },
+  {
+    "input": "../x/y/z.ts",
+    "area": "../x"
+  },
+  {
+    "input": "/abs/dir/f.ts",
+    "area": "abs/dir"
+  },
+  {
+    "input": "src/",
+    "area": "src"
+  },
+  {
+    "input": "  src/cli/main.ts  ",
+    "area": "src/cli"
+  },
+  {
+    "input": "(no file)/a.ts",
+    "area": "(no file)"
+  },
+  {
+    "input": "a//b/c.ts",
+    "area": "a/b"
+  },
+  {
+    "input": "src/./x/../y/z.ts",
+    "area": "src/y"
+  }
+]

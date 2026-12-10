@@ -5,31 +5,69 @@
       "id": "G1",
       "goal": "Go port G1 (docs/GOPORT.md): config, state, journal and plan packages in Go, ported with their tests, plus scripts/parity.mjs and the first parity tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "done",
+      "chainId": "20261208-151318",
+      "finalBranch": "kalfa/20261208-151318",
+      "endReason": "converged",
+      "costUsd": 46.402627,
+      "startedAt": "2026-12-08T11:54:26.891Z",
+      "finishedAt": "2026-12-08T14:07:08.920Z"
     },
     {
       "id": "G2",
       "goal": "Go port G2 (docs/GOPORT.md): process, git, gates, agents (claude and codex providers), prompts and review packages in Go, ported with their tests and parity tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "done",
+      "chainId": "20261208-172111",
+      "finalBranch": "kalfa/20261208-172111",
+      "endReason": "converged",
+      "costUsd": 86.28901159999998,
+      "startedAt": "2026-12-08T14:07:09.224Z",
+      "finishedAt": "2026-12-08T18:42:55.488Z"
+    },
+    {
+      "id": "G6",
+      "goal": "Finish Go port G1 (docs/GOPORT.md): chain 20261208-151318 ported internal/validation, internal/plan (schema, topo order, deps), internal/config, kalfa validate text and scripts/parity.mjs, but its state, journal and parity-test tasks never ran (T4 blocked when the reviewer ran out of budget; its stashed work is commit f53694a743d90d113eac8d289f3bc4deb41caa38, reuse it if it helps). Port what is missing: internal/state (state dir helpers, redaction, run record types, state.json schema, StateStore with atomic writes and cost totals, run lock with liveness checks, chain and queue state readers/writers), internal/journal (events, journal file, redaction, one-line descriptions), internal/plan findings ledger and queue file schemas with the queue lock, and the Go parity tests against testdata/parity. Reuse what G1 and G2 already added instead of duplicating it. Keep each task to one builder attempt of at most 45 minutes.",
+      "spec": "docs/GOPORT.md",
+      "status": "done",
+      "chainId": "20261208-214933",
+      "finalBranch": "kalfa/20261208-214933",
+      "endReason": "converged",
+      "costUsd": 65.1545184,
+      "startedAt": "2026-12-08T18:42:55.828Z",
+      "finishedAt": "2026-12-08T21:58:34.035Z"
     },
     {
       "id": "G3",
       "goal": "Go port G3 (docs/GOPORT.md): the runner, board and adr packages in Go (sequential runner first, then parallel lanes and landing), ported with their tests, including resuming a run the TypeScript runner started. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "done",
+      "chainId": "20261209-011002",
+      "finalBranch": "kalfa/20261209-011002",
+      "endReason": "converged",
+      "costUsd": 101.96836559999998,
+      "startedAt": "2026-12-08T21:58:34.433Z",
+      "finishedAt": "2026-12-09T01:00:50.106Z"
     },
     {
       "id": "G4",
       "goal": "Go port G4 (docs/GOPORT.md): followup, auto, queue, gc, plan generation and doctor packages in Go, ported with their tests. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "done",
+      "chainId": "20261209-041334",
+      "finalBranch": "kalfa/20261209-231147",
+      "endReason": "converged",
+      "costUsd": 146.4897412,
+      "startedAt": "2026-12-09T01:00:50.549Z",
+      "finishedAt": "2026-12-09T20:28:14.224Z"
     },
     {
       "id": "G5",
       "goal": "Go port G5 (docs/GOPORT.md): the cmd/kalfa CLI with every command, flag, help text and exit code, the panel HTTP API in Go serving the embedded UI, and the end-to-end parity suite against the TypeScript CLI. Keep each task to one builder attempt of at most 45 minutes.",
       "spec": "docs/GOPORT.md",
-      "status": "pending"
+      "status": "running",
+      "costUsd": 4.735451200000001,
+      "startedAt": "2026-12-09T20:28:14.683Z"
     }
   ]
 }

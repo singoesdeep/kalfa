@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"sess-noise"}
+{"type":"result","subtype":"success","is_error":false,"result":"first","total_cost_usd":0.1,"session_id":"sess-noise"}
+{"type":"result","subtype":"success","is_error":false,"result":"second","total_cost_usd":0.2,"session_id":"sess-noise"}
+{not json
+warning: trailing text
