@@ -275,6 +275,10 @@ this index before starting work; open only the records that bear on it.
 | [0265](./0265-panel-cli-invocation-is-an-executable-path-and-leading-args.md) | The panel's `CliInvocation` is an executable path plus leading arguments, defaulting to `os.Executable()` with none | accepted | T11 |
 | [0266](./0266-go-sse-stream-serialises-writes-and-bounds-slow-clients-by-time.md) | The Go SSE stream serialises writes under a lock, is closed by the server on disconnect, and bounds a slow client by write time instead of pending bytes | accepted | T11 |
 | [0267](./0267-panel-security-optional-inputs-are-a-nil-pointer-or-the-empty-string.md) | The panel security checks read an absent Origin as a nil pointer, and an absent Host or token as the empty string | accepted | T11 |
+| [0268](./0268-panel-ui-is-embedded-by-a-go-package-in-src-panel.md) | Embed the panel UI from a Go package in `src/panel`, `panelui`, outside `internal/` | accepted | T12 |
+| [0269](./0269-go-panel-leaves-missing-host-expect-and-unparsable-targets-to-net-http.md) | The Go panel leaves a missing Host, an unsupported Expect and an unparsable target to net/http's own answers | accepted | T12 |
+| [0270](./0270-request-bodies-parse-to-jsstr-form-and-bad-json-keeps-go-error-text.md) | Request bodies parse to `jsstr.Parse`'s form, and `bad_json` carries encoding/json's error text | accepted | T12 |
+| [0271](./0271-panel-server-serves-an-fs-fs-ui-and-takes-version-from-its-caller.md) | The panel server serves its UI from an `fs.FS` through `ResolveInsideFS`, and takes its version from the caller | accepted | T12 |
 
 ## Superseding a decision
 

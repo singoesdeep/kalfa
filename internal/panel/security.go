@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -99,26 +100,9 @@ func OriginAllowed(origin *string, port int, host string) bool {
 // rawPath is the request target's path, still percent-encoded, with the
 // query string already removed.
 func ResolveInside(root, rawPath string) (string, bool) {
-	if !strings.HasPrefix(rawPath, "/") || strings.Contains(rawPath, `\`) {
-		return "", false
-	}
-	decoded, ok := decodeURIComponent(rawPath)
+	segments, ok := requestSegments(rawPath)
 	if !ok {
 		return "", false
-	}
-	if strings.ContainsAny(decoded, "\\\x00:") {
-		return "", false
-	}
-
-	rel := decoded[1:]
-	if rel == "" || strings.HasSuffix(rel, "/") {
-		rel += "index.html"
-	}
-	segments := strings.Split(rel, "/")
-	for _, s := range segments {
-		if s == "" || s == "." || s == ".." {
-			return "", false
-		}
 	}
 
 	candidate := filepath.Join(append([]string{root}, segments...)...)
@@ -142,6 +126,58 @@ func ResolveInside(root, rawPath string) (string, bool) {
 		return "", false
 	}
 	return real, true
+}
+
+// ResolveInsideFS is ResolveInside for a UI held in an fs.FS, such as the
+// embedded one: the same lexical rules, then the name must be a regular file
+// in fsys. It returns the slash-separated name within fsys.
+//
+// An fs.FS has no realpath, so the symlink half of ResolveInside is the
+// file system's job: an embed.FS has no links, and a UI on disk should be
+// given as an (*os.Root).FS(), which refuses links that leave the root. See
+// ADR 0271.
+func ResolveInsideFS(fsys fs.FS, rawPath string) (string, bool) {
+	segments, ok := requestSegments(rawPath)
+	if !ok {
+		return "", false
+	}
+	name := strings.Join(segments, "/")
+	if !fs.ValidPath(name) {
+		return "", false
+	}
+	info, err := fs.Stat(fsys, name)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	return name, true
+}
+
+// requestSegments is the lexical half of ResolveInside: the request path's
+// decoded segments below the root, index.html for a directory, or false for
+// any path refused before touching a file system.
+func requestSegments(rawPath string) ([]string, bool) {
+	if !strings.HasPrefix(rawPath, "/") || strings.Contains(rawPath, `\`) {
+		return nil, false
+	}
+	decoded, ok := decodeURIComponent(rawPath)
+	if !ok {
+		return nil, false
+	}
+	if strings.ContainsAny(decoded, "\\\x00:") {
+		return nil, false
+	}
+
+	rel := decoded[1:]
+	if rel == "" || strings.HasSuffix(rel, "/") {
+		rel += "index.html"
+	}
+	segments := strings.Split(rel, "/")
+	for _, s := range segments {
+		if s == "" || s == "." || s == ".." {
+			return nil, false
+		}
+	}
+	return segments, true
 }
 
 // contained is path.relative(root, path) naming something strictly inside

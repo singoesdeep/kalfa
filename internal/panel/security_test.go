@@ -15,7 +15,7 @@ import (
 // row is a subtest of its own, its %s filled in).
 //
 // These cases need the running server — a real HTTP request to 127.0.0.1 —
-// and are ported with it, in internal/panel/server_test.go. Where a case
+// and are ported in server_test.go, TestPanelSecurityServer. Where a case
 // below also has an HTTP half (the status code and JSON error code the server
 // answers with), that half moves there too.
 //
@@ -217,21 +217,6 @@ func uiFixture(t *testing.T) (base, ui string) {
 		}
 	}
 	return base, ui
-}
-
-// encodeURIComponent is JavaScript's, for building the request targets the
-// TypeScript test builds.
-func encodeURIComponent(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("-_.!~*'()", c) >= 0 {
-			b.WriteByte(c)
-		} else {
-			fmt.Fprintf(&b, "%%%02X", c)
-		}
-	}
-	return b.String()
 }
 
 func sameFile(t *testing.T, a, b string) bool {

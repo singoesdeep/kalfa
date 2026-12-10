@@ -82,7 +82,10 @@ type Request struct {
 	Params map[string]string
 	Query  url.Values
 	// Body is the parsed JSON body of a POST: nil when the body was empty,
-	// and for GET. Untrusted: validate it before use.
+	// and for GET. It is in jsstr.Parse's form — *jsstr.Object, []any,
+	// string, json.Number, bool or nil — so key order and numbers survive
+	// as JSON.parse keeps them (ADR 0270). Untrusted: validate it before
+	// use.
 	Body   any
 	Header http.Header
 	// Ctx is cancelled when the client disconnects or the server closes.
