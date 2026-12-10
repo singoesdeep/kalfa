@@ -98,24 +98,6 @@ func TestVersionMatchesTypeScript(t *testing.T) {
 	}
 }
 
-// The commands not ported yet exist, and each still fails with the
-// not-ported message.
-func TestNotPortedCommands(t *testing.T) {
-	for _, args := range [][]string{
-		{"panel"},
-	} {
-		name := strings.Join(args, " ")
-		name = strings.TrimSuffix(name, " a goal")
-		t.Run(name, func(t *testing.T) {
-			stdout, stderr, code := run(t, args...)
-			want := "kalfa: kalfa " + name + " is not ported to Go yet\n"
-			if stdout != "" || stderr != want || code != 1 {
-				t.Errorf("got %q %q %d, want stderr %q and 1", stdout, stderr, code, want)
-			}
-		})
-	}
-}
-
 func TestExitCode(t *testing.T) {
 	var errOut bytes.Buffer
 	env := &Env{Stderr: &errOut}

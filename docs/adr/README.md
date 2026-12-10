@@ -289,6 +289,7 @@ this index before starting work; open only the records that bear on it.
 | [0279](./0279-job-streams-queue-frames-per-client-and-drop-past-a-byte-limit.md) | Job streams queue frames per client and drop the client past a byte limit, under one manager lock that nothing blocks under | accepted | T16 |
 | [0280](./0280-panel-jobs-test-adaptations.md) | The panel jobs tests re-execute the test binary for real children and replace cork, fake timers and unref with Go seams | accepted | T16 |
 | [0281](./0281-panel-spawner-and-process-seam.md) | Jobs start through a `Spawner` returning a `Process` with its own pipes, and `Wait` returns at exit | accepted | T16 |
+| [0282](./0282-panel-command-reports-other-listen-errors-as-a-refusal.md) | `RunPanelCommand` returns only an exit code, and reports a listen error other than a taken port as a `kalfa: ` refusal | accepted | T17 |
 
 ## Superseding a decision
 
