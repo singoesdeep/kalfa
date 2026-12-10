@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1022,5 +1023,53 @@ func TestAutoSignal(t *testing.T) {
 	chain := f.chain()
 	if chain.LastStop == nil || *chain.LastStop != "interrupted" {
 		t.Errorf("lastStop %v", chain.LastStop)
+	}
+}
+
+// TestAutoExitCodeMaps pins EXIT_CODE and QUEUE_EXIT_CODE of auto.ts: every
+// chain end reason and every queue reason, and nothing else.
+func TestAutoExitCodeMaps(t *testing.T) {
+	chain := map[state.EndReason]int{
+		state.EndConverged:           0,
+		state.EndMaxRounds:           0,
+		state.EndStalled:             0,
+		state.EndCost:                0,
+		state.EndFollowupFailed:      1,
+		state.EndProviderUnavailable: 1,
+		state.EndRunStopped:          1,
+		state.EndInterrupted:         130,
+	}
+	if len(autoExitCode) != len(chain) {
+		t.Errorf("autoExitCode has %d reasons, want %d", len(autoExitCode), len(chain))
+	}
+	for reason, want := range chain {
+		if got, ok := autoExitCode[reason]; !ok || got != want {
+			t.Errorf("autoExitCode[%s] = %d (present %v), want %d", reason, got, ok, want)
+		}
+	}
+	queued := map[string]int{
+		"no_pending":           0,
+		"max_goals":            0,
+		"cost":                 0,
+		"provider_unavailable": 1,
+		"interrupted":          130,
+	}
+	if len(queueExitCode) != len(queued) {
+		t.Errorf("queueExitCode has %d reasons, want %d", len(queueExitCode), len(queued))
+	}
+	for reason, want := range queued {
+		if got, ok := queueExitCode[reason]; !ok || got != want {
+			t.Errorf("queueExitCode[%s] = %d (present %v), want %d", reason, got, ok, want)
+		}
+	}
+	// exitWith is process.exitCode: 0 is success, anything else an ExitError.
+	if err := exitWith(0); err != nil {
+		t.Errorf("exitWith(0) = %v, want nil", err)
+	}
+	for _, code := range []int{1, 130} {
+		var exit *ExitError
+		if err := exitWith(code); !errors.As(err, &exit) || exit.Code != code {
+			t.Errorf("exitWith(%d) = %v, want ExitError{%d}", code, err, code)
+		}
 	}
 }
