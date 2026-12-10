@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
 **Status:** in progress
 
-17/19 done · 1 running · 1 pending · $148.0002+
+18/19 done · 1 running · $156.9437+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -31,10 +31,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 15 | `[x]` T15: Panel command catalog: CATALOG, EXCLUDED, buildArgv and isDangerous | done | 1 | `88a4a54b` | $6.7987 |
 | 16 | `[x]` T16: Panel jobs: JobManager and the /api/commands and /api/jobs routes | done | 1 | `636603a3` | $12.9396 |
 | 17 | `[x]` T17: kalfa panel command: wiring the Go panel into the CLI | done | 1 | `c390329b` | $2.7658 |
-| 18 | `[~]` T18: End-to-end parity harness: fake providers, the TypeScript golden generator and the Go comparison, with the first scenarios | running | 0 | — | $0.0000 |
-| 19 | `[ ]` T19: End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel | pending | 0 | — | $0.0000 |
+| 18 | `[x]` T18: End-to-end parity harness: fake providers, the TypeScript golden generator and the Go comparison, with the first scenarios | done | 1 | `49916b0d` | $8.9435 |
+| 19 | `[~]` T19: End-to-end parity scenarios: blocked and resume, followup, queue, stop, watch, auto, plan and panel | running | 0 | — | $0.0000 |
 
 ## Next
 
-- `kalfa run --run-id 20261209-233834` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
