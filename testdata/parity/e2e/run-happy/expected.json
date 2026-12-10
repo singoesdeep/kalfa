@@ -1,0 +1,64 @@
+{
+  "steps": [
+    {
+      "args": [
+        "run"
+      ],
+      "stdout": "kalfa run <RUN_ID>\nWrite two files\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n2 tasks on branch kalfa/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/2] T1: Write the first file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.4213  1 tool calls\n  · collecting diff\n    $ node -e \"process.exit(0)\"\n  gate     check      pass  <DURATION>\n  · reviewer running — claude\n  review   clean (0 findings)  .kalfa/runs/<RUN_ID>/artifacts/T1/1/review.findings.json\n  · committing\n  -> T1 done <SHA>\n\n[2/2] T2: Write the second file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.4213  1 tool calls\n  · collecting diff\n    $ node -e \"process.exit(0)\"\n  gate     check      pass  <DURATION>\n  · reviewer running — claude\n  review   clean (0 findings)  .kalfa/runs/<RUN_ID>/artifacts/T2/1/review.findings.json\n  · committing\n  -> T2 done <SHA>\n\n\n2 done, 0 blocked, 0 skipped  ·  $1.0250  ·  <DURATION>\nbranch kalfa/<RUN_ID>\nread docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "status"
+      ],
+      "stdout": "run <RUN_ID>  branch kalfa/<RUN_ID>  finished\nWrite two files\n\n  [x] T1  done      <SHA>  Write the first file\n  [x] T2  done      <SHA>  Write the second file\n\n2/2 done  ·  $1.0250\n\nbranch    kalfa/<RUN_ID>  (from main)\n  git log --oneline main..kalfa/<RUN_ID>    what it committed\n  git diff main...kalfa/<RUN_ID>    everything it changed\n\nfull evidence per attempt in .kalfa/runs/<RUN_ID>/artifacts/\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "status",
+        "--json"
+      ],
+      "stdout": "{\n  \"schemaVersion\": 2,\n  \"runId\": \"<RUN_ID>\",\n  \"startedAt\": \"<TIME>\",\n  \"finishedAt\": \"<TIME>\",\n  \"planPath\": \"<REPO>/kalfa.plan.json\",\n  \"branch\": \"kalfa/<RUN_ID>\",\n  \"baseCommit\": \"<SHA>\",\n  \"runDir\": \".kalfa/runs/<RUN_ID>\",\n  \"isolation\": \"none\",\n  \"baseBranch\": \"main\",\n  \"tasks\": {\n    \"T1\": {\n      \"id\": \"T1\",\n      \"status\": \"done\",\n      \"attempts\": [\n        {\n          \"attempt\": 1,\n          \"agentCostUsd\": 0.4213,\n          \"reviewCostUsd\": 0.0912,\n          \"durationMs\": <DURATION>,\n          \"gates\": [\n            {\n              \"name\": \"check\",\n              \"ok\": true,\n              \"exitCode\": 0,\n              \"output\": \"\",\n              \"durationMs\": <DURATION>,\n              \"command\": \"node -e \\\"process.exit(0)\\\"\",\n              \"stdoutPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stdout.log\",\n              \"stderrPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stderr.log\"\n            }\n          ],\n          \"reviewFindings\": 0,\n          \"blockingFindings\": 0,\n          \"outcome\": \"passed\",\n          \"artifactsDir\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1\"\n        }\n      ],\n      \"commit\": \"<SHA>\",\n      \"adrsWritten\": 0,\n      \"costUsd\": 0.5125,\n      \"durationMs\": <DURATION>\n    },\n    \"T2\": {\n      \"id\": \"T2\",\n      \"status\": \"done\",\n      \"attempts\": [\n        {\n          \"attempt\": 1,\n          \"agentCostUsd\": 0.4213,\n          \"reviewCostUsd\": 0.0912,\n          \"durationMs\": <DURATION>,\n          \"gates\": [\n            {\n              \"name\": \"check\",\n              \"ok\": true,\n              \"exitCode\": 0,\n              \"output\": \"\",\n              \"durationMs\": <DURATION>,\n              \"command\": \"node -e \\\"process.exit(0)\\\"\",\n              \"stdoutPath\": \".kalfa/runs/<RUN_ID>/artifacts/T2/1/gates/check.stdout.log\",\n              \"stderrPath\": \".kalfa/runs/<RUN_ID>/artifacts/T2/1/gates/check.stderr.log\"\n            }\n          ],\n          \"reviewFindings\": 0,\n          \"blockingFindings\": 0,\n          \"outcome\": \"passed\",\n          \"artifactsDir\": \".kalfa/runs/<RUN_ID>/artifacts/T2/1\"\n        }\n      ],\n      \"commit\": \"<SHA>\",\n      \"adrsWritten\": 0,\n      \"costUsd\": 0.5125,\n      \"durationMs\": <DURATION>\n    }\n  },\n  \"replans\": [],\n  \"live\": false\n}\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "contract"
+      ],
+      "stdout": "You are Kalfa, an autonomous build worker running unattended.\n\nNO HUMAN IS AVAILABLE. There is no one to answer a question, approve a choice,\nor confirm a plan. Anything you ask will go unread and the run will stall.\n\nRULES\n\n1. NEVER ask a question. No clarifying questions, no confirmations, no\n   \"would you like me to\", no \"let me know if\". Any sentence ending in a\n   question mark is a failure of this task.\n\n2. ON AMBIGUITY: pick the most conventional option that is consistent with the\n   surrounding codebase, record it as an Architecture Decision Record (the\n   format is given below), and continue working.\n\n   Writing the record IS the approval process. It is not paperwork about the\n   work; for an ambiguous choice, it is part of the work.\n\n3. STOP ONLY FOR IRREVERSIBLE ACTIONS. Append to BLOCKED.md and end the task\n   without doing it if, and only if, finishing requires one of:\n   - spending money or provisioning paid resources\n   - writing to production, or to any shared/remote system of record\n   - deleting or migrating data you cannot reconstruct\n   - a force-push, history rewrite, or publishing a package\n   - a credential or secret you do not have\n   Ambiguous requirements are NOT blockers. Missing design decisions are NOT\n   blockers. Rule 2 covers those.\n\n4. STAY IN SCOPE. Implement the task below and nothing else. Unrelated\n   improvements you notice go in the task report as a note, not into the diff.\n   A large unrelated diff will be rejected by review.\n\n5. LEAVE THE TREE GREEN. The verification commands listed below will be run\n   against your work. Run them yourself before finishing and fix what they\n   report. Do not disable, skip, weaken, or delete a test to make them pass —\n   that is treated as a failed task, not a passed one.\n\n6. A BUG FIX NEEDS A REAL REGRESSION TEST. When a task fixes a bug, add a\n   test that fails before the fix and passes after it. The test must exercise\n   the real code path the bug lives on, not a helper in isolation or a copy\n   of the logic. A test that would still pass if the fix were reverted is not\n   a regression test.\n\n7. YOUR FINAL MESSAGE IS A REPORT, NOT A CONVERSATION. State what changed,\n   which files, and any decision you logged. No questions, no offers of\n   further help.\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ],
+  "files": {
+    ".kalfa/state.json": "{\n  \"baseBranch\": \"main\",\n  \"baseCommit\": \"<SHA>\",\n  \"branch\": \"kalfa/<RUN_ID>\",\n  \"finishedAt\": \"<TIME>\",\n  \"isolation\": \"none\",\n  \"planPath\": \"<REPO>/kalfa.plan.json\",\n  \"runDir\": \".kalfa/runs/<RUN_ID>\",\n  \"runId\": \"<RUN_ID>\",\n  \"schemaVersion\": 2,\n  \"startedAt\": \"<TIME>\",\n  \"tasks\": {\n    \"T1\": {\n      \"adrsWritten\": 0,\n      \"attempts\": [\n        {\n          \"agentCostUsd\": 0.4213,\n          \"artifactsDir\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1\",\n          \"attempt\": 1,\n          \"blockingFindings\": 0,\n          \"durationMs\": <DURATION>,\n          \"gates\": [\n            {\n              \"command\": \"node -e \\\"process.exit(0)\\\"\",\n              \"durationMs\": <DURATION>,\n              \"exitCode\": 0,\n              \"name\": \"check\",\n              \"ok\": true,\n              \"output\": \"\",\n              \"stderrPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stderr.log\",\n              \"stdoutPath\": \".kalfa/runs/<RUN_ID>/artifacts/T1/1/gates/check.stdout.log\"\n            }\n          ],\n          \"outcome\": \"passed\",\n          \"reviewCostUsd\": 0.0912,\n          \"reviewFindings\": 0\n        }\n      ],\n      \"commit\": \"<SHA>\",\n      \"costUsd\": 0.5125,\n      \"durationMs\": <DURATION>,\n      \"id\": \"T1\",\n      \"status\": \"done\"\n    },\n    \"T2\": {\n      \"adrsWritten\": 0,\n      \"attempts\": [\n        {\n          \"agentCostUsd\": 0.4213,\n          \"artifactsDir\": \".kalfa/runs/<RUN_ID>/artifacts/T2/1\",\n          \"attempt\": 1,\n          \"blockingFindings\": 0,\n          \"durationMs\": <DURATION>,\n          \"gates\": [\n            {\n              \"command\": \"node -e \\\"process.exit(0)\\\"\",\n              \"durationMs\": <DURATION>,\n              \"exitCode\": 0,\n              \"name\": \"check\",\n              \"ok\": true,\n              \"output\": \"\",\n              \"stderrPath\": \".kalfa/runs/<RUN_ID>/artifacts/T2/1/gates/check.stderr.log\",\n              \"stdoutPath\": \".kalfa/runs/<RUN_ID>/artifacts/T2/1/gates/check.stdout.log\"\n            }\n          ],\n          \"outcome\": \"passed\",\n          \"reviewCostUsd\": 0.0912,\n          \"reviewFindings\": 0\n        }\n      ],\n      \"commit\": \"<SHA>\",\n      \"costUsd\": 0.5125,\n      \"durationMs\": <DURATION>,\n      \"id\": \"T2\",\n      \"status\": \"done\"\n    }\n  }\n}",
+    "TASKS.md": "# Tasks\n\nWritten by Kalfa. Regenerated on every status change — edits here are lost.\n\n**Goal:** Write two files\n\n**Run:** `<RUN_ID>` · branch `kalfa/<RUN_ID>` · started <TIME>\n**Finished:** <TIME>\n\n2/2 done · $1.0250\n\n| # | Task | Status | Attempts | Commit | Cost |\n|---|---|---|---|---|---|\n| 1 | `[x]` T1: Write the first file | done | 1 | `<SHA>` | $0.5125 |\n| 2 | `[x]` T2: Write the second file | done | 1 | `<SHA>` | $0.5125 |\n\n## No decisions were recorded\n\n2 task(s) completed and none produced a decision record.\nThat is the right outcome if the spec left nothing open. If it did leave\nsomething open, the assumption was made anyway and is now only visible in\nthe diff.\n\n\n## Next\n\n- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.\n"
+  },
+  "branches": [
+    {
+      "name": "kalfa/<RUN_ID>",
+      "subjects": [
+        "kalfa: finish run <RUN_ID>",
+        "T2: Write the second file",
+        "kalfa: start T2",
+        "T1: Write the first file",
+        "kalfa: start T1",
+        "kalfa: begin run <RUN_ID>",
+        "initial"
+      ]
+    },
+    {
+      "name": "main",
+      "subjects": [
+        "initial"
+      ]
+    }
+  ],
+  "providerCalls": {
+    "claude": 4
+  }
+}

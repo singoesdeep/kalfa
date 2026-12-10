@@ -1,0 +1,70 @@
+[
+  {
+    "name": "crlf",
+    "output": "one\ntwo\nthree\n"
+  },
+  {
+    "name": "repo-backslash",
+    "output": "config  <REPO>/kalfa.yaml\n"
+  },
+  {
+    "name": "repo-forward-slash",
+    "output": "see <REPO>/.kalfa/state.json\n"
+  },
+  {
+    "name": "repo-json-escaped",
+    "output": "\"planPath\": \"<REPO>/kalfa.plan.json\""
+  },
+  {
+    "name": "repo-short-form",
+    "output": "cwd <REPO>/sub dir\n"
+  },
+  {
+    "name": "repo-posix-realpath",
+    "output": "in <REPO>/a/b.txt and <REPO>\n"
+  },
+  {
+    "name": "tmp-paths",
+    "output": "HOME=<TMP>/home TEMP=<TMP>/other.txt\n"
+  },
+  {
+    "name": "tmp-posix",
+    "output": "HOME=<TMP>/home scratch=<TMP>/kalfa-scratch-1/x\n"
+  },
+  {
+    "name": "run-id",
+    "output": "kalfa run <RUN_ID> on kalfa/<RUN_ID>, not <SHA>-123456 or <SHA>-<SHA>\n"
+  },
+  {
+    "name": "iso-time",
+    "output": "started <TIME>, ended <TIME>, at <TIME>\n"
+  },
+  {
+    "name": "duration-text",
+    "output": "builder  ok  <DURATION>  gate pass <DURATION>  ·  <DURATION>, not 12s, 1.23s or 4.5ms\n"
+  },
+  {
+    "name": "duration-json",
+    "output": "{\"durationMs\": <DURATION>, \"durationMs\":<DURATION>, \"timeoutMs\": 300}"
+  },
+  {
+    "name": "pid-json",
+    "output": "{\"pid\": <PID>, \"pid\":<PID>, \"ppid\": 9}"
+  },
+  {
+    "name": "sha-full",
+    "output": "commit <SHA>\n"
+  },
+  {
+    "name": "sha-abbreviated",
+    "output": "-> T1 done <SHA>, base <SHA>, not abc123, abcdef1234567 or g1234567\n"
+  },
+  {
+    "name": "untouched",
+    "output": "cost $1.0250, 2/2 done, T1 [x], port 8080, version 0.1.0\n"
+  },
+  {
+    "name": "json-value",
+    "output": "{\n  \"costUsd\": 0.5125,\n  \"planPath\": \"<REPO>/kalfa.plan.json\",\n  \"runId\": \"<RUN_ID>\",\n  \"startedAt\": \"<TIME>\",\n  \"tasks\": {\n    \"2\": {\n      \"commit\": \"<SHA>\",\n      \"pid\": <PID>\n    },\n    \"10\": {\n      \"durationMs\": <DURATION>\n    }\n  }\n}"
+  }
+]

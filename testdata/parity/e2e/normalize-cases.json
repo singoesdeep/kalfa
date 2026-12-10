@@ -1,0 +1,240 @@
+[
+  {
+    "name": "crlf",
+    "input": "one\r\ntwo\r\nthree\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "repo-backslash",
+    "input": "config  C:\\Temp\\kalfa-e2e-abc\\repo\\kalfa.yaml\n",
+    "paths": {
+      "repo": [
+        "C:\\Temp\\kalfa-e2e-abc\\repo",
+        "C:\\Users\\RUNNER~1\\Temp\\kalfa-e2e-abc\\repo"
+      ],
+      "tmp": [
+        "C:\\Temp\\kalfa-e2e-abc",
+        "C:\\Temp"
+      ]
+    }
+  },
+  {
+    "name": "repo-forward-slash",
+    "input": "see C:/Temp/kalfa-e2e-abc/repo/.kalfa/state.json\n",
+    "paths": {
+      "repo": [
+        "C:\\Temp\\kalfa-e2e-abc\\repo",
+        "C:\\Users\\RUNNER~1\\Temp\\kalfa-e2e-abc\\repo"
+      ],
+      "tmp": [
+        "C:\\Temp\\kalfa-e2e-abc",
+        "C:\\Temp"
+      ]
+    }
+  },
+  {
+    "name": "repo-json-escaped",
+    "input": "\"planPath\": \"C:\\\\Temp\\\\kalfa-e2e-abc\\\\repo\\\\kalfa.plan.json\"",
+    "paths": {
+      "repo": [
+        "C:\\Temp\\kalfa-e2e-abc\\repo",
+        "C:\\Users\\RUNNER~1\\Temp\\kalfa-e2e-abc\\repo"
+      ],
+      "tmp": [
+        "C:\\Temp\\kalfa-e2e-abc",
+        "C:\\Temp"
+      ]
+    }
+  },
+  {
+    "name": "repo-short-form",
+    "input": "cwd C:\\Users\\RUNNER~1\\Temp\\kalfa-e2e-abc\\repo\\sub dir\n",
+    "paths": {
+      "repo": [
+        "C:\\Temp\\kalfa-e2e-abc\\repo",
+        "C:\\Users\\RUNNER~1\\Temp\\kalfa-e2e-abc\\repo"
+      ],
+      "tmp": [
+        "C:\\Temp\\kalfa-e2e-abc",
+        "C:\\Temp"
+      ]
+    }
+  },
+  {
+    "name": "repo-posix-realpath",
+    "input": "in /private/tmp/kalfa-e2e-xyz/repo/a/b.txt and /tmp/kalfa-e2e-xyz/repo\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "tmp-paths",
+    "input": "HOME=C:\\Temp\\kalfa-e2e-abc\\home TEMP=C:\\Temp\\other.txt\n",
+    "paths": {
+      "repo": [
+        "C:\\Temp\\kalfa-e2e-abc\\repo",
+        "C:\\Users\\RUNNER~1\\Temp\\kalfa-e2e-abc\\repo"
+      ],
+      "tmp": [
+        "C:\\Temp\\kalfa-e2e-abc",
+        "C:\\Temp"
+      ]
+    }
+  },
+  {
+    "name": "tmp-posix",
+    "input": "HOME=/tmp/kalfa-e2e-xyz/home scratch=/tmp/kalfa-scratch-1/x\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "run-id",
+    "input": "kalfa run 20261210-123456 on kalfa/20261210-123456, not 2026121-123456 or 120261210-1234567\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "iso-time",
+    "input": "started 2026-12-10T12:34:56.789Z, ended 2026-12-10T12:34:56+03:00, at 2026-12-10T12:34:56\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "duration-text",
+    "input": "builder  ok  12.3s  gate pass 0.1s  ·  1234.5s, not 12s, 1.23s or 4.5ms\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "duration-json",
+    "input": "{\"durationMs\": 395, \"durationMs\":7, \"timeoutMs\": 300}",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "pid-json",
+    "input": "{\"pid\": 41234, \"pid\":7, \"ppid\": 9}",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "sha-full",
+    "input": "commit 0123456789abcdef0123456789abcdef01234567\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "sha-abbreviated",
+    "input": "-> T1 done 1a2b3c4, base abcdef123456, not abc123, abcdef1234567 or g1234567\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "untouched",
+    "input": "cost $1.0250, 2/2 done, T1 [x], port 8080, version 0.1.0\n",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo",
+        "/private/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  },
+  {
+    "name": "json-value",
+    "json": true,
+    "input": "{\"runId\":\"20261210-123456\",\"startedAt\":\"2026-12-10T12:34:56.789Z\",\"planPath\":\"/tmp/kalfa-e2e-xyz/repo/kalfa.plan.json\",\"tasks\":{\"10\":{\"durationMs\":12},\"2\":{\"pid\":77,\"commit\":\"1a2b3c4d5e6f\"}},\"costUsd\":0.5125}",
+    "paths": {
+      "repo": [
+        "/tmp/kalfa-e2e-xyz/repo"
+      ],
+      "tmp": [
+        "/tmp/kalfa-e2e-xyz",
+        "/tmp"
+      ]
+    }
+  }
+]

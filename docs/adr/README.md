@@ -290,6 +290,7 @@ this index before starting work; open only the records that bear on it.
 | [0280](./0280-panel-jobs-test-adaptations.md) | The panel jobs tests re-execute the test binary for real children and replace cork, fake timers and unref with Go seams | accepted | T16 |
 | [0281](./0281-panel-spawner-and-process-seam.md) | Jobs start through a `Spawner` returning a `Process` with its own pipes, and `Wait` returns at exit | accepted | T16 |
 | [0282](./0282-panel-command-reports-other-listen-errors-as-a-refusal.md) | `RunPanelCommand` returns only an exit code, and reports a listen error other than a taken port as a `kalfa: ` refusal | accepted | T17 |
+| [0283](./0283-end-to-end-parity-compares-the-go-binary-with-typescript-goldens.md) | End-to-end parity compares the Go binary with goldens the TypeScript CLI wrote through tsx | accepted | T18 |
 
 ## Superseding a decision
 

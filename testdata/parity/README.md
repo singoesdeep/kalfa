@@ -15,6 +15,16 @@ sources directly. It is deterministic, so running it twice leaves
 `git status --porcelain testdata/parity` empty. Regenerate only after the
 TypeScript behaviour changed on purpose, or after adding an input.
 
+The end-to-end goldens under `e2e/` have their own generator:
+
+```sh
+node --import tsx scripts/e2e-parity.mjs
+```
+
+It runs each scenario through the TypeScript CLI as
+`node --import tsx src/cli/main.ts`, with no build step, and is deterministic
+in the same way (ADR 0283). See "End-to-end scenarios" below.
+
 ## The rule
 
 **A Go difference is a failing Go test, never a regenerated golden.** A golden
@@ -41,6 +51,67 @@ wrong and an ADR in `docs/adr/` says why.
 | `init/` | none: the templates come from `src/config/templates.ts`. | `config-codex.yaml` (`exampleConfig({codexAvailable: true})`, which is also `EXAMPLE_CONFIG`), `config-no-codex.yaml` (`exampleConfig({codexAvailable: false})`), `plan.json` (`EXAMPLE_PLAN`) and `SKILL.md` (`AGENT_SKILL`), each the exact string. The Go test compares the `internal/config` constants byte for byte (ADR 0250). |
 | `render/` | `events.json`: event streams keyed by name (`serial`, which has an event of every type `render.ts` handles, as the script checks, and `parallel`, whose `run_start` turns lanes on). | `expected.json`: `{stream: {plain, verbose, jsonl, jsonlVerbose}}`, the text `createRenderer` writes for each stream in each mode. The clock-read `at` of each jsonl line is written as `2026-12-10T00:00:00.000Z`, and the Go test renders with that time (ADR 0258). |
 | `cli/` | none: the argv cases are `CLI_ERROR_CASES` in `scripts/parity.mjs`, each failing or exiting while commander parses it, so no action runs. | `errors/cases.json`: those argv arrays (no program name). `help/<names joined by '-'>.txt`: `helpInformation()` of every command at width 80 (`kalfa.txt`, `kalfa-queue-add.txt`, ...). `errors/expected.json`: `[{args, stdout, stderr, exitCode}]` from `buildProgram().parseAsync(args, {from: 'user'})` with `exitOverride()` and captured output at width 80. The Go test runs `cli.Run` with the help path plus `--help`, and with each argv, and compares byte for byte. |
+
+## End-to-end scenarios
+
+`e2e/<name>/scenario.json` is a scripted session:
+
+```json
+{
+  "files": {"relPath": "content"},
+  "commit": true,
+  "providers": {"claude": [{"stdout": "", "stderr": "", "exitCode": 0, "write": {"relPath": "content"}}]},
+  "steps": [{"args": ["run"], "stdin": "optional"}],
+  "collect": {"files": ["TASKS.md", ".kalfa/state.json"], "branches": true}
+}
+```
+
+`scripts/e2e-parity.mjs` and `internal/e2e` set each scenario up the same
+way. A temp root holds `repo/`, `bin/`, `e2e/`, `home/` and `gitconfig`. The
+repository gets `git init`, the files and one commit named `initial`. For
+each provider listed, `bin/` gets a `claude`/`codex` shim (`.cmd` on Windows)
+that runs `e2e/fake-provider.cjs <provider>`. The fake reads stdin, appends a
+line to `$KALFA_E2E_DIR/calls-<provider>.log` and answers with the Nth entry
+of the provider's list: it writes `write` relative to its working directory,
+prints `stdout` and `stderr`, and exits with `exitCode`. A provider the
+scenario does not list is not on PATH.
+
+The environment is the same on both sides: `PATH` is `bin/`, git's directory
+and node's directory, plus `%SystemRoot%\System32` on Windows, which also
+keeps `SystemRoot`, `ComSpec`, `PATHEXT`, `TEMP` and `TMP`. `HOME` and
+`USERPROFILE` are `home/`. `GIT_CONFIG_GLOBAL` is `gitconfig`, which sets the
+identity, `commit.gpgsign=false` and `init.defaultBranch=main`. Also set:
+`GIT_CONFIG_NOSYSTEM=1`, `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` of
+`2026-01-01T00:00:00Z`, `TZ=UTC`, `NO_COLOR=1` and `KALFA_E2E_DIR=e2e/`.
+
+`e2e/<name>/expected.json` is
+`{steps: [{args, stdout, stderr, exitCode}], files: {path: content}, branches: [{name, subjects}], providerCalls: {provider: n}}`.
+A collected path may contain `<RUN_ID>`, which stands for the run's directory
+under `.kalfa/runs/`. A collected file that was not written is an error.
+Collected `.kalfa/**/*.json` files are compared as JSON values: they are
+re-serialised with sorted keys before normalising, because Go writes fresh
+run state in schema key order (ADR 0188).
+
+Everything is normalised by `normalize` in the script and `Normalize` in
+`internal/e2e/normalize.go`, which apply the same rules in the same order:
+
+1. CRLF becomes LF.
+2. The repository becomes `<REPO>` and the other temp directories `<TMP>`.
+   Each spelling counts: as given, real path, 8.3 short form, with `/`, with
+   `\`, and JSON-escaped.
+3. Separators of a path right under `<REPO>`/`<TMP>` become `/`.
+4. ISO-8601 timestamps become `<TIME>`.
+5. Run ids (`\d{8}-\d{6}`) become `<RUN_ID>`.
+6. Durations (`12.3s`, `"durationMs": n`) become `<DURATION>`.
+7. `"pid": n` becomes `"pid": <PID>`.
+8. Shas (40 hex, or 7-12 hex word-bounded) become `<SHA>`.
+
+`e2e/normalize-cases.json` holds one or more inputs per rule. The script
+writes the JS normaliser's output to `e2e/normalize-expected.json`, and the Go
+test checks `Normalize` against it.
+
+`go test ./internal/e2e` builds `./cmd/kalfa` and needs node on PATH to run
+the fake providers. Without node it fails, and it never skips.
 
 ## Paths
 
