@@ -79,6 +79,12 @@ func notFound(what string) *HttpError {
 	return &HttpError{Status: 404, Code: "not_found", Message: what}
 }
 
+// openFile opens a file the panel serves or reads a document from. It is a
+// variable only so a test can see every path the panel opens, as the
+// TypeScript tests spy on openSync and readFileSync (ADR 0276). Production
+// code never reassigns it.
+var openFile = os.Open
+
 // TextFile is the first bytes of a file as text.
 type TextFile struct {
 	Text string `json:"text"`
@@ -99,7 +105,7 @@ func readTextCapped(path string, limit int64) (TextFile, error) {
 	size := info.Size()
 	length := min(size, limit)
 	buf := make([]byte, length)
-	f, err := os.Open(path)
+	f, err := openFile(path)
 	if err != nil {
 		return TextFile{}, err
 	}

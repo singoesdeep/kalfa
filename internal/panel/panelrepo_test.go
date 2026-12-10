@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/singoesdeep/kalfa/internal/doctor"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 )
 
@@ -174,7 +176,7 @@ func fabricate(t *testing.T) fabricated {
     { "id": "R5", "title": "Fifth", "deps": ["R1"] }
   ]
 }`)
-	put(t, cwd, "kalfa.yaml", "agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n  parallel: 2\n")
+	put(t, cwd, "kalfa.yaml", repoConfig)
 	put(t, cwd, "kalfa.findings.json", jsonLine(t, ev("version", 1, "findings", []any{
 		ev("id", "f1", "round", 1, "runId", repoParentID, "task", "P1", "severity", "major", "file", "a.ts", "line", 3, "message", "m", "status", "open"),
 	})))
@@ -203,12 +205,17 @@ type panelResponse struct {
 	text string
 }
 
-// startPanel is panel(cwd, deps): the data routes only, no pid considered
-// alive, on port 0.
+// startPanel is panel(cwd, deps): the data routes only, the doctor probe
+// stubbed, no pid considered alive, on port 0.
 func startPanel(t *testing.T, cwd string, deps DataDeps) *testPanel {
 	t.Helper()
 	if deps.IsAlive == nil {
 		deps.IsAlive = func(int) bool { return false }
+	}
+	if deps.Probe == nil {
+		deps.Probe = func(context.Context, string) (doctor.ProbeResult, error) {
+			return doctor.ProbeResult{Found: false, Error: "stubbed"}, nil
+		}
 	}
 	s, port := startServer(t, ServerOptions{
 		Cwd:     cwd,
@@ -266,3 +273,27 @@ func symlinkOrSkip(t *testing.T, target, link string) {
 	}
 	t.Fatal(err)
 }
+
+// junction is symlinkSync(target, link, 'junction'): a junction on Windows,
+// which needs no privilege, a symbolic link elsewhere.
+func junction(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("mklink /J: %v %s", err, out)
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// repoPlan is PLAN of tests/panel-repo.ts.
+const repoPlan = `{"version":1,"goal":"Ship the thing","tasks":[` +
+	`{"id":"R1","title":"First","details":"d1","files":["a.ts"],"acceptance":["a works"]},` +
+	`{"id":"R2","title":"Second","deps":["R1"],"files":["b.ts"]},` +
+	`{"id":"R5","title":"Fifth","deps":["R1"]}]}`
+
+// repoConfig is CONFIG of tests/panel-repo.ts.
+const repoConfig = "agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n  parallel: 2\n"

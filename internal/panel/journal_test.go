@@ -55,8 +55,7 @@ func TestPanelDataJournal(t *testing.T) {
 		detail := p.get("/api/runs/" + repoRunID)
 		wantStatus(t, detail, 200, "run detail")
 		wantEqual(t, at(detail.body, "goal"), "Ship the thing", "goal")
-		// The TypeScript case also checks GET /api/overview is 200; that
-		// assertion returns when the overview route is ported.
+		wantStatus(t, p.get("/api/overview"), 200, "/api/overview")
 	})
 
 	t.Run("GET /api/journal: events for a run with their one-line descriptions, after a sequence number", func(t *testing.T) {

@@ -1,28 +1,33 @@
 package panel
 
 import (
+	"context"
 	"net/http"
 	"regexp"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/doctor"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/prompts"
 )
 
 // data.go is the port of src/panel/data.ts: the read-only API (docs/PANEL.md,
 // P2). Everything here is GET, reads local files, calls no agent and spends
-// nothing.
+// nothing; the doctor route spawns only the version probes `kalfa doctor`
+// itself runs.
 //
 // Every field read from a file is the value, null when the file is missing,
 // or { problem } when it exists and does not parse (ADR 0030).
-//
-// So far the runs and journal routes; the overview, plan, config, doctor,
-// findings and document routes join as they are ported.
 
 // DataDeps are the seams for tests. The zero value is production's.
 type DataDeps struct {
 	// Clock is the time for routes that need it; the panel Context's
-	// clock when nil. No route ported so far reads it.
+	// clock when nil. No data route reads it.
 	Clock Clock
+	// Probe is the doctor's CLI version probe; doctor.ProbeCli (which
+	// spawns claude and codex) when nil.
+	Probe func(ctx context.Context, binary string) (doctor.ProbeResult, error)
 	// IsAlive reports whether a pid is running; the real check when nil.
 	// The overview route reads it.
 	IsAlive func(pid int) bool
@@ -52,6 +57,22 @@ type journalBody struct {
 	RunID   *string          `json:"runId"`
 	Events  []DescribedEvent `json:"events"`
 	Problem *string          `json:"problem"`
+}
+
+// queueBody is GET /api/queue.
+type queueBody struct {
+	Queue Field[QueueView]  `json:"queue"`
+	File  Field[plan.Queue] `json:"file"`
+}
+
+// contractBody is GET /api/contract.
+type contractBody struct {
+	Text string `json:"text"`
+}
+
+// docsBody is GET /api/docs.
+type docsBody struct {
+	Docs []DocEntry `json:"docs"`
 }
 
 // queryParam is URLSearchParams.get(name): the first value, and false when
@@ -94,7 +115,66 @@ func DataRoutes(ctx *Context, deps DataDeps) []Route {
 		return &id, nil
 	}
 
+	r := repo{cwd: cwd, stateDir: stateDir}
+	ok := func(body any) (Response, error) { return JSON(http.StatusOK, body), nil }
+
 	return []Route{
+		{
+			Method: GET,
+			Path:   "/api/overview",
+			Handle: func(Request) (Response, error) { return ok(overview(r, deps.IsAlive)) },
+		},
+		{
+			Method: GET,
+			Path:   "/api/auto",
+			Handle: func(Request) (Response, error) { return ok(latestChain(r)) },
+		},
+		{
+			Method: GET,
+			Path:   "/api/auto/:chainId/report",
+			Handle: func(req Request) (Response, error) {
+				report, err := autoReport(r, req.Params["chainId"])
+				if err != nil {
+					return Response{}, err
+				}
+				return ok(report)
+			},
+		},
+		{
+			Method: GET,
+			Path:   "/api/queue",
+			Handle: func(Request) (Response, error) { return ok(queueBody{Queue: latestQueue(r), File: queueFile(r)}) },
+		},
+		{
+			Method: GET,
+			Path:   "/api/plan",
+			Handle: func(Request) (Response, error) { return ok(planReport(cwd)) },
+		},
+		{
+			Method: GET,
+			Path:   "/api/config",
+			Handle: func(Request) (Response, error) { return ok(configReport(cwd)) },
+		},
+		{
+			Method: GET,
+			Path:   "/api/doctor",
+			Handle: func(req Request) (Response, error) {
+				ctx := req.Ctx
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				report, err := doctor.RunDoctor(ctx, doctor.DoctorOptions{Cwd: cwd, Probe: deps.Probe})
+				if err != nil {
+					return Response{}, err
+				}
+				return ok(report)
+			},
+		},
+		{
+			Method: GET,
+			Path:   "/api/contract",
+			Handle: func(Request) (Response, error) { return ok(contractBody{Text: prompts.AutonomyContract}) },
+		},
 		{
 			Method: GET,
 			Path:   "/api/runs",
@@ -192,6 +272,41 @@ func DataRoutes(ctx *Context, deps DataDeps) []Route {
 					follower.follow(stream)
 					return nil
 				}), nil
+			},
+		},
+		{
+			Method: GET,
+			Path:   "/api/findings",
+			Handle: func(Request) (Response, error) {
+				body, err := findingsReport(cwd, stateDir)
+				if err != nil {
+					return Response{}, err
+				}
+				return ok(body)
+			},
+		},
+		{
+			Method: GET,
+			Path:   "/api/docs",
+			Handle: func(Request) (Response, error) {
+				docs, err := listDocs(cwd, currentRun(cwd, stateDir))
+				if err != nil {
+					return Response{}, err
+				}
+				return ok(docsBody{Docs: docs})
+			},
+		},
+		{
+			Method: GET,
+			Path:   "/api/docs/file",
+			Handle: func(req Request) (Response, error) {
+				root, _ := queryParam(req.Query, "root")
+				path, _ := queryParam(req.Query, "path")
+				body, err := readDoc(cwd, currentRun(cwd, stateDir), root, path)
+				if err != nil {
+					return Response{}, err
+				}
+				return ok(body)
 			},
 		},
 	}

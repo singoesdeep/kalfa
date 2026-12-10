@@ -282,6 +282,8 @@ this index before starting work; open only the records that bear on it.
 | [0272](./0272-journal-tail-moves-to-internal-journal.md) | Move the journal tail from `internal/cli` to an exported `journal.Tail` | accepted | T13 |
 | [0273](./0273-panel-field-is-a-generic-struct-and-read-errors-follow-the-typescript-throws.md) | The panel's `Field<T>` is a generic `Field[T]` struct, and data readers return errors where the TypeScript throws | accepted | T13 |
 | [0274](./0274-journal-stream-takes-its-baseline-in-the-handler-and-its-timers-are-goroutines.md) | The journal stream reads its history in the route handler, and its timer tests count goroutines | accepted | T13 |
+| [0275](./0275-panel-serves-the-chain-checkpoint-as-written-and-validates-it-through-state.md) | The panel serves a chain checkpoint as written, minus its plan, after validating it through `state.ParseChainFile` | accepted | T14 |
+| [0276](./0276-panel-read-tests-replace-node-fs-spies-with-an-open-seam-and-observable-state.md) | The panel read tests replace node:fs spies with an `openFile` seam, the index's own counters and a journal held open without sharing | accepted | T14 |
 
 ## Superseding a decision
 

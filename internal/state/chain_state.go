@@ -317,6 +317,12 @@ func ReadChainFile(path, id string) (ChainState, error) {
 	if err != nil {
 		return ChainState{}, err
 	}
+	return ParseChainFile(data, path, id)
+}
+
+// ParseChainFile is ReadChainFile on the bytes already read from path: the
+// same checks and the same errors, for a caller that also needs the bytes.
+func ParseChainFile(data []byte, path, id string) (ChainState, error) {
 	var probe json.RawMessage
 	if err := json.Unmarshal(data, &probe); err != nil {
 		return ChainState{}, err
