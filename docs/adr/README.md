@@ -268,6 +268,8 @@ this index before starting work; open only the records that bear on it.
 | [0258](./0258-the-renderer-reads-events-through-their-json-form-and-clocks-are-injected.md) | The renderer reads runner events through their JSON form, and its clocks are injected | accepted | T7 |
 | [0259](./0259-kalfa-run-relays-signals-through-env-and-exits-130-through-a-seam.md) | `kalfa run` handles signals through `env.NotifySignals` and exits 130 through a replaceable seam | accepted | T8 |
 | [0260](./0260-cli-test-stand-ins-are-the-test-binary-chosen-by-the-name-it-runs-as.md) | `internal/cli`'s test stand-ins for `claude` and the notify hook are the test binary, chosen by the name it runs as | accepted | T8 |
+| [0261](./0261-plan-and-spec-build-their-planner-through-a-replaceable-constructor.md) | `kalfa plan` and `kalfa spec` build their planner through a replaceable package variable, `newPlannerInvoker` | accepted | T9 |
+| [0262](./0262-the-interview-takes-the-suggestion-at-the-end-of-stdin.md) | The interview reads stdin line by line and takes the suggestion when input has ended | accepted | T9 |
 
 ## Superseding a decision
 
