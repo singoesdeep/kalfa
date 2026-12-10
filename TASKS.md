@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
 **Status:** in progress
 
-7/19 done · 1 running · 11 pending · $52.5597+
+8/19 done · 1 running · 10 pending · $61.1326+
 
 > Costs are a FLOOR, not a total (`+`): an agent reported neither its
 > cost nor token counts Kalfa could price, so its spend is missing here.
@@ -21,8 +21,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 5 | `[x]` T5: kalfa status (without --watch): port src/cli/status.ts | done | 1 | `ea3d3dca` | $7.0084 |
 | 6 | `[x]` T6: kalfa status --watch: port src/cli/watch.ts | done | 1 | `c89fe600` | $9.6796 |
 | 7 | `[x]` T7: Run output: the event renderer, run prose and the fresh-run note | done | 1 | `2e63f761` | $7.7938 |
-| 8 | `[~]` T8: kalfa run: preflight, lock, worktree, runner, notifications and exit codes | running | 0 | — | $0.0000 |
-| 9 | `[ ]` T9: kalfa spec and kalfa plan: the planner commands and the interview | pending | 0 | — | — |
+| 8 | `[x]` T8: kalfa run: preflight, lock, worktree, runner, notifications and exit codes | done | 1 | `662842a9` | $8.5729 |
+| 9 | `[~]` T9: kalfa spec and kalfa plan: the planner commands and the interview | running | 0 | — | $0.0000 |
 | 10 | `[ ]` T10: kalfa auto (including --queue): port src/cli/auto.ts | pending | 0 | — | — |
 | 11 | `[ ]` T11: internal/panel foundation: route matching, HttpError, security rules and SSE | pending | 0 | — | — |
 | 12 | `[ ]` T12: internal/panel server: admission rules, API dispatch, embedded static UI and ping | pending | 0 | — | — |
