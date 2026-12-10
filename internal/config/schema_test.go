@@ -205,8 +205,10 @@ func TestRepositoryConfig(t *testing.T) {
 	if c.Policy.Parallel != 1 {
 		t.Errorf("parallel = %d, want 1", c.Policy.Parallel)
 	}
-	if c.Policy.MaxRunCostUsd == nil || *c.Policy.MaxRunCostUsd != 200 {
-		t.Errorf("max_run_cost_usd = %v, want 200", c.Policy.MaxRunCostUsd)
+	// The ceiling is an operating choice that changes with the work (200,
+	// then 300 for the 19-task G5 plan), so only its presence is pinned.
+	if c.Policy.MaxRunCostUsd == nil || *c.Policy.MaxRunCostUsd <= 0 {
+		t.Errorf("max_run_cost_usd = %v, want a positive ceiling", c.Policy.MaxRunCostUsd)
 	}
 	if c.Policy.OnReviewChurn != "land" {
 		t.Errorf("on_review_churn = %q, want land", c.Policy.OnReviewChurn)
