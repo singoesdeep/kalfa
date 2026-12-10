@@ -74,7 +74,7 @@ func runRaw(args []string, cwd string) (string, error) {
 }
 
 func decode(b []byte) string {
-	return strings.ToValidUTF8(string(b), "�")
+	return jsstr.DecodeUTF8(b)
 }
 
 // IsRepo reports whether cwd is inside a work tree.

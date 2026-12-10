@@ -25,7 +25,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/process"
@@ -817,7 +816,7 @@ func (m *JobManager) spawnPiped(j *job) error {
 		readers.Add(1)
 		go func(name string, r io.Reader) {
 			defer readers.Done()
-			var dec utf8Decoder
+			var dec jsstr.UTF8Decoder
 			buf := make([]byte, pipeReadBytes)
 			for {
 				n, err := r.Read(buf)
@@ -949,7 +948,7 @@ type logTail struct {
 	// interleave with a poll.
 	mu      sync.Mutex
 	offset  int64
-	dec     utf8Decoder
+	dec     jsstr.UTF8Decoder
 	stopped atomic.Bool
 	once    sync.Once
 	stop    chan struct{}
@@ -1157,48 +1156,6 @@ func (s *jobSubscriber) run() {
 			return
 		}
 	}
-}
-
-// utf8Decoder is Node's StringDecoder('utf8'): it decodes bytes that arrive
-// in pieces, keeping a character split across two reads whole. A byte that
-// cannot start or continue a character becomes U+FFFD.
-type utf8Decoder struct {
-	pending []byte
-}
-
-// Write decodes b after what was held back, holding back an incomplete
-// character at the end.
-func (d *utf8Decoder) Write(b []byte) string {
-	data := b
-	if len(d.pending) > 0 {
-		data = append(d.pending, b...)
-		d.pending = nil
-	}
-	var out strings.Builder
-	for i := 0; i < len(data); {
-		if data[i] < utf8.RuneSelf {
-			out.WriteByte(data[i])
-			i++
-			continue
-		}
-		if !utf8.FullRune(data[i:]) {
-			d.pending = append([]byte{}, data[i:]...)
-			break
-		}
-		r, size := utf8.DecodeRune(data[i:])
-		out.WriteRune(r) // RuneError for an invalid byte, as U+FFFD
-		i += size
-	}
-	return out.String()
-}
-
-// End flushes an incomplete character as U+FFFD.
-func (d *utf8Decoder) End() string {
-	if len(d.pending) == 0 {
-		return ""
-	}
-	d.pending = nil
-	return string(utf8.RuneError)
 }
 
 // JobRoutes are the command and job API: start an allow-listed CLI command,

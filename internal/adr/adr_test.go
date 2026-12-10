@@ -272,3 +272,24 @@ func TestApplyAdrRenumbering(t *testing.T) {
 		check(t, "ADR 0007", []AdrRenumbering{}, "ADR 0007")
 	})
 }
+
+// readFileSync(..., 'utf8') decodes a record as Buffer.toString does: one
+// U+FFFD per invalid sequence, so the index never carries raw invalid bytes.
+func TestRefreshAdrIndexDecodesInvalidUTF8LikeNode(t *testing.T) {
+	dir := newProject(t)
+	writeAdr(t, dir, "0001-latin1.md", "# 0001. Caf\xe9\xe9 choice\n\n- **Status:** accepted\n- **Task:** T\xe2\x82!\n")
+
+	entries, err := RefreshAdrIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Title != "Caf\uFFFD\uFFFD choice" {
+		t.Fatalf("entries = %#v", entries)
+	}
+	index := readIndex(t, dir)
+	for _, want := range []string{"Caf\uFFFD\uFFFD choice", "T\uFFFD!"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index does not contain %q:\n%s", want, index)
+		}
+	}
+}

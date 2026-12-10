@@ -16,8 +16,10 @@ and the exact message Node produces cannot be reproduced byte for byte.
 The private runner in `internal/git` captures stdout and stderr into memory
 buffers with no size limit. A git command whose output exceeds 32 MiB
 succeeds in Go where it failed in TypeScript. Everything else in the
-runner follows `git.ts`: stdin empty, `Dir` set to cwd, UTF-8 decoding with
-invalid bytes as U+FFFD (`strings.ToValidUTF8`), and failures as
+runner follows `git.ts`: stdin empty, `Dir` set to cwd, UTF-8 decoding as
+Node's `encoding: 'utf8'` decodes, one U+FFFD per maximal invalid subpart
+(`jsstr.DecodeUTF8`, ADR 0286; adjacent invalid bytes such as Latin-1 `e9 e9`
+give one U+FFFD each), and failures as
 `git <args> failed: <trimmed stderr>`, with Go's error text when git could
 not start.
 

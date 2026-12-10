@@ -3,7 +3,8 @@ package plan
 import (
 	"strconv"
 	"strings"
-	"unicode"
+
+	"github.com/singoesdeep/kalfa/internal/jsstr"
 )
 
 // What a plan's dependency graph costs if it is wrong.
@@ -47,11 +48,12 @@ type DepAnalysis struct {
 	Unshared []UnsharedDep
 }
 
+// normalizeFile is the TypeScript normalizeFile: trimmed with
+// JavaScript's trim, backslashes as slashes, one leading "./" dropped, and
+// lowered with JavaScript's toLowerCase.
 func normalizeFile(path string) string {
-	// String.prototype.trim strips Unicode white space and the BOM.
-	trimmed := strings.TrimFunc(path, func(r rune) bool { return unicode.IsSpace(r) || r == 0xFEFF })
-	slashed := strings.ReplaceAll(trimmed, `\`, "/")
-	return strings.ToLower(strings.TrimPrefix(slashed, "./"))
+	slashed := strings.ReplaceAll(jsstr.Trim(path), `\`, "/")
+	return jsstr.ToLowerCase(strings.TrimPrefix(slashed, "./"))
 }
 
 // dependentsOf returns the task ids that would never run if id blocked: its

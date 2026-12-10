@@ -181,7 +181,7 @@ this index before starting work; open only the records that bear on it.
 | [0171](./0171-provider-failure-regexes-are-rewritten-for-re2-token-by-token.md) | The provider-failure and reset-hint regexes are rewritten for RE2 token by token, with two accepted differences | accepted | T5 |
 | [0172](./0172-agents-embeds-the-time-zone-database-with-time-tzdata.md) | `internal/agents` imports `time/tzdata` so reset hints resolve IANA zones on every platform | accepted | T5 |
 | [0173](./0173-reset-hints-reimplement-date-parse-and-a-subset-of-intl-time-zones.md) | Reset hints reimplement V8's `Date.parse` for the ISO form and accept a subset of `Intl` time zone names | accepted | T5 |
-| [0174](./0174-claude-json-schema-argument-is-encoded-with-a-non-html-escaping-encoder.md) | `ClaudeArgs` encodes `--json-schema` with a non-HTML-escaping `json.Encoder` and panics when the schema cannot be encoded | accepted | T6 |
+| [0174](./0174-claude-json-schema-argument-is-encoded-with-a-non-html-escaping-encoder.md) | `ClaudeArgs` encodes `--json-schema` as `JSON.stringify` does, with `jsstr.Marshal`, and panics when the schema cannot be encoded | accepted | T6 |
 | [0175](./0175-price-for-looks-up-own-keys-only.md) | `PriceFor` looks up only the pricing tables' own keys, not `Object.prototype` names | accepted | T6 |
 | [0176](./0176-parse-claude-result-reads-non-string-fields-as-empty.md) | `ParseClaudeResult` reads a non-string `result` as `""`, a non-number cost as 0, a non-string `subtype` as its `String()`, and ignores a non-string `session_id` | accepted | T7 |
 | [0177](./0177-tool-events-from-a-json-null-line-panics.md) | `ToolEventsFromLine` panics on a line that is JSON `null`, as the TypeScript throws | accepted | T7 |
@@ -293,6 +293,7 @@ this index before starting work; open only the records that bear on it.
 | [0283](./0283-end-to-end-parity-compares-the-go-binary-with-typescript-goldens.md) | End-to-end parity compares the Go binary with goldens the TypeScript CLI wrote through tsx | accepted | T18 |
 | [0284](./0284-e2e-scenarios-get-setup-steps-run-id-arguments-and-lower-cased-path-spellings.md) | End-to-end scenarios get setup steps, `<RUN_ID>` arguments, a no-git flag and lower-cased path spellings | accepted | T19 |
 | [0285](./0285-notify-start-failures-follow-nodes-errno-split-and-spawn-message.md) | A notify hook that does not start is reported with Node's prefix and `spawn …` text for the errors libuv names | accepted | T1 |
+| [0286](./0286-jsstr-owns-node-compatible-json-utf8-decoding-and-lowercasing.md) | `jsstr` owns Node-compatible JSON writing, UTF-8 decoding and `toLowerCase`, and every listed port site uses it | accepted | T2 |
 
 ## Superseding a decision
 

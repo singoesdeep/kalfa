@@ -1253,6 +1253,23 @@ func TestPanelJobsDecodeSplitCharacters(t *testing.T) {
 	}
 }
 
+// Not a case of the TypeScript: output that is not valid UTF-8 decodes as
+// StringDecoder decodes it, one U+FFFD per invalid sequence — a truncated
+// sequence before ASCII is one, adjacent Latin-1 bytes are one each, in a
+// read and at the end of the stream.
+func TestPanelJobsDecodeInvalidUTF8LikeNode(t *testing.T) {
+	f := newFakes(t, nil)
+	p := startJobs(t, jobsOpts{spawner: f.spawn})
+	id := p.api("POST", "/api/jobs", map[string]any{"command": "contract"}).job()["id"].(string)
+	child := f.child(0)
+	child.write(t, "x\xe2\x82A\xe9\xe9")
+	child.end(0)
+	job := until(t, "the job to end", notRunning(p, id))
+	if got, want := outputOf(job), "x\uFFFDA\uFFFD\uFFFD"; got != want {
+		t.Fatalf("output %q, want %q", got, want)
+	}
+}
+
 // rawBody is one API answer's exact text.
 func (p *jobsPanel) rawBody(method, target, body string) (int, string) {
 	p.t.Helper()

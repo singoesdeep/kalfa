@@ -284,6 +284,44 @@ func TestAgentInvokerGo(t *testing.T) {
 		}
 	})
 
+	// JSON.stringify(x, null, 2) writes U+2028, U+2029, '<' and '&' raw.
+	t.Run("writes the deny settings and the codex schema as JSON.stringify does", func(t *testing.T) {
+		rule := "Bash(echo a\u2028b\u2029c & <d>:*)"
+		dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-files")
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{
+			Cwd:          dir,
+			DenyCommands: []string{rule},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]string
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		if want := "{\n  \"permissions\": {\n    \"deny\": [\n      \"" + rule + "\"\n    ]\n  }\n}"; got["settings"] != want {
+			t.Errorf("settings = %q, want %q", got["settings"], want)
+		}
+
+		dir = fakeCli(t, "kalfa-fake-codex-", "codex", "codex-prompt")
+		agent = mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 30_000})
+		run, err = NewAgentInvoker(agent, nil).Invoke(context.Background(), "review this", InvokeOptions{
+			Cwd:          dir,
+			OutputSchema: json.RawMessage(`{"p":"a\u2028b\u003c"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = nil
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		if want := "{\n  \"p\": \"a\u2028b<\"\n}"; got["schema"] != want {
+			t.Errorf("schema = %q, want %q", got["schema"], want)
+		}
+	})
+
 	t.Run("still kills codex on its budget when the context was cancelled before the call", func(t *testing.T) {
 		dir := fakeCli(t, "kalfa-fake-codex-", "codex", "codex-budget")
 		agent := mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 45_000})

@@ -1,6 +1,7 @@
 package types
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -143,4 +144,38 @@ func TestSmallShapesJSON(t *testing.T) {
 	roundTrip(t, ToolEvent{At: "now", Name: "Bash"}, `{"at":"now","name":"Bash"}`)
 	roundTrip(t, ToolEvent{At: "now", Name: "Edit", Detail: ptr("a.go")}, `{"at":"now","name":"Edit","detail":"a.go"}`)
 	roundTrip(t, ProviderFailure{Kind: ProviderFatal, Message: "m"}, `{"kind":"fatal","message":"m"}`)
+}
+
+// JSON.stringify writes '<', '>', '&', U+2028 and U+2029 raw, and so does
+// MarshalJSON. An encoder that does not HTML-escape (the repository's
+// convention for matching JSON.stringify) keeps '<', '>' and '&' raw; the
+// encoding/json of this toolchain escapes U+2028 and U+2029 in a Marshaler's
+// output whatever its settings, which jsstr.Stringify undoes.
+func TestReviewResultJSONIsNotHTMLEscaped(t *testing.T) {
+	r := ReviewResult{
+		Findings: []ReviewFinding{{Severity: "minor", Summary: "a < b && c > d", Suggestion: ptr("x\u2028y\u2029z")}},
+		Error:    ptr("<err> & more"), Note: ptr("note <n>"),
+	}
+	got, err := r.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"findings":[{"severity":"minor","summary":"a < b && c > d","suggestion":"x` + "\u2028y\u2029z" + `"}],"blocking":[],"discarded":[],` +
+		`"costUsd":0,"durationMs":0,"error":"<err> & more","note":"note <n>"}`
+	if string(got) != want {
+		t.Fatalf("\n got: %q\nwant: %q", got, want)
+	}
+
+	r.Findings[0].Suggestion = nil
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(r); err != nil {
+		t.Fatal(err)
+	}
+	want = `{"findings":[{"severity":"minor","summary":"a < b && c > d"}],"blocking":[],"discarded":[],` +
+		`"costUsd":0,"durationMs":0,"error":"<err> & more","note":"note <n>"}` + "\n"
+	if got := buf.String(); got != want {
+		t.Fatalf("\n got: %q\nwant: %q", got, want)
+	}
 }

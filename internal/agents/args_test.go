@@ -171,6 +171,19 @@ func TestClaudeArgsPinned(t *testing.T) {
 		}
 	})
 
+	t.Run("writes U+2028 and U+2029 raw, as JSON.stringify does", func(t *testing.T) {
+		agent := mustAgent(t, map[string]any{"provider": "claude"})
+		want := "{\"pattern\":\"a\u2028b\u2029c<\"}"
+		args := ClaudeArgs(agent, ClaudeArgExtras{JSONSchema: map[string]any{"pattern": "a\u2028b\u2029c<"}})
+		if got := after(args, "--json-schema"); got != want {
+			t.Errorf("map: --json-schema %q, want %q", got, want)
+		}
+		args = ClaudeArgs(agent, ClaudeArgExtras{JSONSchema: json.RawMessage(`{"pattern":"a\u2028b\u2029c\u003c"}`)})
+		if got := after(args, "--json-schema"); got != want {
+			t.Errorf("raw: --json-schema %q, want %q", got, want)
+		}
+	})
+
 	t.Run("omits an empty model, like a falsy one", func(t *testing.T) {
 		agent := mustAgent(t, map[string]any{"provider": "claude", "model": ""})
 		if args := ClaudeArgs(agent, ClaudeArgExtras{}); slices.Contains(args, "--model") {

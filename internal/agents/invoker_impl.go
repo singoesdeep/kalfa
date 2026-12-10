@@ -1,15 +1,12 @@
 package agents
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/config"
@@ -97,17 +94,10 @@ func codeText(code *int) string {
 }
 
 // stringifyIndented is JSON.stringify(v, null, 2): two-space indent, no
-// trailing newline and no HTML escaping. A json.RawMessage keeps its key
-// order.
+// trailing newline, no HTML escaping, U+2028 and U+2029 raw. A
+// json.RawMessage keeps its key order.
 func stringifyIndented(v any) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(buf.String(), "\n"), nil
+	return jsstr.MarshalIndent(v, "  ")
 }
 
 func (a *AgentInvoker) timeout() time.Duration {

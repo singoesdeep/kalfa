@@ -11,7 +11,7 @@
 // types here rather than redefine them.
 package types
 
-import "encoding/json"
+import "github.com/singoesdeep/kalfa/internal/jsstr"
 
 // ProviderFailure is a diagnosis from a provider's error output
 // (src/agents/provider-failure.ts).
@@ -213,7 +213,10 @@ func (r ReviewResult) Quality() CostQuality {
 	return CostQualityOf(r.CostQuality, r.CostKnown)
 }
 
-// MarshalJSON writes the three finding lists as [] when they are nil.
+// MarshalJSON writes the three finding lists as [] when they are nil, and
+// the rest as JSON.stringify does: no HTML escaping, U+2028 and U+2029 raw.
+// An encoder that HTML-escapes still escapes the result; one that does not
+// leaves it as written.
 func (r ReviewResult) MarshalJSON() ([]byte, error) {
 	type plain ReviewResult
 	p := plain(r)
@@ -226,5 +229,9 @@ func (r ReviewResult) MarshalJSON() ([]byte, error) {
 	if p.Discarded == nil {
 		p.Discarded = []ReviewFinding{}
 	}
-	return json.Marshal(p)
+	text, err := jsstr.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(text), nil
 }

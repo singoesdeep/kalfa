@@ -129,6 +129,35 @@ func FromGo(v any) (any, error) {
 	return Parse(buf.Bytes()) // the encoder's trailing newline is JSON whitespace
 }
 
+// Marshal is JSON.stringify(v) for any value encoding/json can marshal:
+// FromGo then Encode. Strings are written with no HTML escaping and with
+// U+2028 and U+2029 raw, numbers in JavaScript's form, and a
+// json.RawMessage or *Object keeps its key order. Use it, not json.Marshal,
+// for any text the TypeScript writes with JSON.stringify.
+func Marshal(v any) (string, error) {
+	value, err := FromGo(v)
+	if err != nil {
+		return "", err
+	}
+	return Encode(value), nil
+}
+
+// MarshalIndent is JSON.stringify(v, null, indent) for any value
+// encoding/json can marshal, written as StringifyIndent writes it.
+func MarshalIndent(v any, indent string) (string, error) {
+	value, err := FromGo(v)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if indent == "" {
+		writeValue(&b, value)
+	} else {
+		writeIndented(&b, value, indent, "")
+	}
+	return b.String(), nil
+}
+
 func decodeOrdered(dec *json.Decoder) (any, error) {
 	tok, err := dec.Token()
 	if err != nil {
