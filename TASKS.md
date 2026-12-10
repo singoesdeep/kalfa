@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Go port G5 (docs/GOPORT.md): the cmd/kalfa CLI with every command, flag, help text and exit code (internal/cli), the panel HTTP API in internal/panel serving the embedded src/panel/ui, and the end-to-end parity suite against the TypeScript CLI. The plan has 19 tasks, more than the usual 12, because each task has to fit one 45-minute builder attempt. G5 still has to port src/config/init.ts, src/runner/stop.ts and src/cli/{status,watch,render,run-note,run-prose,auto,queue,gc}.ts, which earlier goals never ported, plus about 3,000 lines of panel server code and roughly 300 test cases. Splitting G5 into two queue goals would let the queue mark the CLI done while the panel and the parity suite were still missing.
 
 **Run:** `20261209-233834` · branch `kalfa/20261209-233834` · started 2026-12-09T20:38:35.486Z
-**Finished:** 2026-12-10T08:14:23.330Z
+**Status:** in progress
 
 11/19 done · 8 pending · $88.1261+
 
