@@ -7,14 +7,14 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261211-220156` · branch `kalfa/20261211-220156` · started 2026-12-11T19:01:57.570Z
 **Status:** in progress
 
-2/4 done · 1 running · 1 pending · $12.5485
+3/4 done · 1 running · $15.7923
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: Move the panel UI and its embed package out of src/ into internal/panelui | done | 2 | `0d790d97` | $6.2257 |
 | 2 | `[x]` T2: Remove the TypeScript implementation, its tests, build output and npm package files | done | 1 | `c42f5d9d` | $6.3229 |
-| 3 | `[~]` T3: CI without npm, release binaries from GitHub Actions, version from the build | running | 0 | — | $0.0000 |
-| 4 | `[ ]` T4: Install and development docs for the Go binary | pending | 0 | — | — |
+| 3 | `[x]` T3: CI without npm, release binaries from GitHub Actions, version from the build | done | 1 | `69e78c21` | $3.2438 |
+| 4 | `[~]` T4: Install and development docs for the Go binary | running | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
 
@@ -128,5 +128,4 @@ Read these diffs first.
 
 ## Next
 
-- `kalfa run --run-id 20261211-220156` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
