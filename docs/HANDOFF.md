@@ -195,6 +195,14 @@ delivery:
   `kalfa run` has `--new` for this; `kalfa auto` needs it too, and the
   interrupted run should be marked abandoned in its run record.
 
+- **A cached `go test` can pass a gate on stale results.** The cutover run's
+  T4 changed the skill text `kalfa init` writes, and its go-test gate passed
+  while `internal/e2e` would have failed: that package builds the kalfa
+  binary at run time, so `go test` does not see changes to the binary's
+  sources and replays the cached pass. Make `internal/e2e` declare its
+  inputs to the test cache (read the module's Go sources and testdata in
+  the test), or run it with `-count=1` in the gate.
+
 ## H3c. Parallel lanes must not overload the machine (2026-12-09)
 
 With `parallel: 3` during goal G4 the machine crashed (bugcheck 0x116,
