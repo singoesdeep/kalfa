@@ -3,15 +3,15 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATALOG, buildArgv, isDangerous as serverIsDangerous } from '../src/panel/commands.js';
-import { createAnsiParser, stripAnsi } from '../src/panel/ui/js/lib/ansi.js';
-import { formatCost, formatDuration, formatElapsed, formatTime, shortSha } from '../src/panel/ui/js/lib/format.js';
-import { buildRunModel, mergeEvents, phasesFromEvents, routeSegments, runState } from '../src/panel/ui/js/lib/board.js';
-import { buildFormModel, collectValues, commandArgv, commandLine, isDangerous } from '../src/panel/ui/js/lib/commandline.js';
-import { isAtBottom, stickDecision } from '../src/panel/ui/js/lib/scroll.js';
-import { STATUS, jobStatus, statusInfo } from '../src/panel/ui/js/lib/status.js';
-import { DEFAULT_VIEW, attemptHash, documentHash, jobHash, parseRoute, routeHash } from '../src/panel/ui/js/lib/routes.js';
+import { createAnsiParser, stripAnsi } from '../internal/panelui/ui/js/lib/ansi.js';
+import { formatCost, formatDuration, formatElapsed, formatTime, shortSha } from '../internal/panelui/ui/js/lib/format.js';
+import { buildRunModel, mergeEvents, phasesFromEvents, routeSegments, runState } from '../internal/panelui/ui/js/lib/board.js';
+import { buildFormModel, collectValues, commandArgv, commandLine, isDangerous } from '../internal/panelui/ui/js/lib/commandline.js';
+import { isAtBottom, stickDecision } from '../internal/panelui/ui/js/lib/scroll.js';
+import { STATUS, jobStatus, statusInfo } from '../internal/panelui/ui/js/lib/status.js';
+import { DEFAULT_VIEW, attemptHash, documentHash, jobHash, parseRoute, routeHash } from '../internal/panelui/ui/js/lib/routes.js';
 
-const UI = fileURLToPath(new URL('../src/panel/ui/', import.meta.url));
+const UI = fileURLToPath(new URL('../internal/panelui/ui/', import.meta.url));
 const LIB = join(UI, 'js', 'lib');
 
 describe('js/lib is pure', () => {

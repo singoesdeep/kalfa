@@ -39,7 +39,7 @@ async function settle(el: StubElement): Promise<void> {
 }
 
 async function view(name: string, segments: string[] = []): Promise<StubElement> {
-  const mod = await import(`../src/panel/ui/js/views/${name}.js`);
+  const mod = await import(`../internal/panelui/ui/js/views/${name}.js`);
   const store = { state: { overview } };
   const v = mod.render({ api, store, segments, navigate: () => {} });
   await settle(v.el);
@@ -199,7 +199,7 @@ describe('Queue', () => {
       },
       post: api.post,
     };
-    const mod = await import('../src/panel/ui/js/views/queue.js');
+    const mod = await import('../internal/panelui/ui/js/views/queue.js');
     const v = mod.render({ api: local, store: { state: {} }, segments: [], navigate: () => {} });
     await settle(v.el);
     return v.el;

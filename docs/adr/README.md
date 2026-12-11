@@ -312,6 +312,8 @@ this index before starting work; open only the records that bear on it.
 | [0302](./0302-keep-the-suite-gate-at-p4-with-no-further-test-changes-after-t1-t4.md) | Keep the suite gate at `go test -p 4 ./...` with no further test changes: after T1-T4 it runs in about 2m15s | accepted | T5 |
 | [0303](./0303-status-reads-a-queue-goals-plan-from-its-plan-commit.md) | `kalfa status` reads a queue goal's plan from its plan commit, and an explicit `--plan` overrides every other plan source | accepted | T1 |
 | [0304](./0304-queue-list-shows-the-unfinished-queue-state.md) | `kalfa queue list` shows the unfinished queue's saved goals instead of kalfa.queue.json | accepted | T2 |
+| [0305](./0305-panel-ui-is-embedded-by-internal-panelui.md) | Embed the panel UI from `internal/panelui`, superseding the location part of ADR 0268 | accepted | T1 |
+| [0306](./0306-probecli-starts-nothing-for-a-cancelled-context-and-kill-tests-land-mid-run.md) | `ProbeCli` starts nothing for an already-cancelled context, and its kill tests kill a CLI that is already running | accepted | T1 |
 
 ## Superseding a decision
 

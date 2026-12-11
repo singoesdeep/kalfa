@@ -12,11 +12,11 @@ type Any = any;
 
 const body = installDom();
 
-const { createStore } = await import('../src/panel/ui/js/store.js');
-const { createIndicator } = await import('../src/panel/ui/js/indicator.js');
-const runView = await import('../src/panel/ui/js/views/run.js');
-const commandsView = await import('../src/panel/ui/js/views/commands.js');
-const documentsView = await import('../src/panel/ui/js/views/documents.js');
+const { createStore } = await import('../internal/panelui/ui/js/store.js');
+const { createIndicator } = await import('../internal/panelui/ui/js/indicator.js');
+const runView = await import('../internal/panelui/ui/js/views/run.js');
+const commandsView = await import('../internal/panelui/ui/js/views/commands.js');
+const documentsView = await import('../internal/panelui/ui/js/views/documents.js');
 
 const tick = async (n = 5): Promise<void> => {
   for (let i = 0; i < n; i += 1) await new Promise((r) => setTimeout(r, 0));

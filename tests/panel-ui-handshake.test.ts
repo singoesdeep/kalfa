@@ -139,7 +139,7 @@ describe('the UI token handshake, run in the shipped module', () => {
     const { body, location } = installBrowser(
       `http://127.0.0.1:${port}/?token=${encodeURIComponent(server.token)}&keep=1#/run`,
     );
-    await import('../src/panel/ui/js/main.js');
+    await import('../internal/panelui/ui/js/main.js');
 
     // The address bar loses the token, and only the token.
     expect(replaced).toEqual(['/?keep=1#/run']);
@@ -160,7 +160,7 @@ describe('the UI token handshake, run in the shipped module', () => {
 
   it('sends exactly the token it was given: a stale one is refused and the UI says so', async () => {
     const { body, location } = installBrowser(`http://127.0.0.1:${port}/?token=stale-token#/run`);
-    await import('../src/panel/ui/js/main.js');
+    await import('../internal/panelui/ui/js/main.js');
 
     expect(location.search).toBe('');
     await until(() => body.textContent.includes('Not connected'), 'the unauthorized state');

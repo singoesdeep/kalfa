@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { diffTotals, parseDiff, unquotePath } from '../src/panel/ui/js/lib/diff.js';
-import { inlineText, linkKind, parseInline, parseMarkdown } from '../src/panel/ui/js/lib/markdown.js';
-import { parseToolLog, summariseToolCall, toolCounts } from '../src/panel/ui/js/lib/tools.js';
-import { artifactKind, attemptEntries, attemptRelative, gateFile, gateRows } from '../src/panel/ui/js/lib/artifacts.js';
-import { adrNumber, countFindings, filterFindings, findingLocation, groupBySeverity } from '../src/panel/ui/js/lib/findings.js';
-import { attemptHash, parseRoute } from '../src/panel/ui/js/lib/routes.js';
-import { formatBytes } from '../src/panel/ui/js/lib/format.js';
+import { diffTotals, parseDiff, unquotePath } from '../internal/panelui/ui/js/lib/diff.js';
+import { inlineText, linkKind, parseInline, parseMarkdown } from '../internal/panelui/ui/js/lib/markdown.js';
+import { parseToolLog, summariseToolCall, toolCounts } from '../internal/panelui/ui/js/lib/tools.js';
+import { artifactKind, attemptEntries, attemptRelative, gateFile, gateRows } from '../internal/panelui/ui/js/lib/artifacts.js';
+import { adrNumber, countFindings, filterFindings, findingLocation, groupBySeverity } from '../internal/panelui/ui/js/lib/findings.js';
+import { attemptHash, parseRoute } from '../internal/panelui/ui/js/lib/routes.js';
+import { formatBytes } from '../internal/panelui/ui/js/lib/format.js';
 
 /**
  * The reading views' pure logic (docs/PANEL.md, P5): the diff, markdown and
@@ -18,7 +18,7 @@ import { formatBytes } from '../src/panel/ui/js/lib/format.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/panel/', import.meta.url));
 const fixture = (...parts: string[]): string => readFileSync(join(FIXTURES, ...parts), 'utf8').replace(/\r\n/g, '\n');
-const UI = fileURLToPath(new URL('../src/panel/ui/', import.meta.url));
+const UI = fileURLToPath(new URL('../internal/panelui/ui/', import.meta.url));
 
 // The parsers return untyped trees from plain JS; tests read them loosely.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

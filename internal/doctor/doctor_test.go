@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/singoesdeep/kalfa/internal/process"
 )
 
 // The probeCli test that needs a real CLI runs `node --version` in the
@@ -24,6 +26,8 @@ const (
 	// fakeCLISignal as fakeCLIEnv makes the fake kill itself with SIGKILL
 	// (POSIX only; see probe_signal_test.go).
 	fakeCLISignal = "signal"
+	// fakeReadyEnv names a file the fake creates as soon as it starts.
+	fakeReadyEnv = "KALFA_DOCTOR_FAKE_READY"
 )
 
 var testBinary string
@@ -35,10 +39,18 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	testBinary = abs
+	// As process.TaskkillCommand (`/PID <pid> /T /F`) it is a taskkill
+	// that kills nothing.
+	if len(os.Args) > 1 && os.Args[1] == "/PID" {
+		os.Exit(0)
+	}
 	// Dispatched before m.Run, so the fake's --version never reaches the
 	// testing flag parser.
 	if os.Getenv(fakeCLIEnv) == "" {
 		os.Exit(m.Run())
+	}
+	if ready := os.Getenv(fakeReadyEnv); ready != "" {
+		_ = os.WriteFile(ready, nil, 0o644)
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	switch os.Getenv(fakeCLIEnv) {
@@ -389,7 +401,8 @@ func TestHeadTokenShellForms(t *testing.T) {
 }
 
 // installFakeNode puts the test binary on PATH as `node`, acting in mode.
-func installFakeNode(t *testing.T, mode string) {
+// It returns the path the fake creates as soon as it starts (fakeReadyEnv).
+func installFakeNode(t *testing.T, mode string) string {
 	t.Helper()
 	dir := t.TempDir()
 	name := "node"
@@ -399,6 +412,9 @@ func installFakeNode(t *testing.T, mode string) {
 	installBinary(t, filepath.Join(dir, name))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(fakeCLIEnv, mode)
+	ready := filepath.Join(t.TempDir(), "started")
+	t.Setenv(fakeReadyEnv, ready)
+	return ready
 }
 
 // shortenProbeTimeout sets PROBE_TIMEOUT_MS to ms for one test.
@@ -421,52 +437,88 @@ func probeWithin(t *testing.T, ctx context.Context) ProbeResult {
 	return result
 }
 
+// started reports whether the fake that writes ready has started.
+func started(ready string) bool {
+	_, err := os.Stat(ready)
+	return err == nil
+}
+
+// requireStarted fails the test unless the fake had started, so the kill it
+// checks landed on a running CLI rather than on the shell still spawning
+// it (ADR 0306).
+func requireStarted(t *testing.T, ready string) {
+	t.Helper()
+	if !started(ready) {
+		t.Errorf("the fake CLI never started; the kill did not land mid-run")
+	}
+}
+
+// killLandsAfter is how long the timer-driven kills wait: long enough for
+// the shell to have started the fake even with the whole suite running.
+const killLandsAfter = 3 * time.Second
+
 // ProbeCli's timeout and cancellation (ADR 0243). The TypeScript has no
 // such tests; these pin the Go behaviour.
 func TestProbeCliTimeoutAndCancel(t *testing.T) {
 	t.Run("kills a hung CLI and reports the timeout", func(t *testing.T) {
-		installFakeNode(t, fakeCLIHang)
-		shortenProbeTimeout(t, 500)
+		ready := installFakeNode(t, fakeCLIHang)
+		shortenProbeTimeout(t, int(killLandsAfter/time.Millisecond))
 
 		result := probeWithin(t, context.Background())
-		want := ProbeResult{Found: true, Error: "timed out after 500ms"}
+		want := ProbeResult{Found: true, Error: "timed out after 3000ms"}
 		if result != want {
 			t.Errorf("got %+v, want %+v", result, want)
 		}
+		requireStarted(t, ready)
 	})
 
 	t.Run("kills the CLI when the context is cancelled mid-run", func(t *testing.T) {
-		installFakeNode(t, fakeCLIHang)
+		ready := installFakeNode(t, fakeCLIHang)
 		shortenProbeTimeout(t, 60_000)
 
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		timer := time.AfterFunc(500*time.Millisecond, cancel)
-		defer timer.Stop()
+		// Cancelled once the fake is running, or after 20s regardless.
+		go func() {
+			deadline := time.Now().Add(20 * time.Second)
+			for !started(ready) && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+			}
+			cancel()
+		}()
 
 		result := probeWithin(t, ctx)
 		want := ProbeResult{Found: true, Error: "probe cancelled: context canceled"}
 		if result != want {
 			t.Errorf("got %+v, want %+v", result, want)
 		}
+		requireStarted(t, ready)
 	})
 
 	t.Run("reports a deadline that passes mid-run with the context's error", func(t *testing.T) {
-		installFakeNode(t, fakeCLIHang)
+		ready := installFakeNode(t, fakeCLIHang)
 		shortenProbeTimeout(t, 60_000)
 
-		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), killLandsAfter)
 		defer cancel()
 		result := probeWithin(t, ctx)
 		want := ProbeResult{Found: true, Error: "probe cancelled: context deadline exceeded"}
 		if result != want {
 			t.Errorf("got %+v, want %+v", result, want)
 		}
+		requireStarted(t, ready)
 	})
 
-	t.Run("kills the CLI at once for an already-cancelled context", func(t *testing.T) {
-		installFakeNode(t, fakeCLIHang)
+	// Regression (ADR 0306): the probe used to start the shell and kill it at
+	// once, and on Windows the shell could spawn the CLI after taskkill had
+	// listed the tree, orphaning it. taskkill is made a no-op here, so a
+	// probe that starts anything leaves the hung fake running and fails.
+	t.Run("starts nothing for an already-cancelled context", func(t *testing.T) {
+		ready := installFakeNode(t, fakeCLIHang)
 		shortenProbeTimeout(t, 60_000)
+		original := process.TaskkillCommand
+		process.TaskkillCommand = testBinary
+		t.Cleanup(func() { process.TaskkillCommand = original })
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -474,6 +526,10 @@ func TestProbeCliTimeoutAndCancel(t *testing.T) {
 		want := ProbeResult{Found: true, Error: "probe cancelled: context canceled"}
 		if result != want {
 			t.Errorf("got %+v, want %+v", result, want)
+		}
+		time.Sleep(time.Second)
+		if started(ready) {
+			t.Errorf("the CLI was started for an already-cancelled context")
 		}
 	})
 

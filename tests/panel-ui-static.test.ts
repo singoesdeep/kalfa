@@ -11,7 +11,7 @@ import { createPanelServer, type PanelServer } from '../src/panel/server.js';
  */
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const UI = join(ROOT, 'src', 'panel', 'ui');
+const UI = join(ROOT, 'internal', 'panelui', 'ui');
 const read = (...parts: string[]): string => readFileSync(join(UI, ...parts), 'utf8').replace(/\r\n/g, '\n');
 
 const walk = (dir: string): string[] =>
@@ -92,7 +92,7 @@ describe('panel UI: structure', () => {
   });
 
   it('has one module per view named in the shell, and the shell imports each', async () => {
-    const { VIEWS } = await import('../src/panel/ui/js/lib/routes.js');
+    const { VIEWS } = await import('../internal/panelui/ui/js/lib/routes.js');
     expect(VIEWS.map((v: { id: string }) => v.id)).toEqual(['run', 'commands', 'history', 'queue', 'plan', 'findings', 'documents', 'doctor', 'config']);
     const main = read('js', 'main.js');
     for (const v of VIEWS as Array<{ id: string }>) {
@@ -150,7 +150,7 @@ describe('panel UI: structure', () => {
 });
 
 describe('panel UI: safety', () => {
-  it('no file under src/panel/ui uses innerHTML, outerHTML, insertAdjacentHTML or document.write', () => {
+  it('no file under internal/panelui/ui uses innerHTML, outerHTML, insertAdjacentHTML or document.write', () => {
     for (const file of files) {
       expect(readFileSync(file, 'utf8'), rel(file)).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
     }
@@ -295,7 +295,7 @@ describe('panel UI: served', () => {
     await server.close();
   });
 
-  it('GET / and every css, js and svg file under src/panel/ui answer 200 with the right Content-Type', async () => {
+  it('GET / and every css, js and svg file under internal/panelui/ui answer 200 with the right Content-Type', async () => {
     const root = await fetch(`http://127.0.0.1:${port}/`);
     expect(root.status).toBe(200);
     expect(root.headers.get('content-type')).toBe('text/html; charset=utf-8');

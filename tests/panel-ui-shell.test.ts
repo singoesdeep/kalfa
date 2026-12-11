@@ -70,7 +70,7 @@ const nextPoll = async (): Promise<void> => {
 
 describe('Shell run indicator (P4:2)', () => {
   it('goes stale on a failed poll, comes back live after a good one, and stays "Not connected" after a 401 whatever the timer does', async () => {
-    await import('../src/panel/ui/js/main.js');
+    await import('../internal/panelui/ui/js/main.js');
     await vi.advanceTimersByTimeAsync(0);
 
     // A good poll: live, with the elapsed time ticking.

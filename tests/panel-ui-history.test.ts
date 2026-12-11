@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { installDom, type StubElement } from './panel-dom-stub.js';
 import { cleanup, fabricate, panel, put, RUN_ID, type Panel } from './panel-repo.js';
 import { checkFindings } from '../src/review/claims.js';
-import { parseMarkdown } from '../src/panel/ui/js/lib/markdown.js';
-import { parseRoute } from '../src/panel/ui/js/lib/routes.js';
+import { parseMarkdown } from '../internal/panelui/ui/js/lib/markdown.js';
+import { parseRoute } from '../internal/panelui/ui/js/lib/routes.js';
 
 /**
  * Review findings 20261204-171053:P5:2-8, through the History view and its
@@ -41,7 +41,7 @@ async function settle(el: StubElement): Promise<void> {
 }
 
 async function history(segments: string[], viewApi = api): Promise<StubElement> {
-  const mod = await import('../src/panel/ui/js/views/history.js');
+  const mod = await import('../internal/panelui/ui/js/views/history.js');
   const v = mod.render({ api: viewApi, store: { state: { overview } }, segments, navigate: () => {} });
   await settle(v.el);
   expect(v.el.querySelectorAll('.state--error').map((e: StubElement) => e.textContent)).toEqual([]);

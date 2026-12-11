@@ -17,7 +17,7 @@ import { VERSION } from '../src/version.js';
 import { raw } from './panel-http.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const UI_SRC = join(ROOT, 'src', 'panel', 'ui');
+const UI_SRC = join(ROOT, 'internal', 'panelui', 'ui');
 
 const temps: string[] = [];
 const temp = (prefix: string): string => {

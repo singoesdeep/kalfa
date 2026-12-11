@@ -31,8 +31,13 @@ import { openSse, type SseStream } from './sse.js';
 /** Request bodies larger than this are refused with 413. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
-/** The UI shipped next to this module: `src/panel/ui` under tsx, `dist/panel/ui` when built. */
-export const DEFAULT_UI_DIR = fileURLToPath(new URL('./ui/', import.meta.url));
+/**
+ * The panel UI: `internal/panelui/ui` under tsx (the tree the Go binary
+ * embeds, ADR 0305), `dist/panel/ui` when built.
+ */
+export const DEFAULT_UI_DIR = fileURLToPath(
+  new URL(import.meta.url.endsWith('.ts') ? '../../internal/panelui/ui/' : './ui/', import.meta.url),
+);
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
