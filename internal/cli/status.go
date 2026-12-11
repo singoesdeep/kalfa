@@ -62,24 +62,31 @@ type autopilotStatus struct {
 	LastStop  *string          `json:"lastStop,omitempty"`
 }
 
+// newestUnfinishedQueue is the saved state of the newest queue with no
+// endReason, including one stopped and resumable with `kalfa auto --queue
+// --resume` (ADR 0135); nil, nil when there is none. `kalfa status` and
+// `kalfa queue list` share it (ADR 0298).
+func newestUnfinishedQueue(cwd string) (*state.QueueState, error) {
+	queues, err := state.ReadQueues(cwd)
+	if err != nil {
+		return nil, err
+	}
+	for i := range queues {
+		if queues[i].EndReason == nil || *queues[i].EndReason == "" {
+			return &queues[i], nil
+		}
+	}
+	return nil, nil
+}
+
 // unfinishedQueue is the newest queue with no endReason: the one `kalfa auto
 // --queue --resume` would continue (ADR 0135). Between goals, or after a
 // stop that sent its goal back to pending, the goal shown is the next
 // pending one. nil when there is none.
 func unfinishedQueue(cwd string) (*queueStatus, error) {
-	queues, err := state.ReadQueues(cwd)
-	if err != nil {
+	queue, err := newestUnfinishedQueue(cwd)
+	if err != nil || queue == nil {
 		return nil, err
-	}
-	var queue *state.QueueState
-	for i := range queues {
-		if queues[i].EndReason == nil || *queues[i].EndReason == "" {
-			queue = &queues[i]
-			break
-		}
-	}
-	if queue == nil {
-		return nil, nil
 	}
 	goalID := ""
 	if queue.Current != nil {

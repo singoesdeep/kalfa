@@ -747,4 +747,86 @@ func TestQueueCommand(t *testing.T) {
 			}
 		})
 	}
+
+	// While a queue is unfinished (ADR 0135's rule), list reads its saved
+	// state, where `kalfa auto --queue` keeps the statuses (ADR 0298).
+	allPending := `{"version":1,"goals":[{"id":"G1","goal":"first","status":"pending"},{"id":"G2","goal":"second","status":"pending"},{"id":"G3","goal":"third","status":"pending"}]}`
+	stateLines := "G1  done  first  chain 20261207-120001\nG2  running  second\nG3  pending  third\n"
+
+	t.Run("list shows the unfinished queue's goals and statuses, not the file", func(t *testing.T) {
+		cwd := realTempDir(t)
+		writeQueue(t, cwd, allPending)
+		fabricateQueue(t, cwd, nil)
+		stdout, stderr, code := runIn(t, cwd, "queue", "list")
+		if code != 0 || stderr != "" || stdout != stateLines {
+			t.Fatalf("code %d stderr %q stdout %q", code, stderr, stdout)
+		}
+	})
+
+	t.Run("--json prints the unfinished queue's goals", func(t *testing.T) {
+		cwd := realTempDir(t)
+		writeQueue(t, cwd, allPending)
+		fabricateQueue(t, cwd, nil)
+		stdout, stderr, code := runIn(t, cwd, "queue", "list", "--json")
+		if code != 0 || stderr != "" {
+			t.Fatalf("code %d stderr %q", code, stderr)
+		}
+		if !strings.HasSuffix(stdout, "\n") {
+			t.Errorf("no trailing newline in %q", stdout)
+		}
+		if stdout == readFile(t, queueFile(cwd)) {
+			t.Error("printed the queue file")
+		}
+		var q struct {
+			Version int
+			Goals   []struct{ ID, Status string }
+		}
+		if err := json.Unmarshal([]byte(stdout), &q); err != nil {
+			t.Fatal(err)
+		}
+		var statuses []string
+		for _, g := range q.Goals {
+			statuses = append(statuses, g.ID+" "+g.Status)
+		}
+		if q.Version != 1 || !reflect.DeepEqual(statuses, []string{"G1 done", "G2 running", "G3 pending"}) {
+			t.Fatalf("version %d goals %q", q.Version, statuses)
+		}
+	})
+
+	t.Run("list works from the queue state when kalfa.queue.json is missing", func(t *testing.T) {
+		cwd := realTempDir(t)
+		fabricateQueue(t, cwd, nil)
+		stdout, stderr, code := runIn(t, cwd, "queue", "list")
+		if code != 0 || stderr != "" || stdout != stateLines {
+			t.Fatalf("code %d stderr %q stdout %q", code, stderr, stdout)
+		}
+	})
+
+	t.Run("list reads the file again once the queue has ended", func(t *testing.T) {
+		cwd := realTempDir(t)
+		writeQueue(t, cwd, allPending)
+		ended := state.QueueEndNoPending
+		fabricateQueue(t, cwd, func(q *state.QueueState) {
+			q.Current = nil
+			q.EndReason = &ended
+			q.FinishedAt = strPtr("2026-12-07T13:00:00.000Z")
+		})
+		stdout, stderr, code := runIn(t, cwd, "queue", "list")
+		want := "G1  pending  first\nG2  pending  second\nG3  pending  third\n"
+		if code != 0 || stderr != "" || stdout != want {
+			t.Fatalf("code %d stderr %q stdout %q", code, stderr, stdout)
+		}
+	})
+
+	t.Run("list fails on an invalid queue state", func(t *testing.T) {
+		cwd := realTempDir(t)
+		writeQueue(t, cwd, allPending)
+		writeFile(t, filepath.Join(state.QueueDir(cwd), "20261207-120000.json"), "{}")
+		for _, args := range [][]string{{"list"}, {"list", "--json"}} {
+			stdout, stderr, code := runIn(t, cwd, append([]string{"queue"}, args...)...)
+			if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "kalfa: ") || !strings.Contains(stderr, "invalid queue state") {
+				t.Errorf("%q: code %d stdout %q stderr %q", args, code, stdout, stderr)
+			}
+		}
+	})
 }
