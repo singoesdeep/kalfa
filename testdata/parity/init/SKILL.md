@@ -22,8 +22,9 @@ It runs nothing of yours, sends no prompts, spends nothing, and exits non-zero
 if this repo or machine is not ready. Do not work around a failure it reports —
 fix the cause it names, or tell the user. The usual ones:
 
-- **`kalfa` not on PATH** — run `npm link` once in the kalfa checkout, or call
-  `node <path-to-kalfa>/dist/cli/main.js` instead.
+- **`kalfa` not on PATH** — install it with
+  `go install github.com/singoesdeep/kalfa/cmd/kalfa@latest` (or a binary from
+  the GitHub releases page) and put its directory on PATH.
 - **dirty tree** — by default the run works in its own git worktree, started
   from the last commit, so uncommitted edits are simply *not part of the run*.
   Anything the agents must see — `docs/SPEC.md`, `docs/PRD.md`,

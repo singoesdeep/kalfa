@@ -24,7 +24,7 @@
  * with `node bench/report.mjs`.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, appendFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, appendFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,8 @@ import { SCENARIOS, scenarioByName } from './scenarios.mjs';
 import { collect } from './collect.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const KALFA = join(HERE, '..', 'dist', 'cli', 'main.js');
+// The kalfa binary under test: KALFA_BIN when set, else kalfa on PATH.
+const KALFA = process.env.KALFA_BIN || 'kalfa';
 
 function parseArgs(argv) {
   const args = { scenario: 'all', repeat: 1, dryRun: false, yes: false, keep: false };
@@ -85,7 +86,7 @@ function materialize(scenario, label) {
 }
 
 function kalfa(dir, args, { quiet = true } = {}) {
-  const result = spawnSync(process.execPath, [KALFA, ...args], {
+  const result = spawnSync(KALFA, args, {
     cwd: dir,
     encoding: 'utf8',
     stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
@@ -138,8 +139,12 @@ function kalfaRevision() {
 
 const args = parseArgs(process.argv.slice(2));
 
-if (!existsSync(KALFA)) {
-  console.error('build first: npm run build');
+const probe = spawnSync(KALFA, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+if (probe.error || probe.status !== 0) {
+  console.error(
+    `cannot run kalfa as ${JSON.stringify(KALFA)}: ${probe.error?.message ?? `exit ${probe.status}`}\n` +
+      'build it with `go build -o <path> ./cmd/kalfa` and set KALFA_BIN, or put kalfa on PATH',
+  );
   process.exit(1);
 }
 

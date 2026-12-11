@@ -284,6 +284,12 @@ func probeCommand(binary string) *exec.Cmd {
 // It never fails: a binary that cannot be started is Found false.
 // Cancelling ctx kills the probe as the timeout does (ADR 0243).
 func ProbeCli(ctx context.Context, binary string) ProbeResult {
+	// An already-cancelled context starts nothing, as exec.CommandContext
+	// does. Started and killed at once, the Windows shell can spawn the CLI
+	// after taskkill has listed the tree, which orphans it (ADR 0306).
+	if err := ctx.Err(); err != nil {
+		return ProbeResult{Found: true, Error: "probe cancelled: " + err.Error()}
+	}
 	cmd := probeCommand(binary)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

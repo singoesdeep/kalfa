@@ -26,9 +26,9 @@ agents:
   #     sandbox: workspace-write
   #     add_dirs: ['C:\Users\singo\AppData\Local\Temp']
   #     timeout_ms: 2700000
-  # Inside codex's Windows sandbox it can run `npm run typecheck` but not
-  # vitest (the sandbox denies reading the worktree's parent directories), so
-  # only the test gate runs the suite.
+  # Inside codex's Windows sandbox the builder may not be able to run the
+  # whole suite (the sandbox denies reading the worktree's parent
+  # directories), so the go-test gate is what runs it.
 
   # Reviewer switched to claude on 2026-12-08: codex kept failing (hours-long
   # outages on 2026-12-07). Same vendor as the builder, so it is weaker review;
@@ -59,12 +59,10 @@ agents:
 # Order matters: the first required failure stops the rest, so put the fastest
 # and most fundamental check first.
 gates:
-  # The cutover removes the TypeScript, so only the Go gates remain. The gofmt
-  # check runs the checkout's script by absolute path because the cutover run
-  # deletes scripts/gofmt-check.mjs in its worktree; T4 of that run points the
-  # gate at the Go replacement.
+  # The TypeScript is gone, so only the Go gates remain. The gofmt check is a
+  # Go program (ADR 0307): it needs no Node and runs in the task's worktree.
   - name: gofmt
-    run: node C:/Users/singo/Desktop/kalfa/scripts/gofmt-check.mjs
+    run: go run ./internal/tools/gofmtcheck
   - name: go-vet
     run: go vet ./...
   # 30 min, not the default 10: internal/runner alone takes 90s, and three
@@ -76,7 +74,7 @@ gates:
 policy:
   max_attempts: 3             # attempts per task, including the first
   review: true
-  # Self-hosting: the gates (typecheck, the vitest suite) carry correctness.
+  # Self-hosting: the gates (gofmt, go vet, the go test suite) carry correctness.
   # Majors are recorded for a follow-up round, not blocking.
   blocking_severity: blocker  # blocker | major | minor
   on_review_churn: land
@@ -112,7 +110,7 @@ policy:
   abort_after_consecutive_blocks: 3
   # Independent tasks at once (tasks whose dependencies are all done). 1 runs
   # the plan one task at a time. 2–3 is a good start: each running task gets its
-  # own worktree, runs isolation.setup in it (an `npm ci` per task), and lands
+  # own worktree, runs isolation.setup in it (if any), and lands
   # on the run branch rebased onto whatever landed meanwhile — a conflict, or
   # gates that fail on the combination, costs that task an attempt. Needs
   # isolation.mode: worktree. `kalfa validate` shows how much your plan allows.
@@ -147,19 +145,20 @@ policy:
     - "Bash(pnpm publish:*)"
     - "Bash(yarn publish:*)"
     - "Bash(rm -rf:*)"
-    # Self-hosting: the builder must not re-point the global kalfa or start or stop runs.
-    - "Bash(npm link)"
-    - "Bash(npm link:*)"
-    - "Bash(npm install -g:*)"
-    - "Bash(npm i -g:*)"
-    - "Bash(npm uninstall -g:*)"
+    # Self-hosting: the builder must not re-point the global kalfa or start or stop runs
+    # (ADR 0310): no go install of this module's binary, and no kalfa run/stop/auto,
+    # whether installed or through go run from the checkout.
+    - "Bash(go install ./cmd/kalfa)"
+    - "Bash(go install ./cmd/kalfa:*)"
+    - "Bash(go install github.com/singoesdeep/kalfa/cmd/kalfa:*)"
     - "Bash(kalfa run:*)"
     - "Bash(kalfa stop:*)"
-    - "Bash(node dist/cli/main.js run:*)"
-    - "Bash(node dist/cli/main.js stop:*)"
+    - "Bash(go run ./cmd/kalfa run:*)"
+    - "Bash(go run ./cmd/kalfa stop:*)"
     - "Bash(kalfa auto)"
     - "Bash(kalfa auto:*)"
-    - "Bash(node dist/cli/main.js auto:*)"
+    - "Bash(go run ./cmd/kalfa auto)"
+    - "Bash(go run ./cmd/kalfa auto:*)"
     # The same again for PowerShell, which claude offers beside Bash on Windows.
     - "PowerShell(git push)"
     - "PowerShell(git push:*)"
@@ -173,18 +172,17 @@ policy:
     - "PowerShell(npm publish:*)"
     - "PowerShell(pnpm publish:*)"
     - "PowerShell(yarn publish:*)"
-    - "PowerShell(npm link)"
-    - "PowerShell(npm link:*)"
-    - "PowerShell(npm install -g:*)"
-    - "PowerShell(npm i -g:*)"
-    - "PowerShell(npm uninstall -g:*)"
+    - "PowerShell(go install ./cmd/kalfa)"
+    - "PowerShell(go install ./cmd/kalfa:*)"
+    - "PowerShell(go install github.com/singoesdeep/kalfa/cmd/kalfa:*)"
     - "PowerShell(kalfa run:*)"
     - "PowerShell(kalfa stop:*)"
-    - "PowerShell(node dist/cli/main.js run:*)"
-    - "PowerShell(node dist/cli/main.js stop:*)"
+    - "PowerShell(go run ./cmd/kalfa run:*)"
+    - "PowerShell(go run ./cmd/kalfa stop:*)"
     - "PowerShell(kalfa auto)"
     - "PowerShell(kalfa auto:*)"
-    - "PowerShell(node dist/cli/main.js auto:*)"
+    - "PowerShell(go run ./cmd/kalfa auto)"
+    - "PowerShell(go run ./cmd/kalfa auto:*)"
 
 # What the run writes down about itself. Every attempt gets a directory under
 # .kalfa/runs/<run-id>/artifacts/<task>/<attempt>/ holding the builder's
@@ -219,10 +217,11 @@ notify:
 isolation:
   mode: worktree              # worktree | none (none = work in this checkout)
   dir: null                   # default: ../.kalfa-worktrees/<repo-name>/<run-id>
-  # A worktree is a bare checkout: no node_modules, nothing git ignores. These
-  # run once in a fresh worktree before the first task; a failure stops the
-  # run before any agent is spent.
-  setup: ["npm ci"]
+  # A worktree is a bare checkout: nothing git ignores. These run once in a
+  # fresh worktree before the first task; a failure stops the run before any
+  # agent is spent. Empty: the Go gates need nothing installed first, so the
+  # `npm ci` this used to run is gone (ADR 0307 left that to a later task).
+  setup: []
   keep: true                  # keep the worktree after the run (the branch is always kept)
 
 # Prices for agents that report tokens instead of dollars (codex). Kalfa

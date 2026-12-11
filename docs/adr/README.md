@@ -308,10 +308,16 @@ this index before starting work; open only the records that bear on it.
 | [0298](./0298-queue-engine-tests-run-subtests-in-parallel-on-copied-template-repositories.md) | Run the queue engine tests' subtests in parallel, each on a copy of a template repository built once per goal list | accepted | T2 |
 | [0299](./0299-runner-tests-run-subtests-in-parallel-on-copied-template-repositories.md) | Run the runner tests' subtests in parallel, on copies of template repositories, with one shared fake CLI per provider | accepted | T3 |
 | [0300](./0300-e2e-auto-and-git-tests-run-in-parallel-on-copied-template-repositories.md) | Run the e2e scenarios and the git tests in parallel, and build the auto and git fixtures from template repositories copied per test | accepted | T4 |
-| [0301](./0301-answer-plain-git-ref-reads-from-the-repository-files-and-commit-before-checking-staged.md) | Answer plain git ref reads from the repository's files, and let CommitAll commit before checking what is staged | rejected | T4 |
+| [0301](./0301-answer-plain-git-ref-reads-from-the-repository-files-and-commit-before-checking-staged.md) | Answer plain git ref reads from the repository's files, and let CommitAll commit before checking what is staged | rejected (2026-12-11, before merge) | T4 |
 | [0302](./0302-keep-the-suite-gate-at-p4-with-no-further-test-changes-after-t1-t4.md) | Keep the suite gate at `go test -p 4 ./...` with no further test changes: after T1-T4 it runs in about 2m15s | accepted | T5 |
 | [0303](./0303-status-reads-a-queue-goals-plan-from-its-plan-commit.md) | `kalfa status` reads a queue goal's plan from its plan commit, and an explicit `--plan` overrides every other plan source | accepted | T1 |
 | [0304](./0304-queue-list-shows-the-unfinished-queue-state.md) | `kalfa queue list` shows the unfinished queue's saved goals instead of kalfa.queue.json | accepted | T2 |
+| [0305](./0305-panel-ui-is-embedded-by-internal-panelui.md) | Embed the panel UI from `internal/panelui`, superseding the location part of ADR 0268 | accepted | T1 |
+| [0306](./0306-probecli-starts-nothing-for-a-cancelled-context-and-kill-tests-land-mid-run.md) | `ProbeCli` starts nothing for an already-cancelled context, and its kill tests kill a CLI that is already running | accepted | T1 |
+| [0307](./0307-cut-over-to-the-go-binary-and-freeze-the-typescript-goldens.md) | Cut over to the Go binary: remove the TypeScript and npm package, freeze the parity goldens, superseding the generator part of ADR 0283 | accepted | T2 |
+| [0308](./0308-version-comes-from-the-build-and-releases-are-cut-from-v-tags.md) | Take the version from the build (ldflags, else module version, else "dev") and cut releases from v* tags, superseding the version pin of ADR 0307 | accepted | T3 |
+| [0309](./0309-init-skill-tells-the-reader-to-go-install-kalfa.md) | The skill `kalfa init` writes tells a reader to `go install` Kalfa, changing the frozen init golden | accepted | T4 |
+| [0310](./0310-self-hosting-deny-rules-target-go-install-and-go-run.md) | Kalfa's own deny rules block `go install` of `./cmd/kalfa` and `go run ./cmd/kalfa run|stop|auto` instead of the npm and `dist/` forms | accepted | T4 |
 
 ## Superseding a decision
 
