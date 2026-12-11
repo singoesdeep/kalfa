@@ -3,7 +3,9 @@ package auto
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -143,8 +145,17 @@ func gitStep(dir string, args ...string) (string, error) {
 // copyTree copies the directory tree at src into dst.
 func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		// A background git (maintenance after the template's commits) can
+		// create and remove a *.lock while the walk runs: a file that
+		// vanished, and any lock, is not part of the template.
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".lock") {
+			return nil
 		}
 		rel, err := filepath.Rel(src, path)
 		if err != nil {
@@ -155,10 +166,16 @@ func copyTree(src, dst string) error {
 			return os.MkdirAll(target, 0o755)
 		}
 		info, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
