@@ -2,7 +2,9 @@ package panel
 
 import (
 	"context"
+	"io"
 	"net"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -91,9 +93,22 @@ func TestRunPanelCommandListensOnLoopback(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the panel did not stop when its context was cancelled")
 	}
-	if conn, err := net.DialTimeout("tcp", addr.String(), time.Second); err == nil {
-		conn.Close()
-		t.Error("the panel still accepts connections after it stopped")
+	// A bare dial is not enough: on Windows the freed ephemeral port can be
+	// handed to another process at once (a parallel test package, say), and
+	// a connection to it says nothing about this panel. Ask the port whether
+	// it is this panel: only this panel answers ping with its token and cwd.
+	client := &http.Client{Timeout: time.Second}
+	req, err := http.NewRequest("GET", "http://"+addr.String()+"/api/ping", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Kalfa-Token", server.Token())
+	if resp, err := client.Do(req); err == nil {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode == 200 && strings.Contains(string(body), `"ok":true`) {
+			t.Errorf("the panel still answers after it stopped: %s", body)
+		}
 	}
 }
 
