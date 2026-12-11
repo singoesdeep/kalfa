@@ -1,0 +1,22 @@
+# Tasks
+
+Written by Kalfa. Regenerated on every status change — edits here are lost.
+
+**Goal:** Cutover to Go: the Go binary is the only kalfa. Move the embedded panel UI into the Go tree, remove the TypeScript sources, tests, build output and npm package files, make every check run without npm, ship release binaries from GitHub Actions, and document go install and the release downloads as the way to install.
+
+**Run:** `20261211-220156` · branch `kalfa/20261211-220156` · started 2026-12-11T19:01:57.570Z
+**Status:** in progress
+
+0/4 done · 4 pending · $0.0000
+
+| # | Task | Status | Attempts | Commit | Cost |
+|---|---|---|---|---|---|
+| 1 | `[ ]` T1: Move the panel UI and its embed package out of src/ into internal/panelui | pending | 0 | — | — |
+| 2 | `[ ]` T2: Remove the TypeScript implementation, its tests, build output and npm package files | pending | 0 | — | — |
+| 3 | `[ ]` T3: CI without npm, release binaries from GitHub Actions, version from the build | pending | 0 | — | — |
+| 4 | `[ ]` T4: Install and development docs for the Go binary | pending | 0 | — | — |
+
+## Next
+
+- `kalfa run --run-id 20261211-220156` — retry what is unfinished; done tasks are skipped
+- Fix the plan first if a task blocked because it was wrong, not because it was hard
