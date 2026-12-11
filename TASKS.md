@@ -7,14 +7,13 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261211-210829` · branch `kalfa/20261211-210829` · started 2026-12-11T18:08:31.554Z
 **Status:** in progress
 
-0/2 done · 1 running · 1 pending · $0.0000
+1/2 done · 1 running · $2.2594
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` T1: kalfa status: read a queue goal's plan from its plan commit, and let an explicit --plan override | running | 0 | — | $0.0000 |
-| 2 | `[ ]` T2: kalfa queue list: list the unfinished queue's goals from its saved state | pending | 0 | — | — |
+| 1 | `[x]` T1: kalfa status: read a queue goal's plan from its plan commit, and let an explicit --plan override | done | 1 | `9a2369ae` | $2.2594 |
+| 2 | `[~]` T2: kalfa queue list: list the unfinished queue's goals from its saved state | running | 0 | — | $0.0000 |
 
 ## Next
 
-- `kalfa run --run-id 20261211-210829` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
