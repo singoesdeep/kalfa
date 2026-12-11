@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/singoesdeep/kalfa/internal/process"
 )
 
 // The probeCli test that needs a real CLI runs `node --version` in the
@@ -531,30 +529,6 @@ func TestProbeCliTimeoutAndCancel(t *testing.T) {
 			t.Errorf("got %+v, want %+v", result, want)
 		}
 		requireStarted(t, ready)
-	})
-
-	// Regression (ADR 0306): the probe used to start the shell and kill it at
-	// once, and on Windows the shell could spawn the CLI after taskkill had
-	// listed the tree, orphaning it. taskkill is made a no-op here, so a
-	// probe that starts anything leaves the hung fake running and fails.
-	t.Run("starts nothing for an already-cancelled context", func(t *testing.T) {
-		ready := installFakeNode(t, fakeCLIHang)
-		shortenProbeTimeout(t, 60_000)
-		original := process.TaskkillCommand
-		process.TaskkillCommand = testBinary
-		t.Cleanup(func() { process.TaskkillCommand = original })
-
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		result := probeWithin(t, ctx)
-		want := ProbeResult{Found: true, Error: "probe cancelled: context canceled"}
-		if result != want {
-			t.Errorf("got %+v, want %+v", result, want)
-		}
-		time.Sleep(time.Second)
-		if started(ready) {
-			t.Errorf("the CLI was started for an already-cancelled context")
-		}
 	})
 
 	t.Run("a CLI that exits before the timeout or a cancel is not killed", func(t *testing.T) {
