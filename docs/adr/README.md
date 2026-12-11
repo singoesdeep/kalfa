@@ -315,6 +315,7 @@ this index before starting work; open only the records that bear on it.
 | [0305](./0305-panel-ui-is-embedded-by-internal-panelui.md) | Embed the panel UI from `internal/panelui`, superseding the location part of ADR 0268 | accepted | T1 |
 | [0306](./0306-probecli-starts-nothing-for-a-cancelled-context-and-kill-tests-land-mid-run.md) | `ProbeCli` starts nothing for an already-cancelled context, and its kill tests kill a CLI that is already running | accepted | T1 |
 | [0307](./0307-cut-over-to-the-go-binary-and-freeze-the-typescript-goldens.md) | Cut over to the Go binary: remove the TypeScript and npm package, freeze the parity goldens, superseding the generator part of ADR 0283 | accepted | T2 |
+| [0308](./0308-version-comes-from-the-build-and-releases-are-cut-from-v-tags.md) | Take the version from the build (ldflags, else module version, else "dev") and cut releases from v* tags, superseding the version pin of ADR 0307 | accepted | T3 |
 
 ## Superseding a decision
 

@@ -11,6 +11,10 @@ import (
 	"testing"
 )
 
+// goldenVersion is the version the TypeScript printed when the goldens
+// were generated (ADR 0307).
+const goldenVersion = "0.1.0"
+
 var parityRoot = filepath.Join("..", "..", "testdata", "parity", "cli")
 
 // run is Run in a temporary directory, with stdout and stderr captured.
@@ -66,6 +70,11 @@ func TestParseErrorGoldens(t *testing.T) {
 		label, _ := json.Marshal(c.Args)
 		t.Run(string(label), func(t *testing.T) {
 			stdout, stderr, code := run(t, c.Args...)
+			// The goldens were recorded from the TypeScript, whose version
+			// was 0.1.0; the version now comes from the build (ADR 0308).
+			if c.Stdout == goldenVersion+"\n" {
+				c.Stdout = Version + "\n"
+			}
 			if stdout != c.Stdout {
 				t.Errorf("stdout\ngot:  %q\nwant: %q", stdout, c.Stdout)
 			}
@@ -79,12 +88,12 @@ func TestParseErrorGoldens(t *testing.T) {
 	}
 }
 
-// TestVersion pins the version the TypeScript implementation carried in
-// src/version.ts until the cutover (commit 6a692f3, ADR 0307). It used to read
-// that file; the Go constant is now the only source of the version.
+// TestVersion checks that `kalfa --version` prints Version. A test binary
+// gets no -ldflags and the go command stamps no module version into it, so
+// Version is "dev" here (ADR 0308); version_test.go covers the other sources.
 func TestVersion(t *testing.T) {
-	if Version != "0.1.0" {
-		t.Errorf("Version %q, want %q", Version, "0.1.0")
+	if Version != "dev" {
+		t.Errorf("Version %q, want %q", Version, "dev")
 	}
 	stdout, stderr, code := run(t, "--version")
 	if stdout != Version+"\n" || stderr != "" || code != 0 {
