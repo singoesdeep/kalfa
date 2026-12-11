@@ -56,8 +56,13 @@ func TestMain(m *testing.M) {
 // allows one, a copy otherwise.
 func installBinary(t *testing.T, path string) {
 	t.Helper()
-	if err := os.Link(testBinary, path); err == nil {
-		return
+	// Windows refuses to delete a hard link to an image that is running (the
+	// test binary itself), so t.TempDir cleanup fails there with "Access is
+	// denied"; a copy is a file of its own.
+	if runtime.GOOS != "windows" {
+		if err := os.Link(testBinary, path); err == nil {
+			return
+		}
 	}
 	data, err := os.ReadFile(testBinary)
 	if err != nil {
