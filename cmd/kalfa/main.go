@@ -1,6 +1,5 @@
-// Command kalfa is the Go port of Kalfa (docs/GOPORT.md). Until the cutover
-// the TypeScript CLI in src/ is the product; this binary grows package by
-// package under internal/.
+// Command kalfa is Kalfa. It began as the Go port of the TypeScript CLI
+// (docs/GOPORT.md); since the cutover (ADR 0307) it is the only kalfa.
 package main
 
 import (

@@ -7,10 +7,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
+
+// goldenVersion is the version the TypeScript printed when the goldens
+// were generated (ADR 0307).
+const goldenVersion = "0.1.0"
 
 var parityRoot = filepath.Join("..", "..", "testdata", "parity", "cli")
 
@@ -67,6 +70,11 @@ func TestParseErrorGoldens(t *testing.T) {
 		label, _ := json.Marshal(c.Args)
 		t.Run(string(label), func(t *testing.T) {
 			stdout, stderr, code := run(t, c.Args...)
+			// The goldens were recorded from the TypeScript, whose version
+			// was 0.1.0; the version now comes from the build (ADR 0308).
+			if c.Stdout == goldenVersion+"\n" {
+				c.Stdout = Version + "\n"
+			}
 			if stdout != c.Stdout {
 				t.Errorf("stdout\ngot:  %q\nwant: %q", stdout, c.Stdout)
 			}
@@ -80,17 +88,12 @@ func TestParseErrorGoldens(t *testing.T) {
 	}
 }
 
-func TestVersionMatchesTypeScript(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "src", "version.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`export const VERSION = '([^']*)'`).FindSubmatch(src)
-	if m == nil {
-		t.Fatal("no VERSION in src/version.ts")
-	}
-	if Version != string(m[1]) {
-		t.Errorf("Version %q, src/version.ts %q", Version, m[1])
+// TestVersion checks that `kalfa --version` prints Version. A test binary
+// gets no -ldflags and the go command stamps no module version into it, so
+// Version is "dev" here (ADR 0308); version_test.go covers the other sources.
+func TestVersion(t *testing.T) {
+	if Version != "dev" {
+		t.Errorf("Version %q, want %q", Version, "dev")
 	}
 	stdout, stderr, code := run(t, "--version")
 	if stdout != Version+"\n" || stderr != "" || code != 0 {

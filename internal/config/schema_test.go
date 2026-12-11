@@ -216,7 +216,7 @@ func TestRepositoryConfig(t *testing.T) {
 	if c.Agents.Reviewer == nil || c.Agents.Reviewer.Provider != "claude" {
 		t.Errorf("reviewer = %+v", c.Agents.Reviewer)
 	}
-	if len(c.Gates) == 0 || c.Gates[0].Name != "typecheck" || !c.Gates[0].Required {
+	if len(c.Gates) == 0 || c.Gates[0].Name != "gofmt" || !c.Gates[0].Required {
 		t.Errorf("gates = %+v", c.Gates)
 	}
 }

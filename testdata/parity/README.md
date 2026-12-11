@@ -1,35 +1,29 @@
 # Parity goldens
 
-Inputs here are hand-written. The goldens next to them are what the
-TypeScript implementation produces for those inputs. The Go port loads the
-same inputs and must produce the same goldens (docs/GOPORT.md, "Parity tests").
+Inputs here are hand-written. The goldens next to them were generated from
+the TypeScript implementation as of commit
+`6a692f3da48769f0f4f1bedf0990f88a0258bfef` (`kalfa: start T2`), the last
+commit before the cutover removed it (ADR 0307). The Go tests load the same
+inputs and must produce the same goldens (docs/GOPORT.md, "Parity tests").
 
-## Regenerating
+## They are frozen
 
-```sh
-npm run parity
-```
-
-This runs `scripts/parity.mjs` through tsx, which imports the TypeScript
-sources directly. It is deterministic, so running it twice leaves
-`git status --porcelain testdata/parity` empty. Regenerate only after the
-TypeScript behaviour changed on purpose, or after adding an input.
-
-The end-to-end goldens under `e2e/` have their own generator:
-
-```sh
-node --import tsx scripts/e2e-parity.mjs
-```
-
-It runs each scenario through the TypeScript CLI as
-`node --import tsx src/cli/main.ts`, with no build step, and is deterministic
-in the same way (ADR 0283). See "End-to-end scenarios" below.
+The generators (`scripts/parity.mjs`, `scripts/e2e-parity.mjs`) and the
+TypeScript they imported are gone, so nothing regenerates these files. They
+are fixed test data, maintained by hand with the Go behaviour: when Go
+behaviour changes on purpose, edit the golden in the same commit and say why
+in an ADR in `docs/adr/`. To see what a golden looked like as generated, read
+it at the commit named above.
 
 ## The rule
 
-**A Go difference is a failing Go test, never a regenerated golden.** A golden
-may change only when the TypeScript behaviour changed, or when the golden is
-wrong and an ADR in `docs/adr/` says why.
+**An unintended Go difference is a failing Go test, never an edited golden.**
+A golden may change only when the Go behaviour changed on purpose, or when
+the golden is wrong, and in either case an ADR in `docs/adr/` says why.
+
+The layout below names the TypeScript functions and scripts that produced
+each golden. Read those names as history: they say what a golden meant when
+it was generated.
 
 ## Layout
 
@@ -76,11 +70,10 @@ wrong and an ADR in `docs/adr/` says why.
 writes `write` into the repository, then commits everything as `commit` when
 that is given. In a step's `args`, `<RUN_ID>` is the `runId` of
 `.kalfa/state.json` just before the step runs; the golden keeps the
-placeholder (ADR 0284). `node --import tsx scripts/e2e-parity.mjs <name>...`
-regenerates only the named scenarios.
+placeholder (ADR 0284).
 
-`scripts/e2e-parity.mjs` and `internal/e2e` set each scenario up the same
-way. A temp root holds `repo/`, `bin/`, `e2e/`, `home/` and `gitconfig`. The
+`internal/e2e` sets each scenario up the way `scripts/e2e-parity.mjs` did
+when it generated the goldens. A temp root holds `repo/`, `bin/`, `e2e/`, `home/` and `gitconfig`. The
 repository gets `git init`, the files and one commit named `initial`. For
 each provider listed, `bin/` gets a `claude`/`codex` shim (`.cmd` on Windows)
 that runs `e2e/fake-provider.cjs <provider>`. The fake reads stdin, appends a
@@ -89,7 +82,7 @@ of the provider's list: it writes `write` relative to its working directory,
 prints `stdout` and `stderr`, and exits with `exitCode`. A provider the
 scenario does not list is not on PATH.
 
-The environment is the same on both sides: `PATH` is `bin/`, git's directory
+The environment was the same on both sides: `PATH` is `bin/`, git's directory
 and node's directory, plus `%SystemRoot%\System32` on Windows, which also
 keeps `SystemRoot`, `ComSpec`, `PATHEXT`, `TEMP` and `TMP`. `HOME` and
 `USERPROFILE` are `home/`. `GIT_CONFIG_GLOBAL` is `gitconfig`, which sets the

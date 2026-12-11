@@ -24,7 +24,7 @@ func TestNormalizeMatchesTheGenerator(t *testing.T) {
 	readJSON(t, filepath.Join(e2eDir(t), "normalize-cases.json"), &cases)
 	readJSON(t, filepath.Join(e2eDir(t), "normalize-expected.json"), &expected)
 	if len(cases) != len(expected) {
-		t.Fatalf("%d cases but %d expected outputs: regenerate with `node --import tsx scripts/e2e-parity.mjs`", len(cases), len(expected))
+		t.Fatalf("%d cases but %d expected outputs: the goldens are maintained by hand (testdata/parity/README.md): add the missing expected output", len(cases), len(expected))
 	}
 	for i, c := range cases {
 		if expected[i].Name != c.Name {
