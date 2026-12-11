@@ -2,6 +2,14 @@
 // git invocation Kalfa makes, with the exact argument lists of the
 // TypeScript, plus the generated-path check.
 //
+// A few read-only queries (HeadSha, HasCommits, CurrentBranch,
+// BranchExists, TopLevel, HeadTreeHash) and a no-op PruneWorktrees are
+// answered from the repository's files when the repository is in its plain
+// shape, and CommitAll commits before checking what is staged when a
+// commit with nothing staged is known to fail. Any other case runs the
+// TypeScript's git command, so its answer and its errors are git's
+// (fastref.go, ADR 0301).
+//
 // Error conventions: a TypeScript function that throws returns an error (a
 // *GitError for a failed git command); one that swallows the failure
 // returns a bare bool; where the TypeScript returns undefined, the Go
@@ -85,16 +93,25 @@ func IsRepo(cwd string) bool {
 
 // CurrentBranch is the short name of HEAD (`HEAD` when detached).
 func CurrentBranch(cwd string) (string, error) {
+	if branch, ok := fastCurrentBranch(cwd); ok {
+		return branch, nil
+	}
 	return run([]string{"rev-parse", "--abbrev-ref", "HEAD"}, cwd)
 }
 
 // HeadSha is the full sha of HEAD.
 func HeadSha(cwd string) (string, error) {
+	if sha, ok := fastHeadSha(cwd); ok {
+		return sha, nil
+	}
 	return run([]string{"rev-parse", "HEAD"}, cwd)
 }
 
 // HasCommits reports whether HEAD names a commit.
 func HasCommits(cwd string) bool {
+	if _, ok := fastHeadSha(cwd); ok {
+		return true
+	}
 	_, err := run([]string{"rev-parse", "HEAD"}, cwd)
 	return err == nil
 }
@@ -110,6 +127,9 @@ func TreeHash(cwd string) (string, error) {
 
 // HeadTreeHash is the tree of the last commit.
 func HeadTreeHash(cwd string) (string, error) {
+	if tree, ok := fastHeadTreeHash(cwd); ok {
+		return tree, nil
+	}
 	return run([]string{"rev-parse", "HEAD^{tree}"}, cwd)
 }
 
@@ -127,6 +147,9 @@ func CreateBranch(cwd, name string) error {
 
 // BranchExists reports whether refs/heads/<name> exists.
 func BranchExists(cwd, name string) bool {
+	if exists, ok := fastBranchExists(cwd, name); ok {
+		return exists
+	}
 	_, err := run([]string{"rev-parse", "--verify", "refs/heads/" + name}, cwd)
 	return err == nil
 }
@@ -137,6 +160,25 @@ func CommitAll(cwd, message string) (string, error) {
 	if _, err := run([]string{"add", "--all"}, cwd); err != nil {
 		return "", err
 	}
+	commit := []string{"commit", "--no-verify", "-m", message}
+	if commitFailsWhenNothingStaged(cwd) {
+		// Commit first and ask whether anything was staged only when the
+		// commit fails: in the states commitFailsWhenNothingStaged allows,
+		// the same outcome as the check-then-commit below, with one git
+		// process fewer on every real commit (ADR 0301).
+		_, commitErr := run(commit, cwd)
+		if commitErr == nil {
+			return HeadSha(cwd)
+		}
+		staged, err := run([]string{"diff", "--cached", "--name-only"}, cwd)
+		if err != nil {
+			return "", err
+		}
+		if len(staged) == 0 {
+			return "", nil
+		}
+		return "", commitErr
+	}
 	staged, err := run([]string{"diff", "--cached", "--name-only"}, cwd)
 	if err != nil {
 		return "", err
@@ -144,7 +186,7 @@ func CommitAll(cwd, message string) (string, error) {
 	if len(staged) == 0 {
 		return "", nil
 	}
-	if _, err := run([]string{"commit", "--no-verify", "-m", message}, cwd); err != nil {
+	if _, err := run(commit, cwd); err != nil {
 		return "", err
 	}
 	return HeadSha(cwd)
@@ -389,5 +431,8 @@ func FilesIn(cwd, sha string) ([]string, error) {
 
 // TopLevel is the top of the working tree cwd is in.
 func TopLevel(cwd string) (string, error) {
+	if top, ok := fastTopLevel(cwd); ok {
+		return top, nil
+	}
 	return run([]string{"rev-parse", "--show-toplevel"}, cwd)
 }

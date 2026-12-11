@@ -20,7 +20,9 @@ func wantTreePathError(t *testing.T, root, file, kind, want string) {
 }
 
 func TestCheckedTreePath(t *testing.T) {
+	t.Parallel()
 	t.Run("refuses a path outside the root", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		wantTreePathError(t, root, filepath.Join("..", "x.txt"), "file",
 			"generated path is outside the worktree: "+filepath.Join("..", "x.txt"))
@@ -31,6 +33,7 @@ func TestCheckedTreePath(t *testing.T) {
 	})
 
 	t.Run("refuses a rooted path without a drive on Windows", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS != "windows" {
 			t.Skip("a path without a drive is only rooted-but-relative on Windows")
 		}
@@ -45,6 +48,7 @@ func TestCheckedTreePath(t *testing.T) {
 	})
 
 	t.Run("refuses .. and the root itself", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		wantTreePathError(t, root, "..", "file", "generated path is outside the worktree: ..")
 		wantTreePathError(t, root, ".", "directory", "generated path is outside the worktree: .")
@@ -52,6 +56,7 @@ func TestCheckedTreePath(t *testing.T) {
 	})
 
 	t.Run("refuses a symbolic link", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		target := t.TempDir()
 		if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
@@ -62,6 +67,7 @@ func TestCheckedTreePath(t *testing.T) {
 	})
 
 	t.Run("refuses a junction on Windows", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS != "windows" {
 			t.Skip("junctions are a Windows feature")
 		}
@@ -75,6 +81,7 @@ func TestCheckedTreePath(t *testing.T) {
 	})
 
 	t.Run("refuses a hard-linked file", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, "a.txt"), "a\n")
 		if err := os.Link(filepath.Join(root, "a.txt"), filepath.Join(root, "b.txt")); err != nil {
@@ -84,6 +91,7 @@ func TestCheckedTreePath(t *testing.T) {
 	})
 
 	t.Run("refuses a file where a directory is needed, and a directory where a file is", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, "f"), "f\n")
 		if err := os.Mkdir(filepath.Join(root, "d"), 0o755); err != nil {
@@ -96,6 +104,7 @@ func TestCheckedTreePath(t *testing.T) {
 	})
 
 	t.Run("accepts a valid nested path", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(root, "a", "b"), 0o755); err != nil {
 			t.Fatal(err)

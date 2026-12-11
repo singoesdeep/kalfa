@@ -539,6 +539,10 @@ func TestScenarios(t *testing.T) {
 	kalfa := buildKalfa(t)
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
+			// Each scenario has its own root, and every process it starts
+			// gets its environment through cmd.Env, so none touches the
+			// test process's environment or working directory.
+			t.Parallel()
 			var want outcome
 			readJSON(t, filepath.Join(e2eDir(t), name, "expected.json"), &want)
 			got := runScenario(t, name, kalfa, filepath.Dir(gitPath), node)
