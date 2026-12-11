@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"sess-api"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"result":"API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}","errors":["first error",42,"second error"],"total_cost_usd":0.02,"session_id":"sess-api"}

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 2,
+  "runId": "20261202-031500",
+  "costIncomplete": true,
+  "costEstimated": true,
+  "startedAt": "2026-12-02T03:15:00.000Z",
+  "planPath": "kalfa.plan.json",
+  "branch": "kalfa/20261202-031500",
+  "parallel": 3,
+  "tasks": {
+    "A": { "id": "A", "status": "done", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.05, "reviewCostUsd": 0.05, "durationMs": 10, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "review_failed" },
+      { "attempt": 2, "agentCostUsd": 0.05, "reviewCostUsd": 0, "durationMs": 10, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "passed" }
+    ], "commit": "0123456789abcdef", "protectedPaths": ["tests/schema.test.ts", "vitest.config.ts"], "discardedFindings": ["src/nowhere.ts: claimed a change the diff does not make"], "adrsWritten": 0, "costUsd": 0.1, "durationMs": 20 },
+    "B": { "id": "B", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.2, "reviewCostUsd": 0, "durationMs": 1, "gates": [
+        { "name": "lint", "ok": false, "exitCode": 1, "output": "x", "durationMs": 1 },
+        { "name": "test", "ok": false, "exitCode": 1, "output": "y", "durationMs": 1 },
+        { "name": "build", "ok": false, "exitCode": -1, "output": "", "durationMs": 0, "skipped": true }
+      ], "reviewFindings": 0, "blockingFindings": 0, "outcome": "gate_failed" }
+    ], "reason": "no attempt passed verification in 1 attempt", "stashRef": "deadbeefcafe0001", "protectedPaths": ["tests/parser.test.ts"], "adrsWritten": 2, "costUsd": 0.2, "durationMs": 1 },
+    "C": { "id": "C", "status": "skipped", "attempts": [], "reason": "dependency B did not complete", "costUsd": 0, "durationMs": 0 },
+    "D": { "id": "D", "status": "running", "attempts": [], "worktree": "/wt/20261202-031500.tasks/D-1", "costUsd": 0, "durationMs": 0 },
+    "E": { "id": "E", "status": "running", "attempts": [], "costUsd": 0, "durationMs": 0 },
+    "F": { "id": "F", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 1.25, "reviewCostUsd": 0, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "gate_failed", "stoppedBy": "cost_ceiling" }
+    ], "reason": "the run cost ceiling was reached", "costUsd": 1.25, "durationMs": 5 },
+    "G": { "id": "G", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.3, "reviewCostUsd": 0.1, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "passed", "landing": "conflict" }
+    ], "reason": "conflicted on landing", "blockedBranch": "kalfa/20261202-031500-G-blocked", "protectedPaths": ["tests/g.test.ts"], "adrsWritten": 1, "costUsd": 0.4, "durationMs": 5 },
+    "H": { "id": "H", "status": "skipped", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0.1, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "passed", "landing": "reverted" }
+    ], "reason": "reverted", "costUsd": 0.2, "durationMs": 5 },
+    "I": { "id": "I", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0, "durationMs": 5, "gates": [
+        { "name": "test", "ok": false, "exitCode": -1, "output": "", "durationMs": 0, "skipped": true }
+      ], "reviewFindings": 0, "blockingFindings": 0, "outcome": "gate_failed" }
+    ], "reason": "", "costUsd": 0.1, "durationMs": 5 },
+    "J": { "id": "J", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0.1, "durationMs": 5, "gates": [], "reviewFindings": 2, "blockingFindings": 1, "outcome": "review_failed" }
+    ], "reason": "review", "costUsd": 0.2, "durationMs": 5 },
+    "K": { "id": "K", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0.1, "durationMs": 5, "gates": [], "reviewFindings": 4, "blockingFindings": 3, "outcome": "review_failed" },
+      { "attempt": 2, "agentCostUsd": 0.1, "reviewCostUsd": 0.1, "durationMs": 5, "gates": [], "reviewFindings": 4, "blockingFindings": 3, "outcome": "review_failed" },
+      { "attempt": 3, "agentCostUsd": 0.1, "reviewCostUsd": 0.1, "durationMs": 5, "gates": [], "reviewFindings": 4, "blockingFindings": 3, "outcome": "review_failed" }
+    ], "reason": "review, three times", "costUsd": 0.6000000000000001, "durationMs": 15 },
+    "L": { "id": "L", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0.1, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "review_failed" }
+    ], "reason": "unreadable", "costUsd": 0.2, "durationMs": 5 },
+    "M": { "id": "M", "status": "blocked", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "agent_failed" }
+    ], "reason": "worker", "commit": "", "costUsd": 0.1, "durationMs": 5 },
+    "10": { "id": "10", "status": "done", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.1, "reviewCostUsd": 0, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "passed" }
+    ], "commit": "1010101010", "costUsd": 0.1, "durationMs": 5 },
+    "2": { "id": "2", "status": "done", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.2, "reviewCostUsd": 0, "durationMs": 5, "gates": [], "reviewFindings": 0, "blockingFindings": 0, "outcome": "passed" }
+    ], "commit": "2020202020", "costUsd": 0.2, "durationMs": 5 }
+  },
+  "replans": []
+}

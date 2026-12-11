@@ -1,0 +1,10 @@
+  ok    git repo    /tmp/x
+  FAIL  clean tree  2 uncommitted changes
+                     M a.ts
+                    ?? b.ts
+                    → commit or stash first
+  skip  gates       config could not be loaded
+
+3 ok
+
+ready — nothing here would stop `kalfa run`.

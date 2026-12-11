@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "goal": "g",
+  "tasks": [
+    { "id": "T1b", "title": "one, smaller" },
+    { "id": "T1c", "title": "one, the rest", "deps": ["T1b"] },
+    { "id": "T2", "title": "two" },
+    { "id": "T3", "title": "three" }
+  ]
+}

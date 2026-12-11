@@ -45,3 +45,34 @@ jobs:
       # so this job never spends money and never needs credentials. The cost of
       # that is that nothing here exercises the real CLIs; `scripts/smoke.mjs`
       # does, and has to be run by hand.
+
+  go:
+    # The Go port (docs/GOPORT.md), on both platforms like the Node suite.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configure git for the runner tests
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+          git config --global commit.gpgsign false
+
+      - run: node scripts/gofmt-check.mjs
+
+      - run: go vet ./...
+
+      - run: go test ./...

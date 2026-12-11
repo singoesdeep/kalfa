@@ -1,0 +1,8 @@
+agents:
+  builder:
+    provider: claude
+    timeout_ms: "soon"
+gates: "npm test"
+policy:
+  review: "yes"
+  parallel: 1.5

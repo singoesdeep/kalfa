@@ -1,0 +1,119 @@
+{
+  "ok": true,
+  "config": {
+    "agents": {
+      "builder": {
+        "provider": "claude",
+        "permission_mode": "bypassPermissions",
+        "sandbox": "workspace-write",
+        "add_dirs": [],
+        "timeout_ms": 1800000
+      },
+      "reviewer": {
+        "provider": "codex",
+        "permission_mode": "bypassPermissions",
+        "sandbox": "workspace-write",
+        "add_dirs": [],
+        "timeout_ms": 1800000
+      }
+    },
+    "gates": [
+      {
+        "name": "test",
+        "run": "npm test",
+        "required": true,
+        "timeout_ms": 600000,
+        "max_output_chars": 6000
+      },
+      {
+        "name": "lint",
+        "run": "npm run lint",
+        "required": false,
+        "timeout_ms": 60000,
+        "max_output_chars": 6000
+      }
+    ],
+    "policy": {
+      "max_attempts": 3,
+      "review": true,
+      "blocking_severity": "major",
+      "on_review_churn": "block",
+      "review_second_opinion": true,
+      "verify_review_claims": true,
+      "commit_per_task": true,
+      "branch": "kalfa/{run_id}",
+      "use_current_branch": false,
+      "stash_failed_work": true,
+      "abort_after_consecutive_blocks": 3,
+      "provider_wait_minutes": 180,
+      "protected_paths": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/test/**",
+        "**/tests/**",
+        "**/__tests__/**",
+        "**/check.*",
+        "**/conftest.py"
+      ],
+      "replan": true,
+      "max_replans": 2,
+      "max_followup_rounds": 3,
+      "followup_max_findings_per_task": 6,
+      "deny_commands": [
+        "Bash(git push)",
+        "Bash(git push:*)",
+        "Bash(git reset --hard:*)",
+        "Bash(git clean:*)",
+        "Bash(git rebase:*)",
+        "Bash(git filter-branch:*)",
+        "Bash(git stash drop:*)",
+        "Bash(git stash clear:*)",
+        "Bash(npm publish:*)",
+        "Bash(pnpm publish:*)",
+        "Bash(yarn publish:*)",
+        "Bash(rm -rf:*)",
+        "PowerShell(git push)",
+        "PowerShell(git push:*)",
+        "PowerShell(git reset --hard:*)",
+        "PowerShell(git clean:*)",
+        "PowerShell(git rebase:*)",
+        "PowerShell(git filter-branch:*)",
+        "PowerShell(git stash drop:*)",
+        "PowerShell(git stash clear:*)",
+        "PowerShell(npm publish:*)",
+        "PowerShell(pnpm publish:*)",
+        "PowerShell(yarn publish:*)"
+      ],
+      "parallel": 3
+    },
+    "autopilot": {
+      "fix_severity": "major",
+      "max_rounds": 6,
+      "stall_rounds": 2,
+      "max_cost_usd": null
+    },
+    "observability": {
+      "artifacts": true,
+      "capture_prompts": false,
+      "redact_patterns": []
+    },
+    "notify": {
+      "on": [
+        "completed",
+        "blocked",
+        "failed"
+      ],
+      "timeout_ms": 30000
+    },
+    "isolation": {
+      "mode": "worktree",
+      "dir": null,
+      "setup": [
+        "npm ci"
+      ],
+      "setup_timeout_ms": 1800000,
+      "keep": true
+    },
+    "pricing": {}
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "files": {
+    "README.md": "# e2e\n",
+    "kalfa.yaml": "agents:\n  builder:\n    provider: claude\n  reviewer:\n    provider: claude\ngates:\n  - name: check\n    run: node -e \"process.exit(0)\"\npolicy:\n  max_attempts: 1\n  replan: false\n  review: true\n  blocking_severity: blocker\nisolation:\n  mode: none\n",
+    "kalfa.plan.json": "{\n  \"version\": 1,\n  \"goal\": \"Write one file\",\n  \"tasks\": [\n    {\n      \"id\": \"T1\",\n      \"title\": \"Write the file\",\n      \"details\": \"Create one.txt.\",\n      \"files\": [\n        \"one.txt\"\n      ]\n    }\n  ]\n}\n"
+  },
+  "commit": true,
+  "providers": {
+    "claude": [
+      {
+        "stdout": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-success\",\"model\":\"claude-opus-5-5\",\"tools\":[\"Read\",\"Bash\"]}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"All done.\"}]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Implemented the change.\",\"total_cost_usd\":0.25,\"session_id\":\"sess-success\",\"num_turns\":2}\n",
+        "stderr": "",
+        "exitCode": 0,
+        "write": {
+          "one.txt": "one\n"
+        }
+      },
+      {
+        "stdout": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-review\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Here is my review.\",\"structured_output\":{\"findings\":[{\"severity\":\"major\",\"summary\":\"one.txt has no trailing context\",\"file\":\"one.txt\",\"line\":1,\"suggestion\":\"Say what the file is for.\",\"claim\":null}]},\"total_cost_usd\":0.05,\"session_id\":\"sess-review\"}\n",
+        "stderr": "",
+        "exitCode": 0,
+        "write": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "args": [
+        "run"
+      ]
+    },
+    {
+      "args": [
+        "followup"
+      ]
+    },
+    {
+      "args": [
+        "followup",
+        "--force"
+      ]
+    }
+  ],
+  "collect": {
+    "files": [
+      "kalfa.findings.json",
+      "docs/review/findings-<RUN_ID>.md",
+      "kalfa.plan.json"
+    ],
+    "branches": false
+  }
+}

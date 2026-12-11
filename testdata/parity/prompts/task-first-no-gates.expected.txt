@@ -1,0 +1,28 @@
+# Task T1: Add rate limiting
+
+## What has already happened in this run
+Nothing yet — this is the first task.
+
+You have NO memory of those tasks — each runs in a separate session. If
+this task depends on how one of them was implemented, read the code, or
+`git log --oneline` for what landed.
+
+**Read `docs/adr/README.md` before you start.** It indexes the decisions
+earlier tasks made instead of asking, one line each. Open the records that
+bear on this task. Contradicting one silently is worse than the original
+ambiguity: follow what is written, or supersede it explicitly with a new
+record that names the one it replaces.
+
+Limit the webhook dispatcher to 10 rps.
+
+## Files likely involved
+- src/dispatch.ts
+(advisory — touch whatever the task actually requires)
+
+## Acceptance criteria
+This task is done when ALL of these hold:
+- Requests over the limit get 429
+- Limit is configurable
+
+## Verification commands
+None configured. Verify your work however the repo allows.

@@ -1,0 +1,39 @@
+{
+  "files": {
+    "README.md": "# e2e\n"
+  },
+  "commit": true,
+  "providers": {
+    "claude": []
+  },
+  "steps": [
+    {
+      "args": [
+        "plan",
+        "--print-prompt",
+        "Add a thing"
+      ]
+    },
+    {
+      "write": {
+        "docs/SPEC.md": "# Spec\n\nThe thing prints hello.\n"
+      }
+    },
+    {
+      "args": [
+        "plan",
+        "--print-prompt",
+        "Add a thing"
+      ]
+    },
+    {
+      "args": [
+        "spec"
+      ]
+    }
+  ],
+  "collect": {
+    "files": [],
+    "branches": false
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "goal": "A linear three-step plan",
+  "tasks": [
+    { "id": "T1", "title": "Schema", "files": ["src/schema.ts"], "acceptance": ["npm test passes"] },
+    { "id": "T2", "title": "Loader", "deps": ["T1"], "files": ["src/load.ts"] },
+    { "id": "T3", "title": "CLI", "deps": ["T2"], "files": ["src/cli.ts"], "gates": ["test"], "review": false }
+  ]
+}

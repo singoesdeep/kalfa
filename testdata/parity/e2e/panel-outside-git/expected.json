@@ -1,0 +1,29 @@
+{
+  "steps": [
+    {
+      "args": [
+        "panel",
+        "--port",
+        "0"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: not a git repository — run the panel from inside the repo you want to watch\n",
+      "exitCode": 1
+    },
+    {
+      "args": [
+        "panel",
+        "--port",
+        "70000"
+      ],
+      "stdout": "",
+      "stderr": "kalfa: not a git repository — run the panel from inside the repo you want to watch\n",
+      "exitCode": 1
+    }
+  ],
+  "files": {},
+  "branches": [],
+  "providerCalls": {
+    "claude": 0
+  }
+}

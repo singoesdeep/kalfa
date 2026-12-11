@@ -1,0 +1,17 @@
+  ok    node                               v22.11.0
+  ok    commits
+  warn  codex CLI 🚀                       not found on PATH (not used by this config)
+                                           → install the codex CLI and put it on PATH — see the Requirements section of the README
+  warn  agents                             builder and reviewer are the same vendor (claude) — a same-vendor review is weaker.
+                                           Different models (sonnet builds, opus reviews) help.  
+                                           A different vendor is still better if you have one.
+  FAIL  a gate label longer than the rest  first line
+                                           	second line with a tab
+
+
+                                           → fix it
+  skip  plan                               no kalfa.plan.json
+
+2 ok, 2 warning, 1 failed, 1 skipped
+
+not ready — fix the FAIL lines above before running.

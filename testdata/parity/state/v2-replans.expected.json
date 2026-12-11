@@ -1,0 +1,76 @@
+{
+  "loaded": {
+    "record": {
+      "schemaVersion": 2,
+      "runId": "20261202-080000",
+      "startedAt": "2026-12-02T08:00:00.000Z",
+      "planPath": "kalfa.plan.json",
+      "parallel": 2,
+      "parentRunId": "20261201-152808",
+      "tasks": {
+        "T1": {
+          "id": "T1",
+          "status": "blocked",
+          "attempts": [],
+          "landedOverReview": {
+            "attempts": 3,
+            "blockingSeverity": "major",
+            "findings": [
+              "F1"
+            ],
+            "evidenceDir": ".kalfa/runs/20261202-080000/artifacts/T1/3"
+          },
+          "costUsd": 0.3,
+          "durationMs": 1000
+        }
+      },
+      "activePlan": {
+        "path": ".kalfa/runs/20261202-080000/plan.rev1.json",
+        "revision": 1
+      },
+      "replans": [
+        {
+          "revision": 1,
+          "at": "2026-12-02T08:30:00.000Z",
+          "trigger": {
+            "id": "T1",
+            "title": "First",
+            "reason": "blocked"
+          },
+          "outcome": "revised",
+          "summary": "split T2",
+          "changes": [
+            {
+              "kind": "split",
+              "task": "T2",
+              "into": [
+                "T2a",
+                "T2b"
+              ],
+              "why": "too big"
+            }
+          ],
+          "tries": 0,
+          "costUsd": 0.125
+        },
+        {
+          "revision": 2,
+          "at": "2026-12-02T09:00:00.000Z",
+          "trigger": {
+            "id": "T2a",
+            "title": "Half"
+          },
+          "outcome": "failed",
+          "changes": [],
+          "error": "planner timed out",
+          "tries": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "diskVersion": 2,
+    "migrated": false
+  },
+  "rewritten": "{\n  \"schemaVersion\": 2,\n  \"runId\": \"20261202-080000\",\n  \"startedAt\": \"2026-12-02T08:00:00.000Z\",\n  \"planPath\": \"kalfa.plan.json\",\n  \"parallel\": 2,\n  \"parentRunId\": \"20261201-152808\",\n  \"tasks\": {\n    \"T1\": {\n      \"id\": \"T1\",\n      \"status\": \"blocked\",\n      \"attempts\": [],\n      \"landedOverReview\": {\n        \"attempts\": 3,\n        \"blockingSeverity\": \"major\",\n        \"findings\": [\n          \"F1\"\n        ],\n        \"evidenceDir\": \".kalfa/runs/20261202-080000/artifacts/T1/3\"\n      },\n      \"costUsd\": 0.3,\n      \"durationMs\": 1000\n    }\n  },\n  \"activePlan\": {\n    \"path\": \".kalfa/runs/20261202-080000/plan.rev1.json\",\n    \"revision\": 1\n  },\n  \"replans\": [\n    {\n      \"revision\": 1,\n      \"at\": \"2026-12-02T08:30:00.000Z\",\n      \"trigger\": {\n        \"id\": \"T1\",\n        \"title\": \"First\",\n        \"reason\": \"blocked\"\n      },\n      \"outcome\": \"revised\",\n      \"summary\": \"split T2\",\n      \"changes\": [\n        {\n          \"kind\": \"split\",\n          \"task\": \"T2\",\n          \"into\": [\n            \"T2a\",\n            \"T2b\"\n          ],\n          \"why\": \"too big\"\n        }\n      ],\n      \"tries\": 0,\n      \"costUsd\": 0.125\n    },\n    {\n      \"revision\": 2,\n      \"at\": \"2026-12-02T09:00:00.000Z\",\n      \"trigger\": {\n        \"id\": \"T2a\",\n        \"title\": \"Half\"\n      },\n      \"outcome\": \"failed\",\n      \"changes\": [],\n      \"error\": \"planner timed out\",\n      \"tries\": 0,\n      \"costUsd\": 0\n    }\n  ]\n}",
+  "costUsd": 0.425
+}

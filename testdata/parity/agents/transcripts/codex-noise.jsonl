@@ -1,0 +1,11 @@
+Reading prompt from stdin...
+[2026-12-05T16:00:00] codex starting
+{"type":"turn.completed"}
+{"type":"turn.completed","usage":{"reasoning_output_tokens":50}}
+{"type":"turn.completed","usage":{"input_tokens":"many","output_tokens":null}}
+["turn.completed"]
+null
+{"type":"item.completed","item":{"type":"agent_message","text":42}}
+{"type":"item.completed","item":{"type":"reasoning","text":"thinking"}}
+{"msg":{"info":{"total_token_usage":{"cached_input_tokens":7}}}}
+not json at all

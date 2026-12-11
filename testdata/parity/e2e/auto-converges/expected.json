@@ -1,0 +1,47 @@
+{
+  "steps": [
+    {
+      "args": [
+        "auto",
+        "--max-rounds",
+        "1"
+      ],
+      "stdout": "round 0 · run <RUN_ID> · from <SHA>\nkalfa run <RUN_ID>\nWrite one file\nworktree <TMP>/worktrees/<RUN_ID> (created) on kalfa/<RUN_ID> — your checkout is not touched\nevents in .kalfa/journal.jsonl · follow with: kalfa status --watch\n\n1 tasks on branch kalfa/<RUN_ID>\nworking in <TMP>/worktrees/<RUN_ID>\nartifacts in .kalfa/runs/<RUN_ID>/\n\n[1/1] T1: Write the file\n  · preparing prompt\n  · builder running — claude\n  builder  ok  <DURATION>  $0.2500\n  · collecting diff\n    $ node -e \"process.exit(0)\"\n  gate     check      pass  <DURATION>\n  · reviewer running — claude\n  review   clean (0 findings)  .kalfa/runs/<RUN_ID>/artifacts/T1/1/review.findings.json\n  · committing\n  -> T1 done <SHA>\n\n\n1 done, 0 blocked, 0 skipped  ·  $0.3000  ·  <DURATION>\nautopilot <RUN_ID> ended · converged · kalfa/<RUN_ID>\nworktree  <TMP>/worktrees/<RUN_ID>\nbranch    kalfa/<RUN_ID>  (from main)\n  git log --oneline main..kalfa/<RUN_ID>    what it committed\n  git diff main...kalfa/<RUN_ID>    everything it changed\n  cd \"<TMP>/worktrees/<RUN_ID>\"    TASKS.md, BLOCKED.md and docs/adr are there\nread <TMP>/worktrees/<RUN_ID>/docs/adr/README.md for what it decided instead of asking\nevery attempt's full evidence is in .kalfa/runs/<RUN_ID>/artifacts/\nAutopilot report: <REPO>/.kalfa/auto/<RUN_ID>/REPORT.md\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "args": [
+        "status"
+      ],
+      "stdout": "run <RUN_ID>  branch kalfa/<RUN_ID>  finished\nWrite one file\n\n  [x] T1  done      <SHA>  Write the file\n\n1/1 done  ·  $0.3000\n\nworktree  <TMP>/worktrees/<RUN_ID>\nbranch    kalfa/<RUN_ID>  (from main)\n  git log --oneline main..kalfa/<RUN_ID>    what it committed\n  git diff main...kalfa/<RUN_ID>    everything it changed\n  cd \"<TMP>/worktrees/<RUN_ID>\"    TASKS.md, BLOCKED.md and docs/adr are there\n\nfull evidence per attempt in .kalfa/runs/<RUN_ID>/artifacts/\nautopilot <RUN_ID> · round 0 of at most 1 · ended\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ],
+  "files": {
+    ".kalfa/auto/<RUN_ID>.json": "{\n  \"baseBranch\": \"main\",\n  \"baseCommit\": \"<SHA>\",\n  \"branchTemplate\": \"kalfa/{run_id}\",\n  \"chainId\": \"<RUN_ID>\",\n  \"endReason\": \"converged\",\n  \"maxFindingsPerTask\": 6,\n  \"phase\": \"ended\",\n  \"plan\": {\n    \"goal\": \"Write one file\",\n    \"tasks\": [\n      {\n        \"acceptance\": [],\n        \"deps\": [],\n        \"details\": \"Create one.txt.\",\n        \"files\": [\n          \"one.txt\"\n        ],\n        \"id\": \"T1\",\n        \"title\": \"Write the file\"\n      }\n    ],\n    \"version\": 1\n  },\n  \"planPath\": \"<REPO>/kalfa.plan.json\",\n  \"residual\": [],\n  \"runs\": [\n    {\n      \"blocked\": [],\n      \"branch\": \"kalfa/<RUN_ID>\",\n      \"costUsd\": 0.3,\n      \"done\": 1,\n      \"fixed\": 0,\n      \"open\": {\n        \"blocker\": 0,\n        \"major\": 0,\n        \"minor\": 0\n      },\n      \"openAtThreshold\": 0,\n      \"openIds\": [],\n      \"protected\": [],\n      \"raised\": 0,\n      \"rejected\": 0,\n      \"runId\": \"<RUN_ID>\",\n      \"startPoint\": \"<SHA>\",\n      \"status\": \"finished\",\n      \"worktree\": \"<TMP>/worktrees/<RUN_ID>\"\n    }\n  ],\n  \"settings\": {\n    \"fix_severity\": \"major\",\n    \"max_cost_usd\": null,\n    \"max_rounds\": 1,\n    \"stall_rounds\": 2\n  },\n  \"startedAt\": \"<TIME>\"\n}",
+    ".kalfa/auto/<RUN_ID>/REPORT.md": "# converged · 0 follow-up round(s) · $0.3000 · kalfa/<RUN_ID>\n\n## Take the result\n\n```sh\ngit log --oneline <SHA>..kalfa/<RUN_ID>\ngit diff <SHA>...kalfa/<RUN_ID>\ngit merge kalfa/<RUN_ID>\n```\n\n## Rounds\n\n| Round | Run | Branch | Done | Blocked | Raised | Fixed | Rejected | Cost |\n| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n| 0 | <RUN_ID> | kalfa/<RUN_ID> | 1 | 0 | 0 | 0 | 0 | $0.3000 |\n\n## Blocked tasks\n\nNone.\n\n## Residual findings\n\nNone recorded.\n\n## Tasks that changed protected paths\n\nNone.\n"
+  },
+  "branches": [
+    {
+      "name": "kalfa/<RUN_ID>",
+      "subjects": [
+        "kalfa: finish run <RUN_ID>",
+        "T1: Write the file",
+        "kalfa: start T1",
+        "kalfa: begin run <RUN_ID>",
+        "initial"
+      ]
+    },
+    {
+      "name": "main",
+      "subjects": [
+        "initial"
+      ]
+    }
+  ],
+  "providerCalls": {
+    "claude": 2
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "goal": "One task",
+  "tasks": [ { "id": "T1", "title": "Do the thing" } ]
+}

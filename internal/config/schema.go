@@ -1,0 +1,663 @@
+// Package config ports src/config: the kalfa.yaml schema, its defaults and
+// its validation.
+//
+// The schema is hand-written (docs/GOPORT.md forbids a schema library) and
+// reproduces zod's issues through internal/validation. Optional fields are
+// pointers, or nil slices, so that absent stays distinguishable from a zero
+// value or an empty list, as it is in the TypeScript output (ADR 0156).
+package config
+
+import (
+	"github.com/singoesdeep/kalfa/internal/validation"
+)
+
+// irreversible ports IRREVERSIBLE in src/config/schema.ts.
+var irreversible = []string{
+	"git push",
+	"git push:*",
+	"git reset --hard:*",
+	"git clean:*",
+	"git rebase:*",
+	"git filter-branch:*",
+	"git stash drop:*",
+	"git stash clear:*",
+	"npm publish:*",
+	"pnpm publish:*",
+	"yarn publish:*",
+}
+
+// DefaultDenyCommands are the commands a builder must not run, whatever its
+// permission mode: each git and publish rule for Bash, `rm -rf`, then each
+// again for PowerShell (DEFAULT_DENY_COMMANDS).
+var DefaultDenyCommands = func() []string {
+	out := make([]string, 0, 2*len(irreversible)+1)
+	for _, c := range irreversible {
+		out = append(out, "Bash("+c+")")
+	}
+	out = append(out, "Bash(rm -rf:*)")
+	for _, c := range irreversible {
+		out = append(out, "PowerShell("+c+")")
+	}
+	return out
+}()
+
+// DefaultProtectedPaths is copied verbatim from DEFAULT_PROTECTED_PATHS in
+// src/gates/protected.ts, which src/config/schema.ts imports for the
+// protected_paths default. internal/gates (G2) must re-export this one
+// rather than define a second copy.
+var DefaultProtectedPaths = []string{
+	"**/*.test.*",
+	"**/*.spec.*",
+	"**/test/**",
+	"**/tests/**",
+	"**/__tests__/**",
+	"**/check.*",
+	"**/conftest.py",
+}
+
+// DefaultFollowupMaxFindingsPerTask is DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK.
+const DefaultFollowupMaxFindingsPerTask = 6
+
+// Providers are ProviderSchema's options.
+var Providers = []string{"claude", "codex"}
+
+var (
+	permissionModes = []string{"acceptEdits", "bypassPermissions", "dontAsk", "auto"}
+	sandboxes       = []string{"read-only", "workspace-write", "danger-full-access"}
+	severities      = []string{"blocker", "major", "minor"}
+	churnActions    = []string{"block", "land"}
+	notifyEvents    = []string{"completed", "blocked", "failed"}
+	isolationModes  = []string{"worktree", "none"}
+)
+
+// Price is a PriceSchema row: per-million-token prices.
+type Price struct {
+	InputPerMtok       float64  `json:"input_per_mtok"`
+	CachedInputPerMtok *float64 `json:"cached_input_per_mtok,omitempty"`
+	OutputPerMtok      float64  `json:"output_per_mtok"`
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// DefaultPricing is DEFAULT_PRICING: built-in estimates keyed by model id,
+// with the provider name as the fallback for the CLI's default model.
+var DefaultPricing = map[string]Price{
+	"codex":       {InputPerMtok: 1.25, CachedInputPerMtok: ptr(0.125), OutputPerMtok: 10},
+	"gpt-5":       {InputPerMtok: 1.25, CachedInputPerMtok: ptr(0.125), OutputPerMtok: 10},
+	"gpt-5-codex": {InputPerMtok: 1.25, CachedInputPerMtok: ptr(0.125), OutputPerMtok: 10},
+	"gpt-5-mini":  {InputPerMtok: 0.25, CachedInputPerMtok: ptr(0.025), OutputPerMtok: 2},
+}
+
+// ClaudeReviewerAllowedTools is CLAUDE_REVIEWER_ALLOWED_TOOLS.
+var ClaudeReviewerAllowedTools = []string{
+	"Read",
+	"Grep",
+	"Glob",
+	"Bash(git diff:*)",
+	"Bash(git log:*)",
+	"Bash(git show:*)",
+	"Bash(git status:*)",
+}
+
+// ClaudeReviewerDisallowedTools is CLAUDE_REVIEWER_DISALLOWED_TOOLS.
+var ClaudeReviewerDisallowedTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
+// ClaudeReviewerTools is CLAUDE_REVIEWER_TOOLS.
+var ClaudeReviewerTools = []string{"Read", "Grep", "Glob", "Bash"}
+
+// SeverityRank is SEVERITY_RANK.
+var SeverityRank = map[string]int{
+	"minor":   1,
+	"major":   2,
+	"blocker": 3,
+}
+
+// Agent is AgentSchema. Nil pointers and nil slices are absent optionals.
+type Agent struct {
+	Provider           string   `json:"provider"`
+	Model              *string  `json:"model,omitempty"`
+	PermissionMode     string   `json:"permission_mode"`
+	Sandbox            string   `json:"sandbox"`
+	MaxTurns           *int     `json:"max_turns,omitempty"`
+	AllowedTools       []string `json:"allowed_tools,omitzero"`
+	DisallowedTools    []string `json:"disallowed_tools,omitzero"`
+	Tools              []string `json:"tools,omitzero"`
+	StrictMCPConfig    *bool    `json:"strict_mcp_config,omitempty"`
+	AddDirs            []string `json:"add_dirs"`
+	SystemPromptAppend *string  `json:"system_prompt_append,omitempty"`
+	TimeoutMs          int      `json:"timeout_ms"`
+}
+
+// Gate is GateSchema.
+type Gate struct {
+	Name           string `json:"name"`
+	Run            string `json:"run"`
+	Required       bool   `json:"required"`
+	TimeoutMs      int    `json:"timeout_ms"`
+	MaxOutputChars int    `json:"max_output_chars"`
+}
+
+// Policy is PolicySchema.
+type Policy struct {
+	MaxAttempts                 int      `json:"max_attempts"`
+	Review                      bool     `json:"review"`
+	BlockingSeverity            string   `json:"blocking_severity"`
+	OnReviewChurn               string   `json:"on_review_churn"`
+	ReviewSecondOpinion         bool     `json:"review_second_opinion"`
+	VerifyReviewClaims          bool     `json:"verify_review_claims"`
+	CommitPerTask               bool     `json:"commit_per_task"`
+	Branch                      string   `json:"branch"`
+	UseCurrentBranch            bool     `json:"use_current_branch"`
+	StashFailedWork             bool     `json:"stash_failed_work"`
+	AbortAfterConsecutiveBlocks int      `json:"abort_after_consecutive_blocks"`
+	ProviderWaitMinutes         float64  `json:"provider_wait_minutes"`
+	MaxRunCostUsd               *float64 `json:"max_run_cost_usd,omitempty"`
+	MaxChainCostUsd             *float64 `json:"max_chain_cost_usd,omitempty"`
+	ProtectedPaths              []string `json:"protected_paths"`
+	Replan                      bool     `json:"replan"`
+	MaxReplans                  int      `json:"max_replans"`
+	MaxFollowupRounds           int      `json:"max_followup_rounds"`
+	FollowupMaxFindingsPerTask  int      `json:"followup_max_findings_per_task"`
+	MaxTaskCostUsd              *float64 `json:"max_task_cost_usd,omitempty"`
+	DenyCommands                []string `json:"deny_commands"`
+	Parallel                    int      `json:"parallel"`
+}
+
+// Observability is ObservabilitySchema.
+type Observability struct {
+	Artifacts      bool     `json:"artifacts"`
+	CapturePrompts bool     `json:"capture_prompts"`
+	RedactPatterns []string `json:"redact_patterns"`
+}
+
+// Notify is NotifySchema.
+type Notify struct {
+	Command   *string  `json:"command,omitempty"`
+	On        []string `json:"on"`
+	TimeoutMs int      `json:"timeout_ms"`
+}
+
+// GC is IsolationSchema's gc block.
+type GC struct {
+	Keep          *int     `json:"keep,omitempty"`
+	OlderThanDays *float64 `json:"older_than_days,omitempty"`
+	Artifacts     *bool    `json:"artifacts,omitempty"`
+	Auto          bool     `json:"auto"`
+}
+
+// Isolation is IsolationSchema. Dir is nil for null, its default.
+type Isolation struct {
+	Mode           string   `json:"mode"`
+	Dir            *string  `json:"dir"`
+	Setup          []string `json:"setup"`
+	SetupTimeoutMs int      `json:"setup_timeout_ms"`
+	Keep           bool     `json:"keep"`
+	GC             *GC      `json:"gc,omitempty"`
+}
+
+// Autopilot is AutopilotSchema. MaxCostUsd is nil for null, its default.
+type Autopilot struct {
+	FixSeverity string   `json:"fix_severity"`
+	MaxRounds   int      `json:"max_rounds"`
+	StallRounds int      `json:"stall_rounds"`
+	MaxCostUsd  *float64 `json:"max_cost_usd"`
+}
+
+// Agents is the agents block of ConfigSchema.
+type Agents struct {
+	Builder  Agent  `json:"builder"`
+	Planner  *Agent `json:"planner,omitempty"`
+	Reviewer *Agent `json:"reviewer,omitempty"`
+}
+
+// Config is ConfigSchema: a parsed kalfa.yaml with every default filled in.
+type Config struct {
+	Agents        Agents           `json:"agents"`
+	Gates         []Gate           `json:"gates"`
+	Policy        Policy           `json:"policy"`
+	Autopilot     Autopilot        `json:"autopilot"`
+	Observability Observability    `json:"observability"`
+	Notify        Notify           `json:"notify"`
+	Isolation     Isolation        `json:"isolation"`
+	Pricing       map[string]Price `json:"pricing"`
+}
+
+// ApplyReviewerDefaults ports applyReviewerDefaults: it fills in a claude
+// reviewer's read-only defaults on the raw (decoded, unparsed) agent, for the
+// keys the user left out. Anything that is not an object with provider
+// "claude" is returned unchanged. The input is never modified.
+func ApplyReviewerDefaults(raw any) any {
+	agent, ok := validation.AsObject(raw)
+	if !ok {
+		return raw
+	}
+	if p, ok := agent["provider"].(string); !ok || p != "claude" {
+		return raw
+	}
+	out := make(map[string]any, len(agent)+5)
+	for k, v := range agent {
+		out[k] = v
+	}
+	// `!== undefined` in the TypeScript: a key that is present, even as null,
+	// counts as given.
+	has := func(key string) bool { _, ok := agent[key]; return ok }
+	if !has("permission_mode") {
+		out["permission_mode"] = "dontAsk"
+	}
+	if !has("strict_mcp_config") {
+		out["strict_mcp_config"] = true
+	}
+	if !has("allowed_tools") && !has("disallowed_tools") && !has("tools") {
+		out["tools"] = toAny(ClaudeReviewerTools)
+		out["allowed_tools"] = toAny(ClaudeReviewerAllowedTools)
+		out["disallowed_tools"] = toAny(ClaudeReviewerDisallowedTools)
+	}
+	return out
+}
+
+func toAny(values []string) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
+	}
+	return out
+}
+
+var agentKeys = []string{"provider", "model", "permission_mode", "sandbox", "max_turns", "allowed_tools", "disallowed_tools", "tools", "strict_mcp_config", "add_dirs", "system_prompt_append", "timeout_ms"}
+
+func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Agent{}, validation.Aborted
+	}
+	var a Agent
+	if raw, at, present := o.get("provider"); present {
+		s, st := p.enum(raw, at, Providers)
+		o.merge(st)
+		a.Provider = s
+	} else {
+		o.fail(validation.Required(at))
+	}
+	a.Model = o.optStr("model", 0)
+	a.PermissionMode = o.enum("permission_mode", permissionModes, "bypassPermissions")
+	a.Sandbox = o.enum("sandbox", sandboxes, "workspace-write")
+	a.MaxTurns = o.optInt("max_turns", positive)
+	a.AllowedTools = o.optStrs("allowed_tools", 0, 0)
+	a.DisallowedTools = o.optStrs("disallowed_tools", 0, 0)
+	a.Tools = o.optStrs("tools", 1, 1)
+	a.StrictMCPConfig = o.optBool("strict_mcp_config")
+	a.AddDirs = o.strs("add_dirs", 0, 0, nil)
+	a.SystemPromptAppend = o.optStr("system_prompt_append", 0)
+	a.TimeoutMs = o.integer("timeout_ms", positive, 30*60*1000)
+	return a, o.close(agentKeys)
+}
+
+var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars"}
+
+func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Gate{}, validation.Aborted
+	}
+	var g Gate
+	g.Name = o.requiredStr("name", 1)
+	g.Run = o.requiredStr("run", 1)
+	g.Required = o.boolean("required", true)
+	g.TimeoutMs = o.integer("timeout_ms", positive, 10*60*1000)
+	g.MaxOutputChars = o.integer("max_output_chars", positive, 6000)
+	return g, o.close(gateKeys)
+}
+
+// requiredStr is a z.string() field with no default.
+func (o *object) requiredStr(key string, minLen int) string {
+	v, path, ok := o.get(key)
+	if !ok {
+		o.fail(validation.Required(path))
+		return ""
+	}
+	s, st := o.p.string(v, path, minLen)
+	o.merge(st)
+	return s
+}
+
+// requiredNum is a z.number() field with no default.
+func (o *object) requiredNum(key string, c numberChecks) float64 {
+	v, path, ok := o.get(key)
+	if !ok {
+		o.fail(validation.Required(path))
+		return 0
+	}
+	f, st := o.p.number(v, path, c)
+	o.merge(st)
+	return f
+}
+
+var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel"}
+
+// policy also returns parallel as zod parsed it: the superRefine runs on a
+// value that only failed int(), and prints it as JavaScript would (1.5).
+func (p *parser) policy(v any, path []string) (Policy, float64, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Policy{}, 0, validation.Aborted
+	}
+	var c Policy
+	c.MaxAttempts = o.integer("max_attempts", atLeast(1), 3)
+	c.Review = o.boolean("review", true)
+	c.BlockingSeverity = o.enum("blocking_severity", severities, "major")
+	c.OnReviewChurn = o.enum("on_review_churn", churnActions, "block")
+	c.ReviewSecondOpinion = o.boolean("review_second_opinion", true)
+	c.VerifyReviewClaims = o.boolean("verify_review_claims", true)
+	c.CommitPerTask = o.boolean("commit_per_task", true)
+	c.Branch = o.str("branch", 0, "kalfa/{run_id}")
+	c.UseCurrentBranch = o.boolean("use_current_branch", false)
+	c.StashFailedWork = o.boolean("stash_failed_work", true)
+	c.AbortAfterConsecutiveBlocks = o.integer("abort_after_consecutive_blocks", atLeast(1), 3)
+	wait := atLeast(0)
+	wait.finite = true
+	c.ProviderWaitMinutes = o.num("provider_wait_minutes", wait, 180)
+	c.MaxRunCostUsd = o.optNum("max_run_cost_usd", positive)
+	c.MaxChainCostUsd = o.optNum("max_chain_cost_usd", positive)
+	c.ProtectedPaths = o.strs("protected_paths", 0, 0, DefaultProtectedPaths)
+	c.Replan = o.boolean("replan", true)
+	c.MaxReplans = o.integer("max_replans", atLeast(0), 2)
+	c.MaxFollowupRounds = o.integer("max_followup_rounds", atLeast(1), 3)
+	c.FollowupMaxFindingsPerTask = o.integer("followup_max_findings_per_task", atLeast(1), DefaultFollowupMaxFindingsPerTask)
+	c.MaxTaskCostUsd = o.optNum("max_task_cost_usd", positive)
+	c.DenyCommands = o.strs("deny_commands", 0, 0, DefaultDenyCommands)
+	parallel := o.num("parallel", atLeast(1).int(), 1)
+	c.Parallel = toInt(parallel)
+	return c, parallel, o.close(policyKeys)
+}
+
+var observabilityKeys = []string{"artifacts", "capture_prompts", "redact_patterns"}
+
+func (p *parser) observability(v any, path []string) (Observability, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Observability{}, validation.Aborted
+	}
+	var c Observability
+	c.Artifacts = o.boolean("artifacts", true)
+	c.CapturePrompts = o.boolean("capture_prompts", false)
+	c.RedactPatterns = o.strs("redact_patterns", 0, 0, nil)
+	return c, o.close(observabilityKeys)
+}
+
+var notifyKeys = []string{"command", "on", "timeout_ms"}
+
+func (p *parser) notify(v any, path []string) (Notify, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Notify{}, validation.Aborted
+	}
+	var c Notify
+	c.Command = o.optStr("command", 1)
+	if raw, at, present := o.get("on"); present {
+		on, st := array(p, raw, at, 0, func(item any, itemPath []string) (string, validation.Status) {
+			return p.enum(item, itemPath, notifyEvents)
+		})
+		o.merge(st)
+		c.On = on
+	} else {
+		c.On = append([]string{}, notifyEvents...)
+	}
+	c.TimeoutMs = o.integer("timeout_ms", positive, 30*1000)
+	return c, o.close(notifyKeys)
+}
+
+var gcKeys = []string{"keep", "older_than_days", "artifacts", "auto"}
+
+func (p *parser) gc(v any, path []string) (GC, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return GC{}, validation.Aborted
+	}
+	var c GC
+	c.Keep = o.optInt("keep", nonnegative)
+	c.OlderThanDays = o.optNum("older_than_days", nonnegative)
+	c.Artifacts = o.optBool("artifacts")
+	c.Auto = o.boolean("auto", false)
+	return c, o.close(gcKeys)
+}
+
+var isolationKeys = []string{"mode", "dir", "setup", "setup_timeout_ms", "keep", "gc"}
+
+func (p *parser) isolation(v any, path []string) (Isolation, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Isolation{}, validation.Aborted
+	}
+	var c Isolation
+	c.Mode = o.enum("mode", isolationModes, "worktree")
+	// z.string().min(1).nullable().default(null)
+	if raw, _, present := o.get("dir"); present && raw != nil {
+		c.Dir = o.optStr("dir", 1)
+	}
+	c.Setup = o.strs("setup", 0, 1, nil)
+	c.SetupTimeoutMs = o.integer("setup_timeout_ms", positive, 30*60*1000)
+	c.Keep = o.boolean("keep", true)
+	if raw, at, present := o.get("gc"); present {
+		gc, st := p.gc(raw, at)
+		o.merge(st)
+		c.GC = &gc
+	}
+	return c, o.close(isolationKeys)
+}
+
+var priceKeys = []string{"input_per_mtok", "cached_input_per_mtok", "output_per_mtok"}
+
+func (p *parser) price(v any, path []string) (Price, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Price{}, validation.Aborted
+	}
+	var c Price
+	c.InputPerMtok = o.requiredNum("input_per_mtok", nonnegative)
+	c.CachedInputPerMtok = o.optNum("cached_input_per_mtok", nonnegative)
+	c.OutputPerMtok = o.requiredNum("output_per_mtok", nonnegative)
+	return c, o.close(priceKeys)
+}
+
+var autopilotKeys = []string{"fix_severity", "max_rounds", "stall_rounds", "max_cost_usd"}
+
+func (p *parser) autopilot(v any, path []string) (Autopilot, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Autopilot{}, validation.Aborted
+	}
+	var c Autopilot
+	c.FixSeverity = o.enum("fix_severity", severities, "major")
+	c.MaxRounds = o.integer("max_rounds", nonnegative, 6)
+	c.StallRounds = o.integer("stall_rounds", positive, 2)
+	// z.number().finite().nonnegative().nullable().default(null)
+	if raw, _, present := o.get("max_cost_usd"); present && raw != nil {
+		cost := nonnegative
+		cost.finite = true
+		c.MaxCostUsd = o.optNum("max_cost_usd", cost)
+	}
+	return c, o.close(autopilotKeys)
+}
+
+var agentsKeys = []string{"builder", "planner", "reviewer"}
+
+func (p *parser) agents(v any, path []string) (Agents, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return Agents{}, validation.Aborted
+	}
+	var c Agents
+	if raw, at, present := o.get("builder"); present {
+		b, st := p.agent(raw, at)
+		o.merge(st)
+		c.Builder = b
+	} else {
+		o.fail(validation.Required(at))
+	}
+	if raw, at, present := o.get("planner"); present {
+		a, st := p.agent(raw, at)
+		o.merge(st)
+		c.Planner = &a
+	}
+	// z.preprocess(applyReviewerDefaults, AgentSchema.optional())
+	if raw, at, present := o.get("reviewer"); present {
+		a, st := p.agent(ApplyReviewerDefaults(raw), at)
+		o.merge(st)
+		c.Reviewer = &a
+	}
+	return c, o.close(agentsKeys)
+}
+
+var configKeys = []string{"agents", "gates", "policy", "autopilot", "observability", "notify", "isolation", "pricing"}
+
+// sub parses an optional sub-object whose default is `{}`: absent, it is the
+// sub-schema's parse of an empty object.
+func sub[T any](o *object, key string, parse func(any, []string) (T, validation.Status)) T {
+	raw, at, present := o.get(key)
+	if !present {
+		raw = map[string]any{}
+	}
+	v, st := parse(raw, at)
+	o.merge(st)
+	return v
+}
+
+// Parse validates a decoded kalfa.yaml (the value yaml.v3 decodes into an
+// `any`) as ConfigSchema.safeParse does. It returns the config with every
+// default filled in, or zod's issues in zod's order and a zero Config.
+func Parse(raw any) (Config, []validation.Issue) {
+	p := &parser{}
+	o, ok := p.openObject(raw, nil)
+	if !ok {
+		return Config{}, p.issues
+	}
+	var c Config
+	if v, at, present := o.get("agents"); present {
+		a, st := p.agents(v, at)
+		o.merge(st)
+		c.Agents = a
+	} else {
+		o.fail(validation.Required(at))
+	}
+	if v, at, present := o.get("gates"); present {
+		gates, st := array(p, v, at, 0, p.gate)
+		o.merge(st)
+		c.Gates = gates
+	} else {
+		c.Gates = []Gate{}
+	}
+	var parallel float64
+	c.Policy = sub(o, "policy", func(v any, at []string) (Policy, validation.Status) {
+		policy, par, st := p.policy(v, at)
+		parallel = par
+		return policy, st
+	})
+	c.Autopilot = sub(o, "autopilot", p.autopilot)
+	c.Observability = sub(o, "observability", p.observability)
+	c.Notify = sub(o, "notify", p.notify)
+	c.Isolation = sub(o, "isolation", p.isolation)
+	c.Pricing = map[string]Price{}
+	if v, at, present := o.get("pricing"); present {
+		if m, ok := p.openObject(v, at); ok {
+			for _, key := range validation.ObjectKeys(m.m) {
+				price, st := p.price(m.m[key], validation.Join(at, key))
+				m.merge(st)
+				c.Pricing[key] = price
+			}
+			o.merge(m.status)
+		} else {
+			o.merge(validation.Aborted)
+		}
+	}
+	status := o.close(configKeys)
+	if status != validation.Aborted {
+		refine(p, c, parallel)
+	}
+	if len(p.issues) > 0 {
+		return Config{}, p.issues
+	}
+	return c, nil
+}
+
+// refine ports ConfigSchema's superRefine. Its issues have no path.
+func refine(p *parser, c Config, parallel float64) {
+	names := map[string]bool{}
+	for _, gate := range c.Gates {
+		if names[gate.Name] {
+			p.add(validation.Custom(nil, `duplicate gate name "`+gate.Name+`"`))
+		}
+		names[gate.Name] = true
+	}
+	if c.Policy.Review && c.Agents.Reviewer == nil {
+		p.add(validation.Custom(nil, "policy.review is true but agents.reviewer is not configured"))
+	}
+	if c.Policy.UseCurrentBranch && c.Isolation.Mode == "worktree" {
+		p.add(validation.Custom(nil, "policy.use_current_branch needs isolation.mode: none — a worktree runs on its own branch "+
+			"and cannot share the one your checkout is on"))
+	}
+	n := validation.FormatNumber(parallel)
+	if parallel > 1 && c.Isolation.Mode != "worktree" {
+		p.add(validation.Custom(nil, "policy.parallel: "+n+" needs isolation.mode: worktree — every running task gets "+
+			"a worktree of its own, and in place there is only your checkout. Set parallel: 1 or mode: worktree"))
+	}
+	if parallel > 1 && !c.Policy.CommitPerTask {
+		p.add(validation.Custom(nil, "policy.parallel: "+n+" needs policy.commit_per_task: true — a parallel task "+
+			"reaches the run branch as its own commit, rebased onto the others"))
+	}
+	if c.Policy.OnReviewChurn == "land" && !c.Policy.CommitPerTask {
+		p.add(validation.Custom(nil, "policy.on_review_churn: land needs policy.commit_per_task: true — a task landed over review "+
+			"reaches the run branch as its own commit"))
+	}
+	for _, source := range c.Observability.RedactPatterns {
+		if err := CheckRegExp(source); err != nil {
+			p.add(validation.Custom(nil, `observability.redact_patterns: "`+source+`" is not a valid regular expression (`+err.Error()+`)`))
+		}
+	}
+}
+
+// parseWith runs one sub-schema on its own, as `XSchema.safeParse` does.
+func parseWith[T any](raw any, parse func(*parser, any, []string) (T, validation.Status)) (T, []validation.Issue) {
+	p := &parser{}
+	v, _ := parse(p, raw, nil)
+	if len(p.issues) > 0 {
+		var zero T
+		return zero, p.issues
+	}
+	return v, nil
+}
+
+// ParseAgent is AgentSchema.safeParse. It does not apply the reviewer
+// defaults: ConfigSchema does that for agents.reviewer only.
+func ParseAgent(raw any) (Agent, []validation.Issue) { return parseWith(raw, (*parser).agent) }
+
+// ParseGate is GateSchema.safeParse.
+func ParseGate(raw any) (Gate, []validation.Issue) { return parseWith(raw, (*parser).gate) }
+
+// ParsePolicy is PolicySchema.safeParse.
+func ParsePolicy(raw any) (Policy, []validation.Issue) {
+	return parseWith(raw, func(p *parser, v any, path []string) (Policy, validation.Status) {
+		c, _, st := p.policy(v, path)
+		return c, st
+	})
+}
+
+// ParseObservability is ObservabilitySchema.safeParse.
+func ParseObservability(raw any) (Observability, []validation.Issue) {
+	return parseWith(raw, (*parser).observability)
+}
+
+// ParseNotify is NotifySchema.safeParse.
+func ParseNotify(raw any) (Notify, []validation.Issue) { return parseWith(raw, (*parser).notify) }
+
+// ParseIsolation is IsolationSchema.safeParse.
+func ParseIsolation(raw any) (Isolation, []validation.Issue) {
+	return parseWith(raw, (*parser).isolation)
+}
+
+// ParsePrice is PriceSchema.safeParse.
+func ParsePrice(raw any) (Price, []validation.Issue) { return parseWith(raw, (*parser).price) }
+
+// ParseAutopilot is AutopilotSchema.safeParse.
+func ParseAutopilot(raw any) (Autopilot, []validation.Issue) {
+	return parseWith(raw, (*parser).autopilot)
+}

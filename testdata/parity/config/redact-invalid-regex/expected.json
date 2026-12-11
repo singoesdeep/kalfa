@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  (root): observability.redact_patterns: \"(\" is not a valid regular expression (Invalid regular expression: /(/g: Unterminated group)"
+}

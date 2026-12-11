@@ -156,6 +156,96 @@ delivery:
   would create, with the system tool stubbed so nothing is registered for
   real.
 
+## H3b. Gaps found running the Go port queue (2026-12-08)
+
+- **A goal with blocked tasks counts as done.** Chain 20261208-151318 (goal
+  G1) ended `converged` after round 0 with 5 tasks done, 1 blocked and 6
+  skipped behind it, because follow-up rounds only act on findings. The queue
+  marked G1 `done` and planned G2 on the incomplete branch. A chain whose
+  last round left blocked or skipped tasks must not end `converged`: the
+  follow-up round retries the blocked tasks (with the block reason in the
+  prompt) and the skipped ones behind them, and if they stay blocked the
+  chain ends `stalled` and the queue stops instead of stacking the next goal
+  on it.
+- **The reviewer gets only what the builder left.** The task ceiling was
+  $12; a builder spent $8.66 and the reviewer was stopped by
+  `--max-budget-usd` on what remained, which blocked the task although the
+  gates passed. A review that cannot run for budget reasons must not cost
+  the work: reserve a review share of the task ceiling before the builder
+  starts, or give the review its own ceiling.
+- **An internet outage fails the goal.** On 2026-12-10 DNS failed for about
+  three hours (`ENOTFOUND`); the provider wait gave up, the chain ended
+  `provider_unavailable`, the queue marked G5 `failed` with 10 of 19 tasks
+  done, and only `kalfa run --run-id <id> --plan <plan>` could continue it
+  (H3's resumable `provider_unavailable` covers this; the queue must keep
+  such a goal `running`, not `failed`, so `kalfa auto --queue --resume`
+  picks it up).
+- **`kalfa status` cannot read a queue goal's plan.** It prefers the chain's
+  `planPath`, which for a queue goal is inside the planning worktree the
+  queue removed after planning, so status fails with `could not be read —
+  pass --plan` and `--plan` does not help. Read the plan from the plan
+  commit (`kalfa: plan goal <id>`) instead.
+- **`kalfa queue list` shows the file, not the queue.** While a queue runs,
+  its goals live in `.kalfa/queue/<id>.json`; `queue list` reads
+  `kalfa.queue.json` and shows every goal `pending`. It should show the
+  running queue's goals when there is one.
+- **`kalfa auto` cannot leave an interrupted run behind.** After a reboot
+  killed the last task of a cleanup run (2026-12-11), `kalfa auto` with a new
+  plan refused: "run … is unfinished; resume it before starting a chain".
+  `kalfa run` has `--new` for this; `kalfa auto` needs it too, and the
+  interrupted run should be marked abandoned in its run record.
+
+## H3c. Parallel lanes must not overload the machine (2026-12-09)
+
+With `parallel: 3` during goal G4 the machine crashed (bugcheck 0x116,
+STATUS_INSUFFICIENT_RESOURCES). A process listing a builder took minutes
+before showed 3 vitest runs with 45 workers and 3 `go test ./...` at once on
+16 logical cores and 16 GB; tests that take 1s took 15-64s. What Kalfa did
+wrong, beyond the hardware:
+
+- **No coordination across lanes.** Every lane runs every gate whenever it
+  is ready, and each test runner sizes itself to the whole machine. Gates
+  that are marked heavy (or all gates, by default) take a repository-wide
+  slot: at most `policy.gate_slots` (default 1) lanes run gates at once,
+  the others wait (the wait is shown, not counted against the gate timeout).
+  Gates and agents get `KALFA_LANES` and a CPU share in the environment
+  (`GOMAXPROCS`, `GOFLAGS=-p=<n>`, `VITEST_MAX_WORKERS` when unset) of
+  cores / parallel.
+- **Processes outlive their attempt.** A builder's background commands
+  (claude's `run_in_background`, `npm test > file &`) kept running after the
+  attempt ended normally; Kalfa kills the process tree only on timeout or
+  abort, and an orphan is no longer in the tree. Every agent and gate runs in
+  a Windows job object (kill-on-close) or its own process group on POSIX, and
+  the whole group is killed when the attempt ends, however it ends; a test
+  starts a background child and checks it is gone afterwards.
+- **Builders bypass the gates.** Builders ran the full suites themselves,
+  in the background, polling with `until grep` loops. In parallel mode the
+  task prompt says: run the tests of what you changed; Kalfa runs the full
+  gates after you.
+- **Builders started the user's MCP servers** (`npx rea-agents mcp` per
+  attempt). The default builder gets `strict_mcp_config: true` like the
+  reviewer.
+- **Load-sensitive tests feed back.** Under load a timing-dependent vitest
+  case failed, the builder chased it, timed out, and the retry added load.
+  A gate failure while the machine was saturated (load above a threshold
+  during the gate) is reported as such in the retry prompt.
+
+- **Lanes start without looking at the machine.** A new lane (and a heavy
+  gate) is admitted only while free memory stays above
+  `policy.min_free_memory_mb` (default: 25% of RAM) and the CPU is not
+  saturated; otherwise it waits, and the wait is shown in `kalfa status`
+  and the journal. `parallel` is a ceiling, not a promise.
+
+Done means: this repository's own Go suite runs with `parallel: 3` for a
+full goal on the 16 GB development machine without a gate timeout, a builder
+timeout or a crash, and peak memory stays under 80% (sampled into the run's
+artifacts). Only then does this repository go back above `parallel: 1`.
+
+Tests: the gate slot serialises gates of two lanes (stubbed gates that record
+their start and end); the CPU share reaches the gate's environment; a
+builder stub that leaves a background child behind has it killed when its
+attempt ends normally, on Windows and POSIX.
+
 ## H4. Documentation
 
 A README section "In the morning: taking the work" after the autopilot and

@@ -1,0 +1,17 @@
+agents:
+  builder:
+    provider: claude
+    model: sonnet
+    permission_mode: acceptEdits
+  reviewer:
+    provider: claude
+    model: sonnet
+policy:
+  protected_paths: []
+observability:
+  artifacts: false
+notify:
+  command: 'curl -sS -X POST -H "content-type: application/json" -d @- "$SLACK_WEBHOOK_URL_FOR_THE_TEAM_CHANNEL"'
+  on: [completed, failed]
+autopilot:
+  max_rounds: 2

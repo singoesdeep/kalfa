@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "goal": "Follow up the 4 open review finding(s) of run r-fileless (round 2).",
+  "parentRunId": "r-fileless",
+  "tasks": [
+    {
+      "id": "F2.1",
+      "title": "Review findings in (no file) (1)",
+      "details": "Follow up 1 open review finding(s) from run r-fileless (round 2) in (no file). Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [r-fileless:T1:2] major (no file)/a.ts: Finding in a directory",
+      "deps": [],
+      "files": [
+        "(no file)/a.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F2.2",
+      "title": "Review findings in src/x (1)",
+      "details": "Follow up 1 open review finding(s) from run r-fileless (round 2) in src/x. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [r-fileless:T2:2] blocker src/x/y.ts:3: the named file",
+      "deps": [],
+      "files": [
+        "src/x/y.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    },
+    {
+      "id": "F2.3",
+      "title": "Review findings in findings without a file (2)",
+      "details": "Follow up 2 open review finding(s) from run r-fileless (round 2) in findings without a file. Each is recorded in kalfa.findings.json under its id.\n\nFor every finding listed below:\n1. Verify the claim against the code first. A finding can be wrong.\n2. If it holds, fix it and add a regression test on the real code path: one that fails before the fix and passes after it, not a test of a helper or a copy of the logic.\n3. If it does not hold, reject it with an ADR in docs/adr/ that cites the code showing why.\n4. Never weaken or delete an existing assertion.\n5. In kalfa.findings.json, set each handled finding's \"status\" to \"fixed\" and its \"test\" to the regression test (file and test name), or set it to \"rejected\" and its \"adr\" to the ADR number. Change no other entry.\n\nFindings:\n- [r-fileless:T1:1] major: Finding without a file\n- [r-fileless:T2:1] minor: An empty file is no file; it names src/x/y.ts",
+      "deps": [
+        "F2.2"
+      ],
+      "files": [
+        "src/x/y.ts"
+      ],
+      "acceptance": [
+        "every finding listed in the details has status \"fixed\" with a \"test\", or \"rejected\" with an \"adr\", in kalfa.findings.json",
+        "a fixed finding has a regression test on the real code path that fails without the fix",
+        "no existing assertion weakened or deleted"
+      ]
+    }
+  ]
+}

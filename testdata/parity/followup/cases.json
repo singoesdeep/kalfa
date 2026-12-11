@@ -1,0 +1,110 @@
+{
+  "plans": [
+    {
+      "name": "areas",
+      "runId": "20261201-120000",
+      "round": 1,
+      "open": [
+        { "id": "20261201-120000:T1:1", "round": 1, "runId": "20261201-120000", "task": "T1", "severity": "major", "file": "src/runner/lanes.ts", "line": 42, "message": "Lane landing contradicts ADR 0009 (see docs/adr/0009-cache.md)", "suggestion": "Follow ADR-0009", "status": "open" },
+        { "id": "20261201-120000:T1:2", "round": 1, "runId": "20261201-120000", "task": "T1", "severity": "minor", "file": "src\\runner\\runner.ts", "line": 7, "message": "retry count is off by one", "status": "open" },
+        { "id": "20261201-120000:T2:1", "round": 1, "runId": "20261201-120000", "task": "T2", "severity": "major", "file": "./src/cli/main.ts", "line": 300, "message": "status reads the lock wrong; the fix belongs in src/runner/lanes.ts too", "status": "open" },
+        { "id": "20261201-120000:T2:2", "round": 1, "runId": "20261201-120000", "task": "T2", "severity": "blocker", "file": "README.md", "message": "a <tag> & an \"quote\" and caf\u00e9, see https://example.com/a/b.html and x:src/a.ts", "suggestion": "mention src/a.b.c/ and tests/x.test.ts.", "status": "open" },
+        { "id": "20261201-120000:T3:1", "round": 1, "runId": "20261201-120000", "task": "T3", "severity": "minor", "file": "crates/tohum-proto/src/frame.rs", "line": 1, "message": "frame length unchecked; compare crates/tohum-proto/src/codec.rs", "status": "open" },
+        { "id": "20261201-120000:T3:2", "round": 1, "runId": "20261201-120000", "task": "T3", "severity": "major", "file": "src/main.ts", "message": "entry point", "suggestion": "", "status": "open" }
+      ]
+    },
+    {
+      "name": "fileless",
+      "runId": "r-fileless",
+      "round": 2,
+      "open": [
+        { "id": "r-fileless:T1:1", "round": 2, "runId": "r-fileless", "task": "T1", "severity": "major", "message": "Finding without a file", "status": "open" },
+        { "id": "r-fileless:T1:2", "round": 2, "runId": "r-fileless", "task": "T1", "severity": "major", "file": "(no file)/a.ts", "message": "Finding in a directory", "status": "open" },
+        { "id": "r-fileless:T2:1", "round": 2, "runId": "r-fileless", "task": "T2", "severity": "minor", "file": "", "message": "An empty file is no file; it names src/x/y.ts", "status": "open" },
+        { "id": "r-fileless:T2:2", "round": 2, "runId": "r-fileless", "task": "T2", "severity": "blocker", "file": "src/x/y.ts", "line": 3, "message": "the named file", "status": "open" }
+      ]
+    },
+    {
+      "name": "oversized",
+      "runId": "r-big",
+      "round": 1,
+      "maxFindingsPerTask": 2,
+      "open": [
+        { "id": "r-big:T1:1", "round": 1, "runId": "r-big", "task": "T1", "severity": "major", "file": "src/panel/d.ts", "message": "d 1", "status": "open" },
+        { "id": "r-big:T1:2", "round": 1, "runId": "r-big", "task": "T1", "severity": "major", "file": "src/panel/d.ts", "message": "d 2", "status": "open" },
+        { "id": "r-big:T1:3", "round": 1, "runId": "r-big", "task": "T1", "severity": "major", "file": "src/panel/./d.ts", "message": "d 3", "status": "open" },
+        { "id": "r-big:T1:4", "round": 1, "runId": "r-big", "task": "T1", "severity": "major", "file": "././/src/panel/d.ts", "message": "d 4", "status": "open" },
+        { "id": "r-big:T1:5", "round": 1, "runId": "r-big", "task": "T1", "severity": "minor", "file": "src/panel/a.ts", "message": "a 1, also touches src/panel/b.ts", "status": "open" },
+        { "id": "r-big:T1:6", "round": 1, "runId": "r-big", "task": "T1", "severity": "minor", "file": "src/panel/b.ts", "message": "b 1", "status": "open" },
+        { "id": "r-big:T1:7", "round": 1, "runId": "r-big", "task": "T1", "severity": "minor", "file": "src/panel/c.ts", "message": "c 1", "status": "open" },
+        { "id": "r-big:T2:1", "round": 1, "runId": "r-big", "task": "T2", "severity": "major", "message": "fileless 1", "status": "open" },
+        { "id": "r-big:T2:2", "round": 1, "runId": "r-big", "task": "T2", "severity": "major", "message": "fileless 2", "status": "open" },
+        { "id": "r-big:T2:3", "round": 1, "runId": "r-big", "task": "T2", "severity": "major", "message": "fileless 3 names src/panel/c.ts", "status": "open" }
+      ]
+    },
+    {
+      "name": "challenges",
+      "runId": "r-two",
+      "round": 3,
+      "ledger": [
+        { "id": "old:T1:1", "round": 1, "runId": "old", "task": "T1", "severity": "major", "file": "src/runner/lanes.ts", "line": 400, "message": "lanes land out of order", "status": "open" },
+        { "id": "old:T1:1", "round": 1, "runId": "old", "task": "T1", "severity": "major", "file": "src/runner/lanes.ts", "line": 400, "message": "lanes land out of order", "status": "rejected", "adr": "0004" },
+        { "id": "old:T1:2", "round": 2, "runId": "old", "task": "T1", "severity": "minor", "file": "src/cli/main.ts", "line": 10, "message": "fixed earlier", "status": "fixed", "test": "tests/cli.test.ts" },
+        { "id": "old:T1:3", "round": 2, "runId": "old", "task": "T1", "severity": "minor", "file": "src/cli/main.ts", "line": 20, "message": "rejected without an adr text", "status": "rejected", "adr": "" }
+      ],
+      "open": [
+        { "id": "r-two:T1:1", "round": 3, "runId": "r-two", "task": "T1", "severity": "major", "file": "src/runner/lanes.ts", "line": 405, "message": "lanes still land out of order", "status": "open", "reopens": "old:T1:1" },
+        { "id": "r-two:T1:2", "round": 3, "runId": "r-two", "task": "T1", "severity": "minor", "file": "src/runner/lanes.ts", "line": 10, "message": "an ordinary finding in the same file", "status": "open" },
+        { "id": "r-two:T2:1", "round": 3, "runId": "r-two", "task": "T2", "severity": "blocker", "file": "src/cli/main.ts", "line": 22, "message": "reopens an entry with an empty adr", "suggestion": "see src/runner/lanes.ts", "status": "open", "reopens": "old:T1:3" },
+        { "id": "r-two:T2:2", "round": 3, "runId": "r-two", "task": "T2", "severity": "major", "message": "reopens an entry the ledger no longer has", "status": "open", "reopens": "gone:T9:1" },
+        { "id": "r-two:T3:1", "round": 3, "runId": "r-two", "task": "T3", "severity": "minor", "file": "src/cli/main.ts", "message": "an area task", "status": "open" }
+      ]
+    },
+    {
+      "name": "only-challenges",
+      "runId": "r-only",
+      "round": 2,
+      "ledger": [
+        { "id": "old:T1:1", "round": 1, "runId": "old", "task": "T1", "severity": "major", "file": "a.ts", "line": 1, "message": "m", "status": "rejected", "adr": "0012" }
+      ],
+      "open": [
+        { "id": "r-only:T1:1", "round": 2, "runId": "r-only", "task": "T1", "severity": "major", "file": "a.ts", "line": 2, "message": "contradicts ADR-0012", "status": "open", "reopens": "old:T1:1" }
+      ]
+    },
+    {
+      "name": "empty",
+      "runId": "r-none",
+      "round": 1,
+      "open": []
+    }
+  ],
+  "trend": [
+    { "round": 1, "findings": 45, "costUsd": 51 },
+    { "round": 2, "findings": 22, "costUsd": null },
+    { "round": 3, "findings": 0, "costUsd": 1.5 },
+    { "round": 4, "findings": 1, "costUsd": 0.125 },
+    { "round": 5, "findings": 2, "costUsd": 1.005 },
+    { "round": 6, "findings": 3, "costUsd": 1234.5678 },
+    { "round": 7, "findings": 4, "costUsd": 0 }
+  ],
+  "sourceArea": [
+    null,
+    "",
+    "a.ts",
+    "README.md",
+    "src/main.ts",
+    "src/panel/x/a.ts",
+    "crates/tohum-proto/src/frame.rs",
+    "src\\runner\\lanes.ts",
+    "./src/a.ts",
+    ".//src/a.ts",
+    "././/src/panel/a.ts",
+    "../x/y/z.ts",
+    "/abs/dir/f.ts",
+    "src/",
+    "  src/cli/main.ts  ",
+    "(no file)/a.ts",
+    "a//b/c.ts",
+    "src/./x/../y/z.ts"
+  ]
+}

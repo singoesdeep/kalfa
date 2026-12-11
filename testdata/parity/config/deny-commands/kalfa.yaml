@@ -1,0 +1,9 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+policy:
+  deny_commands:
+    - "Bash(git push:*)"
+    - "Bash(terraform apply:*)"

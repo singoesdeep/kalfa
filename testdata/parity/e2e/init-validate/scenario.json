@@ -1,0 +1,29 @@
+{
+  "files": {
+    "README.md": "# e2e\n"
+  },
+  "commit": true,
+  "providers": {
+    "claude": []
+  },
+  "steps": [
+    {
+      "args": [
+        "init"
+      ]
+    },
+    {
+      "args": [
+        "validate"
+      ]
+    }
+  ],
+  "collect": {
+    "files": [
+      "kalfa.yaml",
+      "kalfa.plan.json",
+      ".claude/skills/kalfa/SKILL.md"
+    ],
+    "branches": true
+  }
+}

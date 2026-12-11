@@ -1,0 +1,8 @@
+agents:
+  builder:
+    provider: claude
+  reviewer:
+    provider: codex
+policy:
+  on_review_churn: land
+  commit_per_task: false

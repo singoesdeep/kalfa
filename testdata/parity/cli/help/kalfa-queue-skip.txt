@@ -1,0 +1,9 @@
+Usage: kalfa queue skip [options] <id>
+
+Mark a pending goal skipped
+
+Arguments:
+  id          goal id, e.g. G1
+
+Options:
+  -h, --help  display help for command

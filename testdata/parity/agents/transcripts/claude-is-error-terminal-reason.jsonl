@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"sess-limit"}
+{"type":"result","subtype":"success","is_error":true,"result":"The request could not be completed. Try again later.","terminal_reason":"rate_limit","total_cost_usd":0,"session_id":"sess-limit"}

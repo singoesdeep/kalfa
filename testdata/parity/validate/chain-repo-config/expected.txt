@@ -1,0 +1,30 @@
+config  <PATH>
+  builder   claude (opus)
+  reviewer  claude (fable)
+  warning:  builder and reviewer are the same vendor (claude) — a same-vendor review is weaker.
+            Different models (opus builds, fable reviews) help.
+            A different vendor is still better if you have one.
+  gates     typecheck, test, build, gofmt, go-vet, go-test
+  protected 6 pattern(s) — test changes get flagged
+  evidence  per-attempt artifacts under .kalfa/runs/<run-id>/
+  notify    (none — you will have to watch with `kalfa status --watch`)
+  autopilot fix_severity=major max_rounds=6 stall_rounds=2 max_cost_usd=null
+
+plan    <PATH>
+  goal      A linear three-step plan
+  tasks     3, execution order:
+     1. T1: Schema   [2 skipped if it blocks]
+     2. T2: Loader  <- T1   [1 skipped if it blocks]
+     3. T3: CLI  <- T2
+  warning:  this plan is a strict linear chain — every task depends on exactly
+            the one before it. Planners produce that shape by default and it is
+            rarely the real graph. It also has no slack: the first task to block
+            takes every task after it down with it, needed or not.
+            Read each `deps` and delete the ones that are not real.
+
+  parallel schedule — every task depends on the one before; nothing could run at once:
+      wave 1: T1
+      wave 2: T2
+      wave 3: T3
+
+ok

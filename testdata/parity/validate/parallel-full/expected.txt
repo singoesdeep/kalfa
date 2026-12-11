@@ -1,0 +1,40 @@
+config  <PATH>
+  builder   codex (gpt-5-codex)
+  reviewer  claude (opus)
+  gates     typecheck, test
+  protected 7 pattern(s) — test changes get flagged
+  evidence  per-attempt artifacts under .kalfa/runs/<run-id>/ (prompts captured)
+  notify    (none — you will have to watch with `kalfa status --watch`)
+  autopilot fix_severity=major max_rounds=6 stall_rounds=2 max_cost_usd=90
+
+plan    <PATH>
+  goal      Fan-out with dependencies that share no files
+  tasks     7, execution order:
+     1. T1: Core   [6 skipped if it blocks]
+     2. T2: API  <- T1   [2 skipped if it blocks]
+     3. T3: Docs  <- T1   [1 skipped if it blocks]
+     4. T4: UI  <- T2   [1 skipped if it blocks]
+     5. T5: E2E  <- T4, T3
+     6. T6: Bench  <- T1   [1 skipped if it blocks]
+     7. T7: Release  <- T6
+  note:     T1 carries the most — 6 tasks would be skipped
+            if it blocked. Worth being sure they all really need it.
+  note:     7 dependencies connect tasks that share no declared files:
+              T2 <- T1   (src/api.ts vs src/core.ts)
+              T3 <- T1   (docs/README.md vs src/core.ts)
+              T4 <- T2   (src/ui.ts vs src/api.ts)
+              T5 <- T4   (tests/e2e.ts vs src/ui.ts)
+              T5 <- T3   (tests/e2e.ts vs docs/README.md)
+              ... and 2 more
+            That can be legitimate — a task may import what an earlier one
+            wrote without touching its files — but it is where an invented
+            dependency shows up.
+
+  parallel schedule (policy.parallel: 3) — up to 3 at once:
+      wave 1: T1
+      wave 2: T2, T3, T6
+      wave 3: T4, T7
+      wave 4: T5
+    each task's worktree runs setup first: npm ci && npm run build
+
+ok

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "goal": "Add rate limiting",
+  "tasks": [
+    { "id": "T1", "title": "Limiter" },
+    { "id": "T2", "title": "Wire it up", "deps": ["T1"] },
+    { "id": "T3", "title": "Docs", "deps": ["T2"] }
+  ]
+}

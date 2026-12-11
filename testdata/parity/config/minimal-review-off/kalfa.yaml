@@ -1,0 +1,5 @@
+agents:
+  builder:
+    provider: claude
+policy:
+  review: false

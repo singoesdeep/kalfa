@@ -1,0 +1,6 @@
+Usage: kalfa stop [options]
+
+Stop the running build or autopilot chain and leave it resumable
+
+Options:
+  -h, --help  display help for command

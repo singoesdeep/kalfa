@@ -1,0 +1,6 @@
+agents:
+  builder:
+    provider: codex
+  reviewer:
+    provider: claude
+    model: sonnet

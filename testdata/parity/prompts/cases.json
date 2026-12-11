@@ -1,0 +1,272 @@
+[
+  {
+    "name": "task-first-no-gates",
+    "fn": "task",
+    "args": {
+      "task": {
+        "id": "T1",
+        "title": "Add rate limiting",
+        "details": "Limit the webhook dispatcher to 10 rps.",
+        "deps": [],
+        "files": [
+          "src/dispatch.ts"
+        ],
+        "acceptance": [
+          "Requests over the limit get 429",
+          "Limit is configurable"
+        ]
+      },
+      "gateCommands": []
+    }
+  },
+  {
+    "name": "task-with-completed-and-adr",
+    "fn": "task",
+    "args": {
+      "task": {
+        "id": "T3",
+        "title": "Wire the limiter into startup",
+        "details": "\nRead `limit` from config.\nFail fast on a negative value.\n",
+        "deps": [
+          "T1",
+          "T2"
+        ],
+        "files": [],
+        "acceptance": [
+          "Startup fails on limit < 0"
+        ]
+      },
+      "gateCommands": [
+        "npm run typecheck",
+        "npm test"
+      ],
+      "completed": [
+        {
+          "id": "T1",
+          "title": "Add rate limiting"
+        },
+        {
+          "id": "T2",
+          "title": "Add the config loader"
+        }
+      ],
+      "adrInstructions": "When you make a decision instead of asking, record it as an ADR:\ncreate `docs/adr/0042-<slug>.md`.\n\nDo not update the index."
+    }
+  },
+  {
+    "name": "retry-gate-review-agent",
+    "fn": "retry",
+    "args": {
+      "task": {
+        "id": "T9.retry",
+        "title": "Port the prompts — byte for byte",
+        "details": "  \n\tPort `contract.ts` to Go.\n\nKeep every ${placeholder} and \\`escaped\\` backtick literal.\n   \n",
+        "deps": [
+          "T8"
+        ],
+        "files": [
+          "internal/prompts/contract.go",
+          "internal/prompts/schema.go"
+        ],
+        "acceptance": [
+          "Goldens match",
+          "Tests pass: `go test ./...`"
+        ]
+      },
+      "attempt": 4,
+      "feedback": [
+        {
+          "kind": "gate",
+          "source": "typecheck",
+          "detail": "src/a.ts(3,1): error TS2345: Argument of type 'string'\n  is not assignable to `number`."
+        },
+        {
+          "kind": "review",
+          "source": "codex",
+          "detail": "[blocker] test deleted\n[minor] naming"
+        },
+        {
+          "kind": "agent",
+          "source": "claude",
+          "detail": ""
+        }
+      ],
+      "prior": [
+        {
+          "attempt": 1,
+          "feedback": [
+            {
+              "kind": "gate",
+              "source": "test",
+              "detail": "\n   \n\t\nFAIL internal/prompts\nmore noise"
+            },
+            {
+              "kind": "agent",
+              "source": "claude",
+              "detail": " \n  "
+            }
+          ]
+        },
+        {
+          "attempt": 2,
+          "feedback": []
+        },
+        {
+          "attempt": 3,
+          "feedback": [
+            {
+              "kind": "review",
+              "source": "codex",
+              "detail": "\nTS2322: ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé😀 tail beyond the cut\nsecond line"
+            }
+          ]
+        }
+      ],
+      "gateCommands": [
+        "go vet ./...",
+        "go test ./..."
+      ],
+      "adrInstructions": "Write `docs/adr/NNNN-slug.md`.\nUse the next free number."
+    }
+  },
+  {
+    "name": "retry-first-retry-no-history",
+    "fn": "retry",
+    "args": {
+      "task": {
+        "id": "T1",
+        "title": "Add rate limiting",
+        "details": "Limit the webhook dispatcher to 10 rps.",
+        "deps": [],
+        "files": [
+          "src/dispatch.ts"
+        ],
+        "acceptance": [
+          "Requests over the limit get 429",
+          "Limit is configurable"
+        ]
+      },
+      "attempt": 2,
+      "feedback": [
+        {
+          "kind": "gate",
+          "source": "test",
+          "detail": "1 failing\n  expected 429, got 200"
+        }
+      ]
+    }
+  },
+  {
+    "name": "review-minimal",
+    "fn": "review",
+    "args": {
+      "task": {
+        "id": "T1",
+        "title": "t",
+        "details": "",
+        "deps": [],
+        "files": [],
+        "acceptance": []
+      },
+      "gateCommands": []
+    }
+  },
+  {
+    "name": "review-with-protected-callout-and-upcoming",
+    "fn": "review",
+    "args": {
+      "task": {
+        "id": "T1",
+        "title": "Add rate limiting",
+        "details": "Limit the webhook dispatcher to 10 rps.",
+        "deps": [],
+        "files": [
+          "src/dispatch.ts"
+        ],
+        "acceptance": [
+          "Requests over the limit get 429",
+          "Limit is configurable"
+        ]
+      },
+      "gateCommands": [
+        "npm test",
+        "npm run build"
+      ],
+      "protectedCallout": "## Protected paths\nThese paths must not change: `tests/**`, `.github/**`.",
+      "upcoming": [
+        {
+          "id": "T7",
+          "title": "Add per-tenant quotas"
+        },
+        {
+          "id": "T8",
+          "title": "Expose the limiter over HTTP"
+        }
+      ]
+    }
+  },
+  {
+    "name": "review-diff-truncated",
+    "fn": "review",
+    "args": {
+      "task": {
+        "id": "T9.retry",
+        "title": "Port the prompts — byte for byte",
+        "details": "  \n\tPort `contract.ts` to Go.\n\nKeep every ${placeholder} and \\`escaped\\` backtick literal.\n   \n",
+        "deps": [
+          "T8"
+        ],
+        "files": [
+          "internal/prompts/contract.go",
+          "internal/prompts/schema.go"
+        ],
+        "acceptance": [
+          "Goldens match",
+          "Tests pass: `go test ./...`"
+        ]
+      },
+      "gateCommands": [
+        "go test ./..."
+      ],
+      "diff": {
+        "files": [],
+        "patch": "diff --git a/x b/x\n+partial\n\n  \t\n",
+        "truncated": true
+      }
+    }
+  },
+  {
+    "name": "review-diff-untruncated",
+    "fn": "review",
+    "args": {
+      "task": {
+        "id": "T1",
+        "title": "Add rate limiting",
+        "details": "Limit the webhook dispatcher to 10 rps.",
+        "deps": [],
+        "files": [
+          "src/dispatch.ts"
+        ],
+        "acceptance": [
+          "Requests over the limit get 429",
+          "Limit is configurable"
+        ]
+      },
+      "gateCommands": [],
+      "upcoming": [
+        {
+          "id": "T2",
+          "title": "Next"
+        }
+      ],
+      "diff": {
+        "files": [
+          "a.ts",
+          "src/b c.ts"
+        ],
+        "patch": "diff --git a/a.ts b/a.ts\n+const x = 1;\n",
+        "truncated": false
+      }
+    }
+  }
+]

@@ -1,0 +1,16 @@
+Usage: kalfa gc [options]
+
+Remove worktrees (and with --artifacts, artifacts) of finished runs; lists
+only, unless --yes
+
+Options:
+  --keep <n>           keep the newest n finished runs (default:
+                       isolation.gc.keep, else 3)
+  --older-than <days>  only runs that finished more than this many days ago
+                       (default: isolation.gc.older_than_days)
+  --artifacts          also remove each run's .kalfa/runs/<id>/artifacts/
+                       (default: isolation.gc.artifacts)
+  --no-artifacts       keep artifacts even when isolation.gc.artifacts is true
+  --yes                remove; without it gc only lists what it would remove
+  --json               print the plan or the results as JSON
+  -h, --help           display help for command

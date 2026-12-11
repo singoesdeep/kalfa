@@ -1,0 +1,660 @@
+{
+  "parseReviewPayload": [
+    {
+      "name": "clean",
+      "findings": [
+        {
+          "severity": "major",
+          "summary": "off by one",
+          "file": "src/a.ts",
+          "line": 12,
+          "suggestion": "use <=",
+          "claim": "other"
+        }
+      ]
+    },
+    {
+      "name": "clean-empty",
+      "findings": []
+    },
+    {
+      "name": "fenced-json",
+      "findings": [
+        {
+          "severity": "blocker",
+          "summary": "deleted a test",
+          "file": "tests/a.test.ts",
+          "claim": "file_changed"
+        }
+      ]
+    },
+    {
+      "name": "fenced-bare",
+      "findings": [
+        {
+          "severity": "minor",
+          "summary": "naming"
+        }
+      ]
+    },
+    {
+      "name": "fenced-js-whitespace",
+      "findings": []
+    },
+    {
+      "name": "fenced-two-blocks",
+      "findings": null
+    },
+    {
+      "name": "prose-wrapped",
+      "findings": [
+        {
+          "severity": "blocker",
+          "summary": "deleted a test"
+        }
+      ]
+    },
+    {
+      "name": "nulls",
+      "findings": [
+        {
+          "severity": "major",
+          "summary": "boom"
+        }
+      ]
+    },
+    {
+      "name": "bad-severity",
+      "findings": null
+    },
+    {
+      "name": "fractional-line",
+      "findings": null
+    },
+    {
+      "name": "integral-float-line",
+      "findings": [
+        {
+          "severity": "major",
+          "summary": "x",
+          "line": 3
+        },
+        {
+          "severity": "minor",
+          "summary": "y",
+          "line": 100
+        },
+        {
+          "severity": "minor",
+          "summary": "z",
+          "line": 0
+        }
+      ]
+    },
+    {
+      "name": "string-line",
+      "findings": null
+    },
+    {
+      "name": "unknown-claim",
+      "findings": [
+        {
+          "severity": "blocker",
+          "summary": "x",
+          "claim": "other"
+        },
+        {
+          "severity": "minor",
+          "summary": "y",
+          "claim": "other"
+        }
+      ]
+    },
+    {
+      "name": "extra-keys",
+      "findings": [
+        {
+          "severity": "major",
+          "summary": "x"
+        }
+      ]
+    },
+    {
+      "name": "nothing-parseable",
+      "findings": null
+    },
+    {
+      "name": "top-level-array",
+      "findings": null
+    },
+    {
+      "name": "trailing-value",
+      "findings": null
+    },
+    {
+      "name": "missing-summary",
+      "findings": null
+    }
+  ],
+  "formatFindings": [
+    {
+      "name": "empty",
+      "text": ""
+    },
+    {
+      "name": "mixed",
+      "text": "[blocker] (src/b.ts:7) b1\n\n[major] (a.ts) j1\n  suggested fix: do it\n\n[major] j2\nsecond line\n  suggested fix: multi\nline\n\n[minor] m1\n\n[minor] m2"
+    }
+  ],
+  "blockingFindings": [
+    {
+      "name": "one-of-each",
+      "minor": [
+        {
+          "severity": "minor",
+          "summary": "naming"
+        },
+        {
+          "severity": "major",
+          "summary": "race condition"
+        },
+        {
+          "severity": "blocker",
+          "summary": "test deleted"
+        }
+      ],
+      "major": [
+        {
+          "severity": "major",
+          "summary": "race condition"
+        },
+        {
+          "severity": "blocker",
+          "summary": "test deleted"
+        }
+      ],
+      "blocker": [
+        {
+          "severity": "blocker",
+          "summary": "test deleted"
+        }
+      ]
+    },
+    {
+      "name": "unordered",
+      "minor": [
+        {
+          "severity": "blocker",
+          "summary": "b"
+        },
+        {
+          "severity": "minor",
+          "summary": "m"
+        },
+        {
+          "severity": "blocker",
+          "summary": "b2"
+        },
+        {
+          "severity": "major",
+          "summary": "j"
+        }
+      ],
+      "major": [
+        {
+          "severity": "blocker",
+          "summary": "b"
+        },
+        {
+          "severity": "blocker",
+          "summary": "b2"
+        },
+        {
+          "severity": "major",
+          "summary": "j"
+        }
+      ],
+      "blocker": [
+        {
+          "severity": "blocker",
+          "summary": "b"
+        },
+        {
+          "severity": "blocker",
+          "summary": "b2"
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "minor": [],
+      "major": [],
+      "blocker": []
+    }
+  ],
+  "normalizeClaimPath": [
+    {
+      "input": "`src/a.ts`",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "\"src/a.ts\"",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "'src/a.ts'",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "./src/a.ts",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "  src/a.ts  ",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "b/src/a.ts",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "a/b/c.ts",
+      "output": "b/c.ts"
+    },
+    {
+      "input": "src/a.ts:42",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "src/a.ts:42:9",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "src/a.ts:x",
+      "output": "src/a.ts:x"
+    },
+    {
+      "input": "src\\a.ts",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "/home/you/repo/src/a.ts",
+      "output": "home/you/repo/src/a.ts"
+    },
+    {
+      "input": "﻿ `./src/a.ts:3`　",
+      "output": "src/a.ts"
+    },
+    {
+      "input": "``",
+      "output": ""
+    },
+    {
+      "input": "tests/",
+      "output": "tests/"
+    },
+    {
+      "input": "",
+      "output": ""
+    }
+  ],
+  "checkFindings": [
+    {
+      "name": "mixed",
+      "checked": {
+        "all": [
+          {
+            "severity": "blocker",
+            "summary": "invented",
+            "file": "src/ghost.test.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `src/ghost.test.ts`, but git shows it untouched (3 file(s) changed)"
+            }
+          },
+          {
+            "severity": "blocker",
+            "summary": "real",
+            "file": "src/a.ts:12",
+            "claim": "file_changed",
+            "check": {
+              "status": "supported",
+              "reason": "src/a.ts is in the diff"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "behavioural",
+            "file": "src/ghost.ts",
+            "claim": "other",
+            "check": {
+              "status": "unverifiable"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "unlabelled",
+            "file": "src/never.ts",
+            "check": {
+              "status": "unverifiable"
+            }
+          },
+          {
+            "severity": "minor",
+            "summary": "no file",
+            "claim": "file_changed",
+            "check": {
+              "status": "unverifiable",
+              "reason": "claims a change but names no file"
+            }
+          },
+          {
+            "severity": "minor",
+            "summary": "blank file",
+            "file": "   ",
+            "claim": "file_changed",
+            "check": {
+              "status": "unverifiable",
+              "reason": "claims a change but names no file"
+            }
+          },
+          {
+            "severity": "minor",
+            "summary": "decorations only",
+            "file": "``",
+            "claim": "file_changed",
+            "check": {
+              "status": "unverifiable"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "windows path",
+            "file": "SRC/WIN.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "supported",
+              "reason": "src\\win.ts is in the diff"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "directory",
+            "file": "tests/",
+            "claim": "file_changed",
+            "check": {
+              "status": "supported",
+              "reason": "tests/unit/x.test.ts is in the diff"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "partial name",
+            "file": "a.tsx",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `a.tsx`, but git shows it untouched (3 file(s) changed)"
+            }
+          },
+          {
+            "severity": "blocker",
+            "summary": "a  very\tlong summary that goes on and on and on, well past the ninety units the board line allows for it",
+            "file": "lib/x.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `lib/x.ts`, but git shows it untouched (3 file(s) changed)"
+            }
+          }
+        ],
+        "discarded": [
+          {
+            "severity": "blocker",
+            "summary": "invented",
+            "file": "src/ghost.test.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `src/ghost.test.ts`, but git shows it untouched (3 file(s) changed)"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "partial name",
+            "file": "a.tsx",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `a.tsx`, but git shows it untouched (3 file(s) changed)"
+            }
+          },
+          {
+            "severity": "blocker",
+            "summary": "a  very\tlong summary that goes on and on and on, well past the ninety units the board line allows for it",
+            "file": "lib/x.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `lib/x.ts`, but git shows it untouched (3 file(s) changed)"
+            }
+          }
+        ],
+        "standing": [
+          {
+            "severity": "blocker",
+            "summary": "real",
+            "file": "src/a.ts:12",
+            "claim": "file_changed",
+            "check": {
+              "status": "supported",
+              "reason": "src/a.ts is in the diff"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "behavioural",
+            "file": "src/ghost.ts",
+            "claim": "other",
+            "check": {
+              "status": "unverifiable"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "unlabelled",
+            "file": "src/never.ts",
+            "check": {
+              "status": "unverifiable"
+            }
+          },
+          {
+            "severity": "minor",
+            "summary": "no file",
+            "claim": "file_changed",
+            "check": {
+              "status": "unverifiable",
+              "reason": "claims a change but names no file"
+            }
+          },
+          {
+            "severity": "minor",
+            "summary": "blank file",
+            "file": "   ",
+            "claim": "file_changed",
+            "check": {
+              "status": "unverifiable",
+              "reason": "claims a change but names no file"
+            }
+          },
+          {
+            "severity": "minor",
+            "summary": "decorations only",
+            "file": "``",
+            "claim": "file_changed",
+            "check": {
+              "status": "unverifiable"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "windows path",
+            "file": "SRC/WIN.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "supported",
+              "reason": "src\\win.ts is in the diff"
+            }
+          },
+          {
+            "severity": "major",
+            "summary": "directory",
+            "file": "tests/",
+            "claim": "file_changed",
+            "check": {
+              "status": "supported",
+              "reason": "tests/unit/x.test.ts is in the diff"
+            }
+          }
+        ]
+      },
+      "discardedLines": [
+        "[blocker] invented — claims this diff changed `src/ghost.test.ts`, but git shows it untouched (3 file(s) changed)",
+        "[major] partial name — claims this diff changed `a.tsx`, but git shows it untouched (3 file(s) changed)",
+        "[blocker] a very long summary that goes on and on and on, well past the ninety units the board line … — claims this diff changed `lib/x.ts`, but git shows it untouched (3 file(s) changed)"
+      ]
+    },
+    {
+      "name": "nothing-changed",
+      "checked": {
+        "all": [
+          {
+            "severity": "blocker",
+            "summary": "x",
+            "file": "a.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `a.ts`, but git shows it untouched (0 file(s) changed)"
+            }
+          }
+        ],
+        "discarded": [
+          {
+            "severity": "blocker",
+            "summary": "x",
+            "file": "a.ts",
+            "claim": "file_changed",
+            "check": {
+              "status": "unsupported",
+              "reason": "claims this diff changed `a.ts`, but git shows it untouched (0 file(s) changed)"
+            }
+          }
+        ],
+        "standing": []
+      },
+      "discardedLines": [
+        "[blocker] x — claims this diff changed `a.ts`, but git shows it untouched (0 file(s) changed)"
+      ]
+    },
+    {
+      "name": "no-findings",
+      "checked": {
+        "all": [],
+        "discarded": [],
+        "standing": []
+      },
+      "discardedLines": []
+    }
+  ],
+  "sameFinding": [
+    {
+      "name": "rephrased-same-file",
+      "same": true
+    },
+    {
+      "name": "different-complaints",
+      "same": false
+    },
+    {
+      "name": "different-files",
+      "same": false
+    },
+    {
+      "name": "one-side-file",
+      "same": true
+    },
+    {
+      "name": "windows-separators",
+      "same": true
+    },
+    {
+      "name": "dot-slash-only",
+      "same": true
+    },
+    {
+      "name": "short-words-equal",
+      "same": true
+    },
+    {
+      "name": "short-words-differ",
+      "same": false
+    },
+    {
+      "name": "unicode-letters",
+      "same": false
+    },
+    {
+      "name": "three-letter-words",
+      "same": true
+    },
+    {
+      "name": "half-overlap",
+      "same": true
+    },
+    {
+      "name": "under-half-overlap",
+      "same": false
+    }
+  ],
+  "detectNonConvergence": [
+    {
+      "name": "all-new",
+      "result": {
+        "attempts": 3,
+        "blockingPerAttempt": [
+          1,
+          2,
+          1
+        ]
+      }
+    },
+    {
+      "name": "repeat",
+      "result": null
+    },
+    {
+      "name": "one-round",
+      "result": null
+    },
+    {
+      "name": "no-rounds",
+      "result": null
+    },
+    {
+      "name": "empty-round",
+      "result": null
+    },
+    {
+      "name": "two-new",
+      "result": {
+        "attempts": 2,
+        "blockingPerAttempt": [
+          1,
+          1
+        ]
+      }
+    }
+  ]
+}

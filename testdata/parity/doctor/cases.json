@@ -1,0 +1,95 @@
+[
+  {
+    "name": "render-default",
+    "report": {
+      "ok": false,
+      "checks": [
+        { "id": "git-repo", "label": "git repo", "status": "ok", "detail": "/tmp/x" },
+        {
+          "id": "git-clean",
+          "label": "clean tree",
+          "status": "fail",
+          "detail": "2 uncommitted changes",
+          "lines": [" M a.ts", "?? b.ts"],
+          "remedy": "commit or stash first"
+        },
+        { "id": "gates", "label": "gates", "status": "skip", "detail": "config could not be loaded" }
+      ],
+      "counts": { "ok": 1, "warn": 0, "fail": 1, "skip": 1 }
+    }
+  },
+  {
+    "name": "render-ready",
+    "report": {
+      "ok": true,
+      "checks": [
+        { "id": "git-repo", "label": "git repo", "status": "ok", "detail": "/tmp/x" },
+        {
+          "id": "git-clean",
+          "label": "clean tree",
+          "status": "fail",
+          "detail": "2 uncommitted changes",
+          "lines": [" M a.ts", "?? b.ts"],
+          "remedy": "commit or stash first"
+        },
+        { "id": "gates", "label": "gates", "status": "skip", "detail": "config could not be loaded" }
+      ],
+      "counts": { "ok": 3, "warn": 0, "fail": 0, "skip": 0 }
+    }
+  },
+  {
+    "name": "render-multi-line",
+    "report": {
+      "ok": false,
+      "checks": [
+        { "id": "git-repo", "label": "git repo", "status": "ok", "detail": "/tmp/x" },
+        {
+          "id": "config",
+          "label": "config",
+          "status": "fail",
+          "detail": "kalfa.yaml is not valid:\n(root): review is true but no reviewer\ngates.0.run: required",
+          "remedy": "fix the fields listed above"
+        }
+      ],
+      "counts": { "ok": 1, "warn": 0, "fail": 1, "skip": 0 }
+    }
+  },
+  {
+    "name": "every-status",
+    "report": {
+      "ok": false,
+      "checks": [
+        { "id": "node", "label": "node", "status": "ok", "detail": "v22.11.0" },
+        { "id": "commits", "label": "commits", "status": "ok", "detail": "" },
+        {
+          "id": "cli:codex",
+          "label": "codex CLI \ud83d\ude80",
+          "status": "warn",
+          "detail": "not found on PATH (not used by this config)   ",
+          "remedy": "install the codex CLI and put it on PATH — see the Requirements section of the README"
+        },
+        {
+          "id": "config-agents:same-vendor",
+          "label": "agents",
+          "status": "warn",
+          "detail": "builder and reviewer are the same vendor (claude) — a same-vendor review is weaker.",
+          "lines": ["Different models (sonnet builds, opus reviews) help.  ", "A different vendor is still better if you have one."]
+        },
+        {
+          "id": "gate:typecheck",
+          "label": "a gate label longer than the rest",
+          "status": "fail",
+          "detail": "first line  \n\tsecond line with a tab  \n\n   ",
+          "lines": [],
+          "remedy": "fix it"
+        },
+        { "id": "plan", "label": "plan", "status": "skip", "detail": "no kalfa.plan.json", "remedy": "" }
+      ],
+      "counts": { "ok": 2, "warn": 2, "fail": 1, "skip": 1 }
+    }
+  },
+  {
+    "name": "empty",
+    "report": { "ok": true, "checks": [], "counts": { "ok": 0, "warn": 0, "fail": 0, "skip": 0 } }
+  }
+]

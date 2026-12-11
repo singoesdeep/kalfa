@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261105-220000",
+  "startedAt": "2026-11-05T22:00:00.000Z",
+  "planPath": "kalfa.plan.json",
+  "costIncomplete": true,
+  "costEstimated": true,
+  "isolation": "none",
+  "tasks": {
+    "A": {
+      "id": "A",
+      "status": "done",
+      "attempts": [
+        {
+          "attempt": 1,
+          "agentCostUsd": 0,
+          "reviewCostUsd": 0,
+          "durationMs": 61000,
+          "gates": [],
+          "reviewFindings": 0,
+          "blockingFindings": 0,
+          "outcome": "passed"
+        }
+      ],
+      "costUsd": 0,
+      "durationMs": 61000,
+      "commit": "3333333333333333333333333333333333333333"
+    },
+    "B": {
+      "id": "B",
+      "status": "running",
+      "attempts": [
+        {
+          "attempt": 1,
+          "agentCostUsd": 0.4321,
+          "reviewCostUsd": 0,
+          "durationMs": 30000,
+          "gates": [],
+          "reviewFindings": 0,
+          "blockingFindings": 0,
+          "outcome": "agent_failed",
+          "stoppedBy": "cost_ceiling"
+        }
+      ],
+      "costUsd": 0.4321,
+      "durationMs": 30000
+    }
+  }
+}

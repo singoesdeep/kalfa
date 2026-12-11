@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "runId": "20261205-080000",
+  "startedAt": "2026-12-05T08:00:00.000Z",
+  "finishedAt": "2026-12-05T09:00:00.000Z",
+  "planPath": "kalfa.plan.json",
+  "branch": "",
+  "parallel": 1,
+  "tasks": {
+    "P1": { "id": "P1", "status": "done", "attempts": [], "commit": "p1p1p1p1p1", "adrsWritten": 1, "costUsd": 1, "durationMs": 1 },
+    "P2": { "id": "P2", "status": "done", "attempts": [
+      { "attempt": 1, "agentCostUsd": 0.5, "reviewCostUsd": 0.25, "durationMs": 1, "gates": [], "reviewFindings": 2, "blockingFindings": 2, "outcome": "review_failed" },
+      { "attempt": 2, "agentCostUsd": 0.5, "reviewCostUsd": 0.25, "durationMs": 1, "gates": [], "reviewFindings": 2, "blockingFindings": 2, "outcome": "review_failed" }
+    ], "commit": "p2p2p2p2p2", "landedOverReview": { "attempts": 2, "blockingSeverity": "major", "findings": ["src/parse.ts:10 unchecked index", "src/parse.ts:40 swallowed error"], "evidenceDir": ".kalfa/runs/20261205-080000/artifacts/P2" }, "costUsd": 1.5, "durationMs": 2 }
+  },
+  "replans": []
+}

@@ -1,0 +1,7 @@
+Usage: kalfa init [options]
+
+Write a starter kalfa.yaml, kalfa.plan.json, and the agent skill
+
+Options:
+  -f, --force  overwrite existing files
+  -h, --help   display help for command

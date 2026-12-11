@@ -15,6 +15,9 @@ agents:
     permission_mode: bypassPermissions
     max_turns: 120
     timeout_ms: 2700000       # 45 min per attempt
+    # No MCP servers: without this every attempt started the user's own (npx
+    # rea-agents mcp, ...), extra processes that also outlived the attempt.
+    strict_mcp_config: true
 
   # If the claude CLI's login expires (it did on 2026-12-05), a codex builder
   # keeps things going:
@@ -58,10 +61,23 @@ agents:
 gates:
   - name: typecheck
     run: npm run typecheck
+  # During the Go port: the vitest suite only when the task changed the
+  # TypeScript side (scripts/ts-test-gate.mjs). The absolute path is on purpose:
+  # the queue's branches predate the script. Back to `npm test` at cutover.
   - name: test
-    run: npm test
+    run: node C:/Users/singo/Desktop/kalfa/scripts/ts-test-gate.mjs
   - name: build
     run: npm run build
+  # The Go port (docs/GOPORT.md).
+  - name: gofmt
+    run: node scripts/gofmt-check.mjs
+  - name: go-vet
+    run: go vet ./...
+  # 30 min, not the default 10: internal/runner alone takes 90s, and three
+  # parallel lanes running it at once pushed go test ./... past 600s (G4, 2026-12-09).
+  - name: go-test
+    run: go test -p 4 ./...
+    timeout_ms: 1800000
 
 policy:
   max_attempts: 3             # attempts per task, including the first
@@ -106,12 +122,17 @@ policy:
   # on the run branch rebased onto whatever landed meanwhile — a conflict, or
   # gates that fail on the combination, costs that task an attempt. Needs
   # isolation.mode: worktree. `kalfa validate` shows how much your plan allows.
+  # 1, not 3: on 2026-12-09 three lanes ran 3 vitest suites (45 workers) and 3
+  # go test ./... at once on 16 GB and the machine crashed. Back up only after
+  # parallel mode coordinates heavy commands across lanes (docs/HANDOFF.md H3c).
   parallel: 1
   # Cost ceilings, checked before every attempt and every review. Each claude
   # call also gets --max-budget-usd set to what is left, so one runaway call
   # stops itself; a codex call is killed once its ESTIMATED cost passes it.
-  max_run_cost_usd: 200.0    # the whole run; hitting it stops the run
-  max_task_cost_usd: 12.0     # one task, all attempts; hitting it blocks that task
+  max_run_cost_usd: 300.0    # the whole run; hitting it stops the run (300: G5 has 19 tasks at ~$9)
+  # 25, not 12: on 2026-12-08 a G1 builder spent $8.66 and the reviewer ran out
+  # of what was left (--max-budget-usd), which blocked the task and 6 more.
+  max_task_cost_usd: 25.0     # one task, all attempts; hitting it blocks that task
 
   # Shell commands the claude builder is mechanically denied — passed to it as
   # permission deny rules, which hold even under bypassPermissions. These are

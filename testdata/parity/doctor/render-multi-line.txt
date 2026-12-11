@@ -1,0 +1,9 @@
+  ok    git repo    /tmp/x
+  FAIL  config      kalfa.yaml is not valid:
+                    (root): review is true but no reviewer
+                    gates.0.run: required
+                    → fix the fields listed above
+
+1 ok, 1 failed
+
+not ready — fix the FAIL lines above before running.

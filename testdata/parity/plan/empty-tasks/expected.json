@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  tasks: Array must contain at least 1 element(s)"
+}

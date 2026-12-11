@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "<PATH> is not valid:\n  agents.builder: Unrecognized key(s) in object: 'temperature'\n  policy: Unrecognized key(s) in object: 'max_attemps'"
+}

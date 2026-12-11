@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "plan": {
+    "version": 1,
+    "goal": "Diamond-shaped dependencies",
+    "parentRunId": "20261201-152808",
+    "tasks": [
+      {
+        "id": "D",
+        "title": "Join",
+        "details": "",
+        "deps": [
+          "B",
+          "C"
+        ],
+        "files": [
+          "src/b.ts",
+          "src/c.ts"
+        ],
+        "acceptance": []
+      },
+      {
+        "id": "A",
+        "title": "Root",
+        "details": "",
+        "deps": [],
+        "files": [
+          "src/a.ts",
+          "src/b.ts",
+          "src/c.ts"
+        ],
+        "acceptance": []
+      },
+      {
+        "id": "C",
+        "title": "Right",
+        "details": "",
+        "deps": [
+          "A"
+        ],
+        "files": [
+          "src/c.ts"
+        ],
+        "acceptance": []
+      },
+      {
+        "id": "B",
+        "title": "Left",
+        "details": "",
+        "deps": [
+          "A"
+        ],
+        "files": [
+          "./src/B.ts"
+        ],
+        "acceptance": []
+      }
+    ]
+  },
+  "order": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "depWarnings": [
+    "  note:     A carries the most — 3 tasks would be skipped",
+    "            if it blocked. Worth being sure they all really need it."
+  ]
+}

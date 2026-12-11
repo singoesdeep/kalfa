@@ -1,0 +1,19 @@
+agents:
+  builder:
+    provider: codex
+    model: gpt-5-codex
+  reviewer:
+    provider: claude
+    model: opus
+gates:
+  - name: typecheck
+    run: npm run typecheck
+  - name: test
+    run: npm test
+policy:
+  parallel: 3
+  max_chain_cost_usd: 90
+observability:
+  capture_prompts: true
+isolation:
+  setup: ["npm ci", "npm run build"]

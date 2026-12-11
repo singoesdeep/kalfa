@@ -1,0 +1,5 @@
+{
+  "board": "# Tasks\n\nWritten by Kalfa. Regenerated on every status change — edits here are lost.\n\n**Goal:** Add rate limiting\n\n**Run:** `20261204-120000` · branch `kalfa/20261204-120000` · started 2026-12-04T12:00:00.000Z\n**Finished:** 2026-12-04T14:00:00.000Z\n\n3/3 done · $0.6000\n\n| # | Task | Status | Attempts | Commit | Cost |\n|---|---|---|---|---|---|\n| 1 | `[x]` T1: Limiter | done | 0 | `11111111` | $0.1000 |\n| 2 | `[x]` T2: Wire it up | done | 0 | `22222222` | $0.3000 |\n| 3 | `[x]` T3: Docs | done | 0 | `33333333` | $0.2000 |\n\n## No decisions were recorded\n\n3 task(s) completed and none produced a decision record.\nThat is the right outcome if the spec left nothing open. If it did leave\nsomething open, the assumption was made anyway and is now only visible in\nthe diff.\n\n\n## Next\n\n- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.\n",
+  "plain": "  [x] T1  done      11111111  Limiter\n  [x] T2  done      22222222  Wire it up\n  [x] T3  done      33333333  Docs",
+  "plainInterrupted": "  [x] T1  done      11111111  Limiter\n  [x] T2  done      22222222  Wire it up\n  [x] T3  done      33333333  Docs"
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "index": 0,
+    "line": "autopilot chain-1 started"
+  },
+  {
+    "index": 1,
+    "line": "autopilot chain-1 round 1 · run R1 on kalfa/R1"
+  },
+  {
+    "index": 2,
+    "line": "autopilot chain-1 round 2 · run R2 on kalfa/R2 · follows R1"
+  },
+  {
+    "index": 3,
+    "line": "autopilot chain-1 planned 4 follow-up task(s) for R1"
+  },
+  {
+    "index": 4,
+    "line": "autopilot chain-1 ended · clean"
+  },
+  {
+    "index": 5,
+    "line": "autopilot chain-1 ended · max_rounds · kalfa/R2"
+  },
+  {
+    "index": 6,
+    "line": "queue q-1 started · 3 pending goal(s)"
+  },
+  {
+    "index": 7,
+    "line": "queue q-1 · goal G1 · planning"
+  },
+  {
+    "index": 8,
+    "line": "queue q-1 · goal G2 · failed — planner failed"
+  },
+  {
+    "index": 9,
+    "line": "queue q-1 ended · done · 2 done, 1 failed · kalfa/q-1"
+  },
+  {
+    "index": 10,
+    "line": "queue q-1 ended · stopped · 0 done, 0 failed · no branch"
+  },
+  {
+    "index": 11,
+    "line": "run started — 5 tasks on kalfa/R1 in ../wt/R1"
+  },
+  {
+    "index": 12,
+    "line": "run started — ? tasks"
+  },
+  {
+    "index": 13,
+    "line": "setup $ npm ci"
+  },
+  {
+    "index": 14,
+    "line": "SETUP FAILED — npm ERR! missing lockfile"
+  },
+  {
+    "index": 15,
+    "line": "T1 start — Build the schema"
+  },
+  {
+    "index": 16,
+    "line": "T1/1 attempt 1"
+  },
+  {
+    "index": 17,
+    "line": "T1 attempt 1"
+  },
+  {
+    "index": 18,
+    "line": "T1/1 builder running"
+  },
+  {
+    "index": 19,
+    "line": "T1/2 reviewer running (second opinion) — asking again"
+  },
+  {
+    "index": 20,
+    "line": "T1/2 mystery"
+  },
+  {
+    "index": 21,
+    "line": "T1/1 $ npm test"
+  },
+  {
+    "index": 22,
+    "line": "T1/1 $ lint"
+  },
+  {
+    "index": 23,
+    "line": "T1/1 test ok"
+  },
+  {
+    "index": 24,
+    "line": "T1/1 lint FAILED"
+  },
+  {
+    "index": 25,
+    "line": "T1/1 builder ok"
+  },
+  {
+    "index": 26,
+    "line": "T1/2 builder FAILED"
+  },
+  {
+    "index": 27,
+    "line": "T1/1 gates pass"
+  },
+  {
+    "index": 28,
+    "line": "T1/2 gates FAIL — test, build"
+  },
+  {
+    "index": 29,
+    "line": "T1/1 review 2 blocking"
+  },
+  {
+    "index": 30,
+    "line": "T1/2 review ERROR reviewer returned unparseable output: the response did not contain a JSON object"
+  },
+  {
+    "index": 31,
+    "line": "T1/1 review 2 finding(s) discarded — not supported by the diff"
+  },
+  {
+    "index": 32,
+    "line": "T1/1 ! claude: fell back to text output"
+  },
+  {
+    "index": 33,
+    "line": " warning: ancestor run R0 has no readable state — counted as $0 toward the chain cap"
+  },
+  {
+    "index": 34,
+    "line": "T1/1 retrying — evidence .kalfa/runs/R1/artifacts/T1/1/"
+  },
+  {
+    "index": 35,
+    "line": "T1/2 retrying"
+  },
+  {
+    "index": 36,
+    "line": "T1/2 DONE 73d326aa"
+  },
+  {
+    "index": 37,
+    "line": "T2 DONE"
+  },
+  {
+    "index": 38,
+    "line": "T3/3 BLOCKED — gates failed 3 times"
+  },
+  {
+    "index": 39,
+    "line": "T4 SKIPPED — depends on blocked T3"
+  },
+  {
+    "index": 40,
+    "line": "T3 plan revised (rev 1) — 2 change(s)"
+  },
+  {
+    "index": 41,
+    "line": " plan revised (rev ?) — 0 change(s)"
+  },
+  {
+    "index": 42,
+    "line": "T3 replanning failed — dependents will be skipped"
+  },
+  {
+    "index": 43,
+    "line": "T5/1 worktree ../wt/R1.tasks/T5-1"
+  },
+  {
+    "index": 44,
+    "line": "T5/1 LANDED abcdef01"
+  },
+  {
+    "index": 45,
+    "line": "T6/1 LANDED 01234567 on top of T5, T7 (gates re-run)"
+  },
+  {
+    "index": 46,
+    "line": "T7 LANDED on top of T5"
+  },
+  {
+    "index": 47,
+    "line": "T8/1 landing CONFLICT with T5, T6 — retrying from the tip"
+  },
+  {
+    "index": 48,
+    "line": "T8/2 landing CONFLICT with landed work — retrying from the tip"
+  },
+  {
+    "index": 49,
+    "line": "T9/1 landing REVERTED — gates failed on top of T6"
+  },
+  {
+    "index": 50,
+    "line": "T9/2 interrupted — left for a resume"
+  },
+  {
+    "index": 51,
+    "line": "T9 restarted from the run tip — it was interrupted mid-task"
+  },
+  {
+    "index": 52,
+    "line": "T9 restarted from the run tip — it was interrupted mid-task; its work is on kalfa/R1-T9-parked"
+  },
+  {
+    "index": 53,
+    "line": "T10 KALFA ERROR — ENOENT: worktree vanished"
+  },
+  {
+    "index": 54,
+    "line": "T10/1 provider wait: claude: rate limited — 90.5s, retry at 2026-12-01T12:03:13.000Z"
+  },
+  {
+    "index": 55,
+    "line": "provider wait: codex: outage — 60s"
+  },
+  {
+    "index": 56,
+    "line": "T10 claude login expired"
+  },
+  {
+    "index": 57,
+    "line": "codex is down"
+  },
+  {
+    "index": 58,
+    "line": null
+  },
+  {
+    "index": 59,
+    "line": "run finished"
+  }
+]

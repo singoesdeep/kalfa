@@ -1,0 +1,735 @@
+[
+  {
+    "args": [],
+    "stdout": "",
+    "stderr": "Usage: kalfa [options] [command]\n\nUnattended, gate-driven build runner. One agent writes, another reviews.\n\nOptions:\n  -V, --version          output the version number\n  -h, --help             display help for command\n\nCommands:\n  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the\n                         agent skill\n  validate [options]     Check the config and plan without running anything\n  contract               Print the autonomy contract handed to every agent\n  doctor [options]       Check that this repository and machine are ready for a\n                         run\n  status [options]       Where the current run got to\n  followup [options]     Carry a run's review findings forward: the\n                         kalfa.findings.json ledger, a findings list and a\n                         follow-up plan\n  stop                   Stop the running build or autopilot chain and leave it\n                         resumable\n  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this\n                         repository\n  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting\n                         this repository\n  run [options]          Run the plan unattended\n  auto [options]         Run the plan and follow up on review findings until\n                         the chain stops\n  queue                  Manage kalfa.queue.json, the goals the autopilot works\n                         through\n  gc [options]           Remove worktrees (and with --artifacts, artifacts) of\n                         finished runs; lists only, unless --yes\n  panel [options]        Serve a local web panel for this repository on\n                         127.0.0.1\n  help [command]         display help for command\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "--version"
+    ],
+    "stdout": "0.1.0\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "-V"
+    ],
+    "stdout": "0.1.0\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "--version",
+      "run"
+    ],
+    "stdout": "0.1.0\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "--help"
+    ],
+    "stdout": "Usage: kalfa [options] [command]\n\nUnattended, gate-driven build runner. One agent writes, another reviews.\n\nOptions:\n  -V, --version          output the version number\n  -h, --help             display help for command\n\nCommands:\n  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the\n                         agent skill\n  validate [options]     Check the config and plan without running anything\n  contract               Print the autonomy contract handed to every agent\n  doctor [options]       Check that this repository and machine are ready for a\n                         run\n  status [options]       Where the current run got to\n  followup [options]     Carry a run's review findings forward: the\n                         kalfa.findings.json ledger, a findings list and a\n                         follow-up plan\n  stop                   Stop the running build or autopilot chain and leave it\n                         resumable\n  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this\n                         repository\n  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting\n                         this repository\n  run [options]          Run the plan unattended\n  auto [options]         Run the plan and follow up on review findings until\n                         the chain stops\n  queue                  Manage kalfa.queue.json, the goals the autopilot works\n                         through\n  gc [options]           Remove worktrees (and with --artifacts, artifacts) of\n                         finished runs; lists only, unless --yes\n  panel [options]        Serve a local web panel for this repository on\n                         127.0.0.1\n  help [command]         display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "-h"
+    ],
+    "stdout": "Usage: kalfa [options] [command]\n\nUnattended, gate-driven build runner. One agent writes, another reviews.\n\nOptions:\n  -V, --version          output the version number\n  -h, --help             display help for command\n\nCommands:\n  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the\n                         agent skill\n  validate [options]     Check the config and plan without running anything\n  contract               Print the autonomy contract handed to every agent\n  doctor [options]       Check that this repository and machine are ready for a\n                         run\n  status [options]       Where the current run got to\n  followup [options]     Carry a run's review findings forward: the\n                         kalfa.findings.json ledger, a findings list and a\n                         follow-up plan\n  stop                   Stop the running build or autopilot chain and leave it\n                         resumable\n  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this\n                         repository\n  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting\n                         this repository\n  run [options]          Run the plan unattended\n  auto [options]         Run the plan and follow up on review findings until\n                         the chain stops\n  queue                  Manage kalfa.queue.json, the goals the autopilot works\n                         through\n  gc [options]           Remove worktrees (and with --artifacts, artifacts) of\n                         finished runs; lists only, unless --yes\n  panel [options]        Serve a local web panel for this repository on\n                         127.0.0.1\n  help [command]         display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "help"
+    ],
+    "stdout": "Usage: kalfa [options] [command]\n\nUnattended, gate-driven build runner. One agent writes, another reviews.\n\nOptions:\n  -V, --version          output the version number\n  -h, --help             display help for command\n\nCommands:\n  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the\n                         agent skill\n  validate [options]     Check the config and plan without running anything\n  contract               Print the autonomy contract handed to every agent\n  doctor [options]       Check that this repository and machine are ready for a\n                         run\n  status [options]       Where the current run got to\n  followup [options]     Carry a run's review findings forward: the\n                         kalfa.findings.json ledger, a findings list and a\n                         follow-up plan\n  stop                   Stop the running build or autopilot chain and leave it\n                         resumable\n  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this\n                         repository\n  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting\n                         this repository\n  run [options]          Run the plan unattended\n  auto [options]         Run the plan and follow up on review findings until\n                         the chain stops\n  queue                  Manage kalfa.queue.json, the goals the autopilot works\n                         through\n  gc [options]           Remove worktrees (and with --artifacts, artifacts) of\n                         finished runs; lists only, unless --yes\n  panel [options]        Serve a local web panel for this repository on\n                         127.0.0.1\n  help [command]         display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "help",
+      "run"
+    ],
+    "stdout": "Usage: kalfa run [options]\n\nRun the plan unattended\n\nOptions:\n  -c, --config <path>  config file\n  -p, --plan <path>    plan file (default: \"kalfa.plan.json\")\n  --run-id <id>        resume an existing run instead of starting a new one\n  --dry-run            print the execution order and exit\n  --force              take the run lock even if another run appears to hold it\n  --new                start a fresh run even though an earlier one was\n                       interrupted\n  -v, --verbose        print every command, tool call and gate line as it\n                       happens\n  --jsonl              emit the structured event stream on stdout instead of\n                       prose\n  --no-artifacts       do not persist per-attempt stdout, gate output or\n                       reviews\n  -h, --help           display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "help",
+      "queue"
+    ],
+    "stdout": "Usage: kalfa queue [options] [command]\n\nManage kalfa.queue.json, the goals the autopilot works through\n\nOptions:\n  -h, --help            display help for command\n\nCommands:\n  add [options] <goal>  Append a pending goal and print its id\n  list [options]        Show the queued goals and their status\n  remove <id>           Remove a pending goal from the queue\n  skip <id>             Mark a pending goal skipped\n  help [command]        display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "help",
+      "queue",
+      "add"
+    ],
+    "stdout": "Usage: kalfa queue [options] [command]\n\nManage kalfa.queue.json, the goals the autopilot works through\n\nOptions:\n  -h, --help            display help for command\n\nCommands:\n  add [options] <goal>  Append a pending goal and print its id\n  list [options]        Show the queued goals and their status\n  remove <id>           Remove a pending goal from the queue\n  skip <id>             Mark a pending goal skipped\n  help [command]        display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "help",
+      "bogus"
+    ],
+    "stdout": "",
+    "stderr": "Usage: kalfa [options] [command]\n\nUnattended, gate-driven build runner. One agent writes, another reviews.\n\nOptions:\n  -V, --version          output the version number\n  -h, --help             display help for command\n\nCommands:\n  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the\n                         agent skill\n  validate [options]     Check the config and plan without running anything\n  contract               Print the autonomy contract handed to every agent\n  doctor [options]       Check that this repository and machine are ready for a\n                         run\n  status [options]       Where the current run got to\n  followup [options]     Carry a run's review findings forward: the\n                         kalfa.findings.json ledger, a findings list and a\n                         follow-up plan\n  stop                   Stop the running build or autopilot chain and leave it\n                         resumable\n  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this\n                         repository\n  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting\n                         this repository\n  run [options]          Run the plan unattended\n  auto [options]         Run the plan and follow up on review findings until\n                         the chain stops\n  queue                  Manage kalfa.queue.json, the goals the autopilot works\n                         through\n  gc [options]           Remove worktrees (and with --artifacts, artifacts) of\n                         finished runs; lists only, unless --yes\n  panel [options]        Serve a local web panel for this repository on\n                         127.0.0.1\n  help [command]         display help for command\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "--help"
+    ],
+    "stdout": "Usage: kalfa run [options]\n\nRun the plan unattended\n\nOptions:\n  -c, --config <path>  config file\n  -p, --plan <path>    plan file (default: \"kalfa.plan.json\")\n  --run-id <id>        resume an existing run instead of starting a new one\n  --dry-run            print the execution order and exit\n  --force              take the run lock even if another run appears to hold it\n  --new                start a fresh run even though an earlier one was\n                       interrupted\n  -v, --verbose        print every command, tool call and gate line as it\n                       happens\n  --jsonl              emit the structured event stream on stdout instead of\n                       prose\n  --no-artifacts       do not persist per-attempt stdout, gate output or\n                       reviews\n  -h, --help           display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "run",
+      "-h"
+    ],
+    "stdout": "Usage: kalfa run [options]\n\nRun the plan unattended\n\nOptions:\n  -c, --config <path>  config file\n  -p, --plan <path>    plan file (default: \"kalfa.plan.json\")\n  --run-id <id>        resume an existing run instead of starting a new one\n  --dry-run            print the execution order and exit\n  --force              take the run lock even if another run appears to hold it\n  --new                start a fresh run even though an earlier one was\n                       interrupted\n  -v, --verbose        print every command, tool call and gate line as it\n                       happens\n  --jsonl              emit the structured event stream on stdout instead of\n                       prose\n  --no-artifacts       do not persist per-attempt stdout, gate output or\n                       reviews\n  -h, --help           display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "queue",
+      "add",
+      "--help"
+    ],
+    "stdout": "Usage: kalfa queue add [options] <goal>\n\nAppend a pending goal and print its id\n\nArguments:\n  goal           the sentence the planner gets\n\nOptions:\n  --spec <path>  repository path to a document the planner must follow\n  -h, --help     display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "queue",
+      "help"
+    ],
+    "stdout": "Usage: kalfa queue [options] [command]\n\nManage kalfa.queue.json, the goals the autopilot works through\n\nOptions:\n  -h, --help            display help for command\n\nCommands:\n  add [options] <goal>  Append a pending goal and print its id\n  list [options]        Show the queued goals and their status\n  remove <id>           Remove a pending goal from the queue\n  skip <id>             Mark a pending goal skipped\n  help [command]        display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "queue",
+      "help",
+      "add"
+    ],
+    "stdout": "Usage: kalfa queue add [options] <goal>\n\nAppend a pending goal and print its id\n\nArguments:\n  goal           the sentence the planner gets\n\nOptions:\n  --spec <path>  repository path to a document the planner must follow\n  -h, --help     display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "rnu"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown command 'rnu'\n(Did you mean run?)\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown command 'bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "qeue"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown command 'qeue'\n(Did you mean queue?)\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "--bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "--bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "--bogus=1"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--bogus=1'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "--plna"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--plna'\n(Did you mean --plan?)\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "--no-artifact"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--no-artifact'\n(Did you mean --no-artifacts?)\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "-x"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '-x'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "-vx"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '-x'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "-V"
+    ],
+    "stdout": "0.1.0\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "run",
+      "--plan"
+    ],
+    "stdout": "",
+    "stderr": "error: option '-p, --plan <path>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "-p"
+    ],
+    "stdout": "",
+    "stderr": "error: option '-p, --plan <path>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "spec"
+    ],
+    "stdout": "",
+    "stderr": "error: missing required argument 'goal'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "spec",
+      "--no-interveiw"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--no-interveiw'\n(Did you mean --no-interview?)\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "plan",
+      "--out"
+    ],
+    "stdout": "",
+    "stderr": "error: option '-o, --out <path>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue"
+    ],
+    "stdout": "",
+    "stderr": "Usage: kalfa queue [options] [command]\n\nManage kalfa.queue.json, the goals the autopilot works through\n\nOptions:\n  -h, --help            display help for command\n\nCommands:\n  add [options] <goal>  Append a pending goal and print its id\n  list [options]        Show the queued goals and their status\n  remove <id>           Remove a pending goal from the queue\n  skip <id>             Mark a pending goal skipped\n  help [command]        display help for command\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "--bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "add"
+    ],
+    "stdout": "",
+    "stderr": "error: missing required argument 'goal'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "add",
+      "x",
+      "--bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "ad"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown command 'ad'\n(Did you mean add?)\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown command 'bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "remove"
+    ],
+    "stdout": "",
+    "stderr": "error: missing required argument 'id'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "skip"
+    ],
+    "stdout": "",
+    "stderr": "error: missing required argument 'id'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "status",
+      "--interval"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--interval <ms>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "panel",
+      "--port"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--port <n>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-rounds",
+      "x"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-rounds <n>' argument 'x' is invalid. expected a non-negative integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-rounds",
+      "-1"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-rounds <n>' argument '-1' is invalid. expected a non-negative integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-rounds",
+      "1.5"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-rounds <n>' argument '1.5' is invalid. expected a non-negative integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-rounds",
+      ""
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-rounds <n>' argument '' is invalid. expected a non-negative integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-rounds"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-rounds <n>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-goals",
+      "0"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-goals <n>' argument '0' is invalid. expected a positive integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-goals",
+      "x"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-goals <n>' argument 'x' is invalid. expected a positive integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-cost",
+      "abc"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-cost <usd>' argument 'abc' is invalid. expected a finite non-negative USD amount\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-cost",
+      "-1"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-cost <usd>' argument '-1' is invalid. expected a finite non-negative USD amount\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-cost",
+      "1e999"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-cost <usd>' argument '1e999' is invalid. expected a finite non-negative USD amount\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--fix-severity",
+      "trivial"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--fix-severity <blocker|major|minor>' argument 'trivial' is invalid. Allowed choices are blocker, major, minor.\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--fix-severity"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--fix-severity <blocker|major|minor>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--resume",
+      "--plan",
+      "p.json"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--resume' cannot be used with option '-p, --plan <path>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--plan",
+      "p.json",
+      "--resume"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--resume' cannot be used with option '-p, --plan <path>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--resume",
+      "--max-rounds",
+      "2"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--resume' cannot be used with option '--max-rounds <n>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--resume",
+      "--fix-severity",
+      "major"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--resume' cannot be used with option '--fix-severity <blocker|major|minor>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--resume",
+      "--max-cost",
+      "5"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--resume' cannot be used with option '--max-cost <usd>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--resume",
+      "--max-goals",
+      "2"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--resume' cannot be used with option '--max-goals <n>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--queue",
+      "--plan",
+      "p.json"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--queue' cannot be used with option '-p, --plan <path>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--plan",
+      "p.json",
+      "--queue"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--queue' cannot be used with option '-p, --plan <path>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "gc",
+      "--keep"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--keep <n>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "gc",
+      "--older-than"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--older-than <days>' argument missing\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "gc",
+      "--bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "--bogus",
+      "--help"
+    ],
+    "stdout": "Usage: kalfa run [options]\n\nRun the plan unattended\n\nOptions:\n  -c, --config <path>  config file\n  -p, --plan <path>    plan file (default: \"kalfa.plan.json\")\n  --run-id <id>        resume an existing run instead of starting a new one\n  --dry-run            print the execution order and exit\n  --force              take the run lock even if another run appears to hold it\n  --new                start a fresh run even though an earlier one was\n                       interrupted\n  -v, --verbose        print every command, tool call and gate line as it\n                       happens\n  --jsonl              emit the structured event stream on stdout instead of\n                       prose\n  --no-artifacts       do not persist per-attempt stdout, gate output or\n                       reviews\n  -h, --help           display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "auto",
+      "--max-rounds",
+      "x",
+      "--help"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-rounds <n>' argument 'x' is invalid. expected a non-negative integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "--help",
+      "run"
+    ],
+    "stdout": "Usage: kalfa [options] [command]\n\nUnattended, gate-driven build runner. One agent writes, another reviews.\n\nOptions:\n  -V, --version          output the version number\n  -h, --help             display help for command\n\nCommands:\n  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the\n                         agent skill\n  validate [options]     Check the config and plan without running anything\n  contract               Print the autonomy contract handed to every agent\n  doctor [options]       Check that this repository and machine are ready for a\n                         run\n  status [options]       Where the current run got to\n  followup [options]     Carry a run's review findings forward: the\n                         kalfa.findings.json ledger, a findings list and a\n                         follow-up plan\n  stop                   Stop the running build or autopilot chain and leave it\n                         resumable\n  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this\n                         repository\n  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting\n                         this repository\n  run [options]          Run the plan unattended\n  auto [options]         Run the plan and follow up on review findings until\n                         the chain stops\n  queue                  Manage kalfa.queue.json, the goals the autopilot works\n                         through\n  gc [options]           Remove worktrees (and with --artifacts, artifacts) of\n                         finished runs; lists only, unless --yes\n  panel [options]        Serve a local web panel for this repository on\n                         127.0.0.1\n  help [command]         display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "--bogus",
+      "-V"
+    ],
+    "stdout": "0.1.0\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "auto",
+      "--resume",
+      "--plan",
+      "p",
+      "--bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--resume' cannot be used with option '-p, --plan <path>'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--max-rounds",
+      "9007199254740993"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-rounds <n>' argument '9007199254740993' is invalid. expected a non-negative integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "auto",
+      "--queue",
+      "--resume",
+      "--max-goals",
+      "0"
+    ],
+    "stdout": "",
+    "stderr": "error: option '--max-goals <n>' argument '0' is invalid. expected a positive integer\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "run",
+      "-p",
+      "-V"
+    ],
+    "stdout": "0.1.0\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "queue",
+      "add",
+      "--help",
+      "x"
+    ],
+    "stdout": "Usage: kalfa queue add [options] <goal>\n\nAppend a pending goal and print its id\n\nArguments:\n  goal           the sentence the planner gets\n\nOptions:\n  --spec <path>  repository path to a document the planner must follow\n  -h, --help     display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "spec",
+      "--help"
+    ],
+    "stdout": "Usage: kalfa spec [options] <goal>\n\nWrite docs/PRD.md and docs/SPEC.md by inspecting this repository\n\nArguments:\n  goal                 what you want built, in a sentence or two\n\nOptions:\n  -m, --model <model>  model for the planner\n  --no-interview       skip the questions\n  -q, --questions <n>  maximum questions to ask (default: \"6\")\n  -f, --force          overwrite existing documents\n  -h, --help           display help for command\n",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "args": [
+      "init",
+      "--bogus"
+    ],
+    "stdout": "",
+    "stderr": "error: unknown option '--bogus'\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "help",
+      "help"
+    ],
+    "stdout": "",
+    "stderr": "Usage: kalfa [options] [command]\n\nUnattended, gate-driven build runner. One agent writes, another reviews.\n\nOptions:\n  -V, --version          output the version number\n  -h, --help             display help for command\n\nCommands:\n  init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the\n                         agent skill\n  validate [options]     Check the config and plan without running anything\n  contract               Print the autonomy contract handed to every agent\n  doctor [options]       Check that this repository and machine are ready for a\n                         run\n  status [options]       Where the current run got to\n  followup [options]     Carry a run's review findings forward: the\n                         kalfa.findings.json ledger, a findings list and a\n                         follow-up plan\n  stop                   Stop the running build or autopilot chain and leave it\n                         resumable\n  spec [options] <goal>  Write docs/PRD.md and docs/SPEC.md by inspecting this\n                         repository\n  plan [options] [goal]  Generate a validated kalfa.plan.json by inspecting\n                         this repository\n  run [options]          Run the plan unattended\n  auto [options]         Run the plan and follow up on review findings until\n                         the chain stops\n  queue                  Manage kalfa.queue.json, the goals the autopilot works\n                         through\n  gc [options]           Remove worktrees (and with --artifacts, artifacts) of\n                         finished runs; lists only, unless --yes\n  panel [options]        Serve a local web panel for this repository on\n                         127.0.0.1\n  help [command]         display help for command\n",
+    "exitCode": 1
+  },
+  {
+    "args": [
+      "queue",
+      "help",
+      "bogus"
+    ],
+    "stdout": "",
+    "stderr": "Usage: kalfa queue [options] [command]\n\nManage kalfa.queue.json, the goals the autopilot works through\n\nOptions:\n  -h, --help            display help for command\n\nCommands:\n  add [options] <goal>  Append a pending goal and print its id\n  list [options]        Show the queued goals and their status\n  remove <id>           Remove a pending goal from the queue\n  skip <id>             Mark a pending goal skipped\n  help [command]        display help for command\n",
+    "exitCode": 1
+  }
+]

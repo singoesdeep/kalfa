@@ -1,0 +1,10 @@
+[
+  { "reason": "interrupted", "rounds": 1, "costUsd": 1.23461, "finalBranch": "kalfa/odd|branch|name", "detail": "stopped by\n  kalfa stop " },
+  { "reason": "provider_unavailable", "rounds": 1, "costUsd": 0.1, "detail": "usage limit\treached" },
+  { "reason": "run_stopped", "rounds": 0, "costUsd": 0, "finalBranch": "kalfa/20261201-122808", "detail": "" },
+  { "reason": "converged", "rounds": 1, "costUsd": 1.23461, "finalBranch": "kalfa/odd|branch|name" },
+  { "reason": "max_rounds", "rounds": 6, "costUsd": 12.5, "finalBranch": "kalfa/odd|branch|name" },
+  { "reason": "stalled", "rounds": 2, "costUsd": 2.00005, "finalBranch": "" },
+  { "reason": "cost", "rounds": 3, "costUsd": 50.123456, "finalBranch": "kalfa/odd|branch|name" },
+  { "reason": "followup_failed", "rounds": 1, "costUsd": 1.5, "finalBranch": "kalfa/20261201-122808", "detail": "Error: follow-up planner\nexited 1" }
+]

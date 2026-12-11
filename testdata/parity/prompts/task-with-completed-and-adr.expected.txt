@@ -1,0 +1,35 @@
+# Task T3: Wire the limiter into startup
+
+## What has already happened in this run
+These tasks are already committed. Their code is in the repository:
+- T1: Add rate limiting
+- T2: Add the config loader
+
+You have NO memory of those tasks — each runs in a separate session. If
+this task depends on how one of them was implemented, read the code, or
+`git log --oneline` for what landed.
+
+**Read `docs/adr/README.md` before you start.** It indexes the decisions
+earlier tasks made instead of asking, one line each. Open the records that
+bear on this task. Contradicting one silently is worse than the original
+ambiguity: follow what is written, or supersede it explicitly with a new
+record that names the one it replaces.
+
+## Recording decisions
+
+When you make a decision instead of asking, record it as an ADR:
+create `docs/adr/0042-<slug>.md`.
+
+Do not update the index.
+
+Read `limit` from config.
+Fail fast on a negative value.
+
+## Acceptance criteria
+This task is done when ALL of these hold:
+- Startup fails on limit < 0
+
+## Verification commands
+These will be run against your work:
+- `npm run typecheck`
+- `npm test`

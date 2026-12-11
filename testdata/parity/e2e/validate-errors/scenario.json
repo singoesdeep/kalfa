@@ -1,0 +1,33 @@
+{
+  "files": {
+    "bad.yaml": "agents:\n  builder:\n    provider: claude\ngates:\n  - name: ok\n    run: node -e \"process.exit(0)\"\npolicy:\n  review: false\nunknown_key: true\n",
+    "kalfa.yaml": "agents:\n  builder:\n    provider: claude\ngates:\n  - name: ok\n    run: node -e \"process.exit(0)\"\npolicy:\n  review: false\n",
+    "cycle.json": "{\n  \"version\": 1,\n  \"goal\": \"A plan whose tasks wait on each other\",\n  \"tasks\": [\n    { \"id\": \"T1\", \"title\": \"First\", \"deps\": [\"T2\"] },\n    { \"id\": \"T2\", \"title\": \"Second\", \"deps\": [\"T1\"] }\n  ]\n}\n"
+  },
+  "commit": true,
+  "providers": {
+    "claude": []
+  },
+  "steps": [
+    {
+      "args": [
+        "validate",
+        "-c",
+        "bad.yaml",
+        "-p",
+        "cycle.json"
+      ]
+    },
+    {
+      "args": [
+        "validate",
+        "-p",
+        "cycle.json"
+      ]
+    }
+  ],
+  "collect": {
+    "files": [],
+    "branches": false
+  }
+}

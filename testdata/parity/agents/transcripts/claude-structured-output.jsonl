@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"sess-review"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"StructuredOutput","input":{"findings":[]}}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"Here is my review.","structured_output":{"summary":"looks fine","findings":[{"severity":"minor","summary":"nit: \"quoted\" <tag> & more","line":3}],"approved":true},"total_cost_usd":0.0912,"session_id":"sess-review"}

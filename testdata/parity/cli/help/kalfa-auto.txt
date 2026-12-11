@@ -1,0 +1,26 @@
+Usage: kalfa auto [options]
+
+Run the plan and follow up on review findings until the chain stops
+
+Options:
+  -c, --config <path>                   config file
+  -p, --plan <path>                     initial plan file (default:
+                                        kalfa.plan.json)
+  --resume                              continue the most recent unfinished
+                                        chain using its saved plan and limits
+  --max-rounds <n>                      maximum follow-up rounds after the
+                                        initial run
+  --fix-severity <blocker|major|minor>  lowest finding severity to follow up
+                                        (choices: "blocker", "major", "minor")
+  --max-cost <usd>                      whole-chain cost ceiling in USD
+  --queue                               plan and run each pending goal of
+                                        kalfa.queue.json, each stacked on the
+                                        last; --max-cost then caps the whole
+                                        queue
+  --max-goals <n>                       with --queue: stop after starting this
+                                        many goals
+  -v, --verbose                         print every command, tool call and gate
+                                        line as it happens
+  --jsonl                               emit structured events on stdout and
+                                        send prose to stderr
+  -h, --help                            display help for command

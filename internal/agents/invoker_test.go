@@ -1,0 +1,387 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/singoesdeep/kalfa/internal/types"
+)
+
+// fakeCli installs a fake `name` CLI first on PATH that runs the test binary
+// in mode, and returns its directory, which the run also uses as its cwd.
+func fakeCli(t *testing.T, pattern, name, mode string) string {
+	t.Helper()
+	dir := tempDir(t, pattern)
+	installFake(t, dir, name)
+	prependPath(t, dir)
+	t.Setenv(helperEnv, mode)
+	return dir
+}
+
+func quality(run types.AgentRun) types.CostQuality {
+	if run.CostQuality == nil {
+		return ""
+	}
+	return *run.CostQuality
+}
+
+func deref[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// tests/provider.test.ts: 'AgentInvoker: a claude run with no result object'.
+func TestAgentInvokerClaudeNoResultObject(t *testing.T) {
+	agent := func(t *testing.T) *AgentInvoker {
+		return NewAgentInvoker(mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000}), nil)
+	}
+
+	t.Run("is aborted, keeps the text and reports its cost as unknown", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-half")
+		run, err := agent(t).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.Ok {
+			t.Error("ok = true")
+		}
+		if deref(run.CostKnown) != false {
+			t.Errorf("costKnown = %v", deref(run.CostKnown))
+		}
+		if quality(run) != types.CostUnknown {
+			t.Errorf("costQuality = %q", quality(run))
+		}
+		if !strings.Contains(run.Text, "half done") {
+			t.Errorf("text = %q", run.Text)
+		}
+		if deref(run.Error) != DescribeAbort("unparseable") {
+			t.Errorf("error = %v", deref(run.Error))
+		}
+		if run.Error == nil || !regexp.MustCompile(`without a result object`).MatchString(*run.Error) {
+			t.Errorf("error = %v", deref(run.Error))
+		}
+	})
+
+	t.Run("is aborted with unknown cost when the transcript is only a system/init event", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-init")
+		run, err := agent(t).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.Ok {
+			t.Error("ok = true")
+		}
+		if deref(run.CostKnown) != false {
+			t.Errorf("costKnown = %v", deref(run.CostKnown))
+		}
+		if quality(run) != types.CostUnknown {
+			t.Errorf("costQuality = %q", quality(run))
+		}
+		if run.Text != initLine {
+			t.Errorf("text = %q", run.Text)
+		}
+		if deref(run.Error) != DescribeAbort("unparseable") {
+			t.Errorf("error = %v", deref(run.Error))
+		}
+		// Spelled out, not taken from the helper.
+		want := "the claude CLI ended without a result object, so the work cannot be taken as complete. " +
+			"Its cost is unknown."
+		if deref(run.Error) != want {
+			t.Errorf("error = %v", deref(run.Error))
+		}
+	})
+
+	t.Run("reports a normal result line as before", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-success")
+		run, err := agent(t).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !run.Ok {
+			t.Errorf("ok = false, error %v", deref(run.Error))
+		}
+		if run.Text != "done" {
+			t.Errorf("text = %q", run.Text)
+		}
+		if run.CostUsd != 0.5 {
+			t.Errorf("costUsd = %v", run.CostUsd)
+		}
+		if quality(run) != types.CostReported {
+			t.Errorf("costQuality = %q", quality(run))
+		}
+		if deref(run.CostKnown) != true {
+			t.Errorf("costKnown = %v", deref(run.CostKnown))
+		}
+	})
+}
+
+// tests/codex-cost.test.ts: 'AgentInvoker: a codex run over its budget is
+// killed'. The fake prints one turn of 1M input and 1M output tokens and
+// hangs for 60s.
+func TestAgentInvokerCodexBudgetKill(t *testing.T) {
+	t.Run("kills on the estimate and reports the estimated cost", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-codex-", "codex", "codex-budget")
+		agent := mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 45_000})
+		started := time.Now()
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "review this", InvokeOptions{Cwd: dir, MaxBudgetUsd: ptrTo(1.0)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(started); elapsed >= 20*time.Second {
+			t.Errorf("took %v", elapsed)
+		}
+		if run.Ok {
+			t.Error("ok = true")
+		}
+		if deref(run.BudgetExceeded) != true {
+			t.Errorf("budgetExceeded = %v", deref(run.BudgetExceeded))
+		}
+		if quality(run) != types.CostEstimated {
+			t.Errorf("costQuality = %q", quality(run))
+		}
+		// 1M input at 1.25 + 1M output at 10, from the built-in codex estimate
+		if math.Abs(run.CostUsd-11.25) >= 5e-7 {
+			t.Errorf("costUsd = %v", run.CostUsd)
+		}
+		if run.Error == nil || !strings.Contains(*run.Error, "estimated cost") {
+			t.Errorf("error = %v", deref(run.Error))
+		}
+	})
+
+	t.Run("is never killed for cost without a ceiling, and still reports an estimate", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-codex-", "codex", "codex-budget")
+		agent := mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 1500})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "review this", InvokeOptions{Cwd: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.BudgetExceeded != nil {
+			t.Errorf("budgetExceeded = %v", *run.BudgetExceeded)
+		}
+		if quality(run) != types.CostEstimated {
+			t.Errorf("costQuality = %q", quality(run))
+		}
+		if math.Abs(run.CostUsd-11.25) >= 5e-7 {
+			t.Errorf("costUsd = %v", run.CostUsd)
+		}
+	})
+}
+
+// tests/provider-scratch.test.ts: 'removeScratch'.
+func TestRemoveScratch(t *testing.T) {
+	t.Run("removes the directory", func(t *testing.T) {
+		dir, err := os.MkdirTemp("", "kalfa-scratch-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "last-message.txt"), []byte("x"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		RemoveScratch(dir, os.RemoveAll)
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stat after removal: %v", err)
+		}
+	})
+
+	t.Run("does not throw when removal fails (EPERM on Windows while a file is still held open)", func(t *testing.T) {
+		calls := 0
+		failing := func(string) error {
+			calls++
+			return errors.New(`EPERM, Permission denied: 'C:\Temp\kalfa-x'`)
+		}
+		RemoveScratch(`C:\Temp\kalfa-x`, failing)
+		// The TypeScript counts 1 because rmSync retries inside that one
+		// call (maxRetries: 5). Here the retries are RemoveScratch's own, so
+		// the same policy is 1 attempt plus 5 retries (ADR 0179).
+		if calls != 1+scratchRetries {
+			t.Errorf("calls = %d", calls)
+		}
+	})
+}
+
+// Go-only: the label, and the CLI that is not installed.
+func TestAgentInvokerGo(t *testing.T) {
+	t.Run("labels the agent provider:model, or the provider alone", func(t *testing.T) {
+		withModel := NewAgentInvoker(mustAgent(t, map[string]any{"provider": "codex", "model": "gpt-5"}), nil)
+		if withModel.Label() != "codex:gpt-5" || withModel.Provider() != "codex" {
+			t.Errorf("label = %q, provider = %q", withModel.Label(), withModel.Provider())
+		}
+		bare := NewAgentInvoker(mustAgent(t, map[string]any{"provider": "claude"}), nil)
+		if bare.Label() != "claude" {
+			t.Errorf("label = %q", bare.Label())
+		}
+	})
+
+	t.Run("reports a missing claude CLI as a fatal provider failure", func(t *testing.T) {
+		dir := tempDir(t, "kalfa-no-claude-")
+		t.Setenv("PATH", dir)
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.Ok || run.ProviderFailure == nil || run.ProviderFailure.Kind != types.ProviderFatal {
+			t.Fatalf("run = %+v", run)
+		}
+		if runtime.GOOS != "windows" {
+			if deref(run.Error) != "spawn claude ENOENT" || run.ProviderFailure.Message != "spawn claude ENOENT" {
+				t.Errorf("error = %v", deref(run.Error))
+			}
+			if deref(run.CostKnown) != true || run.CostUsd != 0 || run.ToolEventsSupported {
+				t.Errorf("run = %+v", run)
+			}
+		}
+	})
+
+	// Review finding 20261208-172111 T8. LookPath says not found for a
+	// claude that is on PATH but not executable; Node's spawn says EACCES
+	// there, and the TypeScript rethrows instead of reporting a missing CLI.
+	t.Run("returns the error when claude is on PATH but not executable", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("on Windows the shell reports a missing program on stderr")
+		}
+		dir := tempDir(t, "kalfa-noexec-claude-")
+		if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: dir})
+		if err == nil {
+			t.Fatalf("no error: run = %+v", run)
+		}
+	})
+
+	t.Run("returns the error when the cwd is gone", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("on Windows the shell reports a missing program on stderr")
+		}
+		dir := tempDir(t, "kalfa-no-claude-")
+		t.Setenv("PATH", dir)
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		_, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: filepath.Join(dir, "gone")})
+		if err == nil {
+			t.Fatal("no error")
+		}
+	})
+
+	t.Run("hands claude its system prompt and deny settings as files, and the prompt on stdin", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-files")
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{
+			Cwd:          dir,
+			SystemPrompt: "line one\nline two & <three>",
+			DenyCommands: []string{"Bash(git push:*)"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]string
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		want := map[string]string{
+			"settings": "{\n  \"permissions\": {\n    \"deny\": [\n      \"Bash(git push:*)\"\n    ]\n  }\n}",
+			"system":   "line one\nline two & <three>",
+			"stdin":    "do the task",
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s = %q, want %q", k, got[k], v)
+			}
+		}
+	})
+
+	// JSON.stringify(x, null, 2) writes U+2028, U+2029, '<' and '&' raw.
+	t.Run("writes the deny settings and the codex schema as JSON.stringify does", func(t *testing.T) {
+		rule := "Bash(echo a\u2028b\u2029c & <d>:*)"
+		dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-files")
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{
+			Cwd:          dir,
+			DenyCommands: []string{rule},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]string
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		if want := "{\n  \"permissions\": {\n    \"deny\": [\n      \"" + rule + "\"\n    ]\n  }\n}"; got["settings"] != want {
+			t.Errorf("settings = %q, want %q", got["settings"], want)
+		}
+
+		dir = fakeCli(t, "kalfa-fake-codex-", "codex", "codex-prompt")
+		agent = mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 30_000})
+		run, err = NewAgentInvoker(agent, nil).Invoke(context.Background(), "review this", InvokeOptions{
+			Cwd:          dir,
+			OutputSchema: json.RawMessage(`{"p":"a\u2028b\u003c"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = nil
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		if want := "{\n  \"p\": \"a\u2028b<\"\n}"; got["schema"] != want {
+			t.Errorf("schema = %q, want %q", got["schema"], want)
+		}
+	})
+
+	t.Run("still kills codex on its budget when the context was cancelled before the call", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-codex-", "codex", "codex-budget")
+		agent := mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 45_000})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		started := time.Now()
+		run, err := NewAgentInvoker(agent, nil).Invoke(ctx, "review this", InvokeOptions{Cwd: dir, MaxBudgetUsd: ptrTo(1.0)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(started); elapsed >= 20*time.Second {
+			t.Errorf("took %v", elapsed)
+		}
+		if deref(run.BudgetExceeded) != true || run.ProviderFailure != nil {
+			t.Errorf("run = %+v", run)
+		}
+	})
+
+	t.Run("hands codex the system prompt ahead of the prompt and the schema as a file", func(t *testing.T) {
+		dir := fakeCli(t, "kalfa-fake-codex-", "codex", "codex-prompt")
+		agent := mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "review this", InvokeOptions{
+			Cwd:          dir,
+			SystemPrompt: "contract",
+			OutputSchema: json.RawMessage(`{"b":1,"a":"<&>"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !run.Ok || run.ToolEventsSupported || quality(run) != types.CostUnknown {
+			t.Errorf("run = %+v", run)
+		}
+		var got map[string]string
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		if got["stdin"] != "contract\n\n---\n\nreview this" {
+			t.Errorf("stdin = %q", got["stdin"])
+		}
+		if got["schema"] != "{\n  \"b\": 1,\n  \"a\": \"<&>\"\n}" {
+			t.Errorf("schema = %q", got["schema"])
+		}
+	})
+}

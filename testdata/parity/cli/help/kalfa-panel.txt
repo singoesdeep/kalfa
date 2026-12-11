@@ -1,0 +1,7 @@
+Usage: kalfa panel [options]
+
+Serve a local web panel for this repository on 127.0.0.1
+
+Options:
+  --port <n>  port to listen on; 0 picks a free one (default: "4517")
+  -h, --help  display help for command

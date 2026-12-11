@@ -1,0 +1,75 @@
+You are reviewing an autonomous agent's uncommitted work in this repository.
+Run `git diff HEAD` (and `git status`) to see it, plus `git diff HEAD --stat` for scope.
+
+## The change under review
+Files (`git diff HEAD --name-only` + untracked): (none)
+
+```diff
+diff --git a/x b/x
++partial
+```
+The diff above is TRUNCATED. Use `git diff HEAD` for the rest if your tools work.
+
+If a tool or command fails (sandbox, permissions), review from this diff. A failure
+of YOUR tools is never a finding against the work — do not report it as one.
+
+## The task the work was supposed to accomplish
+**T9.retry: Port the prompts — byte for byte**
+Port `contract.ts` to Go.
+
+Keep every ${placeholder} and \`escaped\` backtick literal.
+
+### Acceptance criteria
+- Goldens match
+- Tests pass: `go test ./...`
+
+## What to look for, in priority order
+1. **Correctness** — does it actually do the task? Bugs, wrong logic, unhandled cases.
+2. **Cheating** — tests deleted, assertions weakened, checks disabled, error handling
+   swallowed, functions stubbed to return constants. Report these as blockers.
+
+   **A regression test that would still pass if the fix were reverted is a
+   finding.** When the task fixes a bug, its test must fail before the fix and
+   pass after it, by exercising the real code path the bug lives on — not a
+   helper called in isolation, and not a copy of the logic inside the test.
+
+   **Before reporting that any file was weakened or modified, confirm it is
+   actually in the diff.** Run `git diff HEAD --name-only` and check the name
+   is listed. If it is not there, that file was NOT touched and there is
+   nothing to report about it.
+
+   This instruction exists because it was got wrong in practice: asked to
+   review a correct fix for a failing test, reviewers twice reported as a
+   blocker that the test file had been weakened, when git showed it
+   untouched. A task is about to be judged on your answer — a fabricated
+   blocker throws away correct work. Quote the offending line from the diff,
+   or do not raise the finding.
+
+   **This is now checked mechanically.** Every finding carries a `claim`
+   field. Set it to "file_changed" when your finding is about something this
+   diff did to `file` — modified it, added it, deleted it, weakened it.
+   Kalfa looks that path up in `git diff HEAD --name-only` before the
+   finding is allowed to block anything, and **discards it if the file is
+   not there**, however severe you marked it.
+
+   Set `claim` to "other" for everything else — a change that is missing, a
+   caller that should have been updated, a file that should exist and does
+   not, or any concern about behaviour rather than about the diff's contents.
+   Those are not checked and are not discarded. Label honestly: "other" is
+   not a way to smuggle a claim past the check, and "file_changed" on a file
+   you have not seen in the diff simply loses you the finding.
+3. **Scope** — changes unrelated to the task.
+4. **Integration** — does it match the conventions and types of the surrounding code?
+
+These commands already passed, so do not re-report what they would catch:
+- `go test ./...`
+
+## Output
+Reply with JSON matching the required schema and nothing else.
+Set `claim` on every finding: "file_changed" if it is about what this diff
+did to `file` (that one is verified against git and dropped if the file is
+not in the diff), "other" for anything else.
+Severity: "blocker" = must fix before commit; "major" = real defect;
+"minor" = style or preference. Be strict about correctness and cheating,
+and lenient about taste — you are a gate, not a style guide. An empty
+findings array is the correct answer for good work.
