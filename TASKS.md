@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261211-180704` · branch `kalfa/20261211-180704` · started 2026-12-11T15:07:05.961Z
 **Status:** in progress
 
-0/5 done · 5 pending · $0.0000
+0/5 done · 1 running · 4 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: Make internal/cli tests fast | pending | 0 | — | — |
+| 1 | `[~]` T1: Make internal/cli tests fast | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: Make internal/queue tests fast | pending | 0 | — | — |
 | 3 | `[ ]` T3: Make internal/runner tests fast | pending | 0 | — | — |
 | 4 | `[ ]` T4: Make internal/e2e, internal/auto and internal/git tests fast | pending | 0 | — | — |
