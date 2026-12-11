@@ -59,18 +59,12 @@ agents:
 # Order matters: the first required failure stops the rest, so put the fastest
 # and most fundamental check first.
 gates:
-  - name: typecheck
-    run: npm run typecheck
-  # During the Go port: the vitest suite only when the task changed the
-  # TypeScript side (scripts/ts-test-gate.mjs). The absolute path is on purpose:
-  # the queue's branches predate the script. Back to `npm test` at cutover.
-  - name: test
-    run: node C:/Users/singo/Desktop/kalfa/scripts/ts-test-gate.mjs
-  - name: build
-    run: npm run build
-  # The Go port (docs/GOPORT.md).
+  # The cutover removes the TypeScript, so only the Go gates remain. The gofmt
+  # check runs the checkout's script by absolute path because the cutover run
+  # deletes scripts/gofmt-check.mjs in its worktree; T4 of that run points the
+  # gate at the Go replacement.
   - name: gofmt
-    run: node scripts/gofmt-check.mjs
+    run: node C:/Users/singo/Desktop/kalfa/scripts/gofmt-check.mjs
   - name: go-vet
     run: go vet ./...
   # 30 min, not the default 10: internal/runner alone takes 90s, and three
