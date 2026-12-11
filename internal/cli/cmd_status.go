@@ -27,9 +27,10 @@ func newStatusCmd(env *Env) *command {
 			return statusWatch(ctx, env, planPath, interval, inv.Bool("json"))
 		}
 		code, err := showStatus(statusOptions{
-			Cwd:      env.Cwd,
-			PlanPath: planPath,
-			JSON:     inv.Bool("json"),
+			Cwd:          env.Cwd,
+			PlanPath:     planPath,
+			PlanExplicit: inv.Source("plan") == "cli",
+			JSON:         inv.Bool("json"),
 			Write: func(text string) {
 				if strings.HasPrefix(text, "kalfa: ") {
 					writeString(env.Stderr, text)

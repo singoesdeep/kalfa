@@ -304,6 +304,7 @@ this index before starting work; open only the records that bear on it.
 | [0294](./0294-kalfa-run-keeps-a-graceful-first-sigterm.md) | `kalfa run` keeps stopping gracefully on the first SIGTERM | accepted | T6 |
 | [0295](./0295-go-panel-sees-repeated-origin-and-options-star-as-node-does.md) | The Go panel joins repeated Origin headers and hands `OPTIONS *` to its own handler, as Node does | accepted | T6 |
 | [0296](./0296-reject-panel-run-listings-need-a-link-mode-guard.md) | Reject finding 20261209-233834 T13: the panel's run listings need no link-mode guard beside `IsDir` | accepted | T6 |
+| [0297](./0297-status-reads-a-queue-goals-plan-from-its-plan-commit.md) | `kalfa status` reads a queue goal's plan from its plan commit, and an explicit `--plan` overrides every other plan source | accepted | T1 |
 
 ## Superseding a decision
 
