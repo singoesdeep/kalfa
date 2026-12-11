@@ -43,8 +43,16 @@ func TestMain(m *testing.M) {
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	switch os.Getenv(fakeCLIEnv) {
 	case fakeCLIHang:
-		// Hangs past any test's timeout; the probe has to kill it.
-		time.Sleep(time.Minute)
+		// Hangs past any test's timeout; the probe has to kill it. On
+		// Windows the probe runs the fake under cmd.exe, and a kill that lands
+		// while cmd.exe is still creating the fake can miss it (taskkill /T
+		// snapshots the tree first; docs/HANDOFF.md H3c). An orphaned fake
+		// exits instead of holding its image for a minute, which failed the
+		// test's TempDir cleanup under load.
+		for end := time.Now().Add(time.Minute); time.Now().Before(end) && parentAlive(); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		os.Exit(1)
 	case fakeCLISignal:
 		killSelf()
 	}
@@ -396,7 +404,23 @@ func installFakeNode(t *testing.T, mode string) {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	installBinary(t, filepath.Join(dir, name))
+	fake := filepath.Join(dir, name)
+	installBinary(t, fake)
+	// Registered after t.TempDir, so it runs first. A killed fake can still be
+	// exiting when the test ends (ProbeCli stops waiting for descendants after
+	// process.StdioDrain), and Windows refuses to delete a running image, so
+	// TempDir's cleanup failed with "Access is denied". Wait until the image
+	// can be removed.
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			err := os.Remove(fake)
+			if err == nil || os.IsNotExist(err) || !time.Now().Before(deadline) {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(fakeCLIEnv, mode)
 }

@@ -230,6 +230,16 @@ wrong, beyond the hardware:
   A gate failure while the machine was saturated (load above a threshold
   during the gate) is reported as such in the retry prompt.
 
+- **A kill can miss a process that is being created (seen 2026-12-11).**
+  On Windows a command runs under cmd.exe and `process.KillTree` runs
+  `taskkill /PID <cmd> /T /F`, which snapshots the tree and then kills it. A
+  kill that lands while cmd.exe is still creating its child (a timeout or
+  cancel early in a probe, a gate or an agent, likelier under load) kills
+  cmd.exe and orphans the child, which then runs to its end. Reproduced with
+  the `kalfa doctor` probe tests: the fake `node.exe` survived the kill. The
+  job object above closes it: assign the process to a job with
+  KILL_ON_JOB_CLOSE before it can create children (start it suspended), and
+  terminate the job instead of walking the tree.
 - **Lanes start without looking at the machine.** A new lane (and a heavy
   gate) is admitted only while free memory stays above
   `policy.min_free_memory_mb` (default: 25% of RAM) and the CPU is not
