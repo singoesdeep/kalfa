@@ -301,6 +301,9 @@ this index before starting work; open only the records that bear on it.
 | [0291](./0291-redact-patterns-skip-digit-escapes-v8-and-re2-read-differently.md) | Skip a redact pattern whose digit escape V8 and RE2 read differently, bounding capture groups by every unescaped `(` | accepted | T4 |
 | [0292](./0292-request-revision-returns-the-on-try-error-and-stops.md) | `RequestRevision` returns `OnTry`'s error and stops the revision loop at once | accepted | T5 |
 | [0293](./0293-runner-parallel-tests-audited-process-wide-writes-stay-sequential.md) | Keep `t.Parallel()` on every runner test that writes no process-wide state; the three that do stay sequential | accepted | T5 |
+| [0294](./0294-kalfa-run-keeps-a-graceful-first-sigterm.md) | `kalfa run` keeps stopping gracefully on the first SIGTERM | accepted | T6 |
+| [0295](./0295-go-panel-sees-repeated-origin-and-options-star-as-node-does.md) | The Go panel joins repeated Origin headers and hands `OPTIONS *` to its own handler, as Node does | accepted | T6 |
+| [0296](./0296-reject-panel-run-listings-need-a-link-mode-guard.md) | Reject finding 20261209-233834 T13: the panel's run listings need no link-mode guard beside `IsDir` | accepted | T6 |
 
 ## Superseding a decision
 

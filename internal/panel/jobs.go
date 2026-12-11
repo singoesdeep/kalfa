@@ -862,14 +862,15 @@ func (m *JobManager) spawnPiped(j *job) error {
 }
 
 // adopt records a started process on its job. If shutdown began while it
-// was being spawned, a piped job is killed as shutdown would have.
+// was being spawned, a piped job is killed as shutdown would have; if the
+// job was cancelled meanwhile, its process is killed as Cancel would have.
 func (m *JobManager) adopt(j *job, proc Process) {
 	m.mu.Lock()
 	j.proc = proc
 	if pid, ok := proc.Pid(); ok {
 		j.pid = &pid
 	}
-	kill := m.closing && !j.detached
+	kill := j.cancelled || (m.closing && !j.detached)
 	if kill {
 		j.cancelled = true
 	}

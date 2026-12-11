@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/singoesdeep/kalfa/internal/state"
@@ -432,4 +433,61 @@ func TestRunSignals(t *testing.T) {
 	if strings.Contains(out.String(), "1 done") {
 		t.Errorf("the run was not stopped:\n%s", out.String())
 	}
+}
+
+// SIGTERM is relayed like Ctrl-C (ADR 0259, kept by ADR 0294): the first one
+// stops the run after the current step, without exiting; a second exits 130.
+func TestRunSIGTERMStopsGracefully(t *testing.T) {
+	builtFile(t)
+	exited := make(chan int, 2)
+	exitProcess = func(code int) { exited <- code }
+	defer func() { exitProcess = os.Exit }()
+
+	t.Run("the first SIGTERM stops the run after the current step", func(t *testing.T) {
+		base := realTempDir(t)
+		repo := runRepo(t, base, worktreeConfig(base, ""), onePlan)
+		var out, errOut bytes.Buffer
+		env := Env{
+			Cwd: repo, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+			NotifySignals: func(c chan<- os.Signal) func() {
+				c <- syscall.SIGTERM
+				return func() {}
+			},
+		}
+		code := Run(context.Background(), []string{"run"}, env)
+		select {
+		case got := <-exited:
+			t.Fatalf("one SIGTERM exited %d", got)
+		default:
+		}
+		if !strings.Contains(out.String(), "\n\nstopping after the current step — press Ctrl-C again to kill\n") {
+			t.Fatalf("exit %d:\n%s\n%s", code, out.String(), errOut.String())
+		}
+		if strings.Contains(out.String(), "1 done") {
+			t.Errorf("the run was not stopped:\n%s", out.String())
+		}
+	})
+
+	t.Run("a second SIGTERM exits 130", func(t *testing.T) {
+		base := realTempDir(t)
+		repo := runRepo(t, base, worktreeConfig(base, ""), onePlan)
+		var out, errOut bytes.Buffer
+		env := Env{
+			Cwd: repo, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+			NotifySignals: func(c chan<- os.Signal) func() {
+				c <- syscall.SIGTERM
+				c <- syscall.SIGTERM
+				return func() {}
+			},
+		}
+		Run(context.Background(), []string{"run"}, env)
+		select {
+		case got := <-exited:
+			if got != 130 {
+				t.Errorf("exit %d", got)
+			}
+		default:
+			t.Errorf("the second SIGTERM did not exit:\n%s\n%s", out.String(), errOut.String())
+		}
+	})
 }

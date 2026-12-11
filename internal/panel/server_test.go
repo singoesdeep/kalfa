@@ -819,6 +819,39 @@ func TestPanelSecurityServer(t *testing.T) {
 		})
 	}
 
+	// Not a case of the TypeScript: Node joins repeated Origin headers with
+	// ", ", so a request carrying the panel's own origin and another one
+	// names no origin the panel accepts, whichever comes first.
+	for _, c := range []struct{ label, first, second string }{
+		{"its own origin first", fmt.Sprintf("http://127.0.0.1:%d", port), "https://evil.example"},
+		{"its own origin second", "https://evil.example", fmt.Sprintf("http://127.0.0.1:%d", port)},
+		{"its own origin twice", fmt.Sprintf("http://127.0.0.1:%d", port), fmt.Sprintf("http://127.0.0.1:%d", port)},
+	} {
+		t.Run("refuses repeated Origin headers ("+c.label+") with 403, as Node joins them", func(t *testing.T) {
+			res := rawSocket(t, port, fmt.Sprintf("GET /api/ping HTTP/1.1\r\nhost: 127.0.0.1:%d\r\nx-kalfa-token: %s\r\n"+
+				"origin: %s\r\norigin: %s\r\nconnection: close\r\n\r\n", port, testToken, c.first, c.second))
+			expectError(t, res, 403, "forbidden_origin")
+		})
+	}
+
+	// Node hands `OPTIONS *` to the panel's handler: past the Host and
+	// Origin checks, the target is not /api, and static files are GET only.
+	t.Run("answers OPTIONS * as a static request: 405 with Allow, the security headers and no-store", func(t *testing.T) {
+		res := rawSocket(t, port, fmt.Sprintf("OPTIONS * HTTP/1.1\r\nhost: 127.0.0.1:%d\r\nconnection: close\r\n\r\n", port))
+		expectError(t, res, 405, "method_not_allowed")
+		if res.header.Get("Allow") != "GET, HEAD" || res.header.Get("Cache-Control") != "no-store" ||
+			res.header.Get("X-Content-Type-Options") != "nosniff" || res.header.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("headers: %v", res.header)
+		}
+	})
+
+	t.Run("applies the Host and Origin checks to OPTIONS *", func(t *testing.T) {
+		host := rawSocket(t, port, "OPTIONS * HTTP/1.1\r\nhost: evil.example\r\nconnection: close\r\n\r\n")
+		expectError(t, host, 403, "forbidden_host")
+		origin := rawSocket(t, port, fmt.Sprintf("OPTIONS * HTTP/1.1\r\nhost: 127.0.0.1:%d\r\norigin: https://evil.example\r\nconnection: close\r\n\r\n", port))
+		expectError(t, origin, 403, "forbidden_origin")
+	})
+
 	t.Run("refuses a foreign-origin POST before it reaches the route", func(t *testing.T) {
 		res := raw(t, port, "/api/echo", withBody("POST",
 			hdr("x-kalfa-token", testToken, "origin", "https://evil.example", "content-type", "application/json"), `{"a":1}`))
