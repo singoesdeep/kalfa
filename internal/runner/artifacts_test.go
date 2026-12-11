@@ -135,6 +135,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 	// is the diff captured before review; here policy.review is false and
 	// the same capture runs.
 	t.Run("writes the builder report and the diff the reviewer was shown", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, nil, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "hello\n")))
 		h.run(t)
@@ -155,6 +156,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 	})
 
 	t.Run("keeps each gate's streams separately, at a path the failure line cites", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, map[string]any{
 			"gates":  []any{gate("check", "echo to-stdout && echo to-stderr 1>&2 && exit 1")},
@@ -182,6 +184,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 	})
 
 	t.Run("announces the exact gate command before running it", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, map[string]any{"gates": []any{gate("check", "echo hi")}},
 			[]any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
@@ -200,6 +203,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 	})
 
 	t.Run("names the active phase as it happens, not afterwards", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, map[string]any{"gates": []any{gate("check", "echo hi")}},
 			[]any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
@@ -220,6 +224,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 	})
 
 	t.Run("makes a retry cite the attempt that caused it", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, map[string]any{
 			"gates":  []any{gate("check", `node -e "process.exit(process.argv[1]?0:0)"`)},
@@ -256,6 +261,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 	})
 
 	t.Run("points BLOCKED.md at the evidence rather than describing it", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, map[string]any{
 			"gates":  []any{gate("check", "exit 1")},
@@ -273,6 +279,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 	})
 
 	t.Run("records the artifact directory on the attempt, so state.json cites it too", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, nil, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
 		h.run(t)
@@ -290,6 +297,7 @@ func TestArtifactsPerAttempt(t *testing.T) {
 func TestArtifactsTheEventStream(t *testing.T) {
 	t.Parallel()
 	t.Run("journals phases and commands, not only outcomes", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, map[string]any{"gates": []any{gate("check", "echo hi")}},
 			[]any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
@@ -328,6 +336,7 @@ func TestArtifactsTheEventStream(t *testing.T) {
 	})
 
 	t.Run("is append-only and stays parseable line by line", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, nil, []any{task("T1", "first"), task("T2", "second")},
 			newStub(writes(t, repo, "a.txt", "x\n"), writes(t, repo, "b.txt", "x\n")))
@@ -362,6 +371,7 @@ func TestArtifactsTheEventStream(t *testing.T) {
 	})
 
 	t.Run("never commits its own artifacts into the user's history", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := newArtifactsHarness(t, repo, nil, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
 		h.run(t)

@@ -306,6 +306,7 @@ this index before starting work; open only the records that bear on it.
 | [0296](./0296-reject-panel-run-listings-need-a-link-mode-guard.md) | Reject finding 20261209-233834 T13: the panel's run listings need no link-mode guard beside `IsDir` | accepted | T6 |
 | [0297](./0297-cli-auto-tests-route-stubs-by-checkout-and-copy-template-repositories.md) | Run TestAutoCLI's subtests in parallel, routing the agent stub by checkout, and copy template repositories instead of running git init | accepted | T1 |
 | [0298](./0298-queue-engine-tests-run-subtests-in-parallel-on-copied-template-repositories.md) | Run the queue engine tests' subtests in parallel, each on a copy of a template repository built once per goal list | accepted | T2 |
+| [0299](./0299-runner-tests-run-subtests-in-parallel-on-copied-template-repositories.md) | Run the runner tests' subtests in parallel, on copies of template repositories, with one shared fake CLI per provider | accepted | T3 |
 
 ## Superseding a decision
 

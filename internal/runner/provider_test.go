@@ -75,8 +75,7 @@ func minutes(ns ...int64) []int64 {
 func newProviderRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
-	initRepo(t, repo)
-	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "seed")
+	providerTemplate.copyTo(t, repo)
 	return repo
 }
 
@@ -271,6 +270,8 @@ func expectStopped(t *testing.T, summary RunSummary, want string) {
 	}
 }
 
+// Sequential: fakeProvider scripts the fake claude through t.Setenv (PATH and
+// the fake-CLI variables), which changes the whole process's environment.
 func TestProviderStopsOnTheRealClaudeOAuthResultAndResumesTheSameRun(t *testing.T) {
 	repo := newProviderRepo(t)
 	clock := newProviderClock(t)
@@ -353,6 +354,7 @@ func TestProviderRetriesWithinOneAttemptUsingTheFullBackoffCadence(t *testing.T)
 }
 
 func TestProviderStopsAtTheWaitLimitWithoutConsumingAnAttempt(t *testing.T) {
+	t.Parallel()
 	repo := newProviderRepo(t)
 	clock := newProviderClock(t)
 	calls := 0
@@ -417,6 +419,9 @@ func expectFirstWait(t *testing.T, h providerRun, message string, waitMs int64) 
 	}
 }
 
+// Sequential, subtests included: codexFailureHarness scripts the fake codex
+// through t.Setenv (PATH and the fake-CLI variables), and one subtest swaps
+// time.Local. Both change the whole process.
 func TestProviderCodexFailures(t *testing.T) {
 	t.Run("uses the Codex usage-limit reset and stop reason after a reconnect event", func(t *testing.T) {
 		repo := newProviderRepo(t)
@@ -532,6 +537,7 @@ func TestProviderHonoursResetWithinTheCap(t *testing.T) {
 		{"2026-12-05T17:00:00Z", 10, false},
 	} {
 		t.Run("honours reset at "+c.reset+" within the cap", func(t *testing.T) {
+			t.Parallel()
 			repo := newProviderRepo(t)
 			clock := newProviderClock(t)
 			calls := 0

@@ -214,6 +214,7 @@ func status(t *testing.T, store *state.StateStore, id string) state.TaskStatus {
 func TestReplanningAfterABlock(t *testing.T) {
 	t.Parallel()
 	t.Run("rewrites the blocked task, runs it, and runs the dependents instead of skipping them", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		writeFile(t, filepath.Join(repo, "docs", "SPEC.md"),
 			"# Spec\n\n## Behaviour\n\nstuff\n\n## Non-goals\n\n- no caching layer\n\n## Later\n\nx\n")
@@ -332,6 +333,7 @@ func TestReplanningAfterABlock(t *testing.T) {
 	})
 
 	t.Run("feeds validation errors back and falls back to skipping after three invalid revisions", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		bad := answerWith(t, map[string]any{
 			"tasks":   []any{map[string]any{"id": "T2", "title": "same id again"}},
@@ -401,6 +403,7 @@ func TestReplanningAfterABlock(t *testing.T) {
 	})
 
 	t.Run("waits out a transient planner provider failure and replans, through the runner", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		limited := func() types.AgentRun {
 			msg := "rate limited"
@@ -470,6 +473,7 @@ func TestReplanningAfterABlock(t *testing.T) {
 	})
 
 	t.Run("rejects a revision that changes a done task, and accepts the corrected one", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		touches := goodRevision()
 		touches["tasks"] = append([]any{map[string]any{"id": "T1", "title": "base, but different"}},
