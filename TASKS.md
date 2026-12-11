@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261211-002454` · branch `kalfa/20261211-002454` · started 2026-12-10T21:24:55.737Z
 **Status:** in progress
 
-5/7 done · 1 running · 1 pending · $31.1918
+6/7 done · 1 running · $37.1854
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -16,10 +16,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 3 | `[x]` T3: Agents, gates and process: Windows kill exit code, reset-time quirk, missing-CLI detection, test names | done | 1 | `0da104da` | $4.7480 |
 | 4 | `[x]` T4: State, journal, plan and parity tooling findings | done | 1 | `159f6de6` | $7.6641 |
 | 5 | `[x]` T5: Planning and runner findings | done | 1 | `f9406c38` | $2.9302 |
-| 6 | `[~]` T6: Panel and CLI findings: Origin header, OPTIONS *, directory listings, job cancel, SIGTERM, status test names | running | 0 | — | $0.0000 |
-| 7 | `[ ]` T7: Make go test ./... fast | pending | 0 | — | — |
+| 6 | `[x]` T6: Panel and CLI findings: Origin header, OPTIONS *, directory listings, job cancel, SIGTERM, status test names | done | 1 | `99fb794e` | $5.9936 |
+| 7 | `[~]` T7: Make go test ./... fast | running | 0 | — | $0.0000 |
 
 ## Next
 
-- `kalfa run --run-id 20261211-002454` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
