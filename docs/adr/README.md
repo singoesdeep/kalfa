@@ -305,6 +305,7 @@ this index before starting work; open only the records that bear on it.
 | [0295](./0295-go-panel-sees-repeated-origin-and-options-star-as-node-does.md) | The Go panel joins repeated Origin headers and hands `OPTIONS *` to its own handler, as Node does | accepted | T6 |
 | [0296](./0296-reject-panel-run-listings-need-a-link-mode-guard.md) | Reject finding 20261209-233834 T13: the panel's run listings need no link-mode guard beside `IsDir` | accepted | T6 |
 | [0297](./0297-cli-auto-tests-route-stubs-by-checkout-and-copy-template-repositories.md) | Run TestAutoCLI's subtests in parallel, routing the agent stub by checkout, and copy template repositories instead of running git init | accepted | T1 |
+| [0298](./0298-queue-engine-tests-run-subtests-in-parallel-on-copied-template-repositories.md) | Run the queue engine tests' subtests in parallel, each on a copy of a template repository built once per goal list | accepted | T2 |
 
 ## Superseding a decision
 

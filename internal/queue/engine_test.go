@@ -22,8 +22,12 @@ func newEngineFixture(t *testing.T) *queueFixture {
 	return newQueueFixture(t, engineConfig(t, nil), "Add the first feature", "Add the second feature")
 }
 
+// The subtests run in parallel: each has its own repository, copied from a
+// template (newQueueFixture), its own stubs and its own output, and none
+// writes the environment, the working directory or a package variable.
 func TestKalfaAutoQueue(t *testing.T) {
 	t.Run("runs two goals in order, stacked, and leaves the checkout untouched", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		result, err := f.queue(context.Background(), nil)
 		if err != nil {
@@ -110,6 +114,7 @@ func TestKalfaAutoQueue(t *testing.T) {
 	})
 
 	t.Run(`commits exactly the plan and the queue copy as "kalfa: plan goal <id>"`, func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		if _, err := f.queue(context.Background(), func(o *QueueOptions) { o.MaxGoals = ref(1) }); err != nil {
 			t.Fatal(err)
@@ -149,6 +154,7 @@ func TestKalfaAutoQueue(t *testing.T) {
 	})
 
 	t.Run("fails a goal whose plan is invalid and runs the next one", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		result, err := f.queue(context.Background(), func(o *QueueOptions) {
 			o.PlanGoal = f.planner(map[string]func(PlanGoalOptions) GoalPlanOutcome{
@@ -191,6 +197,7 @@ func TestKalfaAutoQueue(t *testing.T) {
 	})
 
 	t.Run("fails a goal whose planner committed in the planning worktree, and runs the next one", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		result, err := f.queue(context.Background(), func(o *QueueOptions) {
 			o.PlanGoal = f.planner(map[string]func(PlanGoalOptions) GoalPlanOutcome{
@@ -245,6 +252,7 @@ func TestKalfaAutoQueue(t *testing.T) {
 	})
 
 	t.Run("fails a goal whose planner switched the planning worktree to a branch at the base commit, leaving the branch alone", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		f.git("branch", "user-work", f.head)
 		result, err := f.queue(context.Background(), func(o *QueueOptions) {
@@ -293,6 +301,7 @@ func TestKalfaAutoQueue(t *testing.T) {
 	})
 
 	t.Run("saves the chain id it finds by plan commit before resuming that chain", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -366,6 +375,7 @@ func TestKalfaAutoQueue(t *testing.T) {
 	})
 
 	t.Run("stops resumably on a fatal planner failure, and --resume finishes the queue", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		stopped, err := f.queue(context.Background(), func(o *QueueOptions) {
 			o.PlanGoal = f.planner(map[string]func(PlanGoalOptions) GoalPlanOutcome{
