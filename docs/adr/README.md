@@ -314,6 +314,7 @@ this index before starting work; open only the records that bear on it.
 | [0304](./0304-queue-list-shows-the-unfinished-queue-state.md) | `kalfa queue list` shows the unfinished queue's saved goals instead of kalfa.queue.json | accepted | T2 |
 | [0305](./0305-panel-ui-is-embedded-by-internal-panelui.md) | Embed the panel UI from `internal/panelui`, superseding the location part of ADR 0268 | accepted | T1 |
 | [0306](./0306-probecli-starts-nothing-for-a-cancelled-context-and-kill-tests-land-mid-run.md) | `ProbeCli` starts nothing for an already-cancelled context, and its kill tests kill a CLI that is already running | accepted | T1 |
+| [0307](./0307-cut-over-to-the-go-binary-and-freeze-the-typescript-goldens.md) | Cut over to the Go binary: remove the TypeScript and npm package, freeze the parity goldens, superseding the generator part of ADR 0283 | accepted | T2 |
 
 ## Superseding a decision
 

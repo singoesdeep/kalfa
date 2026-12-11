@@ -2,10 +2,6 @@ package journal
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"regexp"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -164,8 +160,10 @@ func TestDescribePanicsWhereTypeScriptThrows(t *testing.T) {
 	}
 }
 
-// describedTypes is every event type Describe has a case for. It must equal
-// the case labels of describe() in src/cli/watch.ts.
+// describedTypes is every event type Describe has a case for. Until the
+// cutover (ADR 0307) a test read describe() in src/cli/watch.ts and required
+// its case labels to equal this list; they did at commit 6a692f3, the last
+// commit with the TypeScript, so the list is now the frozen record of them.
 var describedTypes = []string{
 	"auto_start", "auto_round", "auto_followup", "auto_end",
 	"queue_start", "queue_goal", "queue_end",
@@ -180,50 +178,30 @@ var describedTypes = []string{
 	"provider_wait", "provider_unavailable", "run_end",
 }
 
-// typeScriptDescribeTypes reads the case labels of describe() from
-// src/cli/watch.ts, from 'export function describe(' to the end of the
-// function.
-func typeScriptDescribeTypes(t *testing.T) []string {
-	t.Helper()
-	src, err := os.ReadFile(filepath.Join("..", "..", "src", "cli", "watch.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := strings.ReplaceAll(string(src), "\r\n", "\n")
-	start := strings.Index(text, "export function describe(")
-	if start < 0 {
-		t.Fatal("src/cli/watch.ts has no 'export function describe('")
-	}
-	body := text[start:]
-	// The function ends at the first closing brace in column zero.
-	end := strings.Index(body, "\n}\n")
-	if end < 0 {
-		t.Fatal("cannot find the end of describe() in src/cli/watch.ts")
-	}
-	body = body[:end]
-	var labels []string
-	for _, m := range regexp.MustCompile(`case '([^']+)':`).FindAllStringSubmatch(body, -1) {
-		labels = append(labels, m[1])
-	}
-	if len(labels) == 0 {
-		t.Fatal("found no case labels in describe() in src/cli/watch.ts")
-	}
-	return labels
-}
-
 func TestDescribeHandlesEveryTypeScriptEventType(t *testing.T) {
-	labels := typeScriptDescribeTypes(t)
-	for _, label := range labels {
-		if got, ok := Describe(map[string]any{"type": label}); !ok {
-			t.Errorf("Describe has no case for %q, which describe() in src/cli/watch.ts handles (got %q)", label, got)
+	seen := map[string]bool{}
+	for _, typ := range describedTypes {
+		if seen[typ] {
+			t.Errorf("describedTypes lists %q twice", typ)
+		}
+		seen[typ] = true
+	}
+	if got, ok := Describe(map[string]any{"type": "no_such_event"}); ok {
+		t.Errorf("Describe returned %q for an unknown event type", got)
+	}
+	// The TypeScript-generated golden still pins the list: the generator
+	// failed unless every type describe() handled had an event in
+	// events.jsonl, so the types the golden gives a line are exactly those.
+	golden := goldenDescribedTypes(t)
+	for typ := range golden {
+		if !seen[typ] {
+			t.Errorf("the journal golden describes %q, which describedTypes does not list", typ)
 		}
 	}
-	ts := append([]string(nil), labels...)
-	goTypes := append([]string(nil), describedTypes...)
-	sort.Strings(ts)
-	sort.Strings(goTypes)
-	if strings.Join(ts, ",") != strings.Join(goTypes, ",") {
-		t.Errorf("event types differ:\n  src/cli/watch.ts: %v\n  Go describedTypes: %v", ts, goTypes)
+	for typ := range seen {
+		if !golden[typ] {
+			t.Errorf("describedTypes lists %q, which the journal golden does not describe", typ)
+		}
 	}
 	for _, typ := range describedTypes {
 		if _, ok := Describe(map[string]any{"type": typ}); !ok {

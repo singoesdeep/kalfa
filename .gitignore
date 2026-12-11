@@ -5,4 +5,3 @@ dist/
 .DS_Store
 .env
 .claude/worktrees/
-!tests/fixtures/**/*.log

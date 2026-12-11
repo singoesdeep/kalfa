@@ -36,6 +36,95 @@ Read these diffs first.
 
 `git show 0d790d97`
 
+### T2: Remove the TypeScript implementation, its tests, build output and npm package files
+
+- `tests/adr-renumber.test.ts`
+- `tests/adr.test.ts`
+- `tests/artifacts.test.ts`
+- `tests/auto-cli.test.ts`
+- `tests/auto.test.ts`
+- `tests/board.test.ts`
+- `tests/ceiling.test.ts`
+- `tests/chain-cost.test.ts`
+- `tests/claims.test.ts`
+- `tests/claude-args.test.ts`
+- `tests/codex-cost.test.ts`
+- `tests/contract.test.ts`
+- `tests/convergence.test.ts`
+- `tests/deps.test.ts`
+- `tests/doctor-render.test.ts`
+- `tests/doctor.test.ts`
+- `tests/fixtures/panel/attempt/builder.report.md`
+- `tests/fixtures/panel/attempt/builder.stdout.log`
+- `tests/fixtures/panel/attempt/builder.tools.jsonl`
+- `tests/fixtures/panel/attempt/decision.json`
+- `tests/fixtures/panel/attempt/diff.patch`
+- `tests/fixtures/panel/attempt/gates/typecheck.stderr.log`
+- `tests/fixtures/panel/attempt/gates/typecheck.stdout.log`
+- `tests/fixtures/panel/attempt/gates/unit_tests.stderr.log`
+- `tests/fixtures/panel/attempt/gates/unit_tests.stdout.log`
+- `tests/fixtures/panel/attempt/landing-gates/build.stdout.log`
+- `tests/fixtures/panel/attempt/review.findings.json`
+- `tests/fixtures/panel/kalfa.findings.json`
+- `tests/followup.test.ts`
+- `tests/gates.test.ts`
+- `tests/gc.test.ts`
+- `tests/generate.test.ts`
+- `tests/git-status.test.ts`
+- `tests/init.test.ts`
+- `tests/journal-redact.test.ts`
+- `tests/lock-exclusive.test.ts`
+- `tests/lock-partial-write.test.ts`
+- `tests/lock.test.ts`
+- `tests/notify.test.ts`
+- `tests/observability.test.ts`
+- `tests/operator-docs.test.ts`
+- `tests/panel-commands.test.ts`
+- `tests/panel-data.test.ts`
+- `tests/panel-docs-adr-read.test.ts`
+- `tests/panel-dom-stub.ts`
+- `tests/panel-http.ts`
+- `tests/panel-jobs.test.ts`
+- `tests/panel-journal-stream.test.ts`
+- `tests/panel-read-findings.test.ts`
+- `tests/panel-repo.ts`
+- `tests/panel-security.test.ts`
+- `tests/panel-server.test.ts`
+- `tests/panel-ui-handshake.test.ts`
+- `tests/panel-ui-history.test.ts`
+- `tests/panel-ui-lib.test.ts`
+- `tests/panel-ui-live.test.ts`
+- `tests/panel-ui-readers.test.ts`
+- `tests/panel-ui-shell.test.ts`
+- `tests/panel-ui-static.test.ts`
+- `tests/panel-ui-views.test.ts`
+- `tests/parallel.test.ts`
+- `tests/plan.test.ts`
+- `tests/planner-config.test.ts`
+- `tests/protected.test.ts`
+- `tests/provider-scratch.test.ts`
+- `tests/provider-unavailable.test.ts`
+- `tests/provider.test.ts`
+- `tests/queue-engine.test.ts`
+- `tests/queue-file.test.ts`
+- `tests/queue-lock-race.test.ts`
+- `tests/queue-plan-goal.test.ts`
+- `tests/queue-report.test.ts`
+- `tests/replan.test.ts`
+- `tests/review.test.ts`
+- `tests/reviewer-setup.test.ts`
+- `tests/run-note.test.ts`
+- `tests/runner.test.ts`
+- `tests/source-text.test.ts`
+- `tests/state-schema.test.ts`
+- `tests/statedir.test.ts`
+- `tests/status-liveness.test.ts`
+- `tests/stop.test.ts`
+- `tests/watch.test.ts`
+- `tests/worktree.test.ts`
+
+(not committed — the work is in the stash)
+
 
 ## Next
 

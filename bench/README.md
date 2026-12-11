@@ -10,8 +10,14 @@ project's own limitation list opens with *No quality measurement*.
 
 This is the smallest thing that turns those into rates.
 
+`run.mjs` drives the kalfa binary: the one `KALFA_BIN` names when it is set,
+otherwise `kalfa` on PATH. It checks that binary answers `--version` before it
+does anything else. The bench scripts themselves are plain JavaScript and need
+only Node.js, with no npm install.
+
 ```bash
-npm run build
+go build -o kalfa-bench ./cmd/kalfa     # or use a kalfa already on PATH
+export KALFA_BIN="$PWD/kalfa-bench"     # unset: run.mjs runs `kalfa` from PATH
 node bench/run.mjs --dry-run            # free: fixtures, doctor, validate, premises
 node bench/run.mjs --repeat 5 --yes     # every scenario, five times each
 node bench/report.mjs                   # what the rows add up to

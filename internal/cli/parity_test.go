@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -80,17 +79,12 @@ func TestParseErrorGoldens(t *testing.T) {
 	}
 }
 
-func TestVersionMatchesTypeScript(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "src", "version.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`export const VERSION = '([^']*)'`).FindSubmatch(src)
-	if m == nil {
-		t.Fatal("no VERSION in src/version.ts")
-	}
-	if Version != string(m[1]) {
-		t.Errorf("Version %q, src/version.ts %q", Version, m[1])
+// TestVersion pins the version the TypeScript implementation carried in
+// src/version.ts until the cutover (commit 6a692f3, ADR 0307). It used to read
+// that file; the Go constant is now the only source of the version.
+func TestVersion(t *testing.T) {
+	if Version != "0.1.0" {
+		t.Errorf("Version %q, want %q", Version, "0.1.0")
 	}
 	stdout, stderr, code := run(t, "--version")
 	if stdout != Version+"\n" || stderr != "" || code != 0 {
