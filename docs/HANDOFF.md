@@ -189,6 +189,11 @@ delivery:
   its goals live in `.kalfa/queue/<id>.json`; `queue list` reads
   `kalfa.queue.json` and shows every goal `pending`. It should show the
   running queue's goals when there is one.
+- **`kalfa auto` cannot leave an interrupted run behind.** After a reboot
+  killed the last task of a cleanup run (2026-12-11), `kalfa auto` with a new
+  plan refused: "run … is unfinished; resume it before starting a chain".
+  `kalfa run` has `--new` for this; `kalfa auto` needs it too, and the
+  interrupted run should be marked abandoned in its run record.
 
 ## H3c. Parallel lanes must not overload the machine (2026-12-09)
 
