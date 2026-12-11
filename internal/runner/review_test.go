@@ -151,6 +151,7 @@ func finding(severity, summary string, kv ...string) map[string]any {
 func TestRunnerTheReviewGate(t *testing.T) {
 	t.Parallel()
 	t.Run("retries when the reviewer reports a blocking finding, then commits when clean", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "blocking_severity", "major", "max_attempts", 3)}),
@@ -175,6 +176,7 @@ func TestRunnerTheReviewGate(t *testing.T) {
 	})
 
 	t.Run("ignores findings below the blocking threshold", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "blocking_severity", "major")}),
@@ -188,6 +190,7 @@ func TestRunnerTheReviewGate(t *testing.T) {
 	})
 
 	t.Run("blocks rather than passes when the reviewer output cannot be parsed", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true)}),
@@ -228,6 +231,7 @@ func TestRunnerAReviewerClaimGitCanRefute(t *testing.T) {
 	}
 
 	t.Run("does not let a blocker about an untouched file cost the task anything", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "blocking_severity", "major", "max_attempts", 3)}),
@@ -248,6 +252,7 @@ func TestRunnerAReviewerClaimGitCanRefute(t *testing.T) {
 	})
 
 	t.Run("says so on the board, since a task that passed would otherwise never mention it", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 1)}),
@@ -267,6 +272,7 @@ func TestRunnerAReviewerClaimGitCanRefute(t *testing.T) {
 	})
 
 	t.Run("still blocks on a claim the diff supports", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 1, "review_second_opinion", false)}),
@@ -282,6 +288,7 @@ func TestRunnerAReviewerClaimGitCanRefute(t *testing.T) {
 	// nothing else. A finding about a change that is missing names a file
 	// outside the diff by definition, and must survive.
 	t.Run("still blocks on a finding the reviewer did not claim was a change", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 1, "review_second_opinion", false)}),
@@ -294,6 +301,7 @@ func TestRunnerAReviewerClaimGitCanRefute(t *testing.T) {
 	})
 
 	t.Run("can be turned off, leaving the reviewer the last word", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 1,
@@ -338,6 +346,7 @@ func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
 	}
 
 	t.Run("says so, and suggests blocking only on blockers, when every attempt blocked on something new", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo, config(), []any{task("T1", "first")}, builder(t, repo), reviewing(newFindings), false)
 
@@ -358,6 +367,7 @@ func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
 
 	for _, churn := range []string{"block", "land"} {
 		t.Run("blocks when the same finding comes back with "+churn, func(t *testing.T) {
+			t.Parallel()
 			repo := newRunnerRepo(t)
 			h := reviewHarness(t, repo, config("on_review_churn", churn), []any{task("T1", "first")}, builder(t, repo),
 				reviewing([]string{
@@ -377,6 +387,7 @@ func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
 	}
 
 	t.Run("keeps parsed reviews for followup when general artifacts are disabled", func(t *testing.T) {
+		t.Parallel()
 		messages := []string{"Handle missing keys", "Preserve escaped values", "Report expired sessions"}
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo, config("on_review_churn", "land"), []any{task("T1", "first")}, builder(t, repo),
@@ -407,6 +418,7 @@ func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
 	})
 
 	t.Run("refuses to land over review when tasks are not committed", func(t *testing.T) {
+		t.Parallel()
 		_, issues := parseConfig(config("on_review_churn", "land", "commit_per_task", false))
 		if !strings.Contains(validation.FormatValidationErrors(issues), "on_review_churn: land needs policy.commit_per_task: true") {
 			t.Fatalf("issues = %v", issues)
@@ -414,6 +426,7 @@ func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
 	})
 
 	t.Run("creates no run directory through a linked .kalfa/runs when general artifacts are disabled", func(t *testing.T) {
+		t.Parallel()
 		outside := t.TempDir()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo, config("on_review_churn", "land"), []any{task("T1", "first")}, builder(t, repo),
@@ -456,6 +469,7 @@ func TestRunnerAReviewThatDoesNotConverge(t *testing.T) {
 			name = "false"
 		}
 		t.Run("blocks under land after an earlier gate fails with required="+name, func(t *testing.T) {
+			t.Parallel()
 			repo := newRunnerRepo(t)
 			over := config("on_review_churn", "land")
 			over["gates"] = []any{map[string]any{
@@ -488,6 +502,7 @@ func TestRunnerTheReviewerGetsItsProjectInstructions(t *testing.T) {
 	}
 
 	t.Run("passes agents.reviewer.system_prompt_append to the reviewer", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		seen := []string{}
 		h := reviewHarness(t, repo,
@@ -514,6 +529,7 @@ func TestRunnerTheReviewerGetsItsProjectInstructions(t *testing.T) {
 	})
 
 	t.Run("sends no system prompt when the project configured none", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		seen := []string{}
 		h := reviewHarness(t, repo, withReviewer(map[string]any{"policy": policy("review", true)}),
@@ -546,6 +562,7 @@ func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
 	}
 
 	t.Run("commits the work when the reviewer withdraws its finding on the second read", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := setup(t, repo, 1, blocks, clean)
 		summary := h.run(t)
@@ -562,6 +579,7 @@ func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
 	})
 
 	t.Run("still blocks when the second read confirms the finding", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := setup(t, repo, 1, blocks, blocks)
 		summary := h.run(t)
@@ -575,6 +593,7 @@ func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
 	})
 
 	t.Run("does not overturn a block on an unreadable second read — that is not evidence", func(t *testing.T) {
+		t.Parallel()
 		unreadable := func(string) types.AgentRun {
 			return types.AgentRun{Text: "lgtm I guess", Ok: true, CostUsd: 0, CostKnown: boolPtr(false), DurationMs: 1}
 		}
@@ -589,6 +608,7 @@ func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
 	})
 
 	t.Run("does not spend a second review on a non-final attempt, where a retry is cheaper", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		reviews := 0
 		counting := &funcAgent{label: "stub", provider: "codex", fn: func(prompt string, _ agents.InvokeOptions) types.AgentRun {
@@ -614,6 +634,7 @@ func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
 	})
 
 	t.Run("can be turned off", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{
@@ -628,6 +649,7 @@ func TestRunnerSecondOpinionBeforeDiscardingWork(t *testing.T) {
 
 	// Go-only: the second read keeps its own artifacts beside the first's.
 	t.Run("keeps the second read's response beside the first", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{
@@ -655,6 +677,7 @@ func TestRunnerATaskThatRewritesTestsNeverDoesItQuietly(t *testing.T) {
 	}
 
 	t.Run("flags the protected file, records it, and tells the reviewer to verify", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		var promptSeen string
 		h := reviewHarness(t, repo, withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 1)}),
@@ -685,6 +708,7 @@ func TestRunnerATaskThatRewritesTestsNeverDoesItQuietly(t *testing.T) {
 	})
 
 	t.Run("says nothing when only source files changed", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		var promptSeen string
 		h := reviewHarness(t, repo, withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 1)}),
@@ -712,6 +736,7 @@ func TestRunnerATaskThatRewritesTestsNeverDoesItQuietly(t *testing.T) {
 func TestRunnerFailureHandlingWithAReviewer(t *testing.T) {
 	t.Parallel()
 	t.Run("records the dispute in BLOCKED.md so a human can adjudicate", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{
@@ -742,6 +767,7 @@ func TestRunnerFailureHandlingWithAReviewer(t *testing.T) {
 	})
 
 	t.Run("does not punish a retry for leaving an earlier attempt's correct work alone", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo,
 			withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 2)}),
@@ -765,6 +791,7 @@ func TestRunnerFailureHandlingWithAReviewer(t *testing.T) {
 	})
 
 	t.Run("flags the run total as incomplete when an agent cannot report its cost", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo, withReviewer(map[string]any{"policy": policy("review", true)}),
 			[]any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")),
@@ -778,6 +805,7 @@ func TestRunnerFailureHandlingWithAReviewer(t *testing.T) {
 	})
 
 	t.Run("lets the gates and the reviewer see work that was committed away", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		var diffSeen string
 		reviewer := &funcAgent{label: "stub", provider: "codex", fn: func(prompt string, _ agents.InvokeOptions) types.AgentRun {
@@ -806,6 +834,7 @@ func TestArtifactsPerAttemptReviewer(t *testing.T) {
 	dir := ".kalfa/runs/testrun/artifacts/T1/1"
 
 	t.Run("keeps the reviewer's complete response, not just the count", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		reviewer := reviewerStub(func(string) types.AgentRun {
 			run := okRun()
@@ -846,6 +875,7 @@ func TestArtifactsPerAttemptReviewer(t *testing.T) {
 	})
 
 	t.Run("keeps the reviewer's raw text even when it could not be parsed", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		reviewer := reviewerStub(func(string) types.AgentRun {
 			run := okRun()
@@ -889,6 +919,7 @@ func TestArtifactsTheReviewerIsAsVisibleAsTheBuilder(t *testing.T) {
 	config := withReviewer(map[string]any{"policy": policy("review", true, "max_attempts", 1, "review_second_opinion", false)})
 
 	t.Run("streams the reviewer's output to disk while it arrives", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo, config, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")),
 			talkingReviewer(`{"findings":[]}`, []string{"reading the diff", "checking the tests"}, ""), true)
@@ -903,6 +934,7 @@ func TestArtifactsTheReviewerIsAsVisibleAsTheBuilder(t *testing.T) {
 	})
 
 	t.Run("reports a review that only arrived because Kalfa went and took it", func(t *testing.T) {
+		t.Parallel()
 		note := "codex produced its answer but did not exit; killed after 1000ms"
 		repo := newRunnerRepo(t)
 		h := reviewHarness(t, repo, config, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")),

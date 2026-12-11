@@ -117,6 +117,10 @@ func readText(t *testing.T, path string) string {
 	return string(data)
 }
 
+// TestQueueReportJournalAndNotify and its subtests stay sequential:
+// newReportFixture points the notify hook at its inbox with t.Setenv, which
+// changes the environment of the whole process (and panics in a parallel
+// test).
 func TestQueueReportJournalAndNotify(t *testing.T) {
 	t.Run("writes REPORT.md, journals every goal phase and one queue_end, and notifies once", func(t *testing.T) {
 		f := newReportFixture(t)

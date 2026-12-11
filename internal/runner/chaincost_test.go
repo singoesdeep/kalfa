@@ -68,6 +68,7 @@ func withPolicy(gated bool, pol map[string]any) map[string]any {
 func TestChainCostParentRunIDInRunState(t *testing.T) {
 	t.Parallel()
 	t.Run("is copied from the plan when the run starts", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0, "")
 		builder := newRecorder(building(t, repo, 0.01))
@@ -86,6 +87,7 @@ func TestChainCostParentRunIDInRunState(t *testing.T) {
 	})
 
 	t.Run("is absent for a plan without one, and old state still loads", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		h := costHarness(t, repo, map[string]any{}, []any{task("T1", "only")}, builder, nil, "")
@@ -107,6 +109,7 @@ func TestChainCostParentRunIDInRunState(t *testing.T) {
 	})
 
 	t.Run("keeps the parent recorded at start on a resume whose plan dropped it", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0, "")
 		builder := newRecorder(building(t, repo, 0.01))
@@ -123,6 +126,7 @@ func TestChainCostParentRunIDInRunState(t *testing.T) {
 func TestChainCostTheChainCeiling(t *testing.T) {
 	t.Parallel()
 	t.Run("stops attempts once this run plus its ancestors reach it, naming the chain cap", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0.04, "")
 		builder := newRecorder(building(t, repo, 0.01))
@@ -153,6 +157,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("does not start a review the chain cannot afford, and stops the run", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0.04, "")
 		builder := newRecorder(building(t, repo, 0.01))
@@ -179,6 +184,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("starts nothing when the ancestors alone have spent it", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0.05, "")
 		builder := newRecorder(building(t, repo, 0.01))
@@ -194,6 +200,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("does not retry a builder that stopped at a budget the chain cap set", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0.02, "")
 		build := building(t, repo, 0.02)
@@ -219,6 +226,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("follows parentRunId through every readable ancestor", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0.01, "grandparent")
 		ancestor(t, repo, "grandparent", 0.02, "")
@@ -230,6 +238,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("counts a missing ancestor as $0 and warns once", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		h := costHarness(t, repo, withPolicy(true, map[string]any{"max_attempts": 3, "max_chain_cost_usd": 0.05}),
@@ -267,6 +276,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("applies to a run with no parent as the run alone", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		h := costHarness(t, repo, withPolicy(true, map[string]any{"max_attempts": 3, "max_chain_cost_usd": 0.015}),
@@ -279,6 +289,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("leaves the run ceiling named when it is the one reached", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		ancestor(t, repo, "parent", 0.01, "")
 		builder := newRecorder(building(t, repo, 0.01))
@@ -291,6 +302,7 @@ func TestChainCostTheChainCeiling(t *testing.T) {
 	})
 
 	t.Run("is not read at all when not configured", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		h := costHarness(t, repo, map[string]any{}, []any{task("T1", "only")}, builder, nil, "gone")

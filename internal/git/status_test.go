@@ -31,7 +31,9 @@ func newStatusRepo(t *testing.T) string {
 }
 
 func TestStatusEntries(t *testing.T) {
+	t.Parallel()
 	t.Run("keeps the leading status column of the first line", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		writeFile(t, filepath.Join(dir, "src.txt"), "changed\n")
 
@@ -47,6 +49,7 @@ func TestStatusEntries(t *testing.T) {
 	})
 
 	t.Run("is empty for a clean tree", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		if got := must(StatusEntries(dir, nil)); len(got) != 0 {
 			t.Fatalf("StatusEntries = %#v, want empty", got)
@@ -58,6 +61,7 @@ func TestStatusEntries(t *testing.T) {
 }
 
 func TestStatusEntriesNoOptionalLocks(t *testing.T) {
+	t.Parallel()
 	dir := newStatusRepo(t)
 	writeFile(t, filepath.Join(dir, "src.txt"), "changed\n")
 	f := false
@@ -67,7 +71,9 @@ func TestStatusEntriesNoOptionalLocks(t *testing.T) {
 }
 
 func TestPendingFiles(t *testing.T) {
+	t.Parallel()
 	t.Run("reports the full path of an unstaged modification that sorts first", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		writeFile(t, filepath.Join(dir, "src.txt"), "changed\n")
 		writeFile(t, filepath.Join(dir, "zz.txt"), "changed\n")
@@ -78,6 +84,7 @@ func TestPendingFiles(t *testing.T) {
 	})
 
 	t.Run("returns a path with a space and non-ASCII characters as it is on disk", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		writeFile(t, filepath.Join(dir, odd), "changed\n")
 
@@ -91,6 +98,7 @@ func TestPendingFiles(t *testing.T) {
 	})
 
 	t.Run("reports the new path of a rename", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		gitIn(t, dir, "mv", "zz.txt", "renamed.txt")
 
@@ -106,6 +114,7 @@ func TestPendingFiles(t *testing.T) {
 	// Review finding 20261203-124337:R2:3: the plain rename above passed with
 	// the old line-slicing parser too; a quoted destination does not.
 	t.Run("reports the new path of a rename whose destination has a space and non-ASCII characters", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		gitIn(t, dir, "mv", "zz.txt", "renamed "+odd)
 
@@ -124,7 +133,9 @@ func TestPendingFiles(t *testing.T) {
 }
 
 func TestFormatStatusLine(t *testing.T) {
+	t.Parallel()
 	t.Run("prints ordinary paths, spaces and non-ASCII included, as they are", func(t *testing.T) {
+		t.Parallel()
 		if got := FormatStatusLine(StatusEntry{Code: "??", Path: odd}); got != "?? "+odd {
 			t.Fatalf("got %q", got)
 		}
@@ -134,6 +145,7 @@ func TestFormatStatusLine(t *testing.T) {
 	})
 
 	t.Run("quotes a path with a line break, so one entry never reads as two lines", func(t *testing.T) {
+		t.Parallel()
 		one := []string{FormatStatusLine(StatusEntry{Code: "??", Path: "one\n?? two"})}
 		two := []string{FormatStatusLine(StatusEntry{Code: "??", Path: "one"}), FormatStatusLine(StatusEntry{Code: "??", Path: "two"})}
 		if !equalStrings(one, []string{`?? "one\n?? two"`}) {
@@ -145,6 +157,7 @@ func TestFormatStatusLine(t *testing.T) {
 	})
 
 	t.Run("quotes a path holding the rename separator, so the boundary stays unambiguous", func(t *testing.T) {
+		t.Parallel()
 		a := FormatStatusLine(StatusEntry{Code: "R ", Path: "c", OrigPath: "a -> b"})
 		b := FormatStatusLine(StatusEntry{Code: "R ", Path: "b -> c", OrigPath: "a"})
 		if a != `R  "a -> b" -> c` {
@@ -156,6 +169,7 @@ func TestFormatStatusLine(t *testing.T) {
 	})
 
 	t.Run("quotes a path that could make the rename separator straddle the boundary", func(t *testing.T) {
+		t.Parallel()
 		a := FormatStatusLine(StatusEntry{Code: "R ", Path: " b", OrigPath: "a ->"})
 		b := FormatStatusLine(StatusEntry{Code: "R ", Path: "->  b", OrigPath: "a"})
 		if a == b {
@@ -170,6 +184,7 @@ func TestFormatStatusLine(t *testing.T) {
 	})
 
 	t.Run("escapes quotes, backslashes and other control bytes the way git does", func(t *testing.T) {
+		t.Parallel()
 		if got := FormatStatusLine(StatusEntry{Code: "??", Path: "q\"b\\t\x01"}); got != `?? "q\"b\\t\001"` {
 			t.Fatalf("got %q", got)
 		}

@@ -26,6 +26,7 @@ import (
 func TestReplanningLimits(t *testing.T) {
 	t.Parallel()
 	t.Run("honours max_replans: a rewritten task that blocks again is not replanned past the limit", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		revision := map[string]any{
 			"tasks": []any{
@@ -78,6 +79,7 @@ func TestReplanningLimits(t *testing.T) {
 	})
 
 	t.Run("does not reset the consecutive-block count: a replanned task blocking again counts", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		revision := map[string]any{
 			"tasks":   []any{map[string]any{"id": "T1b", "title": "base, retried"}},
@@ -101,6 +103,7 @@ func TestReplanningLimits(t *testing.T) {
 	})
 
 	t.Run("skips replanning once the cost ceiling is reached", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newScripted("stub", writesFile(t, repo, "bad.txt"))
 		planner := newScripted("planner", answerWith(t, goodRevision()))
@@ -126,6 +129,7 @@ func TestReplanningLimits(t *testing.T) {
 	})
 
 	t.Run("does nothing new when replanning is turned off", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newScripted("stub", writesFile(t, repo, "a.txt"), writesFile(t, repo, "bad.txt"))
 		planner := newScripted("planner", answerWith(t, goodRevision()))
@@ -150,6 +154,7 @@ func TestReplanningLimits(t *testing.T) {
 	})
 
 	t.Run("replans with commit_per_task off, where the board is legitimately uncommitted", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newScripted("stub", writesFile(t, repo, "a.txt"), writesFile(t, repo, "bad.txt"),
 			writesFile(t, repo, "b.txt"), writesFile(t, repo, "c.txt"))
@@ -179,6 +184,7 @@ func TestReplanningLimits(t *testing.T) {
 	})
 
 	t.Run("fails the replan, and says why, when the planner writes to the repository", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newScripted("stub", writesFile(t, repo, "a.txt"), writesFile(t, repo, "bad.txt"))
 		answer := answerWith(t, goodRevision())
@@ -206,6 +212,7 @@ func TestReplanningLimits(t *testing.T) {
 	})
 
 	t.Run("fails the replan when the planner swaps two status lines for one path that spells both", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		// A path with a line break in it, committed and marked skip-worktree so
 		// it never needs to exist on disk (Windows refuses such a file name).
@@ -285,6 +292,7 @@ func TestReplanningLimits(t *testing.T) {
 	})
 
 	t.Run("counts planner spend in the run total", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newScripted("stub", writesFile(t, repo, "a.txt"), writesFile(t, repo, "bad.txt"),
 			writesFile(t, repo, "b.txt"), writesFile(t, repo, "c.txt"))
@@ -307,6 +315,7 @@ func TestReplanningLimits(t *testing.T) {
 func TestResumingAReplannedRun(t *testing.T) {
 	t.Parallel()
 	t.Run("loads the revised plan from state rather than the plan it was started with", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		original, issues := plan.ParsePlan(map[string]any{"version": 1, "goal": "test", "tasks": three()})
 		if len(issues) > 0 {
@@ -376,6 +385,7 @@ func TestResumingAReplannedRun(t *testing.T) {
 	})
 
 	t.Run("refuses to resume when the active revision is missing, rather than run the original", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newScripted("stub", writesFile(t, repo, "a.txt"), writesFile(t, repo, "bad.txt"),
 			writesFile(t, repo, "b.txt"), writesFile(t, repo, "c.txt"))
@@ -416,6 +426,7 @@ func lastLineWith(t *testing.T, path, needle string) string {
 func TestReplanningInsideAWorktree(t *testing.T) {
 	t.Parallel()
 	t.Run("writes the revised plan on the run branch, and the revision into the main checkout state", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		repo := f.repo
 		p, issues := plan.ParsePlan(map[string]any{"version": 1, "goal": "test", "tasks": three()})

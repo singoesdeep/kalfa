@@ -304,6 +304,12 @@ this index before starting work; open only the records that bear on it.
 | [0294](./0294-kalfa-run-keeps-a-graceful-first-sigterm.md) | `kalfa run` keeps stopping gracefully on the first SIGTERM | accepted | T6 |
 | [0295](./0295-go-panel-sees-repeated-origin-and-options-star-as-node-does.md) | The Go panel joins repeated Origin headers and hands `OPTIONS *` to its own handler, as Node does | accepted | T6 |
 | [0296](./0296-reject-panel-run-listings-need-a-link-mode-guard.md) | Reject finding 20261209-233834 T13: the panel's run listings need no link-mode guard beside `IsDir` | accepted | T6 |
+| [0297](./0297-cli-auto-tests-route-stubs-by-checkout-and-copy-template-repositories.md) | Run TestAutoCLI's subtests in parallel, routing the agent stub by checkout, and copy template repositories instead of running git init | accepted | T1 |
+| [0298](./0298-queue-engine-tests-run-subtests-in-parallel-on-copied-template-repositories.md) | Run the queue engine tests' subtests in parallel, each on a copy of a template repository built once per goal list | accepted | T2 |
+| [0299](./0299-runner-tests-run-subtests-in-parallel-on-copied-template-repositories.md) | Run the runner tests' subtests in parallel, on copies of template repositories, with one shared fake CLI per provider | accepted | T3 |
+| [0300](./0300-e2e-auto-and-git-tests-run-in-parallel-on-copied-template-repositories.md) | Run the e2e scenarios and the git tests in parallel, and build the auto and git fixtures from template repositories copied per test | accepted | T4 |
+| [0301](./0301-answer-plain-git-ref-reads-from-the-repository-files-and-commit-before-checking-staged.md) | Answer plain git ref reads from the repository's files, and let CommitAll commit before checking what is staged | accepted | T4 |
+| [0302](./0302-keep-the-suite-gate-at-p4-with-no-further-test-changes-after-t1-t4.md) | Keep the suite gate at `go test -p 4 ./...` with no further test changes: after T1-T4 it runs in about 2m15s | accepted | T5 |
 
 ## Superseding a decision
 

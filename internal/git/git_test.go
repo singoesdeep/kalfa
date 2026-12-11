@@ -17,7 +17,9 @@ import (
 // so these are Go tests against real git.
 
 func TestIsRepoAndHasCommits(t *testing.T) {
+	t.Parallel()
 	t.Run("IsRepo inside and outside a repository", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		if !IsRepo(dir) {
 			t.Fatal("IsRepo(repo) = false")
@@ -31,6 +33,7 @@ func TestIsRepoAndHasCommits(t *testing.T) {
 	})
 
 	t.Run("HasCommits before and after the first commit", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		if HasCommits(dir) {
 			t.Fatal("HasCommits before the first commit = true")
@@ -46,7 +49,9 @@ func TestIsRepoAndHasCommits(t *testing.T) {
 }
 
 func TestCommitAll(t *testing.T) {
+	t.Parallel()
 	t.Run("returns the new sha", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		commitFile(t, dir, "a.txt", "a\n", "first")
 		writeFile(t, filepath.Join(dir, "b.txt"), "b\n")
@@ -60,6 +65,7 @@ func TestCommitAll(t *testing.T) {
 	})
 
 	t.Run("returns nothing on a clean tree", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		head := commitFile(t, dir, "a.txt", "a\n", "first")
 		if sha := must(CommitAll(dir, "nothing")); sha != "" {
@@ -72,6 +78,7 @@ func TestCommitAll(t *testing.T) {
 }
 
 func TestCommitFiles(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	commitFile(t, dir, "a.txt", "a\n", "first")
 	writeFile(t, filepath.Join(dir, "gen.txt"), "generated\n")
@@ -86,7 +93,9 @@ func TestCommitFiles(t *testing.T) {
 }
 
 func TestStashAll(t *testing.T) {
+	t.Parallel()
 	t.Run("leaves a clean tree and returns a sha", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		commitFile(t, dir, "a.txt", "a\n", "first")
 		writeFile(t, filepath.Join(dir, "a.txt"), "changed\n")
@@ -101,6 +110,7 @@ func TestStashAll(t *testing.T) {
 	})
 
 	t.Run("returns nothing on a clean tree", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		commitFile(t, dir, "a.txt", "a\n", "first")
 		if sha := must(StashAll(dir, "nothing")); sha != "" {
@@ -110,6 +120,7 @@ func TestStashAll(t *testing.T) {
 }
 
 func TestFilesChangedSince(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	base := commitFile(t, dir, "a.txt", "a\n", "first")
 	commitFile(t, dir, "b.txt", "b\n", "second")
@@ -128,6 +139,7 @@ func TestFilesChangedSince(t *testing.T) {
 }
 
 func TestPendingDiff(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	commitFile(t, dir, "a.txt", "a\n", "first")
 	// An astral character is two UTF-16 units: lengths are not bytes or runes.
@@ -142,6 +154,7 @@ func TestPendingDiff(t *testing.T) {
 		t.Fatalf("test diff does not tell UTF-16 units apart: %d", units)
 	}
 
+	// The subtests share the parent's repository and run in order.
 	t.Run("past maxChars ends with the truncation line", func(t *testing.T) {
 		const maxChars = 50
 		got := must(PendingDiff(dir, maxChars))
@@ -165,6 +178,7 @@ func TestPendingDiff(t *testing.T) {
 // git output is decoded as Node's execFileSync with encoding 'utf8' decodes
 // it: one U+FFFD per invalid sequence, so two adjacent Latin-1 bytes are two.
 func TestPendingDiffDecodesInvalidUTF8LikeNode(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	commitFile(t, dir, "latin1.txt", "a\n", "first")
 	writeFile(t, filepath.Join(dir, "latin1.txt"), "caf\xe9\xe9 \xe2\x82!\n")
@@ -175,8 +189,11 @@ func TestPendingDiffDecodesInvalidUTF8LikeNode(t *testing.T) {
 	}
 }
 
+// TestGitError is not parallel: its last subtest sets PATH with t.Setenv,
+// which is process-wide and panics under a parallel test.
 func TestGitError(t *testing.T) {
 	t.Run("a failing command carries its args and trimmed stderr", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		commitFile(t, dir, "a.txt", "a\n", "first")
 		_, err := RevParse(dir, "no-such-ref")
@@ -199,6 +216,7 @@ func TestGitError(t *testing.T) {
 	})
 
 	t.Run("VerifyCommit fails on a missing rev", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		commitFile(t, dir, "a.txt", "a\n", "first")
 		_, err := VerifyCommit(dir, "no-such-ref")
@@ -216,6 +234,7 @@ func TestGitError(t *testing.T) {
 		}
 	})
 
+	// Not parallel: t.Setenv changes PATH for the whole process.
 	t.Run("git that cannot start reports the Go error", func(t *testing.T) {
 		dir := t.TempDir()
 		t.Setenv("PATH", dir)
@@ -252,7 +271,9 @@ func newDivergedRepo(t *testing.T, conflicting bool) (dir, base string) {
 }
 
 func TestRebaseOnto(t *testing.T) {
+	t.Parallel()
 	t.Run("replays the branch onto its target", func(t *testing.T) {
+		t.Parallel()
 		dir, _ := newDivergedRepo(t, false)
 		res := RebaseOnto(dir, "main")
 		if !res.OK || len(res.Files) != 0 || res.Conflict != "" {
@@ -264,6 +285,7 @@ func TestRebaseOnto(t *testing.T) {
 	})
 
 	t.Run("reports a conflict and leaves the branch as it was", func(t *testing.T) {
+		t.Parallel()
 		dir, _ := newDivergedRepo(t, true)
 		tip := must(RevParse(dir, "feature"))
 		res := RebaseOnto(dir, "main")
@@ -289,7 +311,9 @@ func TestRebaseOnto(t *testing.T) {
 }
 
 func TestMergeFastForward(t *testing.T) {
+	t.Parallel()
 	t.Run("refuses a non-fast-forward", func(t *testing.T) {
+		t.Parallel()
 		dir, _ := newDivergedRepo(t, false)
 		gitIn(t, dir, "checkout", "-q", "main")
 		tip := must(HeadSha(dir))
@@ -304,6 +328,7 @@ func TestMergeFastForward(t *testing.T) {
 	})
 
 	t.Run("moves forward to a descendant", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		commitFile(t, dir, "a.txt", "a\n", "first")
 		gitIn(t, dir, "checkout", "-q", "-b", "lane")
@@ -319,6 +344,7 @@ func TestMergeFastForward(t *testing.T) {
 }
 
 func TestRevertCommitAndFilesIn(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	commitFile(t, dir, "a.txt", "a\n", "first")
 	writeFile(t, filepath.Join(dir, "b.txt"), "b\n")
@@ -343,6 +369,7 @@ func TestRevertCommitAndFilesIn(t *testing.T) {
 }
 
 func TestIsAncestor(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	first := commitFile(t, dir, "a.txt", "a\n", "first")
 	second := commitFile(t, dir, "b.txt", "b\n", "second")
@@ -355,9 +382,12 @@ func TestIsAncestor(t *testing.T) {
 }
 
 func TestHeadPaths(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	commitFile(t, dir, filepath.Join("sub", "dir", "f.txt"), "content\n", "first")
 
+	// The subtests share the parent's repository, and the second edits it,
+	// so they run in order.
 	t.Run("InHead and ShowHeadAt take a backslash path", func(t *testing.T) {
 		if !InHead(dir, `sub\dir\f.txt`) {
 			t.Fatal(`InHead(sub\dir\f.txt) = false`)
@@ -382,6 +412,7 @@ func TestHeadPaths(t *testing.T) {
 }
 
 func TestBranches(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	first := commitFile(t, dir, "a.txt", "a\n", "first")
 	second := commitFile(t, dir, "b.txt", "b\n", "second")
@@ -426,6 +457,7 @@ func TestBranches(t *testing.T) {
 }
 
 func TestNoHooksPath(t *testing.T) {
+	t.Parallel()
 	want := "core.hooksPath=" + filepath.Join(os.TempDir(), "kalfa-no-hooks", strconv.Itoa(os.Getpid()))
 	if noHooks[0] != "-c" || noHooks[1] != want {
 		t.Fatalf("noHooks = %q, want -c %q", noHooks, want)

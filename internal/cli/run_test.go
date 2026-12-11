@@ -33,14 +33,10 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 func runRepo(t *testing.T, base, configYAML, planJSON string) string {
 	t.Helper()
 	repo := filepath.Join(base, "repo")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
+	// A copy of git init and the test identity (initTemplateRepo).
+	if err := copyTree(initTemplateRepo(t), repo); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, repo, "init", "-q")
-	gitIn(t, repo, "config", "user.email", "test@example.com")
-	gitIn(t, repo, "config", "user.name", "Test")
-	gitIn(t, repo, "config", "commit.gpgsign", "false")
-	gitIn(t, repo, "config", "core.autocrlf", "false")
 	writeFile(t, filepath.Join(repo, "seed.txt"), "seed\n")
 	writeFile(t, filepath.Join(repo, "kalfa.yaml"), configYAML)
 	writeFile(t, filepath.Join(repo, "kalfa.plan.json"), planJSON)
@@ -390,7 +386,8 @@ func TestRunJSONL(t *testing.T) {
 }
 
 // The first relayed signal stops the run after the current step; the second
-// exits 130 through the seam.
+// exits 130 through the seam. Sequential: it swaps the package's exitProcess
+// and scripts the fake claude through t.Setenv.
 func TestRunSignals(t *testing.T) {
 	base := realTempDir(t)
 	repo := runRepo(t, base, worktreeConfig(base, ""), onePlan)
@@ -437,6 +434,7 @@ func TestRunSignals(t *testing.T) {
 
 // SIGTERM is relayed like Ctrl-C (ADR 0259, kept by ADR 0294): the first one
 // stops the run after the current step, without exiting; a second exits 130.
+// Sequential: it swaps the package's exitProcess.
 func TestRunSIGTERMStopsGracefully(t *testing.T) {
 	builtFile(t)
 	exited := make(chan int, 2)
