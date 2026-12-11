@@ -89,8 +89,10 @@ func expectErrContains(t *testing.T, err error, want string) {
 
 func resume(o *QueueOptions) { o.Resume = true }
 
+// The subtests run in parallel, as TestKalfaAutoQueue's do.
 func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	t.Run("refuses a planning path it does not own and never deletes what is there", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		if _, err := f.queue(context.Background(), f.loggedOut); err != nil {
 			t.Fatal(err)
@@ -133,6 +135,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("never writes the plan through a link the planner left in the planning worktree", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		target := filepath.Join(f.cwd, "seed.txt")
 		result, err := f.queue(context.Background(), func(o *QueueOptions) {
@@ -170,6 +173,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("stops resumably when a chain is interrupted, and --resume continues that chain", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -245,6 +249,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("replans a goal whose planning was interrupted when the queue resumes", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -300,6 +305,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("removes its own leftover planning worktree after a crash and replans", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		_, err := f.queue(context.Background(), f.crashingPlanner)
 		expectErrContains(t, err, "planner crashed")
@@ -335,6 +341,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("never removes a dirty user worktree on a named branch at the planning path", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		if _, err := f.queue(context.Background(), f.loggedOut); err != nil {
 			t.Fatal(err)
@@ -368,6 +375,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("never removes a user worktree that replaced its own leftover at the planning path", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		_, err := f.queue(context.Background(), f.crashingPlanner)
 		expectErrContains(t, err, "planner crashed")
@@ -397,6 +405,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("stops after --max-goals 1", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		result, err := f.queue(context.Background(), func(o *QueueOptions) { o.MaxGoals = ref(1) })
 		if err != nil {
@@ -423,6 +432,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("stops on --max-cost and gives each chain only what is left of the budget", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		// Planning costs 0.5 and each chain's builder 0.01.
 		result, err := f.queue(context.Background(), func(o *QueueOptions) { o.MaxCostUsd = ref(0.505) })
@@ -453,6 +463,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("runs a hand-made plan that has not run first, and stacks the first goal on it", func(t *testing.T) {
+		t.Parallel()
 		f := newEngineFixture(t)
 		f.writeFile(filepath.Join(f.cwd, "kalfa.plan.json"), `{"version":1,"goal":"Hand-made","tasks":[{"id":"T1","title":"Seed"}]}`)
 		f.git("add", "kalfa.plan.json")
@@ -491,6 +502,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 	})
 
 	t.Run("with isolation.gc.auto", func(t *testing.T) {
+		t.Parallel()
 		// Worktrees are kept at chain end (isolation.keep), so only gc can remove them.
 		gcConfig := func(t *testing.T) config.Config {
 			t.Helper()
@@ -509,6 +521,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 		worktreeOf := func(f *queueFixture, id string) string { return f.chainOf(id).Runs[0].Worktree }
 
 		t.Run("removes the queue's worktrees only at queue end, after REPORT.md, and chain-end gc spares earlier goals", func(t *testing.T) {
+			t.Parallel()
 			f := newEngineFixture(t)
 			// The gc seams only record: RunAutopilot and RunQueue turn anything a
 			// collection returns as an error into a warning, so an assertion there
@@ -602,6 +615,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 		})
 
 		t.Run("reports a failed queue-end gc as a warning and still ends the queue", func(t *testing.T) {
+			t.Parallel()
 			f := newEngineFixture(t)
 			result, err := f.queue(context.Background(), func(o *QueueOptions) {
 				o.Config = gcConfig(t)
@@ -628,6 +642,7 @@ func TestKalfaAutoQueuePlanningResumeBudgetsGc(t *testing.T) {
 		})
 
 		t.Run("does not collect when the queue stops resumably", func(t *testing.T) {
+			t.Parallel()
 			f := newEngineFixture(t)
 			collected := 0
 			result, err := f.queue(context.Background(), func(o *QueueOptions) {

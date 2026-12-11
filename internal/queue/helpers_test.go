@@ -183,7 +183,9 @@ func TestMain(m *testing.M) {
 	if inbox := os.Getenv(notifyInboxEnv); inbox != "" {
 		os.Exit(runNotifyHook(inbox))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	removeQueueTemplates()
+	os.Exit(code)
 }
 
 func runNotifyHook(inbox string) int {
@@ -295,32 +297,151 @@ func newQueueFixture(t *testing.T, cfg config.Config, goals ...string) *queueFix
 		root = real
 	}
 	f := &queueFixture{t: t, root: root, cwd: filepath.Join(root, "repo"), cfg: cfg, plannedOn: map[string]string{}}
-	if err := os.Mkdir(f.cwd, 0o755); err != nil {
+	// A copy of the repository the template built once for these goals:
+	// git init, the test identity, and one commit of seed.txt and
+	// kalfa.queue.json.
+	tpl := queueTemplateFor(t, goals)
+	if err := copyTree(tpl.dir, f.cwd); err != nil {
 		t.Fatal(err)
 	}
-	f.git("init", "-q")
-	f.git("config", "user.email", "test@example.com")
-	f.git("config", "user.name", "Test")
-	f.git("config", "commit.gpgsign", "false")
-	f.git("config", "core.autocrlf", "false")
-	f.writeFile(filepath.Join(f.cwd, "seed.txt"), "seed\n")
+	f.head = tpl.head
+	f.branch = tpl.branch
+	f.queueBytes = tpl.queueBytes
+	return f
+}
+
+// Template repositories, one per list of goals, each built once per test
+// binary and copied per fixture, so a fixture costs a directory copy
+// instead of nine git commands. TestMain removes them.
+type queueTemplate struct {
+	once       sync.Once
+	dir        string
+	head       string
+	branch     string
+	queueBytes []byte
+	err        error
+}
+
+var (
+	queueTemplatesMu sync.Mutex
+	queueTemplates   = map[string]*queueTemplate{}
+)
+
+func queueTemplateFor(t *testing.T, goals []string) *queueTemplate {
+	t.Helper()
+	key := strings.Join(goals, "\n")
+	queueTemplatesMu.Lock()
+	tpl, ok := queueTemplates[key]
+	if !ok {
+		tpl = &queueTemplate{}
+		queueTemplates[key] = tpl
+	}
+	queueTemplatesMu.Unlock()
+	tpl.once.Do(func() { tpl.err = tpl.build(goals) })
+	if tpl.err != nil {
+		t.Fatal(tpl.err)
+	}
+	return tpl
+}
+
+// build makes the repository newQueueFixture used to make in every test:
+// git init, the test identity, no signing, no CRLF conversion, and one
+// commit holding seed.txt and a kalfa.queue.json of pending goals.
+func (tpl *queueTemplate) build(goals []string) (err error) {
+	dir, err := os.MkdirTemp("", "kalfa-queue-template-")
+	if err != nil {
+		return err
+	}
+	if real, rerr := runner.RealPath(dir); rerr == nil {
+		dir = real
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	step := func(args ...string) (string, error) {
+		out, err := gitIn(dir, args...)
+		if err != nil {
+			return "", fmt.Errorf("git %s: %v", strings.Join(args, " "), err)
+		}
+		return out, nil
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "Test"},
+		{"config", "commit.gpgsign", "false"},
+		{"config", "core.autocrlf", "false"},
+	} {
+		if _, err := step(args...); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "seed.txt"), []byte("seed\n"), 0o644); err != nil {
+		return err
+	}
 	var entries []string
 	for i, text := range goals {
 		entries = append(entries, "    {\n      \"id\": \"G"+strconv.Itoa(i+1)+"\",\n      \"goal\": \""+text+
 			"\",\n      \"status\": \"pending\"\n    }")
 	}
-	f.writeFile(filepath.Join(f.cwd, "kalfa.queue.json"),
-		"{\n  \"version\": 1,\n  \"goals\": [\n"+strings.Join(entries, ",\n")+"\n  ]\n}\n")
-	f.git("add", ".")
-	f.git("commit", "-qm", "seed")
-	f.head = f.git("rev-parse", "HEAD")
-	f.branch = f.git("branch", "--show-current")
-	data, err := os.ReadFile(filepath.Join(f.cwd, "kalfa.queue.json"))
-	if err != nil {
-		t.Fatal(err)
+	queueBytes := []byte("{\n  \"version\": 1,\n  \"goals\": [\n" + strings.Join(entries, ",\n") + "\n  ]\n}\n")
+	if err := os.WriteFile(filepath.Join(dir, "kalfa.queue.json"), queueBytes, 0o644); err != nil {
+		return err
 	}
-	f.queueBytes = data
-	return f
+	if _, err := step("add", "."); err != nil {
+		return err
+	}
+	if _, err := step("commit", "-qm", "seed"); err != nil {
+		return err
+	}
+	if tpl.head, err = step("rev-parse", "HEAD"); err != nil {
+		return err
+	}
+	if tpl.branch, err = step("branch", "--show-current"); err != nil {
+		return err
+	}
+	tpl.dir = dir
+	tpl.queueBytes = queueBytes
+	return nil
+}
+
+// removeQueueTemplates is TestMain's cleanup of the template repositories.
+func removeQueueTemplates() {
+	queueTemplatesMu.Lock()
+	defer queueTemplatesMu.Unlock()
+	for _, tpl := range queueTemplates {
+		if tpl.dir != "" {
+			_ = os.RemoveAll(tpl.dir)
+		}
+	}
+}
+
+// copyTree copies the regular files and directories under src to dst.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, info.Mode().Perm())
+	})
 }
 
 func (f *queueFixture) writeFile(path, content string) {

@@ -27,6 +27,7 @@ import (
 func TestWorktreeWhereTheRunHappens(t *testing.T) {
 	t.Parallel()
 	t.Run("creates the worktree outside the repository, on the run branch", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		ws := f.prepare(t, "run1", "")
 
@@ -53,6 +54,7 @@ func TestWorktreeWhereTheRunHappens(t *testing.T) {
 	})
 
 	t.Run("honours isolation.dir, resolved against the repository", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		cfg := mustConfig(t, map[string]any{"isolation": map[string]any{"dir": "../elsewhere"}})
 		if got, want := WorktreePathFor(f.repo, cfg.Isolation, "r9"), filepath.Join(f.base, "elsewhere", "r9"); got != want {
@@ -61,6 +63,7 @@ func TestWorktreeWhereTheRunHappens(t *testing.T) {
 	})
 
 	t.Run("refuses to write a worktree over a directory that is not one", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		cfg := mustConfig(t, nil)
 		target := WorktreePathFor(f.repo, cfg.Isolation, "run1")
@@ -87,6 +90,7 @@ func TestWorktreeWhereTheRunHappens(t *testing.T) {
 func TestWorktreeResume(t *testing.T) {
 	t.Parallel()
 	t.Run("refuses a recorded path that is a checkout of some other branch", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		cfg := mustConfig(t, nil)
 		ws := f.prepare(t, "run1", "")
@@ -120,6 +124,7 @@ func TestWorktreeResume(t *testing.T) {
 func TestWorktreeAfterTheRun(t *testing.T) {
 	t.Parallel()
 	t.Run("will not remove a worktree with uncommitted work in it", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		ws := f.prepare(t, "run1", "")
 		// The TypeScript runs the Runner here first; nothing below depends on
@@ -140,6 +145,7 @@ func TestWorktreeAfterTheRun(t *testing.T) {
 func TestWorktreeAfterTheRunWithoutARunner(t *testing.T) {
 	t.Parallel()
 	t.Run("removes a clean worktree and keeps the branch", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		ws := f.prepare(t, "run1", "")
 		if got := RemoveRunWorktree(f.repo, ws.WorkDir); got != "" {
@@ -154,6 +160,7 @@ func TestWorktreeAfterTheRunWithoutARunner(t *testing.T) {
 	})
 
 	t.Run("review hints name the worktree, the branch and how to read it", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		ws := f.prepare(t, "run1", "")
 		branch, worktree, baseBranch := ws.Branch, ws.WorkDir, f.userBranch
@@ -205,6 +212,7 @@ func TestWorktreeAfterTheRunWithoutARunner(t *testing.T) {
 func TestWorktreeConfigAndDoctor(t *testing.T) {
 	t.Parallel()
 	t.Run("is the default", func(t *testing.T) {
+		t.Parallel()
 		c := mustConfig(t, nil)
 		if c.Isolation.Mode != "worktree" || c.Isolation.Dir != nil || c.Isolation.Setup == nil ||
 			len(c.Isolation.Setup) != 0 || !c.Isolation.Keep {
@@ -213,6 +221,7 @@ func TestWorktreeConfigAndDoctor(t *testing.T) {
 	})
 
 	t.Run("rejects use_current_branch in worktree mode instead of failing at 3am", func(t *testing.T) {
+		t.Parallel()
 		_, issues := parseConfig(map[string]any{"policy": map[string]any{"review": false, "use_current_branch": true}})
 		if len(issues) == 0 || !regexp.MustCompile(`use_current_branch needs isolation.mode: none`).
 			MatchString(validation.FormatValidationErrors(issues)) {
@@ -285,6 +294,7 @@ func TestIsInsideWalksUpPastANameWindowsRejects(t *testing.T) {
 func TestPrepareWorktreeGitPaths(t *testing.T) {
 	t.Parallel()
 	t.Run("names the checkout that holds the run branch", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		cfg := mustConfig(t, nil)
 		gitIn(t, f.repo, "checkout", "-q", "-b", "kalfa/run1")
@@ -304,6 +314,7 @@ func TestPrepareWorktreeGitPaths(t *testing.T) {
 	})
 
 	t.Run("recreates a deleted worktree from the branch", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		first := f.prepare(t, "run1", "")
 		writeFile(t, filepath.Join(first.WorkDir, "work.txt"), "x\n")
@@ -399,6 +410,7 @@ func mustChanges(t *testing.T, dir string) []git.StatusEntry {
 func TestUncommittedWarning(t *testing.T) {
 	t.Parallel()
 	t.Run("names docs/SPEC.md when it is modified and unstaged", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		writeFile(t, filepath.Join(dir, "docs", "SPEC.md"), "# spec, edited\n")
 
@@ -413,6 +425,7 @@ func TestUncommittedWarning(t *testing.T) {
 	})
 
 	t.Run("leaves out a tracked .kalfa file modified and unstaged, even when it sorts first", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		writeFile(t, filepath.Join(dir, ".kalfa", "old.json"), "{}\n")
 		gitIn(t, dir, "add", "-f", ".kalfa/old.json")
@@ -426,6 +439,7 @@ func TestUncommittedWarning(t *testing.T) {
 	})
 
 	t.Run("keeps a staged rename of docs/SPEC.md into .kalfa/, since it removes a project file", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		if err := os.MkdirAll(filepath.Join(dir, ".kalfa"), 0o755); err != nil {
 			t.Fatal(err)
@@ -446,6 +460,7 @@ func TestUncommittedWarning(t *testing.T) {
 	// root-level project file. Read as `.kalfa/SPEC.md`, the rename looked
 	// wholly internal.
 	t.Run("keeps a staged rename into .kalfa/ from a root file whose name holds a backslash", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS == "windows" {
 			t.Skip("it.skipIf(process.platform === 'win32')")
 		}
@@ -465,6 +480,7 @@ func TestUncommittedWarning(t *testing.T) {
 	})
 
 	t.Run("still leaves out a staged rename that stays inside .kalfa/", func(t *testing.T) {
+		t.Parallel()
 		dir := newStatusRepo(t)
 		writeFile(t, filepath.Join(dir, ".kalfa", "old.json"), "{}\n")
 		gitIn(t, dir, "add", "-f", ".kalfa/old.json")

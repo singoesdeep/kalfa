@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync"
 	"testing"
 )
 
@@ -40,7 +41,10 @@ func TestMain(m *testing.M) {
 	// Dispatched before m.Run, so a fake CLI's flags never reach the testing
 	// flag parser.
 	if os.Getenv(fakeCLIEnv) == "" {
-		os.Exit(m.Run())
+		code := m.Run()
+		removeRepoTemplates()
+		removeFakeBins()
+		os.Exit(code)
 	}
 	os.Exit(runFakeCLI())
 }
@@ -64,12 +68,7 @@ func runFakeCLI() int {
 // trailing "\n" here.
 func fakeProvider(t *testing.T, provider, stdout, stderr string, code int) {
 	t.Helper()
-	dir := t.TempDir()
-	name := provider
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	installBinary(t, filepath.Join(dir, name))
+	dir := fakeBinDir(t, provider)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(fakeCLIEnv, "1")
 	t.Setenv(fakeStdoutEnv, stdout)
@@ -77,32 +76,85 @@ func fakeProvider(t *testing.T, provider, stdout, stderr string, code int) {
 	t.Setenv(fakeExitEnv, strconv.Itoa(code))
 }
 
+// fakeBin is the directory holding one provider's fake CLI.
+type fakeBin struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+var (
+	fakeBinsMu sync.Mutex
+	fakeBins   = map[string]*fakeBin{}
+)
+
+// fakeBinDir is a directory holding the test binary as provider's CLI,
+// installed once per test binary and shared by every test that scripts that
+// provider (ADR 0299). The installed file is the same for all of them: what
+// the fake prints comes from the environment fakeProvider sets, so one copy
+// of the test binary per provider replaces one per test.
+func fakeBinDir(t *testing.T, provider string) string {
+	t.Helper()
+	fakeBinsMu.Lock()
+	bin, ok := fakeBins[provider]
+	if !ok {
+		bin = &fakeBin{}
+		fakeBins[provider] = bin
+	}
+	fakeBinsMu.Unlock()
+	bin.once.Do(func() {
+		dir, err := os.MkdirTemp("", "kalfa-runner-fake-"+provider+"-")
+		if err != nil {
+			bin.err = err
+			return
+		}
+		bin.dir = dir
+		name := provider
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		bin.err = installBinary(filepath.Join(dir, name))
+	})
+	if bin.err != nil {
+		t.Fatal(bin.err)
+	}
+	return bin.dir
+}
+
+// removeFakeBins deletes the fake CLI directories this binary installed.
+func removeFakeBins() {
+	fakeBinsMu.Lock()
+	defer fakeBinsMu.Unlock()
+	for _, bin := range fakeBins {
+		if bin.dir != "" {
+			_ = os.RemoveAll(bin.dir)
+		}
+	}
+}
+
 // installBinary puts the test binary at path: a hard link where the volume
 // allows one, a copy otherwise.
-func installBinary(t *testing.T, path string) {
-	t.Helper()
+func installBinary(path string) error {
 	// Windows refuses to delete a hard link to an image that is running (the
-	// test binary itself), so t.TempDir cleanup fails there with "Access is
-	// denied"; a copy is a file of its own.
+	// test binary itself), so removing the directory fails there with
+	// "Access is denied"; a copy is a file of its own.
 	if runtime.GOOS != "windows" {
 		if err := os.Link(testBinary, path); err == nil {
-			return
+			return nil
 		}
 	}
 	src, err := os.Open(testBinary)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer src.Close()
 	dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if _, err := io.Copy(dst, src); err != nil {
 		_ = dst.Close()
-		t.Fatal(err)
+		return err
 	}
-	if err := dst.Close(); err != nil {
-		t.Fatal(err)
-	}
+	return dst.Close()
 }

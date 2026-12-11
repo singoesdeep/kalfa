@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +48,14 @@ type autoFixture struct {
 // extra, as kalfa.yaml text (JSON is YAML).
 func autoConfig(t *testing.T, policy, autopilot, extra map[string]any) string {
 	t.Helper()
+	text, err := autoConfigText(policy, autopilot, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+func autoConfigText(policy, autopilot, extra map[string]any) (string, error) {
 	pol := map[string]any{"review": true, "blocking_severity": "blocker"}
 	for k, v := range policy {
 		pol[k] = v
@@ -67,31 +77,168 @@ func autoConfig(t *testing.T, policy, autopilot, extra map[string]any) string {
 	}
 	text, err := json.Marshal(cfg)
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
-	return string(text) + "\n"
+	return string(text) + "\n", nil
 }
 
-// newAutoFixture is the TypeScript's beforeEach.
+// newAutoFixture is the TypeScript's beforeEach: a copy of the seeded
+// template repository, so a fixture costs a directory copy instead of five
+// git commands. The test that owns the fixture's subtests must have called
+// routeRunInvokers.
 func newAutoFixture(t *testing.T) *autoFixture {
 	t.Helper()
+	if newRunInvoker == nil {
+		t.Fatal("newAutoFixture needs routeRunInvokers in its top-level test")
+	}
 	root := realTempDir(t)
 	cwd := filepath.Join(root, "repo")
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
+	if err := copyTree(autoTemplateRepo(t), cwd); err != nil {
 		t.Fatal(err)
 	}
 	f := &autoFixture{t: t, root: root, cwd: cwd}
-	f.git("init", "-q")
-	f.git("config", "user.email", "test@example.com")
-	f.git("config", "user.name", "Test")
-	f.git("config", "commit.gpgsign", "false")
-	f.git("config", "core.autocrlf", "false")
-	writeFile(t, filepath.Join(cwd, "kalfa.plan.json"), autoPlan)
-	writeFile(t, filepath.Join(cwd, "kalfa.yaml"), autoConfig(t, nil, nil, nil))
-	f.git("add", ".")
-	f.git("commit", "-qm", "seed")
-	t.Cleanup(func() { newRunInvoker = nil })
+	t.Cleanup(func() { autoStubs.Delete(stubKey(cwd)) })
 	return f
+}
+
+// Template repositories, built once per test binary and copied per test,
+// so a fixture costs a directory copy instead of a run of git commands.
+// TestMain removes them.
+var (
+	initTemplate testTemplate // git init and the test identity, no commit
+	autoTemplate testTemplate // initTemplate plus the committed auto seed
+)
+
+type testTemplate struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+func (tt *testTemplate) get(t *testing.T, build func() (string, error)) string {
+	t.Helper()
+	tt.once.Do(func() { tt.dir, tt.err = build() })
+	if tt.err != nil {
+		t.Fatal(tt.err)
+	}
+	return tt.dir
+}
+
+func (tt *testTemplate) remove() {
+	if tt.dir != "" {
+		_ = os.RemoveAll(tt.dir)
+	}
+}
+
+// removeTestTemplates is TestMain's cleanup of the template repositories.
+func removeTestTemplates() {
+	initTemplate.remove()
+	autoTemplate.remove()
+}
+
+// initTemplateRepo is a repository after what runRepo and newAutoFixture
+// did first: git init, the test identity, no signing, no CRLF conversion.
+func initTemplateRepo(t *testing.T) string {
+	t.Helper()
+	return initTemplate.get(t, func() (string, error) {
+		dir, err := templateDir()
+		if err != nil {
+			return "", err
+		}
+		for _, args := range [][]string{
+			{"init", "-q"},
+			{"config", "user.email", "test@example.com"},
+			{"config", "user.name", "Test"},
+			{"config", "commit.gpgsign", "false"},
+			{"config", "core.autocrlf", "false"},
+		} {
+			if err := gitStep(dir, args...); err != nil {
+				_ = os.RemoveAll(dir)
+				return "", err
+			}
+		}
+		return dir, nil
+	})
+}
+
+// autoTemplateRepo is newAutoFixture's seed: initTemplateRepo with a
+// committed kalfa.plan.json and kalfa.yaml.
+func autoTemplateRepo(t *testing.T) string {
+	t.Helper()
+	initDir := initTemplateRepo(t)
+	return autoTemplate.get(t, func() (string, error) {
+		dir, err := templateDir()
+		if err != nil {
+			return "", err
+		}
+		config, err := autoConfigText(nil, nil, nil)
+		if err == nil {
+			err = copyTree(initDir, dir)
+		}
+		steps := []func() error{
+			func() error { return os.WriteFile(filepath.Join(dir, "kalfa.plan.json"), []byte(autoPlan), 0o644) },
+			func() error { return os.WriteFile(filepath.Join(dir, "kalfa.yaml"), []byte(config), 0o644) },
+			func() error { return gitStep(dir, "add", ".") },
+			func() error { return gitStep(dir, "commit", "-qm", "seed") },
+		}
+		for _, step := range steps {
+			if err != nil {
+				break
+			}
+			err = step()
+		}
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return "", err
+		}
+		return dir, nil
+	})
+}
+
+// templateDir is a new directory outside any test's TempDir, its links
+// resolved as realTempDir resolves them.
+func templateDir() (string, error) {
+	dir, err := os.MkdirTemp("", "kalfa-cli-template-")
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// gitStep is gitIn for code that has no *testing.T.
+func gitStep(dir string, args ...string) error {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %s: %v %s", strings.Join(args, " "), err, out)
+	}
+	return nil
+}
+
+// copyTree copies the regular files and directories under src to dst.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, info.Mode().Perm())
+	})
 }
 
 func (f *autoFixture) git(args ...string) string { return gitIn(f.t, f.cwd, args...) }
@@ -148,11 +295,43 @@ func (a autoInvoker) Invoke(ctx context.Context, _ string, opts agents.InvokeOpt
 	return a.invoke(ctx, a.role, opts), nil
 }
 
-// stubAgents is vi.spyOn(AgentInvoker.prototype, 'invoke').mockImplementation.
-func stubAgents(invoke func(ctx context.Context, role string, opts agents.InvokeOptions) types.AgentRun) {
-	newRunInvoker = func(role string, _ runner.Options) agents.Invoker {
-		return autoInvoker{role: role, invoke: invoke}
+// invokeFunc is what a stubbed agent does.
+type invokeFunc func(ctx context.Context, role string, opts agents.InvokeOptions) types.AgentRun
+
+// autoStubs holds each fixture's stub, keyed by its checkout (stubKey), so
+// subtests that run in parallel each keep their own agents behind the one
+// package-level newRunInvoker seam.
+var autoStubs sync.Map
+
+// stubKey is a checkout path in the form autoStubs is keyed by.
+func stubKey(cwd string) string {
+	key := filepath.Clean(cwd)
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
 	}
+	return key
+}
+
+// routeRunInvokers points newRunInvoker at the fixtures' stubs for the
+// duration of t. It writes a package variable, so t must be a sequential
+// top-level test that calls it before starting any subtest: its subtests
+// may then run in parallel, since they only read the variable, and no other
+// top-level test runs until they have all finished.
+func routeRunInvokers(t *testing.T) {
+	newRunInvoker = func(role string, run runner.Options) agents.Invoker {
+		v, ok := autoStubs.Load(stubKey(run.Cwd))
+		if !ok {
+			panic("no stubbed agents for the run in " + run.Cwd)
+		}
+		return autoInvoker{role: role, invoke: v.(invokeFunc)}
+	}
+	t.Cleanup(func() { newRunInvoker = nil })
+}
+
+// stubAgents is vi.spyOn(AgentInvoker.prototype, 'invoke').mockImplementation,
+// for the runs in this fixture's checkout.
+func (f *autoFixture) stubAgents(invoke invokeFunc) {
+	autoStubs.Store(stubKey(f.cwd), invoke)
 }
 
 func success() types.AgentRun {
@@ -176,10 +355,11 @@ func reviewRun(t *testing.T, findings []map[string]any) types.AgentRun {
 
 // fakeAgents is the TypeScript's fakeAgents: the reviewer reports findings,
 // the builder writes work.txt.
-func fakeAgents(t *testing.T, findings []map[string]any) {
+func (f *autoFixture) fakeAgents(findings []map[string]any) {
+	t := f.t
 	var mu sync.Mutex
 	builds := 0
-	stubAgents(func(_ context.Context, role string, opts agents.InvokeOptions) types.AgentRun {
+	f.stubAgents(func(_ context.Context, role string, opts agents.InvokeOptions) types.AgentRun {
 		if role == "reviewer" {
 			return reviewRun(t, findings)
 		}
@@ -204,10 +384,10 @@ func providerFailure() types.AgentRun {
 // blockingAgents is the stop cases' stub: every invocation waits for the
 // run to be aborted, then reports an interruption. started is closed once
 // an agent is waiting.
-func blockingAgents() (started <-chan struct{}) {
+func (f *autoFixture) blockingAgents() (started <-chan struct{}) {
 	ch := make(chan struct{})
 	var once sync.Once
-	stubAgents(func(ctx context.Context, _ string, _ agents.InvokeOptions) types.AgentRun {
+	f.stubAgents(func(ctx context.Context, _ string, _ agents.InvokeOptions) types.AgentRun {
 		if ctx.Err() == nil {
 			once.Do(func() { close(ch) })
 			<-ctx.Done()
@@ -242,10 +422,13 @@ func waitCode(t *testing.T, running <-chan int) int {
 	}
 }
 
-// until is the TypeScript's until(): 400 checks, 25ms apart.
+// until is the TypeScript's until(): checks 25ms apart. The TypeScript
+// gives up after 400 (10s); with TestAutoCLI's subtests running in parallel
+// a whole auto run can take longer than that, so the port allows 2400 (60s).
+// The bound only decides how long a failing test waits.
 func until(t *testing.T, condition func() bool) {
 	t.Helper()
-	for i := 0; i < 400 && !condition(); i++ {
+	for i := 0; i < 2400 && !condition(); i++ {
 		time.Sleep(25 * time.Millisecond)
 	}
 	if !condition() {
@@ -271,8 +454,14 @@ func hasEventOf(events []map[string]any, typ, reason string) bool {
 	return false
 }
 
+// TestAutoCLI stays sequential itself: routeRunInvokers writes the
+// package's newRunInvoker. Its subtests run in parallel; each has its own
+// repository, stub and output buffers, and none writes the environment or
+// the working directory.
 func TestAutoCLI(t *testing.T) {
+	routeRunInvokers(t)
 	t.Run("lists every flag in auto help", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		if code := f.cli("auto", "--help"); code != 0 {
 			t.Fatalf("exit %d", code)
@@ -283,6 +472,7 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("refuses %j", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			args []string
 			want string
@@ -292,6 +482,7 @@ func TestAutoCLI(t *testing.T) {
 			{[]string{"auto", "--queue", "--resume", "--max-goals", "2"}, "cannot be used with"},
 		} {
 			t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+				t.Parallel()
 				f := newAutoFixture(t)
 				if code := f.cli(c.args...); code == 0 {
 					t.Fatal("exit 0")
@@ -305,6 +496,7 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("refuses --max-goals without --queue", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		if code := f.cli("auto", "--max-goals", "2"); code != 1 {
 			t.Errorf("exit %d", code)
@@ -316,8 +508,9 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("runs a queue through the CLI: the hand-made plan first, then ends with no pending goals", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
-		fakeAgents(t, nil)
+		f.fakeAgents(nil)
 		head := f.git("rev-parse", "HEAD")
 		if code := f.cli("auto", "--queue"); code != 0 {
 			t.Fatalf("exit %d\n%s\n%s", code, f.stdout.String(), f.stderr.String())
@@ -335,6 +528,7 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("exits for %s through the CLI and writes the report", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			reason    string
 			exit      int
@@ -350,6 +544,7 @@ func TestAutoCLI(t *testing.T) {
 			{"followup_failed", 1, []map[string]any{autoMajor}, nil, nil},
 		} {
 			t.Run(c.reason, func(t *testing.T) {
+				t.Parallel()
 				f := newAutoFixture(t)
 				writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, c.policy, c.autopilot, nil))
 				if c.reason == "followup_failed" {
@@ -357,7 +552,7 @@ func TestAutoCLI(t *testing.T) {
 					f.git("add", "kalfa.findings.json")
 					f.git("commit", "-qm", "malformed ledger")
 				}
-				fakeAgents(t, c.findings)
+				f.fakeAgents(c.findings)
 				if code := f.cli("auto"); code != c.exit {
 					t.Errorf("exit %d, want %d\n%s\n%s", code, c.exit, f.stdout.String(), f.stderr.String())
 				}
@@ -381,8 +576,9 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("persists CLI overrides and keeps prose off JSONL stdout", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
-		fakeAgents(t, []map[string]any{autoMajor})
+		f.fakeAgents([]map[string]any{autoMajor})
 		writeFile(t, filepath.Join(f.cwd, "custom.yaml"), autoConfig(t, nil,
 			map[string]any{"max_rounds": 4, "fix_severity": "minor", "max_cost_usd": 10}, nil))
 		writeFile(t, filepath.Join(f.cwd, "custom.json"), strings.Replace(autoPlan, autoPlanGoal, "Use the alternate plan", 1))
@@ -432,10 +628,11 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("keeps the chain journal valid when a redaction pattern matches a whole serialized field", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil,
 			map[string]any{"observability": map[string]any{"redact_patterns": []string{`"max_rounds":\d+`}}}))
-		fakeAgents(t, nil)
+		f.fakeAgents(nil)
 		if code := f.cli("auto"); code != 0 {
 			t.Fatalf("exit %d\n%s", code, f.stderr.String())
 		}
@@ -469,8 +666,9 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("reports a provider failure through auto and status watch", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
-		stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
+		f.stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
 		if code := f.cli("auto"); code != 1 {
 			t.Errorf("exit %d", code)
 		}
@@ -539,8 +737,9 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("stops through the CLI, records an interruption and resumes the same chain", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
-		started := blockingAgents()
+		started := f.blockingAgents()
 		running := f.background("auto", "--max-rounds", "0")
 		waitStarted(t, started, running)
 		if code := f.cli("stop"); code != 0 {
@@ -561,7 +760,7 @@ func TestAutoCLI(t *testing.T) {
 		}
 		mustContain(t, f.stdout.String(), "resume with: kalfa auto --resume")
 
-		fakeAgents(t, []map[string]any{autoMajor})
+		f.fakeAgents([]map[string]any{autoMajor})
 		if code := f.cli("auto", "--resume"); code != 0 {
 			t.Fatalf("resume exit %d\n%s", code, f.stderr.String())
 		}
@@ -572,6 +771,7 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("prints a resume line through the CLI, and no end line before the round, when resuming with %s", func(t *testing.T) {
+		t.Parallel()
 		for _, c := range []struct {
 			name    string
 			crashed bool
@@ -581,8 +781,9 @@ func TestAutoCLI(t *testing.T) {
 			{"no lastStop and the round running", true, "the previous invocation exited before recording a stop"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				f := newAutoFixture(t)
-				started := blockingAgents()
+				started := f.blockingAgents()
 				running := f.background("auto", "--max-rounds", "0")
 				waitStarted(t, started, running)
 				if code := f.cli("stop"); code != 0 {
@@ -608,7 +809,7 @@ func TestAutoCLI(t *testing.T) {
 					writeFile(t, chainFile, string(text))
 				}
 
-				fakeAgents(t, nil)
+				f.fakeAgents(nil)
 				offset := len(f.stdout.String())
 				if code := f.cli("auto", "--resume"); code != 0 {
 					t.Fatalf("resume exit %d\n%s", code, f.stderr.String())
@@ -667,6 +868,7 @@ func TestAutoCLI(t *testing.T) {
 	}
 
 	t.Run("does not report a stop as an interruption when autopilot ends during its terminal notification", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		release := filepath.Join(f.root, "release")
 		hook := filepath.Join(f.root, exeName("notify-block"))
@@ -675,7 +877,7 @@ func TestAutoCLI(t *testing.T) {
 			"notify": map[string]any{"command": `"` + hook + `" "` + release + `"`, "on": []string{}, "timeout_ms": 20000},
 		}))
 		f.git("commit", "-qam", "notify hook")
-		fakeAgents(t, nil)
+		f.fakeAgents(nil)
 		running := f.background("auto", "--max-rounds", "3")
 		defer func() {
 			if t.Failed() {
@@ -720,8 +922,9 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("does not report a stop as an interruption when the interruption checkpoint cannot be written", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
-		started := blockingAgents()
+		started := f.blockingAgents()
 		// The failed checkpoint write ends `kalfa auto` itself with an error.
 		running := f.background("auto", "--max-rounds", "0")
 		waitStarted(t, started, running)
@@ -747,8 +950,9 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("adds status metadata only when the latest run belongs to a chain", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
-		fakeAgents(t, nil)
+		f.fakeAgents(nil)
 		if code := f.cli("auto", "--max-rounds", "3"); code != 0 {
 			t.Fatalf("exit %d\n%s", code, f.stderr.String())
 		}
@@ -790,6 +994,7 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("resumes a stopped follow-up round with kalfa run from the plan recovered as the README says", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil, map[string]any{
 			"isolation": map[string]any{"mode": "worktree", "keep": false},
@@ -797,7 +1002,7 @@ func TestAutoCLI(t *testing.T) {
 		f.git("commit", "-qam", "remove finished worktrees")
 		var mu sync.Mutex
 		builds := 0
-		stubAgents(func(_ context.Context, role string, opts agents.InvokeOptions) types.AgentRun {
+		f.stubAgents(func(_ context.Context, role string, opts agents.InvokeOptions) types.AgentRun {
 			mu.Lock()
 			defer mu.Unlock()
 			if role == "reviewer" {
@@ -880,13 +1085,14 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("gives the run preflight warnings on stderr in JSONL mode", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		writeFile(t, filepath.Join(f.cwd, "docs", "SPEC.md"), "# Spec\n")
 		writeFile(t, filepath.Join(f.cwd, "package-lock.json"), "{}\n")
 		f.git("add", ".")
 		f.git("commit", "-qm", "spec and lockfile")
 		writeFile(t, filepath.Join(f.cwd, "docs", "SPEC.md"), "# Spec\n\nAn edit the agents never see.\n")
-		fakeAgents(t, nil)
+		f.fakeAgents(nil)
 		if code := f.cli("auto", "--jsonl"); code != 0 {
 			t.Fatalf("exit %d\n%s", code, f.stderr.String())
 		}
@@ -907,12 +1113,13 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("points a stopped round at the branch once autopilot removes its worktree", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil, map[string]any{
 			"isolation": map[string]any{"mode": "worktree", "keep": false},
 		}))
 		f.git("commit", "-qam", "remove finished worktrees")
-		stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
+		f.stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
 		if code := f.cli("auto"); code != 1 {
 			t.Errorf("exit %d", code)
 		}
@@ -945,6 +1152,7 @@ func TestAutoCLI(t *testing.T) {
 	})
 
 	t.Run("points a stopped round at its worktree when cleanup keeps it", func(t *testing.T) {
+		t.Parallel()
 		f := newAutoFixture(t)
 		// Leaves uncommitted work in the final worktree just before
 		// autopilot's cleanup, so `git worktree remove` refuses and the
@@ -956,7 +1164,7 @@ func TestAutoCLI(t *testing.T) {
 			"notify":    map[string]any{"command": `"` + hook + `"`, "on": []string{}},
 		}))
 		f.git("commit", "-qam", "remove finished worktrees")
-		stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
+		f.stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
 		if code := f.cli("auto"); code != 1 {
 			t.Errorf("exit %d", code)
 		}
@@ -1000,9 +1208,12 @@ func closedCode(code int) <-chan int {
 
 // The first relayed signal stops autopilot after the current step: the
 // stopping line through the prose writer, then the interrupted exit 130.
+//
+// Sequential: routeRunInvokers writes the package's newRunInvoker.
 func TestAutoSignal(t *testing.T) {
+	routeRunInvokers(t)
 	f := newAutoFixture(t)
-	started := blockingAgents()
+	started := f.blockingAgents()
 	relay := make(chan chan<- os.Signal, 1)
 	done := make(chan int, 1)
 	go func() {

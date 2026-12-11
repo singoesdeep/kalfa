@@ -3,6 +3,7 @@ package auto
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,21 +48,130 @@ func newFixture(t *testing.T) *fixture {
 		root = real
 	}
 	f := &fixture{t: t, root: root, cwd: filepath.Join(root, "repo")}
-	if err := os.Mkdir(f.cwd, 0o755); err != nil {
+	if err := seedTemplate.copyTo(f.cwd); err != nil {
 		t.Fatal(err)
 	}
-	f.git("init", "-q")
-	f.git("config", "user.email", "test@example.com")
-	f.git("config", "user.name", "Test")
-	f.git("config", "commit.gpgsign", "false")
-	f.git("config", "core.autocrlf", "false")
-	f.writeFile(filepath.Join(f.cwd, "seed.txt"), "seed\n")
-	f.writePlan("T1")
-	f.git("add", ".")
-	f.git("commit", "-qm", "seed")
-	f.head = f.git("rev-parse", "HEAD")
-	f.baseBranch = f.git("branch", "--show-current")
+	// The copied files carry new timestamps: refresh the index so no git
+	// command, plumbing included, sees them as changed.
+	f.git("update-index", "-q", "--refresh")
+	f.head = seedTemplate.head
+	f.baseBranch = seedTemplate.baseBranch
 	return f
+}
+
+// seedTemplate is the repository newFixture used to build per test with git
+// init, four git config calls and a commit. It is built once per test binary
+// and copied into each fixture (ADR 0300).
+var seedTemplate repoTemplate
+
+type repoTemplate struct {
+	once             sync.Once
+	err              error
+	dir              string
+	head, baseBranch string
+}
+
+// copyTo copies the template, building it on first use, into dst.
+func (tpl *repoTemplate) copyTo(dst string) error {
+	tpl.once.Do(func() { tpl.err = tpl.build() })
+	if tpl.err != nil {
+		return tpl.err
+	}
+	return copyTree(tpl.dir, dst)
+}
+
+// build makes the template with the commands newFixture ran per test: git
+// init, the test identity, no signing, no CRLF conversion, then seed.txt
+// and writePlan("T1")'s plan committed as "seed". It also turns off git's
+// automatic maintenance, which every commit the runner makes would
+// otherwise start as a child process; no test here is about housekeeping.
+func (tpl *repoTemplate) build() error {
+	dir, err := os.MkdirTemp("", "kalfa-auto-template-")
+	if err != nil {
+		return err
+	}
+	tpl.dir = dir
+	plan, err := json.Marshal(map[string]any{
+		"version": 1, "goal": "Build the seed",
+		"tasks": []any{map[string]any{"id": "T1", "title": "Build T1"}},
+	})
+	if err != nil {
+		return err
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "Test"},
+		{"config", "commit.gpgsign", "false"},
+		{"config", "core.autocrlf", "false"},
+		{"config", "maintenance.auto", "false"},
+	} {
+		if _, err := gitStep(dir, args...); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "seed.txt"), []byte("seed\n"), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kalfa.plan.json"), plan, 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"add", "."}, {"commit", "-qm", "seed"}} {
+		if _, err := gitStep(dir, args...); err != nil {
+			return err
+		}
+	}
+	if tpl.head, err = gitStep(dir, "rev-parse", "HEAD"); err != nil {
+		return err
+	}
+	tpl.baseBranch, err = gitStep(dir, "branch", "--show-current")
+	return err
+}
+
+// gitStep runs git in dir: its trimmed output, or an error carrying git's
+// output.
+func gitStep(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// copyTree copies the directory tree at src into dst.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, info.Mode().Perm())
+	})
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if seedTemplate.dir != "" {
+		_ = os.RemoveAll(seedTemplate.dir)
+	}
+	os.Exit(code)
 }
 
 // gitResult runs git in the checkout: its trimmed output and its error.

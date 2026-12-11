@@ -27,7 +27,9 @@ func samePath(t *testing.T, a, b string) bool {
 }
 
 func TestWorktrees(t *testing.T) {
+	t.Parallel()
 	t.Run("add, list and remove", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		head := commitFile(t, dir, "a.txt", "a\n", "first")
 		wt := filepath.Join(t.TempDir(), "lane")
@@ -63,6 +65,7 @@ func TestWorktrees(t *testing.T) {
 	})
 
 	t.Run("RemoveWorktree refuses a dirty worktree", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		commitFile(t, dir, "a.txt", "a\n", "first")
 		wt := filepath.Join(t.TempDir(), "lane")
@@ -90,6 +93,7 @@ func TestWorktrees(t *testing.T) {
 	})
 
 	t.Run("AddWorktreeReset moves its branch", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		first := commitFile(t, dir, "a.txt", "a\n", "first")
 		if err := SetBranch(dir, "lane", first); err != nil {
@@ -109,6 +113,7 @@ func TestWorktrees(t *testing.T) {
 	})
 
 	t.Run("AddWorktreeForBranch checks out an existing branch, and prune forgets a deleted one", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		first := commitFile(t, dir, "a.txt", "a\n", "first")
 		if err := SetBranch(dir, "lane", first); err != nil {

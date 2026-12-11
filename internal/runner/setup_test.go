@@ -124,6 +124,7 @@ func setupErr(t *testing.T, err error) *SetupError {
 func TestWorktreeSetup(t *testing.T) {
 	t.Parallel()
 	t.Run("runs setup in the worktree before the first task, and records it", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		sawInstall := false
 		builder := &cwdBuilder{t: t, each: func(cwd string) {
@@ -158,6 +159,7 @@ func TestWorktreeSetup(t *testing.T) {
 	})
 
 	t.Run("a failing setup aborts before any agent is spent, with the output kept", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		var ws Workspace
 		builder := &cwdBuilder{t: t, dir: func() string { return ws.WorkDir }}
@@ -193,6 +195,7 @@ func TestWorktreeSetup(t *testing.T) {
 	})
 
 	t.Run("refuses a setup that leaves files git would commit", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		s := f.setupRun(t, []string{leavesJunk}, nil, "")
 
@@ -209,6 +212,7 @@ func TestWorktreeSetup(t *testing.T) {
 	// the junk the failed setup left is still in it. Comparing against "what
 	// was there before setup" would wave it through into the first commit.
 	t.Run("still refuses on resume, when the junk is already there before setup runs", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		first := f.setupRun(t, []string{leavesJunk}, nil, "")
 		_, err := first.runner.Run(context.Background())

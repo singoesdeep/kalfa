@@ -110,6 +110,7 @@ func strPtrIs(p *string, want string) bool { return p != nil && *p == want }
 func TestWorktreeRunWhereTheRunHappens(t *testing.T) {
 	t.Parallel()
 	t.Run("never switches or edits the user's checkout, and commits land on the run branch", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{tasks: []any{task("T1", "first"), task("T2", "second")}})
 		userHead := gitIn(t, f.repo, "rev-parse", "HEAD")
@@ -150,6 +151,7 @@ func TestWorktreeRunWhereTheRunHappens(t *testing.T) {
 	})
 
 	t.Run("keeps state in the main checkout and never gives the worktree a .kalfa", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{})
 		s.mustRun(t)
@@ -168,6 +170,7 @@ func TestWorktreeRunWhereTheRunHappens(t *testing.T) {
 	})
 
 	t.Run("leaves uncommitted user changes out of the run, and in place", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		writeFile(t, filepath.Join(f.repo, "seed.txt"), "my edit in progress\n")
 		writeFile(t, filepath.Join(f.repo, "scratch.txt"), "mine\n")
@@ -186,6 +189,7 @@ func TestWorktreeRunWhereTheRunHappens(t *testing.T) {
 	})
 
 	t.Run("writes BLOCKED.md and parks failed work in the worktree, not the checkout", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{configOver: map[string]any{
 			"gates":  []any{gate("fails", "exit 1")},
@@ -217,6 +221,7 @@ func TestWorktreeRunWhereTheRunHappens(t *testing.T) {
 func TestWorktreeRunResume(t *testing.T) {
 	t.Parallel()
 	t.Run("reuses the existing worktree", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		first := f.run(t, worktreeRunOptions{})
 		first.mustRun(t)
@@ -231,6 +236,7 @@ func TestWorktreeRunResume(t *testing.T) {
 	})
 
 	t.Run("recreates a deleted worktree from the branch, with the earlier commits", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		tasks := []any{task("T1", "first"), task("T2", "second")}
 		first := f.run(t, worktreeRunOptions{tasks: tasks})
@@ -265,6 +271,7 @@ func TestWorktreeRunResume(t *testing.T) {
 func TestWorktreeRunAfterTheRun(t *testing.T) {
 	t.Parallel()
 	t.Run("removes the worktree on request and keeps the branch", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{})
 		s.mustRun(t)
@@ -279,6 +286,7 @@ func TestWorktreeRunAfterTheRun(t *testing.T) {
 	})
 
 	t.Run("will not remove a worktree with uncommitted work in it", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{})
 		s.mustRun(t)
@@ -291,6 +299,7 @@ func TestWorktreeRunAfterTheRun(t *testing.T) {
 	})
 
 	t.Run("tells the user where the result is and how to read it", func(t *testing.T) {
+		t.Parallel()
 		f := newWorktreeFixture(t)
 		s := f.run(t, worktreeRunOptions{})
 		s.mustRun(t)

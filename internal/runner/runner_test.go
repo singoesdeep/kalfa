@@ -29,10 +29,7 @@ import (
 func newRunnerRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
-	initRepo(t, repo)
-	writeFile(t, filepath.Join(repo, "seed.txt"), "seed\n")
-	gitIn(t, repo, "add", ".")
-	gitIn(t, repo, "commit", "-q", "-m", "seed")
+	runnerTemplate.copyTo(t, repo)
 	return repo
 }
 
@@ -167,6 +164,7 @@ func outcomes(rec *state.TaskRecord) []state.AttemptOutcome {
 func TestRunnerTheHappyPath(t *testing.T) {
 	t.Parallel()
 	t.Run("commits one commit per task and reports done", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first"), task("T2", "second")},
 			newStub(writes(t, repo, "a.txt", "x\n"), writes(t, repo, "b.txt", "x\n")))
@@ -190,6 +188,7 @@ func TestRunnerTheHappyPath(t *testing.T) {
 
 	// Bookkeeping must land before the builder starts.
 	t.Run("keeps its own bookkeeping out of the task commit", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
 		h.run(t)
@@ -206,6 +205,7 @@ func TestRunnerTheHappyPath(t *testing.T) {
 	})
 
 	t.Run("records the run id in the commit message, so work is traceable", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
 		h.run(t)
@@ -215,6 +215,7 @@ func TestRunnerTheHappyPath(t *testing.T) {
 	})
 
 	t.Run("cuts a branch for the run", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, map[string]any{"policy": policy("branch", "kalfa/{run_id}")},
 			[]any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
@@ -230,6 +231,7 @@ func TestRunnerKalfaKeepsItsOwnStateOutOfTheRepository(t *testing.T) {
 	// Regression guard. `git add --all` once committed run state into the
 	// user's history, and `git stash --include-untracked` once deleted it.
 	t.Run("never commits .kalfa and survives a stash", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{"gates": []any{gate("fails", "exit 1")}, "policy": policy("max_attempts", 1)},
@@ -261,6 +263,7 @@ func flagGate(name, flag string) map[string]any {
 func TestRunnerFailureHandling(t *testing.T) {
 	t.Parallel()
 	t.Run("retries on a failing gate and commits once it passes", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{"gates": []any{flagGate("check", "pass.txt")}, "policy": policy("max_attempts", 3)},
@@ -279,6 +282,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 	})
 
 	t.Run("blocks a task whose gate never passes, and leaves a clean tree behind", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{"gates": []any{gate("always-fails", "exit 1")}, "policy": policy("max_attempts", 2)},
@@ -312,6 +316,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 	})
 
 	t.Run("treats an empty diff as a failure rather than a silent pass", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, map[string]any{"policy": policy("max_attempts", 2)},
 			[]any{task("T1", "first")}, newStub(ok)) // never writes anything
@@ -336,6 +341,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 	// exactly as attempt 1 did. The code under test — the "no work" check
 	// measured against the last commit — is the same. See ADR 0212.
 	t.Run("does not punish a retry for leaving an earlier attempt's correct work alone", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{"gates": []any{flagGate("check", ".git/kalfa-flag")}, "policy": policy("max_attempts", 2)},
@@ -363,6 +369,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 	})
 
 	t.Run("still fails a first attempt that produced nothing at all", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, map[string]any{"policy": policy("max_attempts", 1)},
 			[]any{task("T1", "first")}, newStub(ok))
@@ -376,6 +383,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 	// reviewer; it is in review_test.go.
 
 	t.Run("skips a task whose dependency was blocked, instead of building on sand", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{"gates": []any{gate("fails", "exit 1")}, "policy": policy("max_attempts", 1)},
@@ -393,6 +401,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 	})
 
 	t.Run("stops the run after too many consecutive blocks", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{
@@ -418,6 +427,7 @@ func TestRunnerFailureHandling(t *testing.T) {
 func TestRunnerResume(t *testing.T) {
 	t.Parallel()
 	t.Run("skips tasks already marked done by an earlier run of the same id", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		tasks := []any{task("T1", "a"), task("T2", "b")}
 		first := harness(t, repo, nil, tasks, newStub(writes(t, repo, "a.txt", "x\n"), writes(t, repo, "b.txt", "x\n")))
@@ -451,6 +461,7 @@ func TestRunnerResume(t *testing.T) {
 func TestRunnerAResumedRunIsRunningAgain(t *testing.T) {
 	t.Parallel()
 	t.Run("clears the earlier finish, so a watcher does not take the resume for over", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		// A finished run with a blocked task, the shape a resume is for.
 		first := harness(t, repo,
@@ -492,6 +503,7 @@ func TestRunnerHonestAccounting(t *testing.T) {
 	// in review_test.go. Here the builder reports the unknown cost, through
 	// the same noteCost. See ADR 0212.
 	t.Run("flags the run total as incomplete when an agent cannot report its cost", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first")}, newStub(func(string) types.AgentRun {
 			writeFile(t, filepath.Join(repo, "a.txt"), "x\n")
@@ -504,6 +516,7 @@ func TestRunnerHonestAccounting(t *testing.T) {
 	})
 
 	t.Run("does not flag a run where every agent reported its cost", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
 		h.run(t)
@@ -516,6 +529,7 @@ func TestRunnerHonestAccounting(t *testing.T) {
 func TestRunnerRetriesSeeTheWholeHistory(t *testing.T) {
 	t.Parallel()
 	t.Run("tells attempt 3 what attempt 1 failed on, not just attempt 2", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		prompts := []string{}
 		recording := newStub(func(p string) types.AgentRun {
@@ -556,6 +570,7 @@ func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
 	}
 
 	t.Run("undoes the commit and treats the work as produced", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, map[string]any{"policy": policy("max_attempts", 2)},
 			[]any{task("T1", "first")}, newStub(commitsItself(t, repo, "a.txt")))
@@ -577,6 +592,7 @@ func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
 	// review_test.go. A gate sees the same uncommitted diff, so here a gate
 	// reports it too. See ADR 0212.
 	t.Run("lets the gates and the reviewer see work that was committed away", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{"gates": []any{gate("diff", "git diff HEAD --name-only")}, "policy": policy("max_attempts", 1)},
@@ -594,6 +610,7 @@ func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
 	})
 
 	t.Run("keeps the work in exactly one commit, Kalfa's own", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, nil, []any{task("T1", "first")}, newStub(commitsItself(t, repo, "c.txt")))
 		h.run(t)
@@ -608,6 +625,7 @@ func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
 	})
 
 	t.Run("returns the branch to its pre-attempt tip when the worker made several commits", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		before := ""
 		commitsTwice := func(p string) types.AgentRun {
@@ -647,6 +665,7 @@ func TestRunnerAWorkerThatCommitsItsOwnWork(t *testing.T) {
 func TestRunnerTheBlockedReportMatchesReality(t *testing.T) {
 	t.Parallel()
 	t.Run("does not send you to an empty stash when nothing was stashed", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{
@@ -666,6 +685,7 @@ func TestRunnerTheBlockedReportMatchesReality(t *testing.T) {
 	})
 
 	t.Run("points at the stash when there really is one", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo,
 			map[string]any{"gates": []any{gate("fails", "exit 1")}, "policy": policy("max_attempts", 1)},
@@ -693,6 +713,7 @@ func TestRunnerDecisionRecordsSurviveABlock(t *testing.T) {
 	cfg := map[string]any{"gates": []any{failing}, "policy": policy("max_attempts", 1)}
 
 	t.Run("counts what a blocked task recorded, before the stash takes it away", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, cfg, []any{task("T1", "first")}, newStub(arguesAndFails(t, repo)))
 
@@ -705,6 +726,7 @@ func TestRunnerDecisionRecordsSurviveABlock(t *testing.T) {
 	})
 
 	t.Run("tells the reader the records are in the stash, not in their tree", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, cfg, []any{task("T1", "first")}, newStub(arguesAndFails(t, repo)))
 		h.run(t)
@@ -720,6 +742,7 @@ func TestRunnerDecisionRecordsSurviveABlock(t *testing.T) {
 	})
 
 	t.Run("says nothing when a blocked task recorded nothing", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		h := harness(t, repo, cfg, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
 		h.run(t)

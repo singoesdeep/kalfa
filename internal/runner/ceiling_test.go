@@ -188,6 +188,7 @@ func deref(s *string) string {
 func TestCeilingTheRunCeilingIsCheckedBeforeEveryAttempt(t *testing.T) {
 	t.Parallel()
 	t.Run("stops retrying once the run has spent its ceiling, and says so", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		h := costHarness(t, repo, map[string]any{
@@ -217,6 +218,7 @@ func TestCeilingTheRunCeilingIsCheckedBeforeEveryAttempt(t *testing.T) {
 	})
 
 	t.Run("hands each claude call what is left as its own hard limit", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		h := costHarness(t, repo, map[string]any{
@@ -230,6 +232,7 @@ func TestCeilingTheRunCeilingIsCheckedBeforeEveryAttempt(t *testing.T) {
 	})
 
 	t.Run("passes no budget at all when no ceiling is configured", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		h := costHarness(t, repo, map[string]any{}, []any{task("T1", "only")}, builder, nil, "")
@@ -247,6 +250,7 @@ func TestCeilingTheRunCeilingIsCheckedBeforeEveryAttempt(t *testing.T) {
 func TestCeilingTheRunCeilingIsCheckedBeforeEveryReview(t *testing.T) {
 	t.Parallel()
 	t.Run("does not start a review the run cannot afford, and keeps the builder spend", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		reviewer := newRecorder(func(int) types.AgentRun { return cleanReview() })
@@ -285,6 +289,7 @@ func TestCeilingTheRunCeilingIsCheckedBeforeEveryReview(t *testing.T) {
 	})
 
 	t.Run("gives the reviewer the remainder after the builder", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		reviewer := newRecorder(func(int) types.AgentRun { return cleanReview() })
@@ -300,6 +305,7 @@ func TestCeilingACeilingHitByTheAgentItself(t *testing.T) {
 	// claude stopped at its --max-budget-usd. Another attempt would be stopped
 	// again; that is the ceiling, not a code failure to retry.
 	t.Run("does not retry a builder that stopped at its budget", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		build := building(t, repo, 0.02)
 		message := "the agent reached the cost budget"
@@ -324,6 +330,7 @@ func TestCeilingACeilingHitByTheAgentItself(t *testing.T) {
 func TestCeilingTheTaskCeiling(t *testing.T) {
 	t.Parallel()
 	t.Run("blocks the task that reaches it and lets the run carry on", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(func(call int) types.AgentRun {
 			name := "b.txt"
@@ -360,6 +367,7 @@ func TestCeilingTheTaskCeiling(t *testing.T) {
 func TestCeilingTheBuilderIsMechanicallyDeniedIrreversibleCommands(t *testing.T) {
 	t.Parallel()
 	t.Run("receives the deny list on every call, and none when it is switched off", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		on := newRecorder(building(t, repo, 0))
 		costHarness(t, repo, map[string]any{}, []any{task("T1", "only")}, on, nil, "").run(t)
@@ -384,6 +392,7 @@ func TestCeilingTheBuilderIsMechanicallyDeniedIrreversibleCommands(t *testing.T)
 func TestCeilingCostQualityReachesTheRunRecord(t *testing.T) {
 	t.Parallel()
 	t.Run("marks a run with an estimated cost, without calling it incomplete", func(t *testing.T) {
+		t.Parallel()
 		repo := newRunnerRepo(t)
 		builder := newRecorder(building(t, repo, 0.01))
 		estimated := types.CostEstimated
