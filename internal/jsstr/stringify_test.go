@@ -244,3 +244,33 @@ func TestFromGo(t *testing.T) {
 		t.Error("FromGo of a nested NaN succeeded")
 	}
 }
+
+// Every want below was printed by node (v26) for JSON.stringify(v) and
+// JSON.stringify(v, null, 2) of the JavaScript value the Go value stands for.
+func TestMarshal(t *testing.T) {
+	type rule struct {
+		Deny []string `json:"deny"`
+		Note string   `json:"note"`
+	}
+	v := rule{Deny: []string{"Bash(rm <a> & b)", "x\u2028y\u2029z"}, Note: ""}
+	got, err := Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "{\"deny\":[\"Bash(rm <a> & b)\",\"x\u2028y\u2029z\"],\"note\":\"\"}"; got != want {
+		t.Errorf("Marshal = %q, want %q", got, want)
+	}
+	got, err = MarshalIndent(v, "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "{\n  \"deny\": [\n    \"Bash(rm <a> & b)\",\n    \"x\u2028y\u2029z\"\n  ],\n  \"note\": \"\"\n}"; got != want {
+		t.Errorf("MarshalIndent = %q, want %q", got, want)
+	}
+	if got, _ := MarshalIndent(map[string]any{}, "  "); got != "{}" {
+		t.Errorf("MarshalIndent({}) = %q", got)
+	}
+	if _, err := Marshal(func() {}); err == nil {
+		t.Error("Marshal of a func succeeded")
+	}
+}

@@ -88,6 +88,14 @@ function scrub(text, paths) {
   return out;
 }
 
+/**
+ * scrub for JSON text: each path as JSON writes it inside a string, where a
+ * Windows backslash is doubled, so the raw spelling would never match.
+ */
+function scrubJson(text, paths) {
+  return scrub(text, paths.map((path) => JSON.stringify(path).slice(1, -1)));
+}
+
 /** Refuse to write a golden that still names this machine. */
 function assertClean(text, where, extra = []) {
   for (const path of [REPO, ...extra]) {
@@ -200,9 +208,9 @@ function stateCases() {
       }
       // A no-op update: the store's one way to write its record back.
       store.setRunMeta({});
-      const rewritten = scrub(readFileSync(statePath, 'utf8'), [tmp]);
+      const rewritten = scrubJson(readFileSync(statePath, 'utf8'), [tmp]);
       const golden = {
-        loaded: JSON.parse(scrub(JSON.stringify(loaded), [input])),
+        loaded: JSON.parse(scrubJson(JSON.stringify(loaded), [input])),
         rewritten,
         costUsd: recordCostUsd(loaded.record),
       };

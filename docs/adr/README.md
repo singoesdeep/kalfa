@@ -181,7 +181,7 @@ this index before starting work; open only the records that bear on it.
 | [0171](./0171-provider-failure-regexes-are-rewritten-for-re2-token-by-token.md) | The provider-failure and reset-hint regexes are rewritten for RE2 token by token, with two accepted differences | accepted | T5 |
 | [0172](./0172-agents-embeds-the-time-zone-database-with-time-tzdata.md) | `internal/agents` imports `time/tzdata` so reset hints resolve IANA zones on every platform | accepted | T5 |
 | [0173](./0173-reset-hints-reimplement-date-parse-and-a-subset-of-intl-time-zones.md) | Reset hints reimplement V8's `Date.parse` for the ISO form and accept a subset of `Intl` time zone names | accepted | T5 |
-| [0174](./0174-claude-json-schema-argument-is-encoded-with-a-non-html-escaping-encoder.md) | `ClaudeArgs` encodes `--json-schema` with a non-HTML-escaping `json.Encoder` and panics when the schema cannot be encoded | accepted | T6 |
+| [0174](./0174-claude-json-schema-argument-is-encoded-with-a-non-html-escaping-encoder.md) | `ClaudeArgs` encodes `--json-schema` as `JSON.stringify` does, with `jsstr.Marshal`, and panics when the schema cannot be encoded | accepted | T6 |
 | [0175](./0175-price-for-looks-up-own-keys-only.md) | `PriceFor` looks up only the pricing tables' own keys, not `Object.prototype` names | accepted | T6 |
 | [0176](./0176-parse-claude-result-reads-non-string-fields-as-empty.md) | `ParseClaudeResult` reads a non-string `result` as `""`, a non-number cost as 0, a non-string `subtype` as its `String()`, and ignores a non-string `session_id` | accepted | T7 |
 | [0177](./0177-tool-events-from-a-json-null-line-panics.md) | `ToolEventsFromLine` panics on a line that is JSON `null`, as the TypeScript throws | accepted | T7 |
@@ -205,7 +205,7 @@ this index before starting work; open only the records that bear on it.
 | [0195](./0195-journal-methods-return-errors-and-decode-events-as-plain-maps.md) | `Journal` methods return their write errors, field values go through `encoding/json`, and events are decoded as plain maps | accepted | T6 |
 | [0196](./0196-describe-panics-where-the-typescript-describe-throws.md) | `Describe` panics where the TypeScript `describe` throws, with V8's message | accepted | T7 |
 | [0197](./0197-javascript-number-of-a-string-lives-in-jsstr.md) | JavaScript's `Number(string)` lives in `internal/jsstr` as `jsstr.Number` | accepted | T7 |
-| [0198](./0198-findings-ledger-and-queue-file-schemas-live-in-internal-plan.md) | The findings ledger and queue file schemas live in `internal/plan`, and G4's `internal/followup` and `internal/queue` import them from there | accepted | T8 |
+| [0198](./0198-findings-ledger-and-queue-file-schemas-live-in-internal-plan.md) | The findings ledger and queue file schemas live in `internal/plan`, and G4's `internal/followup` and `internal/queue` import them from there | accepted, in part superseded by 0200 | T8 |
 | [0199](./0199-ledger-passthrough-keys-are-a-jsstr-object-and-unsafe-integers-are-refused.md) | Ledger passthrough keys are kept in a `*jsstr.Object`, and ledger integers past `Number.MAX_SAFE_INTEGER` are refused | accepted | T8 |
 | [0200](./0200-the-queue-lock-lives-in-internal-state.md) | The queue lock (`WithQueueLock`) lives in `internal/state`, not with the queue file in `internal/plan` or in G4's `internal/queue` | accepted | T9 |
 | [0201](./0201-chain-state-structs-follow-runtime-key-order.md) | Chain state structs write keys in the TypeScript's runtime insertion order, keep unknown keys in `Extra`, and refuse values they cannot hold | accepted | T9 |
@@ -220,7 +220,7 @@ this index before starting work; open only the records that bear on it.
 | [0210](./0210-board-api-takes-the-run-record-and-reports-absence-with-a-boolean.md) | `internal/board` takes `*state.RunRecord` everywhere, reports "no caveat" with a boolean, and `WriteBoard` returns its error | accepted | T4 |
 | [0211](./0211-runner-api-is-options-new-and-run-with-a-context-and-ordered-events.md) | The Go runner is `New(Options)` and `Run(ctx) (RunSummary, error)`, with ordered-field events, errors in place of throws, and `ProviderWait` built in `Run` | accepted | T6 |
 | [0212](./0212-runner-tests-that-need-a-reviewer-drive-the-same-path-without-one-until-t8.md) | Three ported runner tests that use a reviewer drive the same code path without one until the review step lands | accepted | T6 |
-| [0213](./0213-replan-after-block-returns-errors-and-the-host-callbacks-keep-the-first-error.md) | `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks | accepted | T11 |
+| [0213](./0213-replan-after-block-returns-errors-and-the-host-callbacks-keep-the-first-error.md) | `RequestRevision` returns a flat `RequestResult`, `ReplanAfterBlock` returns `(ReplanOutcome, error)`, and the runner keeps the first error of the host's callbacks | superseded by 0292 | T11 |
 | [0214](./0214-artifact-write-errors-end-the-run-and-gate-observer-errors-are-held.md) | Artifact write errors end the run, gate observer errors are held until the gates finish, and a diff that cannot be captured is journalled | accepted | T7 |
 | [0215](./0215-setup-options-and-setup-error.md) | `Options.Setup` and `Options.SetupTimeoutMs`, with zero as the 30-minute default, and `*SetupError` as a returned error | accepted | T7 |
 | [0216](./0216-review-capture-and-spawn-errors-are-held-until-the-review-returns.md) | Review artifact and spawn-journal errors are held until the review returns, then end the run | accepted | T8 |
@@ -292,6 +292,18 @@ this index before starting work; open only the records that bear on it.
 | [0282](./0282-panel-command-reports-other-listen-errors-as-a-refusal.md) | `RunPanelCommand` returns only an exit code, and reports a listen error other than a taken port as a `kalfa: ` refusal | accepted | T17 |
 | [0283](./0283-end-to-end-parity-compares-the-go-binary-with-typescript-goldens.md) | End-to-end parity compares the Go binary with goldens the TypeScript CLI wrote through tsx | accepted | T18 |
 | [0284](./0284-e2e-scenarios-get-setup-steps-run-id-arguments-and-lower-cased-path-spellings.md) | End-to-end scenarios get setup steps, `<RUN_ID>` arguments, a no-git flag and lower-cased path spellings | accepted | T19 |
+| [0285](./0285-notify-start-failures-follow-nodes-errno-split-and-spawn-message.md) | A notify hook that does not start is reported with Node's prefix and `spawn …` text for the errors libuv names | accepted | T1 |
+| [0286](./0286-jsstr-owns-node-compatible-json-utf8-decoding-and-lowercasing.md) | `jsstr` owns Node-compatible JSON writing, UTF-8 decoding and `toLowerCase`, and every listed port site uses it | accepted | T2 |
+| [0287](./0287-gate-fallback-kill-reports-no-exit-code-through-a-kill-tree-hook.md) | A gate whose shell the Windows fallback killed reports no exit code, through an `OnFallbackKill` hook on `KillTreeOptions` | accepted | T3 |
+| [0288](./0288-reset-hint-bare-utc-without-meridiem-is-dropped-as-in-the-typescript.md) | A reset hint's bare UTC/GMT after a time without am/pm is dropped, as in the TypeScript | accepted | T3 |
+| [0289](./0289-missing-cli-detection-excludes-a-non-executable-entry-on-path.md) | A provider CLI that is on PATH but not executable is not a missing CLI: `Invoke` returns the error | accepted | T3 |
+| [0290](./0290-isstateentry-takes-origpath-as-a-string-like-git-statusentry.md) | `IsStateEntry` takes `origPath` as a plain string, `""` meaning absent, as `git.StatusEntry` does | accepted | T4 |
+| [0291](./0291-redact-patterns-skip-digit-escapes-v8-and-re2-read-differently.md) | Skip a redact pattern whose digit escape V8 and RE2 read differently, bounding capture groups by every unescaped `(` | accepted | T4 |
+| [0292](./0292-request-revision-returns-the-on-try-error-and-stops.md) | `RequestRevision` returns `OnTry`'s error and stops the revision loop at once | accepted | T5 |
+| [0293](./0293-runner-parallel-tests-audited-process-wide-writes-stay-sequential.md) | Keep `t.Parallel()` on every runner test that writes no process-wide state; the three that do stay sequential | accepted | T5 |
+| [0294](./0294-kalfa-run-keeps-a-graceful-first-sigterm.md) | `kalfa run` keeps stopping gracefully on the first SIGTERM | accepted | T6 |
+| [0295](./0295-go-panel-sees-repeated-origin-and-options-star-as-node-does.md) | The Go panel joins repeated Origin headers and hands `OPTIONS *` to its own handler, as Node does | accepted | T6 |
+| [0296](./0296-reject-panel-run-listings-need-a-link-mode-guard.md) | Reject finding 20261209-233834 T13: the panel's run listings need no link-mode guard beside `IsDir` | accepted | T6 |
 
 ## Superseding a decision
 

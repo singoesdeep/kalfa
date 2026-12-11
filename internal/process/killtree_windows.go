@@ -17,8 +17,15 @@ func killTree(p *os.Process, opts KillTreeOptions) {
 		if !opts.Fallback {
 			return
 		}
-		// An already finished child makes Kill fail; nothing to do then.
-		once.Do(func() { _ = p.Kill() })
+		once.Do(func() {
+			// An already finished child makes Kill fail; nothing to do then.
+			kill := func() bool { return p.Kill() == nil }
+			if opts.OnFallbackKill != nil {
+				opts.OnFallbackKill(kill)
+				return
+			}
+			kill()
+		})
 	}
 	// stdio is left nil: taskkill's output goes to the null device.
 	taskkill := exec.Command(TaskkillCommand, "/PID", strconv.Itoa(p.Pid), "/T", "/F")

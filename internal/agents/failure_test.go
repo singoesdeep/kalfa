@@ -119,7 +119,9 @@ func TestCodexProviderFailure(t *testing.T) {
 			failure("transient", "HTTP error\n503\nRetry after 2 minutes"), "HTTP error"},
 		{"a bare status line keeps the lines after it", reconnect, "Reconnecting...\n503 Service Unavailable\nRetry after 2 minutes\nHTTP error 503",
 			failure("transient", "503 Service Unavailable\nRetry after 2 minutes\nHTTP error 503"), "503 Service Unavailable"},
-		{"a match that begins with the line break starts on the next line", "", "x\n codex: command not found", failure("fatal", "codex: command not found"), ""},
+		// \s takes the \n itself here, so the match begins with the line break.
+		{"a match that begins with the line break starts on the next line", "", "x\ncodex: command not found", failure("fatal", "codex: command not found"), ""},
+		{"a match that begins with a space starts on its own line", "", "x\n codex: command not found", failure("fatal", "codex: command not found"), ""},
 		{"a non-string error.message stops the ?? chain", `{"type":"error","error":{"message":5},"message":"Rate limit reached"}`, "", nil, ""},
 		{"a string error is the message", `{"type":"error","error":"rate limited"}`, "", failure("transient", "rate limited"), ""},
 		{"a null error.message falls through to message", `{"type":"turn.failed","error":{"message":null},"message":"Rate limit reached"}`, "", failure("transient", "Rate limit reached"), ""},

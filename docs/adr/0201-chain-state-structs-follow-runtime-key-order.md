@@ -58,10 +58,19 @@ but also for the struct order to match the runtime.
   this with a hand-written golden of that shape; no file written by the
   TypeScript was captured for it.
 - Residual entries are written in `LedgerEntrySchema`'s order, through
-  `LedgerEntry.MarshalJSON`. The TypeScript keeps the residual's entries
-  in memory as `collectFindings` built them (`id, runId, task, attempt,
-  severity, ...`, with `round` added by the merge), so a residual the
-  TypeScript wrote can have another order. Go reorders it on its first save.
+  `LedgerEntry.MarshalJSON`. This is also the order the TypeScript writes:
+  `collectFindings` takes the residual from `mergeRunFindings`, whose entries
+  are either read back through `readLedger` (schema-parsed) or added by
+  `mergeIntoLedger`, which pushes `LedgerEntrySchema.parse(entry)`
+  (`src/followup/ledger.ts`) to get the schema's key order. A residual the
+  TypeScript wrote since `mergeIntoLedger` began parsing entries is therefore
+  kept in the same key order on a Go save. No TypeScript-written chain was
+  captured to confirm this byte for byte.
+  - *Corrected in T4:* this bullet first said the TypeScript kept the
+    residual in the order `collectFindings` built it (`id, runId, task,
+    attempt, ...`) and that Go reordered it on first save. That was wrong;
+    review finding 20261208-214933 T9 pointed out the parse in
+    `mergeIntoLedger`. Only the description changes; the code is the same.
 - A legacy chain without a key the structs always write (such as
   `maxFindingsPerTask` or `residual`) gains it, as a zero value or `[]`, on its
   first Go save.

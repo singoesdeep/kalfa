@@ -31,6 +31,13 @@ type KillTreeOptions struct {
 	// nothing would ever settle. Gates ask for it; the agent runner keeps
 	// the plain fire-and-forget taskkill.
 	Fallback bool
+	// OnFallbackKill is Windows only, and used only with Fallback. When set,
+	// the fallback kill runs through it instead of directly: it must call
+	// kill at most once, and kill reports whether the child was killed. Go's
+	// Kill leaves the child exit code 1, where Node's child.kill('SIGKILL')
+	// settles with a null code, so a caller that reports the code records
+	// the kill here, under the same lock it settles under (ADR 0287).
+	OnFallbackKill func(kill func() bool)
 }
 
 // KillTree kills a child and everything it started. It never reports an

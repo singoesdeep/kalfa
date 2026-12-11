@@ -194,21 +194,18 @@ func ReplanAfterBlock(ctx context.Context, host ReplanHost) (ReplanOutcome, erro
 	if err != nil {
 		return ReplanOutcome{}, err
 	}
-	var tryErr error
-	result := RequestRevision(ctx, planner, input, RequestOptions{
+	result, err := RequestRevision(ctx, planner, input, RequestOptions{
 		Cwd: cwd,
-		OnTry: func(attempt int, errs *string) {
+		OnTry: func(attempt int, errs *string) error {
 			fs := []journal.Field{f("taskId", trigger.ID), f("revision", revision), f("attempt", attempt)}
 			if errs != nil {
 				fs = append(fs, f("errors", *errs))
 			}
-			if err := j.Event("replan_try", fs...); err != nil && tryErr == nil {
-				tryErr = err
-			}
+			return j.Event("replan_try", fs...)
 		},
 	})
-	if tryErr != nil {
-		return ReplanOutcome{}, tryErr
+	if err != nil {
+		return ReplanOutcome{}, err
 	}
 	if !result.CostKnown {
 		yes := true

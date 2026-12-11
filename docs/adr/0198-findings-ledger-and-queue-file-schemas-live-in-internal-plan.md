@@ -1,6 +1,6 @@
 # 0198. The findings ledger and queue file schemas live in `internal/plan`, and G4's `internal/followup` and `internal/queue` import them from there
 
-- **Status:** accepted
+- **Status:** accepted, in part superseded by 0200
 - **Task:** T8
 - **Reversal cost:** moderate
 
@@ -24,6 +24,9 @@ must not import either of them back.
   `reopenedEntry`, and imports the ledger types from `internal/plan`. G4's
   `internal/queue` ports `withQueueLock` and the queue commands, and imports the
   queue types from `internal/plan`. Neither package redeclares the schemas.
+  - *Superseded by ADR 0200 for the lock only:* `withQueueLock` lives in
+    `internal/state` as `WithQueueLock`, not in `internal/queue`. The rest
+    of this record stands.
 - `internal/plan` imports only `internal/validation`, `internal/jsstr` and the
   standard library.
 - `WriteQueue` validates before it writes, as `QueueSchema.parse` does. An

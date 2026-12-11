@@ -65,6 +65,12 @@ to run.
   configures such a pattern still gets it skipped and reported by `kalfa validate`.
 - `Encode` panics on an unconverted Go type, so callers must go through `FromGo`.
   That is a programming error, not a runtime condition.
+  - *Amended in T4:* `FromGo` reaches `Encode` through `Object.MarshalJSON` when
+    the value holds a `*jsstr.Object`, so an `Object` carrying an unconverted
+    value (an `int64`, a struct, a `[]string`) panicked inside `Journal.Event`,
+    whose contract is to return an error and write nothing.
+    `Object.MarshalJSON` now checks the object first and returns that error.
+    `Encode` itself still panics.
 
 ## Alternatives considered
 - **Take an ordered value as input.** This saves one encode and parse, but it puts

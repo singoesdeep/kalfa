@@ -142,6 +142,31 @@ func TestAnalyseDepsDependenciesWithNothingInCommon(t *testing.T) {
 		}
 	})
 
+	// normalizeFile is path.trim()...toLowerCase(): trim keeps U+0085, and
+	// toLowerCase maps U+0130 to "i" and U+0307 and a word-final sigma to
+	// U+03C2, so these pairs compare as they do in the TypeScript.
+	t.Run("compares file names with JavaScript's trim and toLowerCase", func(t *testing.T) {
+		cases := []struct {
+			name, theirs, ours string
+			unshared           bool
+		}{
+			{"U+0085 is not trimmed", "a.txt\u0085", "a.txt", true},
+			{"the BOM and a space are trimmed", "\ufeffa.txt ", "a.txt", false},
+			{"U+0130 lowers to two characters", "\u0130.txt", "i.txt", true},
+			{"a word-final sigma lowers to the final form", "\u0391\u03a3 x.md", "\u03b1\u03c2 x.md", false},
+			{"a word-final sigma is not the medial form", "\u0391\u03a3 x.md", "\u03b1\u03c3 x.md", true},
+		}
+		for _, c := range cases {
+			u := AnalyseDeps(depPlan(t, []spec{
+				{id: "T1", files: files(c.theirs)},
+				{id: "T2", deps: deps("T1"), files: files(c.ours)},
+			})).Unshared
+			if got := len(u) == 1; got != c.unshared {
+				t.Errorf("%s: unshared = %+v", c.name, u)
+			}
+		}
+	})
+
 	// `files` is advisory and plenty of good plans leave it empty. An absent
 	// declaration is no evidence, not evidence of absence.
 	t.Run("says nothing when either side declared no files", func(t *testing.T) {

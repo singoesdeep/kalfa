@@ -177,22 +177,45 @@ func absolute(p string) string {
 	return filepath.Clean(p)
 }
 
-// resolve stands in for node's path.resolve(cwd, p). cwd is made absolute
-// first. On Windows it keeps path.win32 semantics for the two forms
-// filepath.Join gets wrong: a rooted path without a volume (`\x`, `/x`)
-// resolves on cwd's volume, and a drive-relative path (`C:x`) resolves
-// against cwd when the drive is cwd's, otherwise against that drive's
-// current directory. It is runner's resolveFrom, which is unexported.
+// resolve is node's path.resolve(cwd, p). cwd is made absolute first. On
+// Windows it keeps path.win32 semantics where filepath.Join differs:
+//   - a rooted path without a volume (`\x`, `/x`) resolves on cwd's volume;
+//   - a drive-relative path (`C:x`) resolves against cwd when the drive is
+//     cwd's, otherwise against that drive's current directory, and keeps
+//     p's spelling of the drive letter (`c:x` from `C:\repo` is `c:\repo\x`);
+//   - a result that is a bare UNC root keeps the trailing separator Node
+//     always writes for a root (`\\server\share\`).
 func resolve(cwd, p string) string {
-	abs := absolute(cwd)
+	return uncRoot(resolveFrom(absolute(cwd), p))
+}
+
+// uncRoot gives a path that is only a UNC volume its trailing separator.
+// A device path's volume (`\\?\C:`, `\\.\pipe`) stays as it is, as in Node.
+func uncRoot(p string) string {
+	if len(p) < 3 || !os.IsPathSeparator(p[0]) || !os.IsPathSeparator(p[1]) || filepath.VolumeName(p) != p {
+		return p
+	}
+	if len(p) > 3 && (p[2] == '?' || p[2] == '.') && os.IsPathSeparator(p[3]) {
+		return p
+	}
+	return p + string(filepath.Separator)
+}
+
+// resolveFrom is resolve for an absolute abs, before the UNC-root step.
+func resolveFrom(abs, p string) string {
 	if filepath.IsAbs(p) {
 		return filepath.Clean(p)
 	}
 	if vol := filepath.VolumeName(p); vol != "" {
-		if strings.EqualFold(vol, filepath.VolumeName(abs)) {
-			return filepath.Join(abs, p[len(vol):])
+		absVol := filepath.VolumeName(abs)
+		if strings.EqualFold(vol, absVol) {
+			return filepath.Join(vol+abs[len(absVol):], p[len(vol):])
 		}
-		return absolute(p)
+		resolved := absolute(p)
+		if strings.EqualFold(filepath.VolumeName(resolved), vol) {
+			return vol + resolved[len(vol):]
+		}
+		return resolved
 	}
 	if p != "" && os.IsPathSeparator(p[0]) {
 		return filepath.Clean(filepath.VolumeName(abs) + p)
@@ -244,8 +267,9 @@ func ResolveExecutable(token, cwd string) (string, bool) {
 	return "", false
 }
 
-// probeTimeoutMs is PROBE_TIMEOUT_MS.
-const probeTimeoutMs = 10000
+// probeTimeoutMs is PROBE_TIMEOUT_MS. A variable only so tests can shorten
+// it; nothing else assigns it.
+var probeTimeoutMs = 10000
 
 // probeCommand builds the probe's process: on Windows a shell, for the .cmd
 // shims, with the command line built by hand; elsewhere the binary itself.
@@ -290,7 +314,8 @@ func ProbeCli(ctx context.Context, binary string) ProbeResult {
 		// Windows that is cmd.exe, so the tree is taken instead.
 		process.KillTree(cmd.Process, process.KillTreeOptions{Fallback: true})
 	}
-	timer := time.AfterFunc(probeTimeoutMs*time.Millisecond, func() {
+	timeoutMs := probeTimeoutMs
+	timer := time.AfterFunc(time.Duration(timeoutMs)*time.Millisecond, func() {
 		kill(func() { timedOut = true })
 	})
 	stop := context.AfterFunc(ctx, func() {
@@ -307,7 +332,7 @@ func ProbeCli(ctx context.Context, binary string) ProbeResult {
 	mu.Unlock()
 
 	if late {
-		return ProbeResult{Found: true, Error: "timed out after " + strconv.Itoa(probeTimeoutMs) + "ms"}
+		return ProbeResult{Found: true, Error: "timed out after " + strconv.Itoa(timeoutMs) + "ms"}
 	}
 	if cancelled != nil {
 		// TODO(port): ADR 0243 — no TypeScript counterpart; Go's error text.

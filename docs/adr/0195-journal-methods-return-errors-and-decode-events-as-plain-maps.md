@@ -33,6 +33,10 @@ are written, and what to do with a line that is valid JSON but not an object.
   `Read` returns an empty, non-nil slice.
 - Appends to the journal file are serialised with a mutex, so lines from concurrent
   goroutines in one process do not interleave.
+  - *Amended in T4:* `AppendBlocked` (and so `RecordBlocked`) now takes the same
+    mutex around its BLOCKED.md existence check and append. Without it, two
+    goroutines blocking tasks on a tree with no BLOCKED.md could both write the
+    `# Blocked` heading.
 
 ## Consequences
 - Callers that need key order inside a field value must pass a struct,

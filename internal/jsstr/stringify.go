@@ -82,9 +82,39 @@ func (o *Object) Len() int {
 }
 
 // MarshalJSON writes o as Encode does, so an Object nested in a value given
-// to encoding/json keeps its key order.
+// to encoding/json keeps its key order. A value inside o that Encode cannot
+// write (one outside Parse's form, such as an int64 or a struct) is an
+// error here rather than Encode's panic, so encoding/json and FromGo report
+// it to their caller.
 func (o *Object) MarshalJSON() ([]byte, error) {
+	if err := checkEncodable(o); err != nil {
+		return nil, err
+	}
 	return []byte(Encode(o)), nil
+}
+
+// checkEncodable reports the first value in v that writeValue would panic on.
+func checkEncodable(v any) error {
+	switch v := v.(type) {
+	case nil, bool, json.Number, float64, int, string:
+		return nil
+	case []any:
+		for _, item := range v {
+			if err := checkEncodable(item); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *Object:
+		for _, k := range v.keys {
+			if err := checkEncodable(v.values[k]); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("jsstr: Encode cannot write %T; convert it with FromGo", v)
+	}
 }
 
 // Parse is JSON.parse(raw) keeping what JavaScript keeps: object key order
@@ -127,6 +157,35 @@ func FromGo(v any) (any, error) {
 		return nil, err
 	}
 	return Parse(buf.Bytes()) // the encoder's trailing newline is JSON whitespace
+}
+
+// Marshal is JSON.stringify(v) for any value encoding/json can marshal:
+// FromGo then Encode. Strings are written with no HTML escaping and with
+// U+2028 and U+2029 raw, numbers in JavaScript's form, and a
+// json.RawMessage or *Object keeps its key order. Use it, not json.Marshal,
+// for any text the TypeScript writes with JSON.stringify.
+func Marshal(v any) (string, error) {
+	value, err := FromGo(v)
+	if err != nil {
+		return "", err
+	}
+	return Encode(value), nil
+}
+
+// MarshalIndent is JSON.stringify(v, null, indent) for any value
+// encoding/json can marshal, written as StringifyIndent writes it.
+func MarshalIndent(v any, indent string) (string, error) {
+	value, err := FromGo(v)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if indent == "" {
+		writeValue(&b, value)
+	} else {
+		writeIndented(&b, value, indent, "")
+	}
+	return b.String(), nil
 }
 
 func decodeOrdered(dec *json.Decoder) (any, error) {

@@ -581,6 +581,68 @@ func TestPanelJobOutputInputAndCancellation(t *testing.T) {
 		}
 		rec.neverShell(t, fakeCLI)
 	})
+
+	// Not a case of the TypeScript, whose start spawns synchronously: a
+	// cancel that lands while the process is still being spawned kills it
+	// once it exists, instead of letting it run to the end.
+	t.Run("kills a child cancelled while it was being spawned", func(t *testing.T) {
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		f := newFakes(t, nil)
+		gated := func(name string, args []string, opts SpawnOptions) (Process, error) {
+			close(entered)
+			<-release
+			return f.spawn(name, args, opts)
+		}
+		p := startJobs(t, jobsOpts{spawner: gated})
+
+		started := make(chan int, 1)
+		go func() {
+			req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/jobs", p.port), strings.NewReader(`{"command":"contract"}`))
+			req.Header.Set("X-Kalfa-Token", p.server.Token())
+			req.Header.Set("Content-Type", "application/json")
+			res, err := p.client.Do(req)
+			if err != nil {
+				started <- 0
+				return
+			}
+			_ = res.Body.Close()
+			started <- res.StatusCode
+		}()
+		select {
+		case <-entered:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the spawner was never called")
+		}
+
+		list := p.api("GET", "/api/jobs", nil)
+		jobs, _ := list.json["jobs"].([]any)
+		if len(jobs) != 1 {
+			t.Fatalf("jobs: %v", list.json)
+		}
+		id := jobs[0].(map[string]any)["id"].(string)
+		res := p.api("POST", "/api/jobs/"+id+"/cancel", nil)
+		if res.status != 200 || res.job()["cancelled"] != true {
+			t.Fatalf("cancel: %d %v", res.status, res.json)
+		}
+
+		close(release)
+		if status := <-started; status != 201 {
+			t.Fatalf("start: %d", status)
+		}
+		child := f.child(0)
+		child.killMu.Lock()
+		killed := child.killed
+		child.killMu.Unlock()
+		if killed != 1 {
+			t.Fatalf("killed %d times, want 1", killed)
+		}
+		child.end(1)
+		job := until(t, "the job to end", notRunning(p, id))
+		if job["status"] != "cancelled" || job["cancelled"] != true {
+			t.Fatalf("job: %v", job)
+		}
+	})
 }
 
 var stamp = time.Date(2026, 12, 4, 17, 10, 53, 123_000_000, time.UTC).UnixMilli()
@@ -1250,6 +1312,23 @@ func TestPanelJobsDecodeSplitCharacters(t *testing.T) {
 	job := until(t, "the job to end", notRunning(p, id))
 	if got := outputOf(job); got != "a€b�" {
 		t.Fatalf("output %q", got)
+	}
+}
+
+// Not a case of the TypeScript: output that is not valid UTF-8 decodes as
+// StringDecoder decodes it, one U+FFFD per invalid sequence — a truncated
+// sequence before ASCII is one, adjacent Latin-1 bytes are one each, in a
+// read and at the end of the stream.
+func TestPanelJobsDecodeInvalidUTF8LikeNode(t *testing.T) {
+	f := newFakes(t, nil)
+	p := startJobs(t, jobsOpts{spawner: f.spawn})
+	id := p.api("POST", "/api/jobs", map[string]any{"command": "contract"}).job()["id"].(string)
+	child := f.child(0)
+	child.write(t, "x\xe2\x82A\xe9\xe9")
+	child.end(0)
+	job := until(t, "the job to end", notRunning(p, id))
+	if got, want := outputOf(job), "x\uFFFDA\uFFFD\uFFFD"; got != want {
+		t.Fatalf("output %q, want %q", got, want)
 	}
 }
 

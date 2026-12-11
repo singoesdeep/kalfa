@@ -279,7 +279,7 @@ func PlanPrompt(goal string, answers []Answer, repair, spec string) string {
 	if spec != "" {
 		specBlock = "\n## The specification\nThis is authoritative. Plan to it, and to nothing beyond it —\nespecially respect its non-goals.\n\n" + spec + "\n"
 	}
-	context := ""
+	answersBlock := ""
 	if len(answers) > 0 {
 		lines := make([]string, len(answers))
 		for i, a := range answers {
@@ -289,7 +289,7 @@ func PlanPrompt(goal string, answers []Answer, repair, spec string) string {
 			}
 			lines[i] = "- Q: " + a.Question + "\n  A: " + a.Answer + accepted
 		}
-		context = "\n## Answers you were given\n" + strings.Join(lines, "\n") + "\n"
+		answersBlock = "\n## Answers you were given\n" + strings.Join(lines, "\n") + "\n"
 	}
 
 	repairBlock := ""
@@ -301,7 +301,7 @@ func PlanPrompt(goal string, answers []Answer, repair, spec string) string {
 
 ## The goal
 ` + goal + `
-` + specBlock + context + repairBlock + `
+` + specBlock + answersBlock + repairBlock + `
 ## Your job right now
 Write the plan. Inspect the repository first if you have not already.
 

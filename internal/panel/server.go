@@ -159,6 +159,9 @@ func (s *Server) Listen() (int, error) {
 	srv := &http.Server{
 		Handler:     s,
 		BaseContext: func(net.Listener) context.Context { return s.base },
+		// Node hands `OPTIONS *` to the handler like any request; net/http
+		// would answer it itself, past the panel's headers and checks.
+		DisableGeneralOptionsHandler: true,
 		// A dropped stream (http.ErrAbortHandler) and a client that went
 		// away are routine, not log lines.
 		ErrorLog: log.New(io.Discard, "", 0),
@@ -255,9 +258,12 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request) failFunc {
 		fail(http.StatusForbidden, "forbidden_host", "the Host header does not name this panel")
 		return nil
 	}
+	// Node joins repeated Origin headers with ", ", so a second Origin
+	// makes the value one no origin equals.
 	var origin *string
 	if values, ok := r.Header["Origin"]; ok && len(values) > 0 {
-		origin = &values[0]
+		joined := strings.Join(values, ", ")
+		origin = &joined
 	}
 	if !OriginAllowed(origin, port, r.Host) {
 		fail(http.StatusForbidden, "forbidden_origin", "requests from another origin are refused")

@@ -162,6 +162,19 @@ func TestPendingDiff(t *testing.T) {
 	}
 }
 
+// git output is decoded as Node's execFileSync with encoding 'utf8' decodes
+// it: one U+FFFD per invalid sequence, so two adjacent Latin-1 bytes are two.
+func TestPendingDiffDecodesInvalidUTF8LikeNode(t *testing.T) {
+	dir := newRepo(t)
+	commitFile(t, dir, "latin1.txt", "a\n", "first")
+	writeFile(t, filepath.Join(dir, "latin1.txt"), "caf\xe9\xe9 \xe2\x82!\n")
+
+	full := must(PendingDiff(dir, DefaultPendingDiffMaxChars))
+	if want := "+caf\uFFFD\uFFFD \uFFFD!"; !strings.Contains(full, want) {
+		t.Fatalf("PendingDiff = %q, want it to contain %q", full, want)
+	}
+}
+
 func TestGitError(t *testing.T) {
 	t.Run("a failing command carries its args and trimmed stderr", func(t *testing.T) {
 		dir := newRepo(t)

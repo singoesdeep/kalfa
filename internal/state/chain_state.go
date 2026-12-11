@@ -390,10 +390,14 @@ func NewestChainFirst(a, b ChainState) int {
 	return strings.Compare(b.ChainID, a.ChainID)
 }
 
-// ReadChains reads every chain state under <cwd>/<stateDir>/auto, newest
-// first. A missing directory has none; only files named <run id>.json are
-// read, and any of them that is invalid fails the whole read.
+// ReadChains reads every chain state under <cwd>/<stateDir>/auto (".kalfa"
+// when stateDir is empty), newest first. A missing directory has none; only
+// files named <run id>.json are read, and any of them that is invalid fails
+// the whole read.
 func ReadChains(cwd, stateDir string) ([]ChainState, error) {
+	if stateDir == "" {
+		stateDir = StateDir
+	}
 	dir := filepath.Join(cwd, stateDir, "auto")
 	entries, err := os.ReadDir(dir)
 	if err != nil {

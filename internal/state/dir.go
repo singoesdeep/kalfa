@@ -92,7 +92,8 @@ func IsStatePath(path, stateDir string) bool {
 }
 
 // IsStateEntry reports whether a git status entry is wholly inside Kalfa's
-// own state directory. origPath is nil unless the entry is a rename or copy.
+// own state directory. origPath is "" unless the entry is a rename or copy,
+// as in git.StatusEntry.
 //
 // A rename has two endpoints, and it only belongs to Kalfa when both do:
 // moving `docs/SPEC.md` into `.kalfa/` removes a project file, and moving one
@@ -100,8 +101,8 @@ func IsStatePath(path, stateDir string) bool {
 // the first as a clean tree.
 //
 // Both paths are raw git status paths, and are matched on `/` only.
-func IsStateEntry(path string, origPath *string, stateDir string) bool {
-	return isGitStatePath(path, stateDir) && (origPath == nil || isGitStatePath(*origPath, stateDir))
+func IsStateEntry(path, origPath, stateDir string) bool {
+	return isGitStatePath(path, stateDir) && (origPath == "" || isGitStatePath(origPath, stateDir))
 }
 
 // isGitStatePath is IsStatePath for a path exactly as git reports it.

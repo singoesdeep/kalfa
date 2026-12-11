@@ -3,6 +3,7 @@ package plan
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -284,6 +285,22 @@ func TestQueueFile(t *testing.T) {
 		var qerr *QueueFileError
 		if !errors.As(err, &qerr) || !strings.HasPrefix(qerr.Message, "cannot read "+QueuePath(cwd)+": ") {
 			t.Errorf("got %v", err)
+		}
+	})
+
+	// Review finding 20261208-214933 T8: zod's z.number() refuses NaN as a
+	// type error before .finite() runs; Go reported "Number must be finite".
+	t.Run("refuses a NaN cost as zod's z.number() does, and writes nothing", func(t *testing.T) {
+		cwd := t.TempDir()
+		cost := math.NaN()
+		err := WriteQueue(cwd, Queue{Version: 1, Goals: []Goal{{ID: "G1", Goal: "x", Status: GoalDone, CostUSD: &cost}}})
+		want := "refusing to write an invalid queue to " + QueuePath(cwd) + ":\ngoals.0.costUsd: Expected number, received nan"
+		if err == nil || err.Error() != want {
+			t.Errorf("got %v, want %q", err, want)
+		}
+		entries, _ := os.ReadDir(cwd)
+		if len(entries) != 0 {
+			t.Errorf("wrote %v", entries)
 		}
 	})
 

@@ -641,11 +641,7 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) (DoctorReport, error) {
 		}
 		lines := []string{}
 		for _, entry := range entries {
-			var orig *string
-			if entry.OrigPath != "" {
-				orig = &entry.OrigPath
-			}
-			if !state.IsStateEntry(entry.Path, orig, state.StateDir) {
+			if !state.IsStateEntry(entry.Path, entry.OrigPath, state.StateDir) {
 				lines = append(lines, git.FormatStatusLine(entry))
 			}
 		}

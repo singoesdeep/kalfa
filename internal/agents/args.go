@@ -1,8 +1,6 @@
 package agents
 
 import (
-	"bytes"
-	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
@@ -119,17 +117,15 @@ type ClaudeArgExtras struct {
 	MaxBudgetUsd *float64
 }
 
-// stringifyJSON is JSON.stringify for --json-schema: minified, with no HTML
-// escaping. A value that cannot be encoded panics, as JSON.stringify throws
-// (ADR 0174).
+// stringifyJSON is JSON.stringify for --json-schema: minified, no HTML
+// escaping, U+2028 and U+2029 raw. A value that cannot be encoded panics, as
+// JSON.stringify throws (ADR 0174, amended by ADR 0286).
 func stringifyJSON(v any) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	text, err := jsstr.Marshal(v)
+	if err != nil {
 		panic("agents: cannot encode --json-schema: " + err.Error())
 	}
-	return strings.TrimSuffix(buf.String(), "\n")
+	return text
 }
 
 // ClaudeArgs is claudeArgs: the argv for `claude -p`, flags in the order the

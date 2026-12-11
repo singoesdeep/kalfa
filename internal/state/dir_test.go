@@ -180,27 +180,25 @@ func TestIsStatePath(t *testing.T) {
 }
 
 func TestIsStateEntry(t *testing.T) {
-	ptr := func(s string) *string { return &s }
-
 	// Review finding 20261203-134720:F1.7:1: status entries are raw git paths,
 	// where `/` is the only separator and `\` is part of a file name.
 	t.Run("does not treat a root file named with a backslash as inside the state directory", func(t *testing.T) {
-		if IsStateEntry(`.kalfa\SPEC.md`, nil, StateDir) {
+		if IsStateEntry(`.kalfa\SPEC.md`, "", StateDir) {
 			t.Error(`.kalfa\SPEC.md is a state entry`)
 		}
-		if IsStateEntry(".kalfa/SPEC.md", ptr(`.kalfa\SPEC.md`), StateDir) {
+		if IsStateEntry(".kalfa/SPEC.md", `.kalfa\SPEC.md`, StateDir) {
 			t.Error(`rename from .kalfa\SPEC.md is a state entry`)
 		}
 	})
 
 	t.Run("still recognises entries wholly inside the state directory", func(t *testing.T) {
-		if !IsStateEntry(".kalfa/run.err", nil, StateDir) {
+		if !IsStateEntry(".kalfa/run.err", "", StateDir) {
 			t.Error(".kalfa/run.err is not a state entry")
 		}
-		if !IsStateEntry(".kalfa/new.json", ptr(".kalfa/old.json"), StateDir) {
+		if !IsStateEntry(".kalfa/new.json", ".kalfa/old.json", StateDir) {
 			t.Error("rename inside .kalfa is not a state entry")
 		}
-		if IsStateEntry(".kalfa/SPEC.md", ptr("docs/SPEC.md"), StateDir) {
+		if IsStateEntry(".kalfa/SPEC.md", "docs/SPEC.md", StateDir) {
 			t.Error("rename from docs/SPEC.md is a state entry")
 		}
 	})

@@ -300,3 +300,51 @@ func TestPanelDataRuns(t *testing.T) {
 		}
 	})
 }
+
+// Not a case of the TypeScript, whose Dirent calls a link or junction not a
+// directory: the run listings skip a linked directory everywhere they list
+// one, as internal/gc does with its explicit mode check. On Windows this
+// checks that os.ReadDir reports a junction as irregular, not a directory.
+func TestPanelRunListingsSkipLinkedDirectories(t *testing.T) {
+	t.Parallel()
+	f := fabricate(t)
+	outside := t.TempDir()
+	put(t, outside, "1/outside.log", "x\n")
+	put(t, outside, "outside.log", "x\n")
+	run := filepath.Join(f.cwd, ".kalfa", "runs", repoRunID)
+	junction(t, outside, filepath.Join(f.cwd, ".kalfa", "runs", "20991231-000000"))
+	junction(t, outside, filepath.Join(run, "artifacts", "ZZ"))
+	junction(t, outside, filepath.Join(run, "artifacts", "R1", "7"))
+	junction(t, outside, filepath.Join(run, "linked"))
+
+	ids, err := listRunIds(f.cwd, ".kalfa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, ids, []string{repoRunID, repoParentID}, "run ids")
+
+	detail, err := runDetail(f.cwd, ".kalfa", repoRunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range detail.Tasks {
+		if task.ID == "ZZ" {
+			t.Errorf("a linked task directory was listed: %#v", task)
+		}
+		for _, a := range task.Attempts {
+			if a.Attempt == 7 {
+				t.Errorf("a linked attempt directory was listed for %s", task.ID)
+			}
+			for _, file := range a.Files {
+				if strings.Contains(file.Path, "outside") {
+					t.Errorf("a file behind a link was listed: %s", file.Path)
+				}
+			}
+		}
+	}
+	for _, file := range detail.Files {
+		if strings.Contains(file.Path, "outside") || strings.HasPrefix(file.Path, "linked") {
+			t.Errorf("a file behind a link was listed: %s", file.Path)
+		}
+	}
+}

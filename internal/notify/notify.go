@@ -89,12 +89,10 @@ func Notify(cfg config.Notify, env Env, body string, cwd string) string {
 	cmd.WaitDelay = process.StdioDrain
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		// TODO(port): Go's error text, not Node's (ADR 0218).
-		return "notify command could not be started: " + err.Error()
+		return startFailure(cmd, err)
 	}
 	if err := cmd.Start(); err != nil {
-		// TODO(port): Go's error text, not Node's (ADR 0218).
-		return "notify command could not be started: " + err.Error()
+		return startFailure(cmd, err)
 	}
 
 	go func() {
@@ -150,6 +148,25 @@ func Notify(cfg config.Notify, env Env, body string, cwd string) string {
 	// must not become U+FFFD.
 	text := jsstr.Slice(jsstr.Trim(decodeUTF8(stderr.Bytes())), 0, 400)
 	return "notify command exited " + codeText + ": " + text
+}
+
+// startFailure is the warning for a hook that did not start, as Node
+// reports it (ADR 0285). Node defers ENOENT, EACCES, EAGAIN, EMFILE and
+// ENFILE to the 'error' event: "notify command failed: spawn <shell>
+// <CODE>", the shell being what ShellCommand was given (%ComSpec% or
+// /bin/sh). It throws every other libuv error from spawn, without the
+// file: "notify command could not be started: spawn <CODE>".
+func startFailure(cmd *exec.Cmd, err error) string {
+	code, deferred, ok := nodeSpawnCode(err)
+	if !ok {
+		// TODO(port): Go's error text, not Node's (ADR 0285) — e.g. a NUL
+		// byte, which Node rejects in argument validation.
+		return "notify command could not be started: " + err.Error()
+	}
+	if deferred {
+		return "notify command failed: spawn " + cmd.Args[0] + " " + code
+	}
+	return "notify command could not be started: spawn " + code
 }
 
 // The decoder below is the one internal/gates uses (ADR 0167), copied as

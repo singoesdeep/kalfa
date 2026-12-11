@@ -25,6 +25,11 @@ var (
 	isoStart  = regexp.MustCompile(`(?i)^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}`)
 	isoOffset = regexp.MustCompile(`^[+-]\d{2}:?\d{2}`)
 	// Claude: "resets 5pm (America/Los_Angeles)" or "resets Dec 6, 5pm (UTC)".
+	//
+	// TODO(port): ADR 0288. Without am/pm, the `*` before the optional
+	// meridiem takes the space, so the bare-zone branch's `+` has none left
+	// and the optional group matches empty: "7:30 utc" drops its UTC and is
+	// read in the process's zone. Ported as the TypeScript behaves.
 	clockHint = regexp.MustCompile(`(?i)^(?:([A-Za-z]{3}) (\d{1,2}),?` + jsSpace + `+)?(\d{1,2})(?::(\d{2}))?` + jsSpace +
 		`*(am|pm)?\b(?:` + jsSpace + `*\(([^)]+)\)|` + jsSpace + `+(UTC|GMT)\b)?`)
 	offsetZone = regexp.MustCompile(`^([+\-\x{2212}])(\d{2})(?::?(\d{2}))?$`)

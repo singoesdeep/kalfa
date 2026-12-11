@@ -361,11 +361,7 @@ func UncommittedChanges(repo string) ([]git.StatusEntry, error) {
 	}
 	kept := []git.StatusEntry{}
 	for _, entry := range entries {
-		var orig *string
-		if entry.OrigPath != "" {
-			orig = &entry.OrigPath
-		}
-		if !state.IsStateEntry(entry.Path, orig, state.StateDir) {
+		if !state.IsStateEntry(entry.Path, entry.OrigPath, state.StateDir) {
 			kept = append(kept, entry)
 		}
 	}

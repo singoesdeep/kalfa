@@ -41,7 +41,9 @@ environment object whose order decides the label when two secrets are equal.
     (this covers `\A`, `\z`, `\a`, `\Q…\E`, `\p{L}`, `\pL`), plus `\x{`;
   - a POSIX class `[:name:]` anywhere;
   - a class that opens with `]` (`[]…`, `[^]…`);
-  - any character outside the BMP.
+  - any character outside the BMP;
+  - a digit escape that V8 and RE2 read differently (added in T4, ADR 0291):
+    `\400`–`\777`, and a `\N` that V8 reads as a backreference.
 
   The Go `Redactor` applies exactly the usable patterns, with RE2's semantics
   and no translation.

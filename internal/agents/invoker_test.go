@@ -244,6 +244,25 @@ func TestAgentInvokerGo(t *testing.T) {
 		}
 	})
 
+	// Review finding 20261208-172111 T8. LookPath says not found for a
+	// claude that is on PATH but not executable; Node's spawn says EACCES
+	// there, and the TypeScript rethrows instead of reporting a missing CLI.
+	t.Run("returns the error when claude is on PATH but not executable", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("on Windows the shell reports a missing program on stderr")
+		}
+		dir := tempDir(t, "kalfa-noexec-claude-")
+		if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{Cwd: dir})
+		if err == nil {
+			t.Fatalf("no error: run = %+v", run)
+		}
+	})
+
 	t.Run("returns the error when the cwd is gone", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("on Windows the shell reports a missing program on stderr")
@@ -281,6 +300,44 @@ func TestAgentInvokerGo(t *testing.T) {
 			if got[k] != v {
 				t.Errorf("%s = %q, want %q", k, got[k], v)
 			}
+		}
+	})
+
+	// JSON.stringify(x, null, 2) writes U+2028, U+2029, '<' and '&' raw.
+	t.Run("writes the deny settings and the codex schema as JSON.stringify does", func(t *testing.T) {
+		rule := "Bash(echo a\u2028b\u2029c & <d>:*)"
+		dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-files")
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		run, err := NewAgentInvoker(agent, nil).Invoke(context.Background(), "do the task", InvokeOptions{
+			Cwd:          dir,
+			DenyCommands: []string{rule},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]string
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		if want := "{\n  \"permissions\": {\n    \"deny\": [\n      \"" + rule + "\"\n    ]\n  }\n}"; got["settings"] != want {
+			t.Errorf("settings = %q, want %q", got["settings"], want)
+		}
+
+		dir = fakeCli(t, "kalfa-fake-codex-", "codex", "codex-prompt")
+		agent = mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 30_000})
+		run, err = NewAgentInvoker(agent, nil).Invoke(context.Background(), "review this", InvokeOptions{
+			Cwd:          dir,
+			OutputSchema: json.RawMessage(`{"p":"a\u2028b\u003c"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = nil
+		if err := json.Unmarshal([]byte(run.Text), &got); err != nil {
+			t.Fatalf("text %q: %v", run.Text, err)
+		}
+		if want := "{\n  \"p\": \"a\u2028b<\"\n}"; got["schema"] != want {
+			t.Errorf("schema = %q, want %q", got["schema"], want)
 		}
 	})
 

@@ -119,7 +119,8 @@ func ReadAdrs(cwd string) ([]AdrEntry, error) {
 		if err != nil {
 			continue
 		}
-		if entry, ok := ParseAdr(name.Name(), string(content)); ok {
+		// readFileSync(..., 'utf8'): invalid bytes become U+FFFD as Node decodes them.
+		if entry, ok := ParseAdr(name.Name(), jsstr.DecodeUTF8(content)); ok {
 			entries = append(entries, entry)
 		}
 	}

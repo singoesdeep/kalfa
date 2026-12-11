@@ -89,7 +89,10 @@ func TestRequestingARevisionFromAnUnavailablePlanner(t *testing.T) {
 		}
 		agent := &scriptedPlanner{script: []func() types.AgentRun{failed, answer(goodRevision())}}
 
-		result := RequestRevision(context.Background(), agent, input, RequestOptions{Cwd: repo, MaxTries: 3})
+		result, err := RequestRevision(context.Background(), agent, input, RequestOptions{Cwd: repo, MaxTries: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if result.Revision != nil {
 			t.Fatalf("revision = %+v, want none", result.Revision)
@@ -117,7 +120,10 @@ func TestRequestingARevisionFromAnUnavailablePlanner(t *testing.T) {
 		}
 		agent := &scriptedPlanner{script: []func() types.AgentRun{failed}}
 
-		result := RequestRevision(context.Background(), agent, input, RequestOptions{Cwd: repo, MaxTries: 2})
+		result, err := RequestRevision(context.Background(), agent, input, RequestOptions{Cwd: repo, MaxTries: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if !strings.Contains(result.Error, "did not produce a valid revision in 2 tries") {
 			t.Fatalf("error = %q", result.Error)
