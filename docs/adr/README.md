@@ -316,6 +316,8 @@ this index before starting work; open only the records that bear on it.
 | [0306](./0306-probecli-starts-nothing-for-a-cancelled-context-and-kill-tests-land-mid-run.md) | `ProbeCli` starts nothing for an already-cancelled context, and its kill tests kill a CLI that is already running | accepted | T1 |
 | [0307](./0307-cut-over-to-the-go-binary-and-freeze-the-typescript-goldens.md) | Cut over to the Go binary: remove the TypeScript and npm package, freeze the parity goldens, superseding the generator part of ADR 0283 | accepted | T2 |
 | [0308](./0308-version-comes-from-the-build-and-releases-are-cut-from-v-tags.md) | Take the version from the build (ldflags, else module version, else "dev") and cut releases from v* tags, superseding the version pin of ADR 0307 | accepted | T3 |
+| [0309](./0309-init-skill-tells-the-reader-to-go-install-kalfa.md) | The skill `kalfa init` writes tells a reader to `go install` Kalfa, changing the frozen init golden | accepted | T4 |
+| [0310](./0310-self-hosting-deny-rules-target-go-install-and-go-run.md) | Kalfa's own deny rules block `go install` of `./cmd/kalfa` and `go run ./cmd/kalfa run|stop|auto` instead of the npm and `dist/` forms | accepted | T4 |
 
 ## Superseding a decision
 
