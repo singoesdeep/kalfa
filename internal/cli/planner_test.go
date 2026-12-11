@@ -46,7 +46,8 @@ func (s stubInvoker) Invoke(_ context.Context, prompt string, _ agents.InvokeOpt
 	return types.AgentRun{Text: s.stub.reply(prompt), Ok: true, CostUsd: 0, CostKnown: &known, DurationMs: 1}, nil
 }
 
-// stubPlanner replaces newPlannerInvoker for the rest of the test.
+// stubPlanner replaces newPlannerInvoker for the rest of the test. It writes
+// a package variable, so the tests that call it stay sequential.
 func stubPlanner(t *testing.T, reply func(prompt string) string) *stubbedPlanner {
 	t.Helper()
 	stub := &stubbedPlanner{reply: reply}

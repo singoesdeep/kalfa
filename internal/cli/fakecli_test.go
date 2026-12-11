@@ -54,7 +54,9 @@ func TestMain(m *testing.M) {
 	case "notify-dirty":
 		os.Exit(runNotifyDirty())
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	removeTestTemplates()
+	os.Exit(code)
 }
 
 // runFakeClaude reads stdin to its end, does the scripted file write, then
@@ -135,7 +137,8 @@ type fakeClaudeScript struct {
 	append bool
 }
 
-// fakeClaude puts a fake `claude` first on PATH that follows script.
+// fakeClaude puts a fake `claude` first on PATH that follows script. It
+// uses t.Setenv, so the tests that call it stay sequential.
 func fakeClaude(t *testing.T, script fakeClaudeScript) {
 	t.Helper()
 	dir := t.TempDir()
