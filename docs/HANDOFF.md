@@ -180,12 +180,12 @@ delivery:
   (H3's resumable `provider_unavailable` covers this; the queue must keep
   such a goal `running`, not `failed`, so `kalfa auto --queue --resume`
   picks it up).
-- **`kalfa status` cannot read a queue goal's plan.** It prefers the chain's
+- **(Fixed in Go, 2026-12-11.) `kalfa status` cannot read a queue goal's plan.** It prefers the chain's
   `planPath`, which for a queue goal is inside the planning worktree the
   queue removed after planning, so status fails with `could not be read —
   pass --plan` and `--plan` does not help. Read the plan from the plan
   commit (`kalfa: plan goal <id>`) instead.
-- **`kalfa queue list` shows the file, not the queue.** While a queue runs,
+- **(Fixed in Go, 2026-12-11.) `kalfa queue list` shows the file, not the queue.** While a queue runs,
   its goals live in `.kalfa/queue/<id>.json`; `queue list` reads
   `kalfa.queue.json` and shows every goal `pending`. It should show the
   running queue's goals when there is one.

@@ -702,6 +702,84 @@ func TestStatusCommand(t *testing.T) {
 		}
 	})
 
+	// queueGoalRepo is statusRepo in a real git repository whose one commit,
+	// under subject, holds kalfa.plan.json with goal "queue goal plan". The
+	// plan file is then deleted from the tree, and the chain names that
+	// commit as its base and the round's start point, with planPath; an
+	// empty planPath is an absolute path inside a directory that does not exist.
+	queueGoalRepo := func(t *testing.T, subject, planPath string) string {
+		t.Helper()
+		dir := statusRepo(t)
+		lockFor(t, dir, exitedPid(t))
+		gitIn(t, dir, "init", "-q")
+		gitIn(t, dir, "config", "user.email", "test@example.com")
+		gitIn(t, dir, "config", "user.name", "Test")
+		gitIn(t, dir, "config", "commit.gpgsign", "false")
+		writeFile(t, filepath.Join(dir, "kalfa.plan.json"), strings.Replace(statusPlanJSON, "Fix the QUIC findings", "queue goal plan", 1))
+		gitIn(t, dir, "add", "kalfa.plan.json")
+		gitIn(t, dir, "commit", "-q", "-m", subject)
+		sha := gitIn(t, dir, "rev-parse", "HEAD")
+		if err := os.Remove(filepath.Join(dir, "kalfa.plan.json")); err != nil {
+			t.Fatal(err)
+		}
+		if planPath == "" {
+			planPath = filepath.Join(dir, "gone", "kalfa.plan.json")
+		}
+		planPathJSON, err := json.Marshal(planPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		round := `{"runId":"` + statusRunID + `","branch":"kalfa/x","startPoint":"` + sha + `","worktree":"C:/w",` +
+			`"status":"running","costUsd":0,"done":0,"blocked":[],"protected":[],"raised":0,"fixed":0,"rejected":0,` +
+			`"open":{"blocker":0,"major":0,"minor":0},"openAtThreshold":0,"openIds":[]}`
+		writeFile(t, filepath.Join(dir, ".kalfa", "auto", statusRunID+".json"), `{"chainId":"`+statusRunID+`",`+
+			`"startedAt":"2026-12-01T12:00:00.000Z","settings":{"fix_severity":"major","max_rounds":3,"stall_rounds":2,"max_cost_usd":null},`+
+			`"maxFindingsPerTask":5,"branchTemplate":"kalfa/{runId}","baseCommit":"`+sha+`",`+
+			`"planPath":`+string(planPathJSON)+`,"runs":[`+round+`],"residual":[],"phase":"run","lastStop":"interrupted"}`)
+		return dir
+	}
+
+	t.Run("a queue goal's plan is read from its plan commit", func(t *testing.T) {
+		dir := queueGoalRepo(t, "kalfa: plan goal G1", "")
+		out, errOut, code := run(t, dir)
+		if errOut != "" || code != 0 {
+			t.Fatalf("got %q %q %d", out, errOut, code)
+		}
+		mustContain(t, out, "\nqueue goal plan\n")
+	})
+
+	t.Run("an explicit --plan overrides the chain's plan", func(t *testing.T) {
+		dir := queueGoalRepo(t, "kalfa: plan goal G1", "chainplan.json")
+		writeFile(t, filepath.Join(dir, "chainplan.json"), strings.Replace(statusPlanJSON, "Fix the QUIC findings", "chain plan goal", 1))
+		writeFile(t, filepath.Join(dir, "other.json"), strings.Replace(statusPlanJSON, "Fix the QUIC findings", "explicit plan goal", 1))
+		out, errOut, code := run(t, dir, "--plan", "other.json")
+		if errOut != "" || code != 0 {
+			t.Fatalf("got %q %q %d", out, errOut, code)
+		}
+		mustContain(t, out, "\nexplicit plan goal\n")
+		if strings.Contains(out, "chain plan goal") {
+			t.Errorf("output reports the chain's plan:\n%s", out)
+		}
+	})
+
+	t.Run("a chain whose base commit is not a plan commit keeps the old message", func(t *testing.T) {
+		dir := queueGoalRepo(t, "seed", "")
+		out, errOut, code := run(t, dir)
+		want := "kalfa: run " + statusRunID + " exists but kalfa.plan.json could not be read — pass --plan\n"
+		if out != "" || errOut != want || code != 1 {
+			t.Errorf("got %q %q %d, want %q", out, errOut, code, want)
+		}
+	})
+
+	t.Run("an explicit --plan that cannot be read does not fall back", func(t *testing.T) {
+		dir := queueGoalRepo(t, "kalfa: plan goal G1", "")
+		out, errOut, code := run(t, dir, "--plan", "missing.json")
+		want := "kalfa: run " + statusRunID + " exists but missing.json could not be read — pass --plan\n"
+		if out != "" || errOut != want || code != 1 {
+			t.Errorf("got %q %q %d, want %q", out, errOut, code, want)
+		}
+	})
+
 	t.Run("--watch writes its nothing-to-watch line to stdout", func(t *testing.T) {
 		out, errOut, code := run(t, t.TempDir(), "--watch")
 		if want := "kalfa: no run state found — nothing has been run in this repository yet\n"; out != want || errOut != "" || code != 1 {
