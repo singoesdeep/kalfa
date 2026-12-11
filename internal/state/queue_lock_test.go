@@ -192,7 +192,9 @@ func TestQueueLock(t *testing.T) {
 				released <- err
 				return
 			}
-			released <- os.Remove(lock)
+			// The other process releases as a kalfa command would: a
+			// remove that races this waiter's read is retried on Windows.
+			released <- removeQueueLock(lock)
 		}()
 		var seen string
 		err := WithQueueLock(cwd, func() error {
