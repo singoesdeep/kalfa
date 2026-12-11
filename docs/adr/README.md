@@ -310,6 +310,8 @@ this index before starting work; open only the records that bear on it.
 | [0300](./0300-e2e-auto-and-git-tests-run-in-parallel-on-copied-template-repositories.md) | Run the e2e scenarios and the git tests in parallel, and build the auto and git fixtures from template repositories copied per test | accepted | T4 |
 | [0301](./0301-answer-plain-git-ref-reads-from-the-repository-files-and-commit-before-checking-staged.md) | Answer plain git ref reads from the repository's files, and let CommitAll commit before checking what is staged | rejected | T4 |
 | [0302](./0302-keep-the-suite-gate-at-p4-with-no-further-test-changes-after-t1-t4.md) | Keep the suite gate at `go test -p 4 ./...` with no further test changes: after T1-T4 it runs in about 2m15s | accepted | T5 |
+| [0303](./0303-status-reads-a-queue-goals-plan-from-its-plan-commit.md) | `kalfa status` reads a queue goal's plan from its plan commit, and an explicit `--plan` overrides every other plan source | accepted | T1 |
+| [0304](./0304-queue-list-shows-the-unfinished-queue-state.md) | `kalfa queue list` shows the unfinished queue's saved goals instead of kalfa.queue.json | accepted | T2 |
 
 ## Superseding a decision
 

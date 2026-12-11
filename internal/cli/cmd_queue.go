@@ -22,6 +22,11 @@ import (
 // checkout or not. The three that edit the queue hold the queue lock from
 // their read to their write, so concurrent edits serialize instead of
 // overwriting each other.
+//
+// list is the exception while a queue is unfinished (ADR 0135's rule): it
+// then shows that queue's saved goals from .kalfa/queue/, where `kalfa auto
+// --queue` keeps their statuses, and does not read kalfa.queue.json
+// (ADR 0304).
 func newQueueCmd(env *Env) *command {
 	queue := newCommand(env, "queue", "Manage kalfa.queue.json, the goals the autopilot works through")
 
@@ -61,8 +66,14 @@ func newQueueCmd(env *Env) *command {
 	list := newCommand(env, "list", "Show the queued goals and their status")
 	list.option("--json", "print the queue file as JSON")
 	list.setAction(guarded(env, func(inv *Invocation) error {
-		current, err := plan.ReadQueue(env.Cwd)
+		running, err := newestUnfinishedQueue(env.Cwd)
 		if err != nil {
+			return err
+		}
+		var current plan.Queue
+		if running != nil {
+			current = plan.Queue{Version: 1, Goals: running.Goals}
+		} else if current, err = plan.ReadQueue(env.Cwd); err != nil {
 			return err
 		}
 		if inv.Bool("json") {

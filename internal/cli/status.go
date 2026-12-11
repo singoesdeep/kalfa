@@ -23,8 +23,11 @@ type statusOptions struct {
 	Cwd string
 	// PlanPath is the plan file, relative to Cwd.
 	PlanPath string
-	JSON     bool
-	Write    func(text string)
+	// PlanExplicit is true when the user passed --plan. It makes PlanPath
+	// the only plan source (ADR 0303); false keeps the default order.
+	PlanExplicit bool
+	JSON         bool
+	Write        func(text string)
 	// StateDir is ".kalfa" when empty.
 	StateDir string
 	// IsAlive is the injection seam for tests; the real pid check when nil.
@@ -59,24 +62,31 @@ type autopilotStatus struct {
 	LastStop  *string          `json:"lastStop,omitempty"`
 }
 
+// newestUnfinishedQueue is the saved state of the newest queue with no
+// endReason, including one stopped and resumable with `kalfa auto --queue
+// --resume` (ADR 0135); nil, nil when there is none. `kalfa status` and
+// `kalfa queue list` share it (ADR 0304).
+func newestUnfinishedQueue(cwd string) (*state.QueueState, error) {
+	queues, err := state.ReadQueues(cwd)
+	if err != nil {
+		return nil, err
+	}
+	for i := range queues {
+		if queues[i].EndReason == nil || *queues[i].EndReason == "" {
+			return &queues[i], nil
+		}
+	}
+	return nil, nil
+}
+
 // unfinishedQueue is the newest queue with no endReason: the one `kalfa auto
 // --queue --resume` would continue (ADR 0135). Between goals, or after a
 // stop that sent its goal back to pending, the goal shown is the next
 // pending one. nil when there is none.
 func unfinishedQueue(cwd string) (*queueStatus, error) {
-	queues, err := state.ReadQueues(cwd)
-	if err != nil {
+	queue, err := newestUnfinishedQueue(cwd)
+	if err != nil || queue == nil {
 		return nil, err
-	}
-	var queue *state.QueueState
-	for i := range queues {
-		if queues[i].EndReason == nil || *queues[i].EndReason == "" {
-			queue = &queues[i]
-			break
-		}
-	}
-	if queue == nil {
-		return nil, nil
 	}
 	goalID := ""
 	if queue.Current != nil {
@@ -262,7 +272,7 @@ func showStatus(opts statusOptions) (int, error) {
 	if autopilot != nil {
 		round = &chainState.Runs[autopilot.Round]
 	}
-	p, err := statusPlan(cwd, opts.PlanPath, run, round, chainState)
+	p, err := statusPlan(cwd, opts.PlanPath, opts.PlanExplicit, run, round, chainState)
 	if err != nil {
 		return fail("run " + run.RunID + " exists but " + opts.PlanPath + " could not be read — pass --plan"), nil
 	}
@@ -282,34 +292,71 @@ func showStatus(opts statusOptions) (int, error) {
 	return 0, nil
 }
 
+// queueGoalPlanPrefix starts the subject of the commit in which the queue
+// commits a goal's plan (internal/queue's "kalfa: plan goal <goalId>").
+const queueGoalPlanPrefix = "kalfa: plan goal "
+
 // statusPlan is the plan a run is reported against. A replanned run is
 // reported against the plan it is following, which is not necessarily the
-// plan file on whatever branch is checked out.
-func statusPlan(cwd, planPath string, run *state.RunRecord, round *state.AutoRound, chain *state.ChainState) (plan.Plan, error) {
+// plan file on whatever branch is checked out. In order:
+//   - an explicit --plan (planExplicit) is the only source: planPath is read
+//     and its error returned, with no fallback;
+//   - the run's active plan revision;
+//   - for a follow-up round, kalfa.plan.json at the round's start point;
+//   - for a chain's run, the chain's plan path, and when that cannot be read
+//     and the chain's base commit is a queue goal's plan commit (subject
+//     "kalfa: plan goal <id>"), kalfa.plan.json in that commit. When that
+//     fallback fails for any reason the plan path's own error is returned;
+//   - otherwise planPath.
+//
+// The two queue-goal rules diverge from the TypeScript (ADR 0303).
+func statusPlan(cwd, planPath string, planExplicit bool, run *state.RunRecord, round *state.AutoRound, chain *state.ChainState) (plan.Plan, error) {
+	if planExplicit {
+		p, _, err := config.LoadPlan(cwd, planPath)
+		return p, err
+	}
 	if run.ActivePlan != nil {
 		return planning.LoadRevision(cwd, run.ActivePlan.Path)
 	}
 	if round != nil && truthy(round.ParentRunID) {
-		text, err := git.ShowHeadAt(cwd, round.StartPoint, followup.PlanFile)
-		if err != nil {
-			return plan.Plan{}, err
-		}
-		var raw any
-		if err := json.Unmarshal([]byte(text), &raw); err != nil {
-			return plan.Plan{}, err
-		}
-		p, issues := plan.ParsePlan(raw)
-		if len(issues) > 0 {
-			return plan.Plan{}, errors.New(validation.FormatValidationErrors(issues))
-		}
+		return committedPlan(cwd, round.StartPoint)
+	}
+	if chain == nil {
+		p, _, err := config.LoadPlan(cwd, planPath)
+		return p, err
+	}
+	p, _, err := config.LoadPlan(cwd, chain.PlanPath)
+	if err == nil {
 		return p, nil
 	}
-	path := planPath
-	if chain != nil {
-		path = chain.PlanPath
+	// A queue goal's chain names the planning worktree's plan, which the
+	// queue removes; the plan commit the chain started from still has it.
+	subject, subjectErr := git.CommitSubject(cwd, chain.BaseCommit)
+	if subjectErr != nil || !strings.HasPrefix(subject, queueGoalPlanPrefix) {
+		return plan.Plan{}, err
 	}
-	p, _, err := config.LoadPlan(cwd, path)
-	return p, err
+	committed, commitErr := committedPlan(cwd, chain.BaseCommit)
+	if commitErr != nil {
+		return plan.Plan{}, err
+	}
+	return committed, nil
+}
+
+// committedPlan is kalfa.plan.json as committed at rev, parsed and validated.
+func committedPlan(cwd, rev string) (plan.Plan, error) {
+	text, err := git.ShowHeadAt(cwd, rev, followup.PlanFile)
+	if err != nil {
+		return plan.Plan{}, err
+	}
+	var raw any
+	if err := json.Unmarshal([]byte(text), &raw); err != nil {
+		return plan.Plan{}, err
+	}
+	p, issues := plan.ParsePlan(raw)
+	if len(issues) > 0 {
+		return plan.Plan{}, errors.New(validation.FormatValidationErrors(issues))
+	}
+	return p, nil
 }
 
 // stringifyObject is `${JSON.stringify(obj, null, 2)}\n`.
