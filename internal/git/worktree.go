@@ -42,9 +42,6 @@ func RemoveWorktree(cwd, path string) error {
 
 // PruneWorktrees forgets worktrees whose directories were deleted by hand.
 func PruneWorktrees(cwd string) error {
-	if fastPruneWorktreesIsNoop(cwd) {
-		return nil
-	}
 	_, err := run([]string{"worktree", "prune"}, cwd)
 	return err
 }

@@ -1,8 +1,11 @@
 # 0301. Answer plain git ref reads from the repository's files, and let CommitAll commit before checking what is staged
 
-- **Status:** accepted
+- **Status:** rejected (2026-12-11, before merge)
 - **Task:** T4
 - **Reversal cost:** trivial
+
+## Rejection
+Not merged. The test-speed run was scoped to test files; this record changed how Kalfa itself reads git state. Answering ref reads from .git files is a second implementation of git's ref resolution (packed refs, symbolic refs, worktree gitdirs, reftable, alternates), and a divergence would make the runner act on a wrong HEAD or branch in a real run. Saving about ten seconds in one test package is not worth that risk. git.go and worktree.go keep running git for every query; fastref.go, realdir_*.go and their tests were removed. internal/auto stays at about 49s (ADR 0300's numbers with this record in place no longer hold for that package).
 
 ## Context
 T4 asks for `go test -count=1 ./internal/auto` to finish in under 30
