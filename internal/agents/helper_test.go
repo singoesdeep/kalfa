@@ -102,6 +102,15 @@ func runHelper(mode string) int {
 		fmt.Print(codexBudgetTurn + "\n")
 		time.Sleep(60 * time.Second)
 		return 0
+	case "codex-stderr":
+		// Prints a recorded stderr and fails, as codex does when its call fails.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		data, err := os.ReadFile(os.Getenv("KALFA_AGENTS_TEST_STDERR"))
+		if err != nil {
+			return 2
+		}
+		_, _ = os.Stderr.Write(data)
+		return 1
 	case "codex-prompt":
 		// Writes its stdin as the last message, and nothing on stdout.
 		stdin, _ := io.ReadAll(os.Stdin)

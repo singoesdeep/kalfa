@@ -323,6 +323,8 @@ this index before starting work; open only the records that bear on it.
 | [0313](./0313-gate-slots-and-cpu-share-ship-inert-until-the-lane-host-is-ported.md) | Gate slots and the CPU share ship as lane-ready parts, inert until the lane host is ported and hands every lane `r.gateSlots` | accepted | T2 |
 | [0314](./0314-lanes-and-heavy-gates-wait-on-machine-load-behind-an-injected-probe.md) | Lanes and heavy gates wait on machine load read through an injected probe; runs sample memory into machine.json and flag gate failures under load | accepted | T3 |
 | [0315](./0315-parallel-builders-run-targeted-tests-and-claude-builders-default-to-strict-mcp-config.md) | In a parallel run the builder prompt asks for targeted tests only, and a claude builder defaults to `strict_mcp_config: true` | accepted | T4 |
+| [0316](./0316-a-provider-unavailable-stop-is-a-resumable-last-stop-not-a-chain-end.md) | A `provider_unavailable` stop is a resumable `lastStop`, not a chain end, and its queue goal stays `running`, superseding the provider part of ADR 0129 | accepted | T5 |
+| [0317](./0317-codex-cause-line-prefers-codex-own-error-over-rmcp-log-lines.md) | A codex failure's cause line is codex's own last `ERROR` line, or its exit status, never an rmcp log line | accepted | T5 |
 
 ## Superseding a decision
 

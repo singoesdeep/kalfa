@@ -113,9 +113,10 @@ type ChainState struct {
 	Residual []plan.LedgerEntry `json:"residual"`
 	// "run", "followup" or "ended".
 	Phase ChainPhase `json:"phase"`
-	// Only ever "interrupted".
+	// "interrupted" or "provider_unavailable": a resumable stop.
 	LastStop *string `json:"lastStop,omitempty"`
-	// Never EndInterrupted.
+	// Never EndInterrupted, and never EndProviderUnavailable in chains this
+	// version saves (ADR 0316).
 	EndReason *EndReason `json:"endReason,omitempty"`
 	// Extra holds the keys read from disk that ChainState does not know.
 	Extra Extra `json:"-"`

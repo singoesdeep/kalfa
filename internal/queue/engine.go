@@ -176,7 +176,7 @@ func hasUnrunPlan(cwd string) (bool, error) {
 // while no queue was watching.
 func chainSummary(cwd string, chain state.ChainState) chainResult {
 	result := chainResult{chainID: chain.ChainID, reason: state.EndInterrupted}
-	if chain.EndReason != nil {
+	if chain.Ended() {
 		result.reason = *chain.EndReason
 	}
 	for _, run := range chain.Runs {
@@ -620,7 +620,7 @@ func (q *queueRun) runInitial(resume bool) (*QueueSummary, error) {
 		}
 		for _, chain := range chains {
 			if chain.ChainID == q.st.InitialPlan.ChainID {
-				if chain.EndReason != nil {
+				if chain.Ended() {
 					return q.settleInitialPlan(chainSummary(q.cwd, chain))
 				}
 				break
@@ -675,10 +675,15 @@ func (q *queueRun) settleGoal(goal *plan.Goal, result chainResult) (*QueueSummar
 		goal.FinalBranch = nil
 	}
 	current.ChainID = strPtr(result.chainID)
-	if result.reason == state.EndInterrupted {
-		// The chain itself is resumable; the goal stays running with it.
+	if state.ResumableStop(result.reason) {
+		// The chain itself is resumable; the goal stays running with it, and
+		// so does a goal whose chain a provider outage stopped (ADR 0316).
 		if err := q.save(); err != nil {
 			return nil, err
+		}
+		if result.reason == state.EndProviderUnavailable {
+			return q.stopResumable(state.QueueStopProviderUnavailable,
+				"goal "+goal.ID+"'s chain "+result.chainID+" stopped provider_unavailable")
 		}
 		return q.stopResumable(state.QueueStopInterrupted, "goal "+goal.ID+"'s chain "+result.chainID+" was interrupted")
 	}
@@ -708,10 +713,6 @@ func (q *queueRun) settleGoal(goal *plan.Goal, result chainResult) (*QueueSummar
 	}
 	if err := q.removePlanWorktree(worktree); err != nil {
 		return nil, err
-	}
-	if result.reason == state.EndProviderUnavailable {
-		return q.stopResumable(state.QueueStopProviderUnavailable,
-			"goal "+goal.ID+"'s chain "+result.chainID+" ended provider_unavailable")
 	}
 	q.st.Current = nil
 	return nil, q.save()
@@ -753,7 +754,7 @@ func (q *queueRun) runGoalChain(goal *plan.Goal, resume bool) (*QueueSummary, er
 		}
 		var next *string
 		for _, chain := range chains {
-			if chain.EndReason == nil {
+			if !chain.Ended() {
 				next = strPtr(chain.ChainID)
 				break
 			}
@@ -967,8 +968,15 @@ func (q *queueRun) continueCurrent() (*QueueSummary, error) {
 		q.reloadConfig()
 		return q.planAndRun(goal)
 	}
+	if reopenLegacyProviderGoal(goal) {
+		// An older version failed this goal when its chain stopped
+		// provider_unavailable; the chain is resumable, so is the goal (ADR 0316).
+		if err := q.save(); err != nil {
+			return nil, err
+		}
+	}
 	if goal.Status != plan.GoalStatus("running") {
-		// Already settled (a chain that ended provider_unavailable); move on.
+		// Already settled; move on.
 		worktree, err := q.planWorktree(goal.ID)
 		if err != nil {
 			return nil, err
@@ -997,7 +1005,7 @@ func (q *queueRun) continueCurrent() (*QueueSummary, error) {
 			break
 		}
 	}
-	if chain != nil && chain.EndReason != nil {
+	if chain != nil && chain.Ended() {
 		current.ChainID = strPtr(chain.ChainID)
 		return q.settleGoal(goal, chainSummary(q.cwd, *chain))
 	}
@@ -1012,6 +1020,21 @@ func (q *queueRun) continueCurrent() (*QueueSummary, error) {
 		}
 	}
 	return q.runGoalChain(goal, chain != nil)
+}
+
+// reopenLegacyProviderGoal puts back to running a goal an older version
+// marked failed because its chain ended provider_unavailable, and reports
+// whether it did. Its chain id and cost are kept; settleGoal replaces the
+// cost when the resumed chain stops.
+func reopenLegacyProviderGoal(goal *plan.Goal) bool {
+	if goal.Status != plan.GoalStatus("failed") || goal.EndReason == nil ||
+		*goal.EndReason != string(state.EndProviderUnavailable) {
+		return false
+	}
+	goal.Status = plan.GoalStatus("running")
+	goal.Reason = nil
+	goal.FinishedAt = nil
+	return true
 }
 
 // conclude runs once per invocation, when the queue ends or stops
@@ -1111,7 +1134,8 @@ func (q *queueRun) drive(runInitialPlan bool) (*QueueSummary, error) {
 		if stopped, err := q.runInitial(false); err != nil || stopped != nil {
 			return stopped, err
 		}
-	} else if q.opts.Resume && q.st.InitialPlan != nil && q.st.InitialPlan.EndReason == string(state.EndInterrupted) {
+	} else if q.opts.Resume && q.st.InitialPlan != nil && state.ResumableStop(state.EndReason(q.st.InitialPlan.EndReason)) {
+		// A provider-stopped initial plan resumes too (ADR 0316).
 		if stopped, err := q.runInitial(true); err != nil || stopped != nil {
 			return stopped, err
 		}

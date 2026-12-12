@@ -860,7 +860,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		}
 		found := -1
 		for i := range chains {
-			if chains[i].EndReason == nil {
+			if !chains[i].Ended() {
 				found = i
 				break
 			}
@@ -877,6 +877,13 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 			return AutoSummary{}, errors.New("no autopilot chain to resume")
 		}
 		*chain = chains[found]
+		// An older version ended a chain provider_unavailable; it resumes
+		// like one this version stopped there (ADR 0316).
+		if chain.ReopenLegacyProviderStop() {
+			if err := state.SaveChain(cwd, *chain); err != nil {
+				return AutoSummary{}, err
+			}
+		}
 	} else {
 		if unfinished(previous) {
 			return AutoSummary{}, errors.New("run " + previous.RunID + " is unfinished; resume it before starting a chain")
@@ -1022,7 +1029,9 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		if truthy(detail) {
 			result.Detail = strPtr(redactor.Redact(*detail).Text)
 		}
-		if reason == state.EndInterrupted {
+		// A resumable stop is kept in lastStop, never as the end (ADR 0316).
+		resumable := state.ResumableStop(reason)
+		if resumable {
 			chain.LastStop = strPtr(string(reason))
 		} else {
 			chain.LastStop = nil
@@ -1087,7 +1096,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 			write("kalfa: " + warning + "\n")
 		}
 		if final != nil {
-			if reason != state.EndInterrupted {
+			if !resumable {
 				clean(*final)
 			} else {
 				settled(*final)
@@ -1096,7 +1105,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		// isolation.gc.auto: collect what finished runs left, as `kalfa gc --yes`
 		// would, once the chain has really ended. A failure is a warning only;
 		// the chain's result is already decided.
-		if reason != state.EndInterrupted && cfg.Isolation.GC != nil && cfg.Isolation.GC.Auto {
+		if !resumable && cfg.Isolation.GC != nil && cfg.Isolation.GC.Auto {
 			collect := opts.CollectGarbage
 			if collect == nil {
 				collect = gc.CollectGarbage
@@ -1216,7 +1225,10 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 				if record == nil || record.RunID != round.RunID {
 					record = state.ReadAncestorState(cwd, round.RunID, state.StateDir)
 				}
+				// A run a provider outage stopped is resumed like an interrupted one:
+				// its pending tasks run again (ADR 0316).
 				runEnded := record != nil && truthy(record.FinishedAt) && !InterruptedStop(optText(record.StoppedEarly)) &&
+					!providerPattern.MatchString(optText(record.StoppedEarly)) &&
 					hasEvent(events, func(event map[string]any) bool {
 						at, ok := event["at"].(string)
 						return event["runId"] == round.RunID && event["type"] == "run_end" && ok && at >= *record.FinishedAt
@@ -1273,7 +1285,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 					stopReason = state.EndRunStopped
 				}
 				switch stopReason {
-				case state.EndInterrupted:
+				case state.EndInterrupted, state.EndProviderUnavailable:
 					round.Status = "interrupted"
 				case "":
 					round.Status = "finished"

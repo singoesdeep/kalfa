@@ -39,6 +39,9 @@ type fixture struct {
 	// onBuild, when set, is called on every builder invocation of the
 	// stub options() builds; the resume tests count them.
 	onBuild func()
+	// buildFailure, when set, is asked first on every builder invocation;
+	// a non-nil run is returned in place of the build.
+	buildFailure func(prompt string) *types.AgentRun
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -384,6 +387,11 @@ func (f *fixture) options(
 					})
 				}
 				return stub(func(prompt string, invocation agents.InvokeOptions) types.AgentRun {
+					if f.buildFailure != nil {
+						if failed := f.buildFailure(prompt); failed != nil {
+							return *failed
+						}
+					}
 					if f.onBuild != nil {
 						f.onBuild()
 					}

@@ -1200,7 +1200,7 @@ appear in the report, and the chain can still follow up its findings.
 | Reason | When | Exit code |
 |---|---|---:|
 | `interrupted` | Ctrl-C, `kalfa stop`, or a run error interrupts the chain. | 130 |
-| `provider_unavailable` | A fatal provider error, an exhausted wait, or an exhausted invocation budget stops provider retries. | 1 |
+| `provider_unavailable` | A fatal provider error, an exhausted wait, or an exhausted invocation budget stops provider retries. The chain stays resumable. | 1 |
 | `run_stopped` | The runner stops early, for example on a run or chain cost ceiling or the consecutive-block limit. | 1 |
 | `converged` | The chain has no open findings at or above `fix_severity` and no open blockers carried from tasks landed over review. | 0 |
 | `max_rounds` | The configured number of follow-up rounds has run. | 0 |
@@ -1248,17 +1248,26 @@ hint. If the process is killed before
 it can write a report, the next resume uses the last saved checkpoint in
 `.kalfa/auto/<chainId>.json`. `kalfa auto --resume` continues the latest
 unfinished chain using its saved plan and limits. It resumes the interrupted
-run or continues a pending follow-up, then returns to the loop. A terminal
-outcome such as `provider_unavailable` ends the chain. After restoring the
-provider, use the `kalfa run --run-id <id>` command shown by `kalfa status`
-to resume that round on its own. Pass `--plan <path>` if the round used a plan
-other than `kalfa.plan.json` in your checkout. Round 0 uses the plan `kalfa
-auto` started with. A follow-up round uses the `kalfa.plan.json` committed at
-its starting commit. Do not point `--plan` at the round's worktree: with
-`isolation.keep: false` the chain's end can remove a clean worktree, and
-`kalfa run` reads the plan before it recreates the worktree. Copy the plan out
-of the starting commit instead. `kalfa status --json` shows it as
-`baseCommit`:
+run or continues a pending follow-up, then returns to the loop.
+
+A chain stopped `provider_unavailable` resumes the same way. The outage stops
+the round's run and keeps its worktree, and the chain records
+`lastStop: provider_unavailable` instead of ending. The report and exit code
+1 are as for any stop. Once the provider is back, `kalfa auto --resume` runs
+the round's pending tasks (tasks already `done` are skipped), then its
+follow-up, and the loop goes on. `kalfa status` shows the same command. A
+chain that an older version ended `provider_unavailable` resumes the same way.
+
+A terminal outcome such as `run_stopped` ends the chain. To finish that
+round's tasks anyway, use the `kalfa run --run-id <id>` command shown by
+`kalfa status` to resume the round on its own. Pass `--plan <path>` if the
+round used a plan other than `kalfa.plan.json` in your checkout. Round 0 uses
+the plan `kalfa auto` started with. A follow-up round uses the
+`kalfa.plan.json` committed at its starting commit. Do not point `--plan` at
+the round's worktree: with `isolation.keep: false` the chain's end can remove
+a clean worktree, and `kalfa run` reads the plan before it recreates the
+worktree. Copy the plan out of the starting commit instead. `kalfa status
+--json` shows it as `baseCommit`:
 
 ```sh
 git show <baseCommit>:kalfa.plan.json > .kalfa/round-plan.json
@@ -1339,12 +1348,11 @@ branch the goal builds on, and a goal whose spec is not there fails.
    first builds on your `HEAD`. The last goal's final branch holds everything,
    and the report says so.
 5. **Done or failed.** A goal whose chain ends `converged`, `max_rounds`,
-   `stalled` or `cost` is `done`; any other end except `interrupted` makes it
-   `failed`, and so does a plan that is still invalid after the repair
+   `stalled` or `cost` is `done`; any other end except `interrupted` and
+   `provider_unavailable` makes it `failed`, and so does a plan that is still invalid after the repair
    retries, a planner provider failure that is not fatal, or a planner that
-   moved `HEAD` in its planning worktree. Apart from a chain that ends
-   `provider_unavailable` (step 7), a failed goal does not stop the queue: the
-   next goal runs.
+   moved `HEAD` in its planning worktree. A failed goal does not stop the
+   queue: the next goal runs.
 6. **What stops the queue.** It ends when no goal is pending, after
    `--max-goals <n>` goals have been started, or when the queue's spend has
    reached `--max-cost <usd>`. With `--queue`, `--max-cost` caps the whole
@@ -1353,9 +1361,11 @@ branch the goal builds on, and a goal whose spec is not there fails.
    this invocation starts; given on the command line they are not saved with
    the queue, so goals started after `--resume` use the `kalfa.yaml` values.
    Those three ends exit `0`.
-7. **What pauses it.** A chain that ends `interrupted` (Ctrl-C, `kalfa stop`)
-   leaves its goal `running`; a chain that ends `provider_unavailable` fails
-   its goal; a fatal planner provider failure puts the goal back to `pending`.
+7. **What pauses it.** A chain that stops `interrupted` (Ctrl-C, `kalfa stop`)
+   or `provider_unavailable` leaves its goal `running`, and the resume
+   continues that chain. A goal an older version failed for a
+   `provider_unavailable` chain is put back to `running` and resumed too. A
+   fatal planner provider failure puts the goal back to `pending`.
    Each stops the queue resumably, exiting `130` when interrupted and `1` when
    the provider is unavailable. `kalfa auto --queue --resume` continues it
    where it stopped, with the `--max-goals` and `--max-cost` the queue started
@@ -1645,6 +1655,10 @@ stay pending for resume. In parallel runs, already issued calls may finish.
 
 Kalfa prints and journals `provider_wait` and `provider_unavailable` events.
 The stop reason is `provider unavailable: <provider>: <first line of the message>`.
+When that first line would be a log line from `rmcp`, the MCP client inside
+Codex, Kalfa uses Codex's own last `ERROR` line instead, or `codex exited
+<code>` when there is none. The attempt's `builder.stderr.log` keeps the full
+stderr.
 `kalfa status` shows the reason and the run's resume command. The run exits
 with code `1` and sends a `failed` notification if configured for that event.
 

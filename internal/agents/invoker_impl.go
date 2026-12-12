@@ -348,7 +348,7 @@ func (a *AgentInvoker) invokeCodex(ctx context.Context, prompt string, opts Invo
 	})
 	var providerFailure *types.ProviderFailure
 	if ctx.Err() == nil && !outcome.BudgetExceeded {
-		providerFailure = CodexProviderFailure(res.Stdout, res.Stderr)
+		providerFailure = CodexCause(CodexProviderFailure(res.Stdout, res.Stderr), res.Stderr, res.Code)
 	}
 	estimated, known := estimate()
 	quality := types.CostUnknown

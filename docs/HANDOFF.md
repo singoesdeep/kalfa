@@ -120,7 +120,7 @@ delivery:
   no lock) is `crashed`. `kalfa status` says so (`chain <id> stopped without
   ending (process gone); resume with kalfa auto --resume`) instead of
   showing it as running, and the panel shows the same.
-- **A provider outage is resumable.** Today a chain that ends
+- **(Fixed in Go, 2026-12-12.) A provider outage is resumable.** Today a chain that ends
   `provider_unavailable` is final: `kalfa auto --resume` refuses it
   (`already ended`), and the README sends the user to `kalfa run --run-id`,
   which finishes the round but abandons the chain's follow-up rounds. On
@@ -131,7 +131,7 @@ delivery:
   and then the loop. The report and exit code stay as they are. Test: a
   chain stopped by a fatal provider failure resumes, finishes the round and
   runs its follow-up.
-- **The outage's cause line.** In that outage every wait printed one line of
+- **(Fixed in Go, 2026-12-12.) The outage's cause line.** In that outage every wait printed one line of
   codex's stderr, `ERROR rmcp::transport::worker: ... (https://chatgpt.com/backend-api/ps/mcp)`:
   a log line from an MCP client inside codex, not necessarily why the call
   failed. Prefer codex's own final error (the last `ERROR` that is not from
@@ -173,7 +173,7 @@ delivery:
   gates passed. A review that cannot run for budget reasons must not cost
   the work: reserve a review share of the task ceiling before the builder
   starts, or give the review its own ceiling.
-- **An internet outage fails the goal.** On 2026-12-10 DNS failed for about
+- **(Fixed in Go, 2026-12-12.) An internet outage fails the goal.** On 2026-12-10 DNS failed for about
   three hours (`ENOTFOUND`); the provider wait gave up, the chain ended
   `provider_unavailable`, the queue marked G5 `failed` with 10 of 19 tasks
   done, and only `kalfa run --run-id <id> --plan <plan>` could continue it

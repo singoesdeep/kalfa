@@ -225,6 +225,10 @@ func showStatus(opts statusOptions) (int, error) {
 	}
 	var autopilot *autopilotStatus
 	if chainState != nil {
+		// An older version's provider_unavailable end is resumable (ADR 0316).
+		reopened := *chainState
+		reopened.ReopenLegacyProviderStop()
+		chainState = &reopened
 		autopilot = &autopilotStatus{
 			ChainID:   chainState.ChainID,
 			Round:     roundIndex,
