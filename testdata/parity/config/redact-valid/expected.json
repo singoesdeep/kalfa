@@ -6,6 +6,7 @@
         "provider": "claude",
         "permission_mode": "bypassPermissions",
         "sandbox": "workspace-write",
+        "strict_mcp_config": true,
         "add_dirs": [],
         "timeout_ms": 1800000
       },

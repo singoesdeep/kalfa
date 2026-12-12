@@ -73,6 +73,19 @@ type gateJournal struct {
 	StderrPath *string `json:"stderrPath,omitempty"`
 }
 
+// builderPrompt is the builder's prompt for an attempt: the task prompt for
+// the first, the retry prompt after, and in a run with parallel above 1 the
+// targeted-tests instruction appended to either (ADR 0315).
+func (r *Runner) builderPrompt(task plan.Task, attempt int, feedback []types.Feedback, prior []prompts.PriorAttempt, gateCommands []string, adrInstructions string) string {
+	var prompt string
+	if attempt == 1 {
+		prompt = prompts.TaskPrompt(task, gateCommands, r.completedSoFar(), adrInstructions)
+	} else {
+		prompt = prompts.RetryPrompt(task, attempt, feedback, prior, gateCommands, adrInstructions)
+	}
+	return prompts.WithParallelTesting(prompt, r.parallel)
+}
+
 // runTaskAttempts is the one-at-a-time attempt loop of a task.
 func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskStatus, error) {
 	cfg := r.opts.Config
@@ -204,12 +217,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if err != nil {
 			return "", err
 		}
-		var prompt string
-		if attempt == 1 {
-			prompt = prompts.TaskPrompt(task, gateCommands, r.completedSoFar(), adr.AdrInstructions(next, task.ID))
-		} else {
-			prompt = prompts.RetryPrompt(task, attempt, feedback, prior, gateCommands, adr.AdrInstructions(next, task.ID))
-		}
+		prompt := r.builderPrompt(task, attempt, feedback, prior, gateCommands, adr.AdrInstructions(next, task.ID))
 		if cfg.Observability.CapturePrompts && r.opts.Artifacts != nil {
 			ref, err := r.opts.Artifacts.Write(task.ID, attempt, "builder.prompt.md", prompt)
 			if err != nil {

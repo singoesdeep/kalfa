@@ -299,6 +299,31 @@ func ApplyReviewerDefaults(raw any) any {
 	return out
 }
 
+// ApplyBuilderDefaults fills in a claude builder's defaults on the raw
+// (decoded, unparsed) agent, for the keys the user left out: today only
+// strict_mcp_config, true, so the builder loads none of the user's MCP
+// servers (ADR 0315). An explicit strict_mcp_config, even false or null,
+// is kept. Anything that is not an object with provider "claude" is
+// returned unchanged. The input is never modified.
+func ApplyBuilderDefaults(raw any) any {
+	agent, ok := validation.AsObject(raw)
+	if !ok {
+		return raw
+	}
+	if p, ok := agent["provider"].(string); !ok || p != "claude" {
+		return raw
+	}
+	if _, given := agent["strict_mcp_config"]; given {
+		return raw
+	}
+	out := make(map[string]any, len(agent)+1)
+	for k, v := range agent {
+		out[k] = v
+	}
+	out["strict_mcp_config"] = true
+	return out
+}
+
 func toAny(values []string) []any {
 	out := make([]any, len(values))
 	for i, v := range values {
@@ -536,7 +561,7 @@ func (p *parser) agents(v any, path []string) (Agents, validation.Status) {
 	}
 	var c Agents
 	if raw, at, present := o.get("builder"); present {
-		b, st := p.agent(raw, at)
+		b, st := p.agent(ApplyBuilderDefaults(raw), at)
 		o.merge(st)
 		c.Builder = b
 	} else {

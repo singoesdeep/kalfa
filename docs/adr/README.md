@@ -322,6 +322,7 @@ this index before starting work; open only the records that bear on it.
 | [0312](./0312-heavy-gates-take-an-in-process-gate-slot-and-lanes-get-a-cpu-share.md) | Heavy gates take a slot from one in-process pool per run, per gate, and gates and agents get a CPU share in their environment | accepted | T2 |
 | [0313](./0313-gate-slots-and-cpu-share-ship-inert-until-the-lane-host-is-ported.md) | Gate slots and the CPU share ship as lane-ready parts, inert until the lane host is ported and hands every lane `r.gateSlots` | accepted | T2 |
 | [0314](./0314-lanes-and-heavy-gates-wait-on-machine-load-behind-an-injected-probe.md) | Lanes and heavy gates wait on machine load read through an injected probe; runs sample memory into machine.json and flag gate failures under load | accepted | T3 |
+| [0315](./0315-parallel-builders-run-targeted-tests-and-claude-builders-default-to-strict-mcp-config.md) | In a parallel run the builder prompt asks for targeted tests only, and a claude builder defaults to `strict_mcp_config: true` | accepted | T4 |
 
 ## Superseding a decision
 

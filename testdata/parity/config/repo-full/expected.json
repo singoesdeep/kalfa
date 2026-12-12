@@ -8,6 +8,7 @@
         "permission_mode": "bypassPermissions",
         "sandbox": "workspace-write",
         "max_turns": 120,
+        "strict_mcp_config": true,
         "add_dirs": [],
         "timeout_ms": 2700000
       },

@@ -409,3 +409,38 @@ func TestReviewOutputSchema(t *testing.T) {
 		}
 	})
 }
+
+// HANDOFF H3c (ADR 0315): in a parallel run the builder runs only the tests
+// of what it changed and leaves the full suite to Kalfa's gates; with
+// parallel 1 the builder prompt is unchanged.
+func TestParallelTesting(t *testing.T) {
+	const instruction = "Run only the tests of what you changed"
+
+	t.Run("a parallel 2 builder prompt carries the targeted-tests instruction", func(t *testing.T) {
+		for _, prompt := range []string{
+			WithParallelTesting(TaskPrompt(testTask, []string{"go test ./..."}, nil, ""), 2),
+			WithParallelTesting(RetryPrompt(testTask, 2, []types.Feedback{gate("test", "FAIL")}, nil, nil, ""), 2),
+		} {
+			assertContains(t, prompt, "## Running tests in a parallel run")
+			assertContains(t, prompt, instruction)
+			assertContains(t, prompt, "Do not run the full test suite")
+			assertContains(t, prompt, "do not start test\nruns in the background")
+			assertContains(t, prompt, "Kalfa runs the full verification commands after you")
+		}
+	})
+
+	t.Run("a parallel 1 builder prompt is unchanged", func(t *testing.T) {
+		base := TaskPrompt(testTask, []string{"go test ./..."}, nil, "")
+		for _, parallel := range []int{0, 1} {
+			if got := WithParallelTesting(base, parallel); got != base {
+				t.Fatalf("parallel %d changed the prompt:\n%s", parallel, got)
+			}
+			if ParallelTestingSection(parallel) != "" {
+				t.Fatalf("parallel %d has a section", parallel)
+			}
+		}
+		if strings.Contains(base, instruction) {
+			t.Fatalf("the plain task prompt carries the instruction:\n%s", base)
+		}
+	})
+}

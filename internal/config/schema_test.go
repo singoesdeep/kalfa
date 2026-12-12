@@ -310,10 +310,27 @@ func TestClaudeReviewerDefaults(t *testing.T) {
 		}
 	})
 
-	t.Run("never narrows the builder this way", func(t *testing.T) {
+	t.Run("never narrows the builder's tools, but keeps its MCP servers off", func(t *testing.T) {
 		c := mustParse(t, map[string]any{"agents": map[string]any{"builder": map[string]any{"provider": "claude"}}, "policy": map[string]any{"review": false}})
-		if c.Agents.Builder.Tools != nil || c.Agents.Builder.StrictMCPConfig != nil {
+		if c.Agents.Builder.Tools != nil || c.Agents.Builder.PermissionMode != "bypassPermissions" {
 			t.Fatalf("builder = %+v", c.Agents.Builder)
+		}
+		if c.Agents.Builder.StrictMCPConfig == nil || !*c.Agents.Builder.StrictMCPConfig {
+			t.Fatalf("builder strict_mcp_config = %v", c.Agents.Builder.StrictMCPConfig)
+		}
+	})
+
+	t.Run("keeps a builder's explicit strict_mcp_config: false", func(t *testing.T) {
+		c := mustParse(t, map[string]any{"agents": map[string]any{"builder": map[string]any{"provider": "claude", "strict_mcp_config": false}}, "policy": map[string]any{"review": false}})
+		if c.Agents.Builder.StrictMCPConfig == nil || *c.Agents.Builder.StrictMCPConfig {
+			t.Fatalf("builder strict_mcp_config = %v", c.Agents.Builder.StrictMCPConfig)
+		}
+	})
+
+	t.Run("leaves a codex builder alone", func(t *testing.T) {
+		c := mustParse(t, map[string]any{"agents": map[string]any{"builder": map[string]any{"provider": "codex"}}, "policy": map[string]any{"review": false}})
+		if c.Agents.Builder.StrictMCPConfig != nil {
+			t.Fatalf("builder strict_mcp_config = %v", *c.Agents.Builder.StrictMCPConfig)
 		}
 	})
 

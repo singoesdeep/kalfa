@@ -1589,6 +1589,15 @@ unresolved blockers and their evidence. Follow-up carries blocking findings
 from every attempt with their original severity. Autopilot counts those
 findings at any `fix_severity`, subject to its round, stall and cost limits.
 
+### The builder's MCP servers
+
+A claude builder loads none of your MCP servers: when `agents.builder` is
+claude and does not set `strict_mcp_config`, it defaults to `true` and the
+builder runs with `--strict-mcp-config`, as the claude reviewer does. A
+builder that needs an MCP server says so with `strict_mcp_config: false`; an
+explicit value is always kept. Codex builders are unaffected. The builder's
+tools are not narrowed: only MCP servers are left out.
+
 ### The planner: `agents.planner`
 
 One planner does all the planning: `kalfa plan`, `kalfa spec`, replanning
@@ -1825,8 +1834,14 @@ can take a workstation down. So in a run with `policy.parallel` above 1:
   where n = max(1, logical CPUs / parallel). A `GOFLAGS` without `-p` gets
   ` -p=<n>` appended; one that has `-p` is left alone.
 
+- **Builders run only targeted tests.** The builder's task prompt (and every
+  retry prompt) gains a `## Running tests in a parallel run` section: run only
+  the tests of what you changed, do not run the full test suite or start test
+  runs in the background; Kalfa runs the full verification commands after you
+  finish. The gates still run the whole suite, in their slot.
+
 With `parallel: 1` none of this applies: no slot, nothing added to the
-environment.
+environment, and the builder prompt is unchanged.
 
 ### Machine load
 

@@ -258,13 +258,23 @@ func TestClaudeReviewerReadOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("never narrows the builder this way", func(t *testing.T) {
+	t.Run("never narrows the builder's tools, but loads none of its MCP servers", func(t *testing.T) {
 		builder := mustConfig(t, map[string]any{
 			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
 			"policy": map[string]any{"review": false},
 		}).Agents.Builder
 		args := ClaudeArgs(builder, ClaudeArgExtras{})
-		if slices.Contains(args, "--tools") || slices.Contains(args, "--strict-mcp-config") {
+		if slices.Contains(args, "--tools") || !slices.Contains(args, "--strict-mcp-config") {
+			t.Errorf("args %q", args)
+		}
+	})
+
+	t.Run("lets a builder with strict_mcp_config: false keep its MCP servers", func(t *testing.T) {
+		builder := mustConfig(t, map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude", "strict_mcp_config": false}},
+			"policy": map[string]any{"review": false},
+		}).Agents.Builder
+		if args := ClaudeArgs(builder, ClaudeArgExtras{}); slices.Contains(args, "--strict-mcp-config") {
 			t.Errorf("args %q", args)
 		}
 	})

@@ -165,6 +165,36 @@ func TaskPrompt(task plan.Task, gateCommands []string, completed []TaskRef, adrI
 	return strings.Join(parts, "\n\n")
 }
 
+// ParallelTestingSection is the builder's instruction for a run with
+// policy.parallel above 1: other lanes are building and gating on the same
+// machine, so the builder runs only the tests of what it changed and leaves
+// the full suite to Kalfa's gates (ADR 0315). It is "" at parallel 1 or
+// below, where the builder prompt is unchanged.
+func ParallelTestingSection(parallel int) string {
+	if parallel <= 1 {
+		return ""
+	}
+	return strings.Join([]string{
+		"## Running tests in a parallel run",
+		"Other tasks are being built and verified on this machine at the same time.",
+		"Run only the tests of what you changed: the packages, files or test cases",
+		"your change touches. Do not run the full test suite, and do not start test",
+		"runs in the background. Kalfa runs the full verification commands after you",
+		"finish.",
+	}, "\n")
+}
+
+// WithParallelTesting appends ParallelTestingSection(parallel) to a builder
+// prompt (TaskPrompt or RetryPrompt). At parallel 1 the prompt is returned
+// unchanged.
+func WithParallelTesting(prompt string, parallel int) string {
+	section := ParallelTestingSection(parallel)
+	if section == "" {
+		return prompt
+	}
+	return prompt + "\n\n" + section
+}
+
 // PriorAttempt is one earlier attempt's failure, for the retry prompt's
 // history section.
 type PriorAttempt struct {
