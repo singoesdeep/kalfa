@@ -84,6 +84,12 @@ func runHelper(mode string) int {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		fmt.Print(successLine + "\n")
 		return 0
+	case "claude-env":
+		// Answers with the lane variables it was started with.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		answer := "KALFA_LANES=" + os.Getenv("KALFA_LANES") + " GOFLAGS=" + os.Getenv("GOFLAGS")
+		fmt.Print(claudeLine(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": answer, "total_cost_usd": 0}) + "\n")
+		return 0
 	case "claude-files":
 		// Answers with what its scratch files and stdin held.
 		stdin, _ := io.ReadAll(os.Stdin)
@@ -120,6 +126,9 @@ func runHelper(mode string) int {
 		if mode == "leaky-hang" {
 			time.Sleep(30 * time.Second)
 		}
+		return 0
+	case "laneenv":
+		fmt.Print("KALFA_LANES=" + os.Getenv("KALFA_LANES") + " GOMAXPROCS=" + os.Getenv("GOMAXPROCS"))
 		return 0
 	case "sleep":
 		time.Sleep(30 * time.Second)

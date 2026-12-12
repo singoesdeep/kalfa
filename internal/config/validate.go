@@ -121,6 +121,22 @@ func RenderValidate(cfg Config, cfgPath string, p plan.Plan, planPath string) st
 	if cfg.Policy.Parallel > 1 && len(cfg.Isolation.Setup) > 0 {
 		w("    each task's worktree runs setup first: " + strings.Join(cfg.Isolation.Setup, " && ") + "\n")
 	}
+	if cfg.Policy.Parallel > 1 {
+		// What keeps N lanes from running N full test suites at once (ADR 0312).
+		var heavy []string
+		for _, g := range cfg.Gates {
+			if g.IsHeavy() {
+				heavy = append(heavy, g.Name)
+			}
+		}
+		if len(heavy) > 0 {
+			w("    heavy gates take one of " + strconv.Itoa(cfg.Policy.Slots()) + " gate slot(s) (policy.gate_slots): " +
+				strings.Join(heavy, ", ") + "\n")
+		}
+		n := strconv.Itoa(cfg.Policy.Parallel)
+		w("    gates and agents get KALFA_LANES=" + n + "; GOMAXPROCS, GOFLAGS -p and VITEST_MAX_WORKERS\n" +
+			"    default to logical CPUs / " + n + "\n")
+	}
 	w("\nok\n")
 	return b.String()
 }

@@ -383,7 +383,8 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		gateResults := []types.GateResult{}
 		if len(taskGates) > 0 {
 			var observerErr error
-			gateResults = gates.RunGates(r.ctx, taskGates, cwd, r.gateObserver(ctx, task.ID, attempt, "gates", &observerErr))
+			gateResults = gates.RunGatesIn(r.ctx, taskGates, cwd, r.gateObserver(ctx, task.ID, attempt, "gates", &observerErr),
+				r.gateLane(task.ID, attempt, &observerErr))
 			if observerErr != nil {
 				return "", observerErr
 			}

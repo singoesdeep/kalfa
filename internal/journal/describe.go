@@ -172,6 +172,19 @@ func Describe(event map[string]any) (string, bool) {
 			line += "; its work is on " + b
 		}
 		return line, true
+	// A lane waiting for one of policy.gate_slots before a heavy gate
+	// (ADR 0312). Not in the TypeScript, which had no gate slots.
+	case "gate_slot_wait":
+		return prefixWhere(where) + "waiting for a gate slot for " + e.fieldOr("name", "") + " — " +
+			validation.FormatNumber(toNumber(e.get("inUse"))) + " of " +
+			validation.FormatNumber(toNumber(e.get("slots"))) + " in use", true
+	case "gate_slot_acquired":
+		waited := validation.FormatNumber(math.Round(toNumber(e.get("waitedMs"))/100) / 10)
+		if !truthy(e.get("acquired")) {
+			return prefixWhere(where) + "gave up waiting for a gate slot for " + e.fieldOr("name", "") +
+				" after " + waited + "s", true
+		}
+		return prefixWhere(where) + "gate slot for " + e.fieldOr("name", "") + " after " + waited + "s", true
 	case "lane_failed":
 		return where + " KALFA ERROR — " + e.fieldOr("error", ""), true
 	case "provider_wait":

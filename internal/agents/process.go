@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -23,6 +24,9 @@ type RunOptions struct {
 	OnLine   func(line string)
 	OnSpawn  func(SpawnInfo)
 	OnOutput func(stream, chunk string)
+	// Env is added to Kalfa's own environment for the child; a later entry
+	// for a name wins. Nil inherits the environment unchanged.
+	Env []string
 }
 
 // SpawnResult is what runProcess resolves with.
@@ -153,6 +157,9 @@ func RunProcess(ctx context.Context, command string, args []string, input string
 		cmd = exec.Command(command, args...)
 	}
 	cmd.Dir = opts.Cwd
+	if len(opts.Env) > 0 {
+		cmd.Env = append(os.Environ(), opts.Env...)
+	}
 	cmd.Stdin = strings.NewReader(input)
 	run := &procRun{opts: &opts}
 	stdout := &procWriter{run: run, stream: "stdout"}

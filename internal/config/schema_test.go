@@ -616,3 +616,63 @@ func TestInvalidPatterns(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// policy.gate_slots and a gate's heavy (ADR 0312): optional, and a config
+// without them parses to exactly what it did before they existed.
+func TestGateSlotsConfig(t *testing.T) {
+	base := func(policy map[string]any, gate map[string]any) map[string]any {
+		p := map[string]any{"review": false}
+		for k, v := range policy {
+			p[k] = v
+		}
+		g := map[string]any{"name": "test", "run": "go test ./..."}
+		for k, v := range gate {
+			g[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{g},
+			"policy": p,
+		}
+	}
+
+	t.Run("absent keys keep the old parse and default to one slot, every gate heavy", func(t *testing.T) {
+		c := mustParse(t, base(nil, nil))
+		if c.Policy.GateSlots != nil || c.Gates[0].Heavy != nil {
+			t.Fatalf("absent keys parsed to %v, %v", c.Policy.GateSlots, c.Gates[0].Heavy)
+		}
+		if c.Policy.Slots() != 1 || !c.Gates[0].IsHeavy() {
+			t.Fatalf("slots %d heavy %v", c.Policy.Slots(), c.Gates[0].IsHeavy())
+		}
+		text := marshal(t, c)
+		if strings.Contains(text, "gate_slots") || strings.Contains(text, "heavy") {
+			t.Fatalf("the parsed config grew keys it was not given: %s", text)
+		}
+		// A gate built in code, like the setup commands, is heavy too.
+		if !(Gate{}).IsHeavy() || (Policy{}).Slots() != 1 {
+			t.Fatal("zero values are not the defaults")
+		}
+	})
+
+	t.Run("parses both keys", func(t *testing.T) {
+		c := mustParse(t, base(map[string]any{"gate_slots": 2}, map[string]any{"heavy": false}))
+		if c.Policy.Slots() != 2 || c.Gates[0].IsHeavy() {
+			t.Fatalf("slots %d heavy %v", c.Policy.Slots(), c.Gates[0].IsHeavy())
+		}
+		c = mustParse(t, base(nil, map[string]any{"heavy": true}))
+		if !c.Gates[0].IsHeavy() {
+			t.Fatal("heavy: true parsed as light")
+		}
+	})
+
+	t.Run("rejects a gate_slots below 1 or not an integer, and a heavy that is not a boolean", func(t *testing.T) {
+		for _, bad := range []any{0, -1, 1.5, "2"} {
+			if _, issues := Parse(base(map[string]any{"gate_slots": bad}, nil)); len(issues) == 0 {
+				t.Fatalf("gate_slots: %v parsed", bad)
+			}
+		}
+		if _, issues := Parse(base(nil, map[string]any{"heavy": "yes"})); len(issues) == 0 {
+			t.Fatal("heavy: \"yes\" parsed")
+		}
+	})
+}

@@ -159,6 +159,12 @@ func runHelper(mode string) int {
 		}
 		fmt.Println(string(data))
 		return 0
+	case "interval":
+		return intervalHelper(os.Args[1:])
+	case "laneenv":
+		fmt.Printf("KALFA_LANES=%s GOMAXPROCS=%s GOFLAGS=%s VITEST_MAX_WORKERS=%s\n", os.Getenv("KALFA_LANES"),
+			os.Getenv("GOMAXPROCS"), os.Getenv("GOFLAGS"), os.Getenv("VITEST_MAX_WORKERS"))
+		return 0
 	case "zombieharness":
 		return zombieHarness()
 	case "subreaper":

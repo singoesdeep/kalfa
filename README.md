@@ -1566,6 +1566,7 @@ policy:
   max_replans: 2              # planner consultations per run, failed ones included
   parallel: 1                 # independent tasks at once; 2–3 is a good start.
                               # >1 needs isolation.mode: worktree and commit_per_task
+  gate_slots: 1               # with parallel >1: lanes that may run heavy gates at once
 
 agents:
   # builder: ... reviewer: ...
@@ -1676,6 +1677,12 @@ them reported without forcing a retry. A gate that runs past its `timeout_ms`,
 or is interrupted by Ctrl-C, has its whole process tree killed — the shell and
 every process it started — so a command that never exits, such as a test runner
 in watch mode, fails the gate instead of hanging the run.
+
+A gate is **heavy** unless it says `heavy: false`. In a run with
+`policy.parallel` above 1, a heavy gate takes one of `policy.gate_slots` slots
+(see [Gate slots and CPU share](#gate-slots-and-cpu-share)); mark a check that
+is quick and light, such as a linter on the changed files, `heavy: false` to let
+it run whenever its lane is ready.
 
 ```yaml
 observability:
@@ -1795,6 +1802,28 @@ to any other text that cites the old numbers.
   finish — they have been paid for.
 - **Dependents of a blocked task are skipped** after the replan has had its say,
   exactly as one at a time.
+
+### Gate slots and CPU share
+
+N lanes running N full test suites at once, each sized to the whole machine,
+can take a workstation down. So in a run with `policy.parallel` above 1:
+
+- **Heavy gates take a slot.** A lane runs a heavy gate only while it holds one
+  of the repository's `policy.gate_slots` slots (an integer, at least 1;
+  default 1). The other lanes wait. The wait is journalled (`gate_slot_wait`,
+  then `gate_slot_acquired` with `waitedMs`), printed by `kalfa status --watch`,
+  and listed by `kalfa status` while the run is live. It is **not** counted
+  against the gate's `timeout_ms` or in its duration: the clock starts when the
+  gate does. Each gate takes its slot for as long as it runs and gives it back
+  before the next. Gates with `heavy: false` take no slot.
+- **Gates and agents get a CPU share.** Their environment has
+  `KALFA_LANES=<parallel>` and, only where Kalfa's own environment does not
+  already set them, `GOMAXPROCS`, `GOFLAGS=-p=<n>` and `VITEST_MAX_WORKERS`,
+  where n = max(1, logical CPUs / parallel). A `GOFLAGS` without `-p` gets
+  ` -p=<n>` appended; one that has `-p` is left alone.
+
+With `parallel: 1` none of this applies: no slot, nothing added to the
+environment.
 
 ### Cost
 

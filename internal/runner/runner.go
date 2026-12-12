@@ -10,11 +10,13 @@ import (
 	"github.com/singoesdeep/kalfa/internal/adr"
 	"github.com/singoesdeep/kalfa/internal/agents"
 	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/gates"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/journal"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/planning"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
@@ -92,6 +94,12 @@ type Runner struct {
 	workDir string
 	// G3:lanes
 	// The lane host is added with parallel lanes.
+	// parallel is the effective policy.parallel, set by Run; 0 before. Above
+	// 1, gates and agents get process.LaneEnv and heavy gates take a slot.
+	parallel int
+	// gateSlots is the run's policy.gate_slots pool, shared by every lane:
+	// the lane host must hand each lane this one pool (ADR 0312).
+	gateSlots *gates.Slots
 	// What the runs before this one in its chain spent, read once at start
 	// when policy.max_chain_cost_usd is set. A missing ancestor counts as $0.
 	ancestorsUsd float64
@@ -102,7 +110,7 @@ type Runner struct {
 
 // New builds a Runner.
 func New(opts Options) *Runner {
-	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir}
+	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir, gateSlots: gates.NewSlots(opts.Config.Policy.Slots())}
 	if r.workDir == "" {
 		r.workDir = opts.Cwd
 	}
@@ -147,6 +155,9 @@ func (r *Runner) newProviderWait(ctx context.Context) *agents.ProviderWait {
 // providerInvoker wraps agent so it waits out a provider that is
 // temporarily unavailable, charging what each failed call spent.
 func (r *Runner) providerInvoker(agent agents.Invoker, taskID string) agents.Invoker {
+	if env := process.LaneEnv(r.parallel); len(env) > 0 {
+		agent = laneEnvInvoker{Invoker: agent, env: env}
+	}
 	return r.providerWait.Wrap(agent, taskID, func(run types.AgentRun) {
 		// The charge has no way to fail; see ADR 0211.
 		_ = r.noteCost(run.Quality())
@@ -293,6 +304,7 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 	if err != nil {
 		return RunSummary{}, err
 	}
+	r.parallel = parallel
 	if parallel > 1 {
 		// G3:lanes
 		// A lane host is built here and `parallel` recorded in the run meta.

@@ -821,3 +821,16 @@ func TestProviderUnavailableStatus(t *testing.T) {
 		mustContain(t, status, "kalfa run --run-id provider-test")
 	})
 }
+
+// ADR 0312: a live run names the lanes waiting for a gate slot; a dead one
+// does not, since nothing is waiting any more.
+func TestStatusShowsGateSlotWaits(t *testing.T) {
+	t.Parallel()
+	dir := statusRepo(t)
+	writeFile(t, filepath.Join(dir, ".kalfa", "journal.jsonl"),
+		`{"at":"2026-12-01T15:30:00.000Z","runId":"`+statusRunID+`","type":"gate_slot_wait","taskId":"R5","attempt":1,"name":"test","inUse":1,"slots":1}`+"\n")
+	_, out := runStatus(t, dir, func(int) bool { return true }, false)
+	mustContain(t, out, "waiting for a gate slot (policy.gate_slots):\n  R5/1  test  since 2026-12-01T15:30:00.000Z\n")
+	_, out = runStatus(t, dir, func(int) bool { return false }, false)
+	mustNotContain(t, out, "waiting for a gate slot")
+}

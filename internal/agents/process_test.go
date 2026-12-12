@@ -273,3 +273,20 @@ func TestRunProcessEndsWhatTheCLILeftRunning(t *testing.T) {
 		t.Errorf("grandchild %d outlived the run", pid)
 	}
 }
+
+// HANDOFF H3c: RunOptions.Env reaches the agent's process on top of
+// Kalfa's own environment, and nil leaves it as it was (ADR 0312).
+func TestRunProcessEnv(t *testing.T) {
+	t.Parallel()
+	dir := tempDir(t, "kalfa-proc-")
+	res, err := RunProcess(context.Background(), testBinary, nil, "", RunOptions{
+		Cwd: dir, Timeout: 20 * time.Second,
+		Env: []string{helperEnv + "=laneenv", "KALFA_LANES=3", "GOMAXPROCS=4"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "KALFA_LANES=3 GOMAXPROCS=4"; res.Stdout != want {
+		t.Fatalf("stdout = %q, want %q", res.Stdout, want)
+	}
+}

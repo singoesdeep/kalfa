@@ -135,6 +135,17 @@ type Gate struct {
 	Required       bool   `json:"required"`
 	TimeoutMs      int    `json:"timeout_ms"`
 	MaxOutputChars int    `json:"max_output_chars"`
+	// Heavy says the gate takes one of policy.gate_slots while it runs in a
+	// run with parallel lanes. Nil means unset, which is heavy: see IsHeavy.
+	// A pointer, so a config without the key parses to the same value it
+	// always did (ADR 0312).
+	Heavy *bool `json:"heavy,omitempty"`
+}
+
+// IsHeavy is whether the gate takes a gate slot: every gate is heavy unless
+// it says heavy: false.
+func (g Gate) IsHeavy() bool {
+	return g.Heavy == nil || *g.Heavy
 }
 
 // Policy is PolicySchema.
@@ -161,6 +172,20 @@ type Policy struct {
 	MaxTaskCostUsd              *float64 `json:"max_task_cost_usd,omitempty"`
 	DenyCommands                []string `json:"deny_commands"`
 	Parallel                    int      `json:"parallel"`
+	// GateSlots is how many lanes may run heavy gates at once. Nil means
+	// unset, which is 1: see Slots (ADR 0312).
+	GateSlots *int `json:"gate_slots,omitempty"`
+}
+
+// DefaultGateSlots is policy.gate_slots when it is unset.
+const DefaultGateSlots = 1
+
+// Slots is policy.gate_slots, or its default of 1.
+func (p Policy) Slots() int {
+	if p.GateSlots == nil {
+		return DefaultGateSlots
+	}
+	return *p.GateSlots
 }
 
 // Observability is ObservabilitySchema.
@@ -292,7 +317,7 @@ func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
 	return a, o.close(agentKeys)
 }
 
-var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars"}
+var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy"}
 
 func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	o, ok := p.openObject(v, path)
@@ -305,6 +330,7 @@ func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	g.Required = o.boolean("required", true)
 	g.TimeoutMs = o.integer("timeout_ms", positive, 10*60*1000)
 	g.MaxOutputChars = o.integer("max_output_chars", positive, 6000)
+	g.Heavy = o.optBool("heavy")
 	return g, o.close(gateKeys)
 }
 
@@ -332,7 +358,7 @@ func (o *object) requiredNum(key string, c numberChecks) float64 {
 	return f
 }
 
-var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel"}
+var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots"}
 
 // policy also returns parallel as zod parsed it: the superRefine runs on a
 // value that only failed int(), and prints it as JavaScript would (1.5).
@@ -367,6 +393,7 @@ func (p *parser) policy(v any, path []string) (Policy, float64, validation.Statu
 	c.DenyCommands = o.strs("deny_commands", 0, 0, DefaultDenyCommands)
 	parallel := o.num("parallel", atLeast(1).int(), 1)
 	c.Parallel = toInt(parallel)
+	c.GateSlots = o.optInt("gate_slots", atLeast(1).int())
 	return c, parallel, o.close(policyKeys)
 }
 

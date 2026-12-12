@@ -44,6 +44,10 @@ type InvokeOptions struct {
 	// the claude provider can supply these today; see
 	// AgentRun.ToolEventsSupported.
 	OnToolEvent func(types.ToolEvent)
+	// Env is added to Kalfa's own environment for the agent's process: the
+	// KALFA_LANES and CPU share of a run with parallel lanes
+	// (process.LaneEnv, ADR 0312). Nil inherits the environment unchanged.
+	Env []string
 }
 
 // Invoker is the seam between Kalfa and an agent CLI. The runner, the

@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/followup"
 	"github.com/singoesdeep/kalfa/internal/git"
+	"github.com/singoesdeep/kalfa/internal/journal"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/planning"
@@ -282,6 +284,12 @@ func showStatus(opts statusOptions) (int, error) {
 		resume = "kalfa auto --resume"
 	}
 	write(renderStatus(p, run, live, ancestors, resume))
+	if live {
+		// Lanes waiting for one of policy.gate_slots are not stuck: say so
+		// (ADR 0312). An unreadable journal only loses this line.
+		waits, _ := journal.SlotWaits(filepath.Join(cwd, stateDir, "journal.jsonl"), run.RunID)
+		write(renderSlotWaits(waits))
+	}
 	if autopilot != nil {
 		write("autopilot " + autopilot.ChainID + " · round " + strconv.Itoa(autopilot.Round) +
 			" of at most " + strconv.Itoa(autopilot.MaxRounds) + " · " + string(autopilot.Phase) + "\n")
@@ -367,6 +375,20 @@ func stringifyObject(obj *jsstr.Object) string {
 		panic(err)
 	}
 	return text + "\n"
+}
+
+// renderSlotWaits names the lanes waiting for a gate slot, one line each,
+// or nothing when none is (ADR 0312).
+func renderSlotWaits(waits []journal.SlotWait) string {
+	if len(waits) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("\nwaiting for a gate slot (policy.gate_slots):\n")
+	for _, w := range waits {
+		out.WriteString("  " + w.TaskID + "/" + strconv.Itoa(w.Attempt) + "  " + w.Gate + "  since " + w.Since + "\n")
+	}
+	return out.String()
 }
 
 // renderStatus is the human-readable report, for a run whose liveness is
