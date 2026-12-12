@@ -7,15 +7,15 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261212-181919` · branch `kalfa/20261212-181919` · started 2026-12-12T15:19:21.209Z
 **Status:** in progress
 
-3/9 done · 1 running · 5 pending · $27.7688
+4/9 done · 1 running · 4 pending · $30.8580
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: Run every agent and gate in a Windows job object or a POSIX process group and kill the whole group when the attempt ends | done | 1 | `7720dbe8` | $7.7121 |
 | 2 | `[x]` T2: A repository-wide gate slot and a CPU share for gates and agents in parallel mode | done | 1 | `b6cb5c82` | $10.0347 |
 | 3 | `[x]` T3: Memory- and CPU-aware lane admission, saturation reporting and a memory sample in the run's artifacts | done | 1 | `bd1d4642` | $10.0220 |
-| 4 | `[~]` T4: Parallel-mode builder prompt runs only targeted tests, and the default builder gets strict_mcp_config | running | 0 | — | $0.0000 |
-| 5 | `[ ]` T5: A provider outage is resumable: chains keep lastStop, queues keep the goal running, and the cause line prefers codex's own error | pending | 0 | — | — |
+| 4 | `[x]` T4: Parallel-mode builder prompt runs only targeted tests, and the default builder gets strict_mcp_config | done | 1 | `732582a5` | $3.0892 |
+| 5 | `[~]` T5: A provider outage is resumable: chains keep lastStop, queues keep the goal running, and the cause line prefers codex's own error | running | 0 | — | $0.0000 |
 | 6 | `[ ]` T6: Crash detection in status, kalfa auto --resume --if-needed, and kalfa auto --new | pending | 0 | — | — |
 | 7 | `[ ]` T7: kalfa service install|uninstall|status registers a per-user job that runs kalfa auto --resume --if-needed at logon | pending | 0 | — | — |
 | 8 | `[ ]` T8: A goal with blocked tasks is not converged, and the review keeps a reserved share of the task budget | pending | 0 | — | — |
