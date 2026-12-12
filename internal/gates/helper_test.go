@@ -27,6 +27,15 @@ const helperEnv = "KALFA_GATES_TEST_HELPER"
 // working directory still finds it.
 var testBinary string
 
+const (
+	// taskkillWaitEnv, in the test process's environment, makes the
+	// taskkill stand-in wait for the pid file pidFileEnv names before
+	// exiting 1.
+	taskkillWaitEnv = "KALFA_GATES_TEST_TASKKILL_WAIT"
+	// pidFileEnv names the file the "pidfile" helper writes its pid to.
+	pidFileEnv = "KALFA_GATES_TEST_PIDFILE"
+)
+
 // bin is the test binary quoted, so cmd.exe and sh both accept it in a gate
 // command.
 func bin() string { return `"` + testBinary + `"` }
@@ -46,6 +55,15 @@ func TestMain(m *testing.M) {
 	// inherits whatever helper mode the gate had, and stands in for a
 	// taskkill that exits nonzero without touching the tree.
 	if len(os.Args) > 1 && os.Args[1] == "/PID" {
+		// With taskkillWaitEnv set it waits until the shell it fails to kill
+		// has created its child, which writes the pid file, before exiting.
+		if os.Getenv(taskkillWaitEnv) != "" {
+			for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(25 * time.Millisecond) {
+				if _, err := os.Stat(os.Getenv(pidFileEnv)); err == nil {
+					break
+				}
+			}
+		}
 		os.Exit(1)
 	}
 	os.Exit(runHelper(mode))
@@ -77,6 +95,23 @@ func runHelper(mode string) int {
 		fmt.Fprint(os.Stdout, "out")
 		time.Sleep(100 * time.Millisecond)
 		fmt.Fprint(os.Stderr, "err")
+		return 0
+	case "background":
+		// Start a survivor with none of this process's stdio, print its pid,
+		// and exit 0: a gate that leaves a background command running.
+		child := newHelperCmd("survivor")
+		if err := child.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		fmt.Println(child.Process.Pid)
+		return 0
+	case "pidfile":
+		// Write this process's pid to the file pidFileEnv names, then hang.
+		if err := os.WriteFile(os.Getenv(pidFileEnv), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+			return 2
+		}
+		time.Sleep(60 * time.Second)
 		return 0
 	case "handoff":
 		// Hand the pipes to a grandchild and exit 0.

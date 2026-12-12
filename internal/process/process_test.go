@@ -52,6 +52,17 @@ func TestMain(m *testing.M) {
 		fmt.Printf("ready %d\n", child.Process.Pid)
 		time.Sleep(helperLife)
 		os.Exit(0)
+	case "background":
+		// Start a grandchild with no stdio of ours, report its pid, and exit
+		// 0 at once: a builder's background command after a normal end.
+		child := exec.Command(testBinary)
+		child.Env = append(os.Environ(), helperEnv+"=sleep")
+		if err := child.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		fmt.Printf("ready %d\n", child.Process.Pid)
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(helperLife)
 		os.Exit(0)
@@ -264,5 +275,76 @@ func TestKillTree(t *testing.T) {
 
 	t.Run("a nil process is ignored", func(t *testing.T) {
 		KillTree(nil, KillTreeOptions{Descendants: true, Fallback: true})
+	})
+}
+
+func TestGroup(t *testing.T) {
+	// The tree is shell -> helper -> grandchild, as for a gate; the helper
+	// exits 0 and leaves the grandchild running.
+	startBackground := func(t *testing.T) (*exec.Cmd, *Group, int) {
+		t.Helper()
+		cmd := ShellCommand(`"` + testBinary + `"`)
+		cmd.Env = helperEnviron("background")
+		cmd.Dir = tempDir(t)
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		cmd.WaitDelay = StdioDrain
+		g, err := Start(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("Wait: %v\n%s", err, out.String())
+		}
+		var grandchild int
+		if _, err := fmt.Sscanf(out.String(), "ready %d", &grandchild); err != nil {
+			t.Fatalf("no grandchild pid in %q", out.String())
+		}
+		t.Cleanup(func() {
+			if p, err := os.FindProcess(grandchild); err == nil {
+				_ = p.Kill()
+				_ = p.Release()
+			}
+		})
+		return cmd, g, grandchild
+	}
+
+	t.Run("Kill after a normal exit ends the background grandchild", func(t *testing.T) {
+		_, g, grandchild := startBackground(t)
+		if processGone(grandchild, 500*time.Millisecond) {
+			t.Fatalf("grandchild %d was gone before Kill: the test proves nothing", grandchild)
+		}
+		g.Kill()
+		if !processGone(grandchild, 10*time.Second) {
+			t.Fatalf("grandchild %d survived Group.Kill", grandchild)
+		}
+		// Idempotent.
+		g.Kill()
+	})
+
+	t.Run("Start keeps the SysProcAttr the command already has", func(t *testing.T) {
+		cmd := ShellCommand("exit 0")
+		attr := cmd.SysProcAttr
+		g, err := Start(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = cmd.Wait()
+		g.Kill()
+		if runtime.GOOS == "windows" && cmd.SysProcAttr != attr {
+			t.Fatal("SysProcAttr was replaced")
+		}
+	})
+
+	t.Run("a failed start returns the error and no group", func(t *testing.T) {
+		g, err := Start(exec.Command(filepath.Join(tempDir(t), "kalfa-no-such-binary")))
+		if err == nil || g != nil {
+			t.Fatalf("Start = %v, %v; want nil and an error", g, err)
+		}
+	})
+
+	t.Run("Kill on a nil group is a no-op", func(t *testing.T) {
+		var g *Group
+		g.Kill()
 	})
 }

@@ -250,7 +250,10 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk f
 	// from returning, so the process's exit starts a bounded drain.
 	cmd.WaitDelay = process.StdioDrain
 
-	if err := cmd.Start(); err != nil {
+	// In its own job object or process group, ended once the gate is over,
+	// however it ends: nothing the gate left running outlives it (ADR 0311).
+	group, err := process.Start(cmd)
+	if err != nil {
 		return shellResult{}, err
 	}
 
@@ -309,6 +312,7 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk f
 	// after it, and what each decoder holds back is flushed, as Node's
 	// decoder does at a stream's end (ADR 0167).
 	_ = cmd.Wait()
+	group.Kill()
 	stdout.flush()
 	stderr.flush()
 

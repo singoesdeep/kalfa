@@ -164,7 +164,9 @@ func RunProcess(ctx context.Context, command string, args []string, input string
 	// starts a bounded drain (ADR 0178).
 	cmd.WaitDelay = process.StdioDrain
 
-	startErr := cmd.Start()
+	// In its own job object or process group, ended once the run is over,
+	// however it ends: nothing the CLI left running outlives it (ADR 0311).
+	group, startErr := process.Start(cmd)
 	pid := 0
 	if startErr == nil {
 		pid = cmd.Process.Pid
@@ -207,6 +209,7 @@ func RunProcess(ctx context.Context, command string, args []string, input string
 	// Wait returns at the pipes' end, or once the drain after the child's
 	// exit ran out and it closed them. No Write runs after it.
 	_ = cmd.Wait()
+	group.Kill()
 	stdout.flush()
 	stderr.flush()
 

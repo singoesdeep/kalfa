@@ -3,9 +3,11 @@ package process
 import (
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // processGone reports whether pid has exited within d. A process that can
@@ -139,4 +141,39 @@ func TestShellCommandWindowsCommandLine(t *testing.T) {
 			t.Fatalf("output %q", out)
 		}
 	})
+}
+
+// The hand-written JOBOBJECT_EXTENDED_LIMIT_INFORMATION and THREADENTRY32
+// must have the sizes the kernel expects, or SetInformationJobObject and
+// Thread32First fail.
+func TestWindowsStructSizes(t *testing.T) {
+	want := map[string]uintptr{"amd64": 144, "arm64": 144, "386": 112, "arm": 112}[runtime.GOARCH]
+	if want == 0 {
+		t.Skipf("no known size for %s", runtime.GOARCH)
+	}
+	if got := unsafe.Sizeof(jobObjectExtendedLimit{}); got != want {
+		t.Errorf("JOBOBJECT_EXTENDED_LIMIT_INFORMATION size = %d, want %d", got, want)
+	}
+	if got := unsafe.Sizeof(threadEntry32{}); got != 28 {
+		t.Errorf("THREADENTRY32 size = %d, want 28", got)
+	}
+}
+
+// Without a job object (JobObjects false stands in for one that cannot be
+// created) the command still runs and Group.Kill leaves its tree alone:
+// the fallback is the old behaviour, not a failure.
+func TestGroupWithoutAJobObject(t *testing.T) {
+	JobObjects = false
+	t.Cleanup(func() { JobObjects = true })
+	cmd := exec.Command(testBinary)
+	cmd.Env = helperEnviron("sleep")
+	g, err := Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	g.Kill()
+	if waitFor(cmd, 500*time.Millisecond) {
+		t.Fatal("Kill ended a command that runs in no job")
+	}
 }

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +28,11 @@ const (
 	fakeCLISignal = "signal"
 	// fakeReadyEnv names a file the fake creates as soon as it starts.
 	fakeReadyEnv = "KALFA_DOCTOR_FAKE_READY"
+	// fakeCLIBackground as fakeCLIEnv makes the fake start a background
+	// child, print the child's pid as its version, and exit 0.
+	fakeCLIBackground = "background"
+	// fakeCLIBackgroundChild is the background child's mode: it sleeps.
+	fakeCLIBackgroundChild = "background-child"
 )
 
 var testBinary string
@@ -65,6 +72,22 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	case fakeCLISignal:
 		killSelf()
+	case fakeCLIBackground:
+		// os.Args[0] is the bare "node" the probe ran; the image is found here.
+		self, err := os.Executable()
+		if err != nil {
+			os.Exit(2)
+		}
+		child := exec.Command(self)
+		child.Env = append(os.Environ(), fakeCLIEnv+"="+fakeCLIBackgroundChild, fakeReadyEnv+"=")
+		if err := child.Start(); err != nil {
+			os.Exit(2)
+		}
+		_, _ = fmt.Fprintf(os.Stdout, "%d\n", child.Process.Pid)
+		os.Exit(0)
+	case fakeCLIBackgroundChild:
+		time.Sleep(time.Minute)
+		os.Exit(0)
 	}
 	_, _ = os.Stdout.WriteString(fakeCLIVersion + "\n")
 	os.Exit(0)
@@ -543,4 +566,28 @@ func TestProbeCliTimeoutAndCancel(t *testing.T) {
 			t.Errorf("got %+v, want %+v", result, want)
 		}
 	})
+}
+
+// docs/HANDOFF.md H3c 'Processes outlive their attempt' (ADR 0311). The CLI
+// starts a background child and exits 0; once ProbeCli returns, the child
+// is gone with the rest of the probe's job object or process group.
+func TestProbeCliEndsWhatTheCLILeftRunning(t *testing.T) {
+	installFakeNode(t, fakeCLIBackground)
+	result := ProbeCli(context.Background(), "node")
+	if !result.Found {
+		t.Fatalf("got %+v, want a found CLI", result)
+	}
+	pid, err := strconv.Atoi(result.Version)
+	if err != nil {
+		t.Fatalf("no child pid in version %q", result.Version)
+	}
+	t.Cleanup(func() {
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+			_ = p.Release()
+		}
+	})
+	if !gone(pid, 10*time.Second) {
+		t.Errorf("background child %d outlived the probe", pid)
+	}
 }

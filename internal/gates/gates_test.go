@@ -635,3 +635,22 @@ func TestStreamWriterDecoding(t *testing.T) {
 		})
 	}
 }
+
+// docs/HANDOFF.md H3c 'Processes outlive their attempt' (ADR 0311). The gate
+// starts a background command and exits 0; once RunGate returns, that
+// command is gone with the rest of the gate's job object or process group.
+func TestRunGateEndsWhatTheGateLeftRunning(t *testing.T) {
+	t.Setenv(helperEnv, "background")
+	result := RunGate(context.Background(), gate(func(g *config.Gate) { g.Name, g.Run, g.TimeoutMs = "bg", bin(), 30_000 }), cwd(t), nil)
+	pid, ok := pidIn(result.Output)
+	if !ok {
+		t.Fatalf("no pid in output %q", result.Output)
+	}
+	defer killPid(pid)
+	if !result.Ok || result.ExitCode != 0 {
+		t.Fatalf("ok = %v, exitCode = %d, want a pass\n%s", result.Ok, result.ExitCode, result.Output)
+	}
+	if !settleDeath(pid) {
+		t.Errorf("background command %d outlived the gate", pid)
+	}
+}
