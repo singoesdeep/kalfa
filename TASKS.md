@@ -7,12 +7,12 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261212-181919` · branch `kalfa/20261212-181919` · started 2026-12-12T15:19:21.209Z
 **Status:** in progress
 
-0/9 done · 1 running · 8 pending · $0.0000
+1/9 done · 1 running · 7 pending · $7.7121
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` T1: Run every agent and gate in a Windows job object or a POSIX process group and kill the whole group when the attempt ends | running | 0 | — | $0.0000 |
-| 2 | `[ ]` T2: A repository-wide gate slot and a CPU share for gates and agents in parallel mode | pending | 0 | — | — |
+| 1 | `[x]` T1: Run every agent and gate in a Windows job object or a POSIX process group and kill the whole group when the attempt ends | done | 1 | `7720dbe8` | $7.7121 |
+| 2 | `[~]` T2: A repository-wide gate slot and a CPU share for gates and agents in parallel mode | running | 0 | — | $0.0000 |
 | 3 | `[ ]` T3: Memory- and CPU-aware lane admission, saturation reporting and a memory sample in the run's artifacts | pending | 0 | — | — |
 | 4 | `[ ]` T4: Parallel-mode builder prompt runs only targeted tests, and the default builder gets strict_mcp_config | pending | 0 | — | — |
 | 5 | `[ ]` T5: A provider outage is resumable: chains keep lastStop, queues keep the goal running, and the cause line prefers codex's own error | pending | 0 | — | — |
