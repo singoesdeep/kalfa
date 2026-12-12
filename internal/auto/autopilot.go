@@ -21,6 +21,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/notify"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/planning"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/runner"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/validation"
@@ -634,7 +635,7 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 	options := runner.Options{
 		Cwd: cwd, WorkDir: workspace.WorkDir, Config: runCfg,
 		Plan: p, PlanPath: planPath, RunID: round.RunID, Store: store, Journal: j, Artifacts: artifacts,
-		OnEvent: rc.opts.OnEvent,
+		OnEvent: rc.opts.OnEvent, MachineProbe: process.SystemProbe{},
 	}
 	if len(setup) > 0 {
 		options.Setup = setup

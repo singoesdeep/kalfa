@@ -361,7 +361,8 @@ func RunGate(ctx context.Context, gate config.Gate, cwd string, obs *GateObserve
 }
 
 // RunGateIn is RunGate for a gate run by lane. A heavy gate first waits for
-// one of the lane's slots; the wait comes before the gate starts, so it is
+// the lane's Admit, when it has one (ADR 0314), then for one of the lane's
+// slots; each wait comes before the gate starts, so it is
 // neither part of its timeout nor of its duration, and OnStart is called
 // once the slot is held. A ctx done while waiting ends the gate as aborted
 // without starting it, and without any observer callback: there was no
@@ -373,15 +374,15 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 	if obs == nil {
 		obs = &GateObserver{}
 	}
-	release, ok := lane.acquire(ctx, gate)
+	release, aborted := lane.acquire(ctx, gate)
 	defer release()
-	if !ok {
+	if aborted != "" {
 		command := gate.Run
 		return types.GateResult{
 			Name:     gate.Name,
 			Ok:       false,
 			ExitCode: -1,
-			Output:   TrimOutput(fmt.Sprintf("Gate \"%s\" was aborted while it waited for a gate slot.", gate.Name), gate.MaxOutputChars),
+			Output:   TrimOutput(fmt.Sprintf("Gate \"%s\" was aborted while it waited for %s.", gate.Name, aborted), gate.MaxOutputChars),
 			Command:  &command,
 		}
 	}

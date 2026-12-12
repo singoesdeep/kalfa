@@ -73,17 +73,29 @@ type Lane struct {
 	// long it took, or when the wait ended because ctx was done (acquired
 	// false). The wait is not part of the gate's timeout or duration.
 	OnSlotAcquired func(gate config.Gate, waited time.Duration, acquired bool)
+	// Admit, when set, holds a heavy gate until the machine has room for it
+	// (policy.min_free_memory_mb, policy.max_cpu_busy; ADR 0314). It is
+	// called before the slot is taken, so a lane held on load holds no slot
+	// that other lanes need. False means ctx ended the wait.
+	Admit func(ctx context.Context, gate config.Gate) bool
 }
 
-// acquire takes a slot for gate when the lane needs one. release is never
-// nil; ok is false when ctx ended the wait, and nothing is held.
-func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), ok bool) {
+// acquire admits gate on the machine's load and takes a slot for it, when
+// the lane needs either. release is never nil; aborted is what held the gate
+// when ctx ended the wait ("" when it may start), and then nothing is held.
+func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), aborted string) {
 	noop := func() {}
-	if l.Parallel <= 1 || l.Slots == nil || !gate.IsHeavy() {
-		return noop, true
+	if l.Parallel <= 1 || !gate.IsHeavy() {
+		return noop, ""
+	}
+	if l.Admit != nil && !l.Admit(ctx, gate) {
+		return noop, "the machine's load to drop"
+	}
+	if l.Slots == nil {
+		return noop, ""
 	}
 	if l.Slots.TryAcquire() {
-		return l.Slots.Release, true
+		return l.Slots.Release, ""
 	}
 	if l.OnSlotWait != nil {
 		l.OnSlotWait(gate, l.Slots.InUse(), l.Slots.Size())
@@ -94,7 +106,7 @@ func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), ok
 		l.OnSlotAcquired(gate, time.Since(started), err == nil)
 	}
 	if err != nil {
-		return noop, false
+		return noop, "a gate slot"
 	}
-	return l.Slots.Release, true
+	return l.Slots.Release, ""
 }

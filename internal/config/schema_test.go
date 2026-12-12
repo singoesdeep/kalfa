@@ -676,3 +676,61 @@ func TestGateSlotsConfig(t *testing.T) {
 		}
 	})
 }
+
+// policy.min_free_memory_mb and policy.max_cpu_busy (ADR 0314): optional,
+// and a config without them parses to exactly what it did before.
+func TestMachineLoadConfig(t *testing.T) {
+	base := func(policy map[string]any) map[string]any {
+		p := map[string]any{"review": false}
+		for k, v := range policy {
+			p[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{map[string]any{"name": "test", "run": "go test ./..."}},
+			"policy": p,
+		}
+	}
+
+	t.Run("absent keys keep the old parse and default to 0.9", func(t *testing.T) {
+		c := mustParse(t, base(nil))
+		if c.Policy.MinFreeMemoryMB != nil || c.Policy.MaxCPUBusy != nil {
+			t.Fatalf("absent keys parsed to %v, %v", c.Policy.MinFreeMemoryMB, c.Policy.MaxCPUBusy)
+		}
+		if c.Policy.CPUBusyLimit() != 0.9 {
+			t.Fatalf("cpu limit %v", c.Policy.CPUBusyLimit())
+		}
+		text := marshal(t, c)
+		if strings.Contains(text, "min_free_memory_mb") || strings.Contains(text, "max_cpu_busy") {
+			t.Fatalf("the parsed config grew keys it was not given: %s", text)
+		}
+	})
+
+	t.Run("parses both keys", func(t *testing.T) {
+		c := mustParse(t, base(map[string]any{"min_free_memory_mb": 2048, "max_cpu_busy": 0.75}))
+		if *c.Policy.MinFreeMemoryMB != 2048 || c.Policy.CPUBusyLimit() != 0.75 {
+			t.Fatalf("parsed %v, %v", *c.Policy.MinFreeMemoryMB, c.Policy.CPUBusyLimit())
+		}
+		c = mustParse(t, base(map[string]any{"min_free_memory_mb": 0, "max_cpu_busy": 1}))
+		if *c.Policy.MinFreeMemoryMB != 0 || c.Policy.CPUBusyLimit() != 1 {
+			t.Fatalf("parsed %v, %v", *c.Policy.MinFreeMemoryMB, c.Policy.CPUBusyLimit())
+		}
+	})
+
+	t.Run("rejects values out of range", func(t *testing.T) {
+		for _, bad := range []any{-1, 1.5, "2048"} {
+			if _, issues := Parse(base(map[string]any{"min_free_memory_mb": bad})); len(issues) == 0 {
+				t.Fatalf("min_free_memory_mb: %v parsed", bad)
+			}
+		}
+		for _, bad := range []any{0, -0.1, 1.01, "0.9"} {
+			if _, issues := Parse(base(map[string]any{"max_cpu_busy": bad})); len(issues) == 0 {
+				t.Fatalf("max_cpu_busy: %v parsed", bad)
+			}
+		}
+		_, issues := Parse(base(map[string]any{"max_cpu_busy": 2}))
+		if len(issues) != 1 || issues[0].Message != "Number must be less than or equal to 1" {
+			t.Fatalf("issues = %+v", issues)
+		}
+	})
+}

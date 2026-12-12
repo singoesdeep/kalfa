@@ -25,6 +25,7 @@ func (r *Runner) gateLane(taskID string, attempt int, errp *error) gates.Lane {
 	return gates.Lane{
 		Parallel: r.parallel,
 		Slots:    r.gateSlots,
+		Admit:    r.gateAdmit(taskID, attempt, errp),
 		OnSlotWait: func(gate config.Gate, inUse, size int) {
 			fs := fields{}.add("taskId", taskID).add("attempt", attempt).add("phase", string(state.PhaseGate)).
 				add("name", gate.Name).add("inUse", inUse).add("slots", size)

@@ -287,3 +287,43 @@ func TestGateLaneEnvironment(t *testing.T) {
 		t.Errorf("parallel 1: output = %q, want %q", r.Output, want)
 	}
 }
+
+// ADR 0314: a heavy gate in a parallel lane asks Admit before it takes a
+// slot; a light gate, or a lane at parallel 1, never asks, and a refused
+// admission ends the gate as aborted without starting it.
+func TestGateLaneAdmit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var asked []string
+	admit := true
+	slots := NewSlots(1)
+	lane := Lane{Parallel: 2, Slots: slots, Admit: func(_ context.Context, g config.Gate) bool {
+		if slots.InUse() != 0 {
+			t.Errorf("Admit was asked while holding a slot")
+		}
+		asked = append(asked, g.Name)
+		return admit
+	}}
+	light := false
+	heavy := config.Gate{Name: "heavy", Run: "echo hi", Required: true, TimeoutMs: 30_000, MaxOutputChars: 6000}
+	lightGate := heavy
+	lightGate.Name, lightGate.Heavy = "light", &light
+	if r := RunGateIn(context.Background(), lightGate, dir, nil, lane); !r.Ok {
+		t.Fatalf("light: %+v", r)
+	}
+	if r := RunGateIn(context.Background(), heavy, dir, nil, Lane{Parallel: 1, Admit: lane.Admit}); !r.Ok {
+		t.Fatalf("parallel 1: %+v", r)
+	}
+	if r := RunGateIn(context.Background(), heavy, dir, nil, lane); !r.Ok {
+		t.Fatalf("heavy: %+v", r)
+	}
+	admit = false
+	started := false
+	r := RunGateIn(context.Background(), heavy, dir, &GateObserver{OnStart: func(config.Gate) { started = true }}, lane)
+	if r.Ok || r.ExitCode != -1 || started || !strings.Contains(r.Output, "aborted while it waited for the machine's load to drop") {
+		t.Fatalf("refused: %+v, started %v", r, started)
+	}
+	if strings.Join(asked, ",") != "heavy,heavy" || slots.InUse() != 0 {
+		t.Fatalf("asked %v, slots in use %d", asked, slots.InUse())
+	}
+}

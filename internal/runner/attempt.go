@@ -381,10 +381,12 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		ctx.lastEvidence = evidence
 
 		gateResults := []types.GateResult{}
+		var gateLoad *gateLoad
 		if len(taskGates) > 0 {
 			var observerErr error
-			gateResults = gates.RunGatesIn(r.ctx, taskGates, cwd, r.gateObserver(ctx, task.ID, attempt, "gates", &observerErr),
-				r.gateLane(task.ID, attempt, &observerErr))
+			var obs *gates.GateObserver
+			obs, gateLoad = r.watchGates(r.gateObserver(ctx, task.ID, attempt, "gates", &observerErr))
+			gateResults = gates.RunGatesIn(r.ctx, taskGates, cwd, obs, r.gateLane(task.ID, attempt, &observerErr))
 			if observerErr != nil {
 				return "", observerErr
 			}
@@ -428,7 +430,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				if detail == "" {
 					detail = "exited " + strconv.Itoa(g.ExitCode) + " with no output"
 				}
-				feedback[i] = types.Feedback{Kind: "gate", Source: g.Name, Detail: detail}
+				feedback[i] = types.Feedback{Kind: "gate", Source: g.Name, Detail: detail, LoadNote: gateLoad.note(g.Name)}
 			}
 			ctx.lastFeedback = feedback
 			reasons := make([]string, len(failed))

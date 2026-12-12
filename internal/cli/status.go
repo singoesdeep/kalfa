@@ -287,8 +287,12 @@ func showStatus(opts statusOptions) (int, error) {
 	if live {
 		// Lanes waiting for one of policy.gate_slots are not stuck: say so
 		// (ADR 0312). An unreadable journal only loses this line.
-		waits, _ := journal.SlotWaits(filepath.Join(cwd, stateDir, "journal.jsonl"), run.RunID)
+		journalPath := filepath.Join(cwd, stateDir, "journal.jsonl")
+		waits, _ := journal.SlotWaits(journalPath, run.RunID)
 		write(renderSlotWaits(waits))
+		// Nor are lanes and gates held on the machine's load (ADR 0314).
+		loadWaits, _ := journal.LoadWaits(journalPath, run.RunID)
+		write(renderLoadWaits(loadWaits))
 	}
 	if autopilot != nil {
 		write("autopilot " + autopilot.ChainID + " · round " + strconv.Itoa(autopilot.Round) +
@@ -387,6 +391,27 @@ func renderSlotWaits(waits []journal.SlotWait) string {
 	out.WriteString("\nwaiting for a gate slot (policy.gate_slots):\n")
 	for _, w := range waits {
 		out.WriteString("  " + w.TaskID + "/" + strconv.Itoa(w.Attempt) + "  " + w.Gate + "  since " + w.Since + "\n")
+	}
+	return out.String()
+}
+
+// renderLoadWaits names the lanes and gates held while the machine has no
+// room for them, with the numbers that held them, or nothing when none is
+// (ADR 0314).
+func renderLoadWaits(waits []journal.LoadWait) string {
+	if len(waits) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("\nwaiting for the machine (policy.min_free_memory_mb, policy.max_cpu_busy):\n")
+	for _, w := range waits {
+		what := "new lane"
+		where := w.TaskID
+		if w.Kind == "gate" {
+			what = w.Gate
+			where += "/" + strconv.Itoa(w.Attempt)
+		}
+		out.WriteString("  " + where + "  " + what + "  since " + w.Since + " — " + w.Reason + "\n")
 	}
 	return out.String()
 }

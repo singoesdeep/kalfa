@@ -69,3 +69,55 @@ func TestSlotWaits(t *testing.T) {
 		t.Fatalf("after a resume: %v, %v", waits, err)
 	}
 }
+
+// ADR 0314: the load waits as `kalfa status --watch` prints them.
+func TestDescribeLoadEvents(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		event map[string]any
+		want  string
+	}{
+		{map[string]any{"type": "load_wait", "taskId": "T2", "kind": "lane", "reason": "free memory 900 MB is below 4000 MB"},
+			"T2 lane waits for the machine: free memory 900 MB is below 4000 MB"},
+		{map[string]any{"type": "load_wait", "taskId": "T2", "attempt": 1.0, "kind": "gate", "name": "test", "reason": "CPU 97% busy is above 90%"},
+			"T2/1 gate test waits for the machine: CPU 97% busy is above 90%"},
+		{map[string]any{"type": "load_admitted", "taskId": "T2", "kind": "lane", "waitedMs": 12345.0, "admitted": true},
+			"T2 lane admitted after 12.3s"},
+		{map[string]any{"type": "load_admitted", "taskId": "T2", "attempt": 1.0, "kind": "gate", "name": "test", "waitedMs": 400.0, "admitted": false},
+			"T2/1 gate test gave up waiting for the machine after 0.4s"},
+	}
+	for _, tc := range cases {
+		got, ok := Describe(tc.event)
+		if !ok || got != tc.want {
+			t.Errorf("Describe(%v) = %q, %v; want %q", tc.event, got, ok, tc.want)
+		}
+	}
+}
+
+// ADR 0314: `kalfa status` lists the load waits the journal has not seen end.
+func TestLoadWaits(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "journal.jsonl")
+	if waits, err := LoadWaits(path, "r1"); err != nil || waits != nil {
+		t.Fatalf("missing journal: %v, %v", waits, err)
+	}
+	lines := []string{
+		`{"at":"t0","runId":"r1","type":"run_start"}`,
+		`{"at":"t1","runId":"r1","type":"load_wait","taskId":"T1","kind":"lane","reason":"low"}`,
+		`{"at":"t2","runId":"r1","type":"load_wait","taskId":"T2","attempt":1,"kind":"gate","name":"test","reason":"hot"}`,
+		`{"at":"t3","runId":"other","type":"load_wait","taskId":"T9","kind":"lane"}`,
+		`{"at":"t4","runId":"r1","type":"load_admitted","taskId":"T1","kind":"lane","admitted":true}`,
+		`{"at":"t5","runId":"r1","type":"gate_slot_wait","taskId":"T3","attempt":1,"name":"test"}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waits, err := LoadWaits(path, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []LoadWait{{TaskID: "T2", Attempt: 1, Kind: "gate", Gate: "test", Since: "t2", Reason: "hot"}}
+	if !reflect.DeepEqual(waits, want) {
+		t.Fatalf("waits = %+v, want %+v", waits, want)
+	}
+}

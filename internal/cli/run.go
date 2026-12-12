@@ -18,6 +18,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/notify"
 	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/runner"
 	"github.com/singoesdeep/kalfa/internal/state"
 )
@@ -266,6 +267,7 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 	options := runner.Options{
 		Cwd: cwd, WorkDir: workspace.WorkDir, Config: cfg, Plan: p, PlanPath: planPath,
 		RunID: runID, Store: store, Journal: j, Artifacts: artifacts,
+		MachineProbe: process.SystemProbe{},
 	}
 	if len(setup) > 0 {
 		options.Setup = setup

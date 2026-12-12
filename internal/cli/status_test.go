@@ -834,3 +834,23 @@ func TestStatusShowsGateSlotWaits(t *testing.T) {
 	_, out = runStatus(t, dir, func(int) bool { return false }, false)
 	mustNotContain(t, out, "waiting for a gate slot")
 }
+
+// ADR 0314: a live run names the lanes and gates held on the machine's
+// load, with the numbers; an admitted one is no longer listed.
+func TestStatusShowsLoadWaits(t *testing.T) {
+	t.Parallel()
+	dir := statusRepo(t)
+	at := `{"at":"2026-12-01T15:30:00.000Z","runId":"` + statusRunID + `",`
+	writeFile(t, filepath.Join(dir, ".kalfa", "journal.jsonl"),
+		at+`"type":"load_wait","taskId":"R5","kind":"lane","freeMb":900,"totalMb":16000,"minFreeMb":4000,"maxCpuBusy":0.9,"reason":"free memory 900 MB is below 4000 MB"}`+"\n"+
+			at+`"type":"load_wait","taskId":"R6","attempt":2,"kind":"gate","phase":"gate","name":"test","cpuBusy":0.97,"maxCpuBusy":0.9,"reason":"CPU 97% busy is above 90%"}`+"\n"+
+			at+`"type":"load_wait","taskId":"R7","kind":"lane","reason":"free memory 1 MB is below 4000 MB"}`+"\n"+
+			at+`"type":"load_admitted","taskId":"R7","kind":"lane","waitedMs":5000,"admitted":true}`+"\n")
+	_, out := runStatus(t, dir, func(int) bool { return true }, false)
+	mustContain(t, out, "waiting for the machine (policy.min_free_memory_mb, policy.max_cpu_busy):\n"+
+		"  R5  new lane  since 2026-12-01T15:30:00.000Z — free memory 900 MB is below 4000 MB\n"+
+		"  R6/2  test  since 2026-12-01T15:30:00.000Z — CPU 97% busy is above 90%\n")
+	mustNotContain(t, out, "R7")
+	_, out = runStatus(t, dir, func(int) bool { return false }, false)
+	mustNotContain(t, out, "waiting for the machine")
+}

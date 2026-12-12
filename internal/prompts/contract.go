@@ -251,7 +251,12 @@ func RetryPrompt(
 		default:
 			heading = "### Worker failure (" + f.Source + ")"
 		}
-		parts = append(parts, heading+"\n\n```\n"+f.Detail+"\n```")
+		section := heading + "\n\n```\n" + f.Detail + "\n```"
+		if f.LoadNote != "" {
+			// Outside the fence: the gate's output stays verbatim (ADR 0314).
+			section += "\n\n" + f.LoadNote
+		}
+		parts = append(parts, section)
 	}
 	parts = append(parts, "Fix the causes above. Do not weaken or delete tests or checks to make them "+
 		"pass. If a check is genuinely wrong, fix the check and log why in "+

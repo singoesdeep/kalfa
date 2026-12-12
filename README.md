@@ -1567,6 +1567,9 @@ policy:
   parallel: 1                 # independent tasks at once; 2–3 is a good start.
                               # >1 needs isolation.mode: worktree and commit_per_task
   gate_slots: 1               # with parallel >1: lanes that may run heavy gates at once
+  # min_free_memory_mb: 4096  # with parallel >1: hold new lanes and heavy gates below it
+                              # default: 25% of physical memory
+  max_cpu_busy: 0.9           # CPU busy fraction (0-1] counted as saturated
 
 agents:
   # builder: ... reviewer: ...
@@ -1824,6 +1827,33 @@ can take a workstation down. So in a run with `policy.parallel` above 1:
 
 With `parallel: 1` none of this applies: no slot, nothing added to the
 environment.
+
+### Machine load
+
+Kalfa reads the machine's free physical memory and how busy its CPUs are
+(`GlobalMemoryStatusEx` and `GetSystemTimes` on Windows, `/proc/meminfo` and
+`/proc/stat` on Linux, `sysctl` and `vm_stat` on macOS, where the CPU is not
+read). A figure it cannot read never holds anything back.
+
+- **Lanes and heavy gates wait for room.** In a run with `policy.parallel`
+  above 1, a new lane, and a heavy gate before it takes its slot, starts only
+  while free memory is at or above `policy.min_free_memory_mb` (default: 25%
+  of physical memory) and the CPU is not busier than `policy.max_cpu_busy`
+  (default 0.9). Otherwise it waits, re-reading the machine every 5 seconds.
+  The wait is journalled with the numbers (`load_wait`, then `load_admitted`
+  with `waitedMs`), printed by `kalfa status --watch`, and listed by
+  `kalfa status` while the run is live. A run cannot deadlock on it: the first
+  lane, and any lane that starts when no other is running, is never held, and
+  a heavy gate goes ahead when every running lane is waiting for one.
+- **Memory is sampled.** Every 10 seconds while a run is in progress, Kalfa
+  writes memory used (and CPU busy, where known) to
+  `.kalfa/runs/<run-id>/artifacts/machine.json`, with the peak:
+  `{"runId", "intervalMs", "peak": {"usedMb", "at"}, "samples": [{"at",
+  "usedMb", "freeMb", "totalMb", "cpuBusy"}]}`.
+- **Failures under load are flagged.** The CPU is read every 2 seconds while a
+  gate runs. When a gate fails and the CPU was busier than `max_cpu_busy`
+  during it, the retry prompt says the failure happened under load and may be
+  timing-related, below the gate's output.
 
 ### Cost
 

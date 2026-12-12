@@ -35,6 +35,9 @@ type Feedback struct {
 	// Source is a human/agent-readable label, e.g. "typecheck" or "reviewer".
 	Source string `json:"source"`
 	Detail string `json:"detail"`
+	// LoadNote, for a gate, says it failed while the machine was under load
+	// and may be timing-related (ADR 0314). Empty otherwise.
+	LoadNote string `json:"loadNote,omitempty"`
 }
 
 // CostQuality is how much a cost figure can be trusted.

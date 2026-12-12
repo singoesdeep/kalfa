@@ -56,6 +56,19 @@ type Options struct {
 	// real planner when MakeInvoker is nil too, and no planner at all when
 	// MakeInvoker is set, so a stubbed run never reaches a real CLI.
 	MakePlanner func() agents.Invoker
+	// MachineProbe reads the machine's memory and CPU (ADR 0314). Nil, as
+	// tests leave it, reads nothing: no machine.json, no load note, and no
+	// lane or gate is ever held on load. The CLI passes process.SystemProbe.
+	MachineProbe process.Probe
+	// MachineSampleInterval is how often machine.json gets a sample; 0 is
+	// DefaultMachineSampleInterval.
+	MachineSampleInterval time.Duration
+	// LoadRecheckInterval is how often a held lane or gate reads the machine
+	// again; 0 is process.DefaultRecheck.
+	LoadRecheckInterval time.Duration
+	// LoadWatchInterval is how often the CPU is read while a gate runs; 0
+	// is two seconds.
+	LoadWatchInterval time.Duration
 }
 
 // RunSummary is what a run reports when it ends. Branch and StoppedEarly
@@ -100,6 +113,10 @@ type Runner struct {
 	// gateSlots is the run's policy.gate_slots pool, shared by every lane:
 	// the lane host must hand each lane this one pool (ADR 0312).
 	gateSlots *gates.Slots
+	// admission holds a new lane or a heavy gate while the machine has no
+	// room for it; nil without Options.MachineProbe. Like gateSlots, the
+	// lane host must hand every lane this one (ADR 0314).
+	admission *process.Admission
 	// What the runs before this one in its chain spent, read once at start
 	// when policy.max_chain_cost_usd is set. A missing ancestor counts as $0.
 	ancestorsUsd float64
@@ -113,6 +130,9 @@ func New(opts Options) *Runner {
 	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir, gateSlots: gates.NewSlots(opts.Config.Policy.Slots())}
 	if r.workDir == "" {
 		r.workDir = opts.Cwd
+	}
+	if opts.MachineProbe != nil {
+		r.admission = process.NewAdmission(opts.MachineProbe, loadLimits(opts.Config.Policy), opts.LoadRecheckInterval)
 	}
 	makeInvoker := opts.MakeInvoker
 	if makeInvoker == nil {
@@ -310,6 +330,10 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 		// A lane host is built here and `parallel` recorded in the run meta.
 		return RunSummary{}, errParallel
 	}
+
+	// Memory used, sampled for as long as the run goes on (ADR 0314).
+	sampler := r.startMachineSampler()
+	defer sampler.stop()
 
 	// Before anything is committed: a setup that leaves files git does not
 	// ignore would otherwise have them swept into the first commit.

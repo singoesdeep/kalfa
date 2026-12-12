@@ -185,6 +185,16 @@ func Describe(event map[string]any) (string, bool) {
 				" after " + waited + "s", true
 		}
 		return prefixWhere(where) + "gate slot for " + e.fieldOr("name", "") + " after " + waited + "s", true
+	// A new lane or a heavy gate held while the machine has no room for it
+	// (ADR 0314). Not in the TypeScript.
+	case "load_wait":
+		return prefixWhere(where) + loadSubject(e) + " waits for the machine: " + e.fieldOr("reason", ""), true
+	case "load_admitted":
+		waited := validation.FormatNumber(math.Round(toNumber(e.get("waitedMs"))/100) / 10)
+		if !truthy(e.get("admitted")) {
+			return prefixWhere(where) + loadSubject(e) + " gave up waiting for the machine after " + waited + "s", true
+		}
+		return prefixWhere(where) + loadSubject(e) + " admitted after " + waited + "s", true
 	case "lane_failed":
 		return where + " KALFA ERROR — " + e.fieldOr("error", ""), true
 	case "provider_wait":
@@ -409,4 +419,13 @@ func failedGates(results any) []any {
 		}
 	}
 	return names
+}
+
+// loadSubject is what a load_wait or load_admitted held: "lane" or
+// "gate <name>".
+func loadSubject(e jsEvent) string {
+	if e.fieldOr("kind", "") == "gate" {
+		return "gate " + e.fieldOr("name", "")
+	}
+	return "lane"
 }

@@ -321,6 +321,7 @@ this index before starting work; open only the records that bear on it.
 | [0311](./0311-agents-gates-and-probes-run-in-a-job-object-or-process-group-killed-when-the-attempt-ends.md) | Run every agent, gate and doctor probe in a Windows job object or a POSIX process group, killed once the attempt has ended | accepted | T1 |
 | [0312](./0312-heavy-gates-take-an-in-process-gate-slot-and-lanes-get-a-cpu-share.md) | Heavy gates take a slot from one in-process pool per run, per gate, and gates and agents get a CPU share in their environment | accepted | T2 |
 | [0313](./0313-gate-slots-and-cpu-share-ship-inert-until-the-lane-host-is-ported.md) | Gate slots and the CPU share ship as lane-ready parts, inert until the lane host is ported and hands every lane `r.gateSlots` | accepted | T2 |
+| [0314](./0314-lanes-and-heavy-gates-wait-on-machine-load-behind-an-injected-probe.md) | Lanes and heavy gates wait on machine load read through an injected probe; runs sample memory into machine.json and flag gate failures under load | accepted | T3 |
 
 ## Superseding a decision
 
