@@ -22,10 +22,10 @@ import (
 // of tests/chain-cost.test.ts. The interrupted tohum run was killed by hand,
 // and `kalfa status` went on printing "in progress" for a run nothing was
 // running, with a lock naming the dead pid 45632. These use that run's real
-// state and lock from tests/fixtures/state. Every liveness check in the
+// state and lock from testdata/fixtures/state. Every liveness check in the
 // ported cases is injected; TestStatusCommand runs cli.Run with real pids.
 
-var statusFixtures = filepath.Join("..", "..", "tests", "fixtures", "state")
+var statusFixtures = filepath.Join("..", "..", "testdata", "fixtures", "state")
 
 const statusRunID = "20261201-152808"
 

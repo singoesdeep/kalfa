@@ -32,7 +32,7 @@ const (
 
 var (
 	fixed    = time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
-	fixtures = filepath.Join("..", "..", "..", "tests", "fixtures", "state")
+	fixtures = filepath.Join("..", "..", "..", "testdata", "fixtures", "state")
 )
 
 type fixture struct{ dir string }

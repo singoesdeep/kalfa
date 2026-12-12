@@ -256,9 +256,9 @@ func TestStoreWhereARunWorked(t *testing.T) {
 	})
 }
 
-// tests/fixtures/state/interrupted-run.state.json is a real interrupted run.
+// testdata/fixtures/state/interrupted-run.state.json is a real interrupted run.
 func TestStoreResumesInterruptedRunFixture(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "state", "interrupted-run.state.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "fixtures", "state", "interrupted-run.state.json"))
 	must(t, err)
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".kalfa", "state.json")

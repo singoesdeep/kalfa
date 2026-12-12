@@ -613,7 +613,7 @@ func TestProviderLoadsAndResumesTheInterruptedStateFixture(t *testing.T) {
 	t.Parallel()
 	repo := newProviderRepo(t)
 	clock := newProviderClock(t)
-	fixture, err := filepath.Abs(filepath.Join("..", "..", "tests", "fixtures", "state", "interrupted-run.state.json"))
+	fixture, err := filepath.Abs(filepath.Join("..", "..", "testdata", "fixtures", "state", "interrupted-run.state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

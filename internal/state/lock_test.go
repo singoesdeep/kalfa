@@ -595,7 +595,7 @@ func TestStatusLivenessOnTheInterruptedTohumRun(t *testing.T) {
 		t.Helper()
 		dir := lockTestDir(t)
 		mustEnsure(t, dir)
-		data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "state", "stale.run.lock"))
+		data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "fixtures", "state", "stale.run.lock"))
 		if err != nil {
 			t.Fatal(err)
 		}

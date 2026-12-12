@@ -1096,14 +1096,14 @@ func TestPanelUIServed(t *testing.T) {
 		".html": "text/html; charset=utf-8",
 	}
 
-	t.Run("GET / and every css, js and svg file under src/panel/ui answer 200 with the right Content-Type", func(t *testing.T) {
+	t.Run("GET / and every css, js and svg file under internal/panelui/ui answer 200 with the right Content-Type", func(t *testing.T) {
 		root := raw(t, port, "/", rawOpts{})
 		if root.status != 200 || root.header.Get("Content-Type") != "text/html; charset=utf-8" {
 			t.Fatalf("GET / = %d %q", root.status, root.header.Get("Content-Type"))
 		}
 		// The files on disk, not the embedded ones: a file the embed
 		// patterns dropped must fail here.
-		dir := filepath.Join("..", "..", "src", "panel", "ui")
+		dir := filepath.Join("..", "panelui", "ui")
 		count := 0
 		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
@@ -1144,7 +1144,7 @@ func TestPanelUIServed(t *testing.T) {
 		if res.status != 200 || res.header.Get("Content-Type") != "text/css; charset=utf-8" || res.body != "" {
 			t.Fatalf("got %d %q %d bytes", res.status, res.header.Get("Content-Type"), len(res.body))
 		}
-		info, err := os.Stat(filepath.Join("..", "..", "src", "panel", "ui", "css", "base.css"))
+		info, err := os.Stat(filepath.Join("..", "panelui", "ui", "css", "base.css"))
 		if err != nil {
 			t.Fatal(err)
 		}

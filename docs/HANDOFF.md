@@ -195,6 +195,14 @@ delivery:
   `kalfa run` has `--new` for this; `kalfa auto` needs it too, and the
   interrupted run should be marked abandoned in its run record.
 
+- **A cached `go test` can pass a gate on stale results.** The cutover run's
+  T4 changed the skill text `kalfa init` writes, and its go-test gate passed
+  while `internal/e2e` would have failed: that package builds the kalfa
+  binary at run time, so `go test` does not see changes to the binary's
+  sources and replays the cached pass. Make `internal/e2e` declare its
+  inputs to the test cache (read the module's Go sources and testdata in
+  the test), or run it with `-count=1` in the gate.
+
 ## H3c. Parallel lanes must not overload the machine (2026-12-09)
 
 With `parallel: 3` during goal G4 the machine crashed (bugcheck 0x116,
@@ -230,6 +238,16 @@ wrong, beyond the hardware:
   A gate failure while the machine was saturated (load above a threshold
   during the gate) is reported as such in the retry prompt.
 
+- **A kill can miss a process that is being created (seen 2026-12-11).**
+  On Windows a command runs under cmd.exe and `process.KillTree` runs
+  `taskkill /PID <cmd> /T /F`, which snapshots the tree and then kills it. A
+  kill that lands while cmd.exe is still creating its child (a timeout or
+  cancel early in a probe, a gate or an agent, likelier under load) kills
+  cmd.exe and orphans the child, which then runs to its end. Reproduced with
+  the `kalfa doctor` probe tests: the fake `node.exe` survived the kill. The
+  job object above closes it: assign the process to a job with
+  KILL_ON_JOB_CLOSE before it can create children (start it suspended), and
+  terminate the job instead of walking the tree.
 - **Lanes start without looking at the machine.** A new lane (and a heavy
   gate) is admitted only while free memory stays above
   `policy.min_free_memory_mb` (default: 25% of RAM) and the CPU is not

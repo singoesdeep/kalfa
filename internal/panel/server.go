@@ -21,8 +21,8 @@ import (
 	"sync"
 
 	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/panelui"
 	"github.com/singoesdeep/kalfa/internal/state"
-	panelui "github.com/singoesdeep/kalfa/src/panel"
 )
 
 // MAX_BODY_BYTES is the largest request body accepted; a larger one is
@@ -59,8 +59,8 @@ type ServerOptions struct {
 	CLI CliInvocation
 	// Spawner starts job processes; DefaultSpawner when nil.
 	Spawner Spawner
-	// UI is the static file tree; the embedded src/panel/ui when nil. It is
-	// trusted to keep its files inside it: give a UI on disk as an
+	// UI is the static file tree; the embedded internal/panelui/ui when nil.
+	// It is trusted to keep its files inside it: give a UI on disk as an
 	// (*os.Root).FS(). See ADR 0271.
 	UI fs.FS
 	// Routes replaces the route table (BuildRoutes); tests use it to

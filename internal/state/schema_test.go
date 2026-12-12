@@ -523,10 +523,10 @@ func TestRunRecordEncoding(t *testing.T) {
 	})
 }
 
-// tests/fixtures/state/interrupted-run.state.json was written by the
+// testdata/fixtures/state/interrupted-run.state.json was written by the
 // TypeScript runner and interrupted mid-run.
 func TestInterruptedRunFixture(t *testing.T) {
-	path := filepath.Join("..", "..", "tests", "fixtures", "state", "interrupted-run.state.json")
+	path := filepath.Join("..", "..", "testdata", "fixtures", "state", "interrupted-run.state.json")
 	loaded, err := ReadStateFile(path)
 	if err != nil {
 		t.Fatal(err)

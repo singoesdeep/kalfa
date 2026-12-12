@@ -29,7 +29,7 @@ func TestRenderValidate(t *testing.T) {
 				"  warning:  builder and reviewer are the same vendor (claude) — a same-vendor review is weaker.\n" +
 				"            Different models (opus builds, fable reviews) help.\n" +
 				"            A different vendor is still better if you have one.\n" +
-				"  gates     typecheck, test, build, gofmt, go-vet, go-test\n" +
+				"  gates     gofmt, go-vet, go-test\n" +
 				"  protected 6 pattern(s) — test changes get flagged\n" +
 				"  evidence  per-attempt artifacts under .kalfa/runs/<run-id>/\n" +
 				"  notify    (none — you will have to watch with `kalfa status --watch`)\n" +

@@ -25,8 +25,8 @@ import (
 //   - describe('kalfa status') uses renderStatus and showStatus, and is
 //     ported in internal/cli/status_test.go, TestChainCostKalfaStatus.
 
-// chainFixtures is tests/fixtures/state, read from the repository.
-var chainFixtures = filepath.Join("..", "..", "tests", "fixtures", "state")
+// chainFixtures is testdata/fixtures/state, read from the repository.
+var chainFixtures = filepath.Join("..", "..", "testdata", "fixtures", "state")
 
 // ancestor writes an ancestor run's state where a chain walk looks for it.
 func ancestor(t *testing.T, repo, runID string, costUsd float64, parentRunID string) {

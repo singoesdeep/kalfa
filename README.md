@@ -408,7 +408,6 @@ last word again.
 
 ## Requirements
 
-- Node 20+
 - A git repository with at least one commit. Uncommitted changes are not part
   of a run (it starts from HEAD in its own worktree); with
   `isolation.mode: none` the working tree must be clean
@@ -423,21 +422,39 @@ credentials you already have and does not pin you to an SDK version.
 
 ## Install
 
-```bash
-git clone <this repo> && cd kalfa
-npm install && npm run build
-npm link            # optional: puts `kalfa` on your PATH
-```
-
-`npm link` points the global `kalfa` at this checkout, so a rebuild changes it
-at once. That is what you want while editing Kalfa by hand, and exactly what you
-do not want while Kalfa is building itself (see *Developing Kalfa with Kalfa*).
-For a copy that nothing in the checkout can change, install a packed build:
+Kalfa is a single binary with no runtime dependencies. Install it with Go
+1.27 or later:
 
 ```bash
-npm run build && npm pack
-npm install -g ./kalfa-<version>.tgz
+go install github.com/singoesdeep/kalfa/cmd/kalfa@latest
 ```
+
+`go install` puts `kalfa` in `$(go env GOPATH)/bin` (or `GOBIN` when set); make
+sure that directory is on your PATH.
+
+Or, without Go, download a binary from the
+[GitHub Releases page](https://github.com/singoesdeep/kalfa/releases). Each
+release has an archive per platform — `kalfa_<version>_<os>_<arch>.tar.gz` for
+linux and darwin, `kalfa_<version>_windows_<arch>.zip` for Windows, on amd64
+and arm64 — and a `SHA256SUMS` file. Check the archive before you unpack it and
+put `kalfa` (`kalfa.exe` on Windows) somewhere on your PATH:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS   # macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
+tar -xzf kalfa_<version>_<os>_<arch>.tar.gz
+kalfa --version
+```
+
+To build from a checkout:
+
+```bash
+git clone https://github.com/singoesdeep/kalfa && cd kalfa
+go build ./cmd/kalfa    # writes ./kalfa (kalfa.exe on Windows)
+```
+
+The binary you build is a copy: later edits to the checkout do not change it
+until you build and install it again. Keep it that way while Kalfa is building
+itself (see *Developing Kalfa with Kalfa*).
 
 ## Use
 
@@ -2083,15 +2100,21 @@ collected unless you ask.
 ## Development
 
 ```bash
-npm test         # 660+ tests, no API calls
-npm run typecheck
-npm run build
+go test ./...                       # no API calls
+go vet ./...
+go run ./internal/tools/gofmtcheck  # fails when a file under cmd/ or internal/ is not gofmt-formatted
+go build ./cmd/kalfa
 ```
 
-Two things the unit suite cannot do, because both need the real CLIs:
+Kalfa itself needs no Node. The end-to-end suite in `internal/e2e` does: it runs
+a small fake provider script with `node`, and a few tests use `node -e` gates,
+so `go test ./...` needs `node` on PATH for those.
+
+What the unit suite cannot do, because it needs the real CLIs, is the benchmark.
+`bench/` is plain JavaScript run with `node` (no npm install); it drives the
+binary `KALFA_BIN` names, else `kalfa` on PATH (see `bench/README.md`):
 
 ```bash
-node scripts/smoke.mjs 1     # does the plumbing work at all? staged, cheapest first
 node bench/run.mjs --dry-run # do the benchmark fixtures still hold? free
 node bench/run.mjs --repeat 5 --yes && node bench/report.mjs
 ```
@@ -2113,19 +2136,21 @@ Kalfa can run on its own repository; its last round of fixes (`kalfa stop`,
 status liveness, `followup`, the chain cap) was built that way. Three rules made
 that safe:
 
-- **Run a frozen copy.** Install the runner from `npm pack` (see *Install*), not
-  `npm link`. A linked runner executes the very `dist/` a task is rebuilding,
-  so a task could change the Kalfa that is judging it, mid-run.
+- **Run a frozen copy.** Run an installed, built binary (see *Install*), not
+  `go run ./cmd/kalfa` from the checkout a task is changing. `go run` compiles
+  whatever the checkout holds at that moment, so a task could change the Kalfa
+  that is judging it, mid-run.
 - **Deny the commands that would reach the runner.** This repository's
-  `kalfa.yaml` adds `npm link`, `npm install -g`, `kalfa run`, `kalfa stop` and
-  `node dist/cli/main.js run|stop` to `policy.deny_commands`, for both Bash and
-  PowerShell, so a builder cannot reinstall the runner or start or stop a run.
+  `kalfa.yaml` adds `go install` of `./cmd/kalfa`, `kalfa run|stop|auto` and
+  `go run ./cmd/kalfa run|stop|auto` to `policy.deny_commands`, for both Bash
+  and PowerShell, so a builder cannot reinstall the runner or start or stop a
+  run.
 - **Keep old state loading.** A run started by the previous version must
-  resume under the new one. `tests/fixtures/state/` holds a real interrupted
+  resume under the new one. `testdata/fixtures/state/` holds a real interrupted
   run's state (paths sanitized) that the suite loads and resumes.
 
 After a self-hosted run lands, review and merge it like any other branch, then
-pack and reinstall to pick it up.
+build and install the binary again to pick it up.
 
 ## License
 

@@ -1,5 +1,13 @@
 # Porting Kalfa to Go
 
+> **Status: complete.** Every goal below is done and merged, and the cutover
+> (G6) has happened: the Go binary is the only Kalfa, and the TypeScript
+> implementation, its tests and the npm package are gone. Install with
+> `go install github.com/singoesdeep/kalfa/cmd/kalfa@latest` or a release
+> binary (README, *Install*). The rest of this document is the spec as it was
+> written before the port, kept for its rules and history; where it mentions
+> npm, `src/`, `tests/` or `dist/`, those no longer exist.
+
 Kalfa is about 23,000 lines of TypeScript (plus 5,000 of browser JS for the
 panel) and 25,000 lines of tests. It runs on Node, installs with npm, and its
 panel is a local web server. The product direction is a single `kalfa`
@@ -114,7 +122,7 @@ of this queue.
   real git) run through `node dist/cli/main.js` and through the Go binary,
   and their outputs, state files and branches are compared.
 
-## G6. Cutover (not queued; done after a human read)
+## G6. Cutover (not queued; done after a human read) — done
 
 The Go binary becomes `kalfa`; the TypeScript sources and tests are
 removed; README's install section changes. Then the desktop app

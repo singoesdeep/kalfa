@@ -26,7 +26,7 @@ const (
 	repoParentID = "20261130-090000"
 )
 
-var repoFixture = filepath.Join("..", "..", "tests", "fixtures", "state", "interrupted-run.state.json")
+var repoFixture = filepath.Join("..", "..", "testdata", "fixtures", "state", "interrupted-run.state.json")
 
 // put writes content at rel (/-separated) under root, creating parents.
 func put(t *testing.T, root, rel, content string) string {
