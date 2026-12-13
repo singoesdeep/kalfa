@@ -88,11 +88,12 @@ Ctrl-C reaches the gates.
   terminal's foreground process group, so a terminal Ctrl-C no longer
   reaches them directly.
   - The first Ctrl-C cancels the run, and the cancel path kills them.
-  - The second Ctrl-C (`exitProcess(130)`, ADR 0259) exits Kalfa without
-    killing the group, so on POSIX those children now survive a hard
-    exit. On Windows the job's kill-on-close ends them.
-  - A process-wide registry of live groups, killed on the hard exit, would
-    close this. It was left out of scope here.
+  - The second Ctrl-C (`exitProcess(130)`, ADR 0259) would exit Kalfa
+    without killing the group, and on POSIX those children would survive
+    a hard exit. On Windows the job's kill-on-close ends them anyway.
+  - Amended before merge (review finding on T1): `process.Start` records
+    every group in a process-wide registry until it is killed, and the
+    hard exit calls `process.KillAll()` before `exitProcess(130)`.
 - **Pid reuse on POSIX:** a small window remains. Once every member of the
   group is gone, the pgid number can be reused. A new process that then
   made itself a group leader with that number would receive the `SIGKILL`.

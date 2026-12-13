@@ -528,10 +528,17 @@ func TestRunGateWhenTheShellExitsButADescendantKeepsThePipes(t *testing.T) {
 		if got == 0 {
 			t.Fatalf("no pid seen; output %q", result.Output)
 		}
-		// The descendant still runs, so the pipes never closed: the gate
-		// settled on exit plus the drain, not on the pipes closing.
-		if !alive(got) {
-			t.Errorf("descendant %d not alive", got)
+		// The gate settled on the shell's exit plus the drain, not on the
+		// pipes closing (the elapsed checks below), and then ended the
+		// descendant that held them: RunGate kills the gate's whole process
+		// group or job when the gate ends (ADR 0311). The kill is
+		// asynchronous, so wait briefly for it to land.
+		deadline := time.Now().Add(5 * time.Second)
+		for alive(got) && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if alive(got) {
+			t.Errorf("descendant %d still alive after the gate ended", got)
 		}
 		if elapsed >= time.Duration(timeoutMs)*time.Millisecond+15*time.Second {
 			t.Errorf("elapsed = %v", elapsed)

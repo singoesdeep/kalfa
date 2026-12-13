@@ -257,6 +257,11 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		cancel()
 		select {
 		case <-signals:
+			// Agents and gates lead their own process groups on POSIX,
+			// so the terminal's SIGINT no longer reaches them: end them
+			// before exiting rather than leave a builder editing the
+			// worktree after the user force-quit.
+			process.KillAll()
 			release()
 			exitProcess(130)
 		case <-finished:

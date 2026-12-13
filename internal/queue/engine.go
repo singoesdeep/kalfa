@@ -648,6 +648,19 @@ func (q *queueRun) runInitial(resume bool) (*QueueSummary, error) {
 				break
 			}
 		}
+		// `kalfa auto --resume` continues the newest unfinished chain; it
+		// must be the initial plan's, as runGoalChain checks for a goal's.
+		next := "none"
+		for _, chain := range chains {
+			if !chain.Ended() {
+				next = chain.ChainID
+				break
+			}
+		}
+		if next != q.st.InitialPlan.ChainID {
+			return nil, errors.New("the plan in " + followup.PlanFile + " runs chain " + q.st.InitialPlan.ChainID +
+				", but the chain a resume would continue is " + next)
+		}
 	}
 	verb := "running"
 	if resume {
@@ -1164,8 +1177,12 @@ func (q *queueRun) drive(runInitialPlan bool) (*QueueSummary, error) {
 		if stopped, err := q.runInitial(false); err != nil || stopped != nil {
 			return stopped, err
 		}
-	} else if q.opts.Resume && q.st.InitialPlan != nil && state.ResumableStop(state.EndReason(q.st.InitialPlan.EndReason)) {
-		// A provider-stopped initial plan resumes too (ADR 0316).
+	} else if q.opts.Resume && q.st.InitialPlan != nil && state.ResumableStop(state.EndReason(q.st.InitialPlan.EndReason)) &&
+		q.st.Current == nil && len(StartedGoals(q.st)) == 0 {
+		// A provider-stopped initial plan resumes too (ADR 0316), but only
+		// while no goal has started: an older version that stopped on it
+		// moved on to the goals on its next resume and left the endReason
+		// behind, and the goals already build on what it left.
 		if stopped, err := q.runInitial(true); err != nil || stopped != nil {
 			return stopped, err
 		}

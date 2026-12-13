@@ -138,6 +138,11 @@ policy:
   # also get KALFA_LANES and, unless already set, GOMAXPROCS, GOFLAGS=-p and
   # VITEST_MAX_WORKERS of logical CPUs / parallel.
   # gate_slots: 1
+  # A new lane, and a heavy gate, also waits while free memory is below
+  # min_free_memory_mb (default: 25% of RAM) or the CPU is busier than
+  # max_cpu_busy (default 0.9). The first lane always starts.
+  # min_free_memory_mb: 4096
+  # max_cpu_busy: 0.9
   # Cost ceilings, checked before every attempt and every review. Each claude
   # call also gets --max-budget-usd set to what is left, so one runaway call
   # stops itself; a codex call is killed once its ESTIMATED cost passes it.

@@ -34,7 +34,33 @@ func Start(cmd *exec.Cmd) (*Group, error) {
 	if err := g.start(); err != nil {
 		return nil, err
 	}
+	live.Lock()
+	live.groups[g] = struct{}{}
+	live.Unlock()
 	return g, nil
+}
+
+// live is every group started and not yet killed, so a hard exit can end
+// them all: on POSIX a group that leads itself no longer receives the
+// terminal's SIGINT, and nothing like Windows' kill-on-close ends it when
+// Kalfa exits.
+var live = struct {
+	sync.Mutex
+	groups map[*Group]struct{}
+}{groups: map[*Group]struct{}{}}
+
+// KillAll kills every group started and not yet killed. It is for the hard
+// exit of the second Ctrl-C, which leaves no attempt to end its own group.
+func KillAll() {
+	live.Lock()
+	groups := make([]*Group, 0, len(live.groups))
+	for g := range live.groups {
+		groups = append(groups, g)
+	}
+	live.Unlock()
+	for _, g := range groups {
+		g.Kill()
+	}
 }
 
 // Kill kills every process still in the group and releases it. It is
@@ -46,5 +72,10 @@ func (g *Group) Kill() {
 	if g == nil {
 		return
 	}
-	g.once.Do(g.kill)
+	g.once.Do(func() {
+		g.kill()
+		live.Lock()
+		delete(live.groups, g)
+		live.Unlock()
+	})
 }
