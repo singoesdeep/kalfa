@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -83,7 +84,11 @@ type AutoRound struct {
 	Blocked []RoundBlocked `json:"blocked"`
 	// The tasks the round's run left skipped behind a blocked one. Absent in
 	// chains saved before it was recorded, and omitted when empty.
-	Skipped         []string         `json:"skipped,omitempty"`
+	Skipped []string `json:"skipped,omitempty"`
+	// The blocked or skipped tasks a replan took out of the run's plan: their
+	// replacements carry the work, so they are not unfinished. Omitted when
+	// empty.
+	Replaced        []string         `json:"replaced,omitempty"`
 	Protected       []RoundProtected `json:"protected"`
 	Raised          int              `json:"raised"`
 	Fixed           int              `json:"fixed"`
@@ -101,11 +106,14 @@ type AutoRound struct {
 // or skipped and a follow-up retries, blocked first, in recorded order. A
 // follow-up round's own findings tasks (F<index>.<n>) are left out: their
 // findings stay open in the ledger and the next follow-up plans them again
-// (ADR 0322).
+// (ADR 0322). Tasks a replan retired (Replaced) are left out too.
 func (r AutoRound) Unfinished(index int) []string {
 	prefix := "F" + strconv.Itoa(index) + "."
 	ids := []string{}
 	add := func(id string) {
+		if slices.Contains(r.Replaced, id) {
+			return
+		}
 		if index > 0 && strings.HasPrefix(id, prefix) {
 			if _, err := strconv.Atoi(id[len(prefix):]); err == nil {
 				return
@@ -167,7 +175,7 @@ type ChainState struct {
 var (
 	roundKeys = []string{
 		"runId", "branch", "startPoint", "worktree", "parentRunId", "status", "costUsd", "done",
-		"blocked", "skipped", "protected", "raised", "fixed", "rejected", "open", "openAtThreshold", "openIds",
+		"blocked", "skipped", "replaced", "protected", "raised", "fixed", "rejected", "open", "openAtThreshold", "openIds",
 		"followupBase", "followupCommit",
 	}
 	chainKeys = []string{

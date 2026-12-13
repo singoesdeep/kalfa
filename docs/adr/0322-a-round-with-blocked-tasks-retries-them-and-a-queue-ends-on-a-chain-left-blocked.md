@@ -64,6 +64,12 @@ the builder verbatim through the task prompt, so `internal/prompts` is
 unchanged. Only autopilot sets `Retry`; `kalfa followup` alone is unchanged.
 The follow-up commit subject is unchanged, because resume recognises it.
 
+A task a replan retired keeps its blocked record in the run, but its
+replacements carry the work. `captureTasks` lists such tasks in the round's
+`replaced` field (omitted when empty, absent in older chains), and
+`Unfinished` leaves them out, so a round whose replacements finished can
+converge. They stay in `blocked` for the report.
+
 A follow-up round's findings tasks are never retried: their findings stay
 open in the ledger, and the next follow-up plans them again under new ids,
 where the findings stall rule governs them.

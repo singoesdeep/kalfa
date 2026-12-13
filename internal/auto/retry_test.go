@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/runner"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
@@ -115,5 +116,68 @@ func TestAutopilotRetriesBlockedTasks(t *testing.T) {
 			t.Fatalf("endReason = %v", end)
 		}
 		wantContains(t, f.report(result), "still blocked or skipped after a retry: T1, T2")
+	})
+}
+
+// A task a replan retired stays blocked in the run record, but its
+// replacements carry the work: it is not unfinished, and a round whose
+// replacements finished converges.
+func TestCaptureTasksLeavesReplacedTasksOut(t *testing.T) {
+	t.Parallel()
+	record := &state.RunRecord{}
+	reason := "gate failed"
+	record.Tasks.Set("T1", &state.TaskRecord{ID: "T1", Status: state.TaskBlocked, Reason: &reason})
+	record.Tasks.Set("T1a", &state.TaskRecord{ID: "T1a", Status: state.TaskDone})
+	record.Tasks.Set("T2", &state.TaskRecord{ID: "T2", Status: state.TaskBlocked, Reason: &reason})
+	record.Replans = []state.ReplanRecord{{Revision: 1, Retired: []state.RetiredTask{{ID: "T1"}}}}
+	chain := &state.ChainState{Settings: config.Autopilot{MaxRounds: 3, StallRounds: 2}, Runs: []state.AutoRound{{}}}
+	captureTasks(&chain.Runs[0], record, nil)
+	if got := chain.Runs[0].Unfinished(0); !slices.Equal(got, []string{"T2"}) {
+		t.Fatalf("unfinished = %v", got)
+	}
+	if len(chain.Runs[0].Blocked) != 2 {
+		t.Fatalf("blocked = %+v, want both kept for the report", chain.Runs[0].Blocked)
+	}
+	if limit := chainLimit(chain, 0, true); limit != "" {
+		t.Fatalf("limit = %s, want none while T2 is blocked", limit)
+	}
+	record.Tasks.Set("T2", &state.TaskRecord{ID: "T2", Status: state.TaskDone})
+	captureTasks(&chain.Runs[0], record, nil)
+	if limit := chainLimit(chain, 0, true); limit != state.EndConverged {
+		t.Fatalf("limit = %s, want converged", limit)
+	}
+}
+
+// A task that landed unreviewed because its review could not run for
+// budget (ADR 0323) is done, and the follow-up still collects the run.
+func TestAutopilotFollowsUpATaskLandedUnreviewed(t *testing.T) {
+	t.Parallel()
+	gate := []any{map[string]any{"name": "ok", "run": `node -e "process.exit(0)"`}}
+	t.Run("the review stopped at its budget", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		message := "the agent reached the cost budget"
+		f.reviewOverride = func() *types.AgentRun {
+			return &types.AgentRun{Ok: false, CostUsd: 0.01, CostKnown: boolPtr(true), DurationMs: 1,
+				BudgetExceeded: boolPtr(true), Error: &message}
+		}
+		result := run(t, f.options(nil, overrides{gates: gate, policy: map[string]any{"max_attempts": 1}}, true, nil))
+		wantReason(t, result, state.EndConverged, 0)
+		if rec := task(f.record(), "T1"); rec == nil || rec.Status != state.TaskDone ||
+			optText(rec.Attempts[0].StoppedBy) != "review_budget" {
+			t.Fatalf("T1 = %+v", rec)
+		}
+	})
+	t.Run("the review never started", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		// The builder's 0.01 uses up the run ceiling before the review; with
+		// no task after it the run is not stopped early.
+		result := run(t, f.options(nil, overrides{gates: gate, policy: map[string]any{"max_run_cost_usd": 0.01}}, true, nil))
+		wantReason(t, result, state.EndConverged, 0)
+		if rec := task(f.record(), "T1"); rec == nil || rec.Status != state.TaskDone ||
+			optText(rec.Attempts[0].StoppedBy) != "review_budget" {
+			t.Fatalf("T1 = %+v", rec)
+		}
 	})
 }

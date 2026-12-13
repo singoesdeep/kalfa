@@ -563,7 +563,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			if hasText(rv.Error) && rv.BudgetExceeded != nil && *rv.BudgetExceeded && r.providerWait.Reason() == "" &&
 				gatesProved(gateResults) {
 				// Stopped at its own budget before it could answer: the gates
-				// passed, so the work lands, reported as unreviewed.
+				// passed, so the work lands, reported as unreviewed. The
+				// review's own budget stop is not the run's: a ceiling that
+				// is really reached stops the next attempt's budget check.
+				ctx.costStop = nil
 				if err := r.landUnreviewed(task.ID, attempt, "the review reached its budget: "+*rv.Error, evidence, func() error {
 					return record(state.OutcomePassed, attemptExtra{gates: gateResults, reviewCostUsd: rv.CostUsd,
 						stoppedBy: stoppedByReviewBudget})

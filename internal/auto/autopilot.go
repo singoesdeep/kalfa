@@ -288,10 +288,22 @@ func captureTasks(round *state.AutoRound, record *state.RunRecord, summary *runn
 	}
 	round.Blocked = []state.RoundBlocked{}
 	round.Skipped = nil
+	round.Replaced = nil
 	round.Protected = []state.RoundProtected{}
+	// A replan retires the task it rewrote, split or dropped; its record
+	// stays blocked, but its replacements carry the work (ADR 0322).
+	retired := map[string]bool{}
+	for _, replan := range record.Replans {
+		for _, t := range replan.Retired {
+			retired[t.ID] = true
+		}
+	}
 	for _, task := range tasks {
 		if task.Status == state.TaskSkipped {
 			round.Skipped = append(round.Skipped, task.ID)
+		}
+		if (task.Status == state.TaskSkipped || task.Status == state.TaskBlocked) && retired[task.ID] {
+			round.Replaced = append(round.Replaced, task.ID)
 		}
 		if task.Status == state.TaskBlocked {
 			blocked := state.RoundBlocked{TaskID: task.ID}

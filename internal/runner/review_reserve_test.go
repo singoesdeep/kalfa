@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/singoesdeep/kalfa/internal/state"
@@ -142,6 +144,9 @@ func TestReviewThatCannotRunForBudget(t *testing.T) {
 		}
 		if !found {
 			t.Fatal("no review_unaffordable event")
+		}
+		if board := readText(t, filepath.Join(repo, "TASKS.md")); !strings.Contains(board, "landed unreviewed (review budget)") {
+			t.Fatalf("TASKS.md does not say T1 landed unreviewed:\n%s", board)
 		}
 	})
 
