@@ -328,6 +328,7 @@ this index before starting work; open only the records that bear on it.
 | [0318](./0318-a-chain-or-queue-with-no-recorded-stop-and-no-live-holder-crashed-and-queues-hold-an-owner-file.md) | A chain or queue with no recorded stop and no live holder has crashed, and a running queue holds an owner file to say it is live | accepted | T6 |
 | [0319](./0319-if-needed-judges-the-latest-chain-or-queue-before-the-lock-and-journals-auto-recovered.md) | `--if-needed` judges the latest chain or queue before taking any lock, resumes a queue's chains through the queue, and journals `auto_recovered` | accepted | T6 |
 | [0320](./0320-auto-new-marks-the-left-behind-run-abandoned-with-abandonedat.md) | `kalfa auto --new` marks the left-behind run with `abandonedAt` in its run record and leaves any chain it belonged to alone | accepted | T6 |
+| [0321](./0321-kalfa-service-registers-a-per-user-logon-job-through-the-platform-scheduler.md) | `kalfa service` registers a per-user logon job through each platform's own scheduler, named by a hash of the repository path, removable only by its marker, and adds `service` to the frozen root help golden | accepted | T7 |
 
 ## Superseding a decision
 

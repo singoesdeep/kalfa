@@ -522,6 +522,7 @@ stays).
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
 | `kalfa panel [--port <n>]` | Serve a local web page on 127.0.0.1 for running commands and watching runs. Ctrl-C closes it; a run keeps going |
+| `kalfa service install\|uninstall\|status` | Register (or remove, or report on) a per-user job that runs `kalfa auto --resume --if-needed` in this repository at logon: `schtasks` on Windows, a `systemd --user` unit on Linux, a LaunchAgent on macOS. Never needs administrator rights. See [If the machine dies](#if-the-machine-dies) |
 
 ## Watching a run you are not sitting in front of
 
@@ -664,6 +665,52 @@ pasted into issues; set `observability.capture_prompts: true` to keep them.
 
 No hidden model reasoning is ever recorded.
 
+## If the machine dies
+
+A run outlives its terminal, but not a power cut, a bugcheck or a forced
+reboot. Three pieces get it going again without you:
+
+- **Crash detection.** A chain or queue that has not ended, recorded no stop,
+  and that no live process holds has crashed. `kalfa status` says
+  `chain <id> stopped without ending (process gone); resume with kalfa auto --resume`
+  instead of showing it running.
+- **`kalfa auto --resume --if-needed`** resumes the latest chain or queue if it
+  crashed or stopped `interrupted` or `provider_unavailable`, and otherwise
+  prints why there is nothing to resume and exits 0. It is safe to run at
+  every logon.
+- **`kalfa service install`** registers a per-user job that runs exactly that
+  command in this repository when you log in:
+
+  | Platform | What install registers | Where |
+  |---|---|---|
+  | Windows | a Task Scheduler task with a logon trigger for you, and a trigger on resume from sleep or hibernation where the scheduler allows it without administrator rights; created with `schtasks /Create /TN <name> /XML <file> /F` | the root task folder |
+  | Linux | a `systemd --user` unit, `Type=simple`, enabled for `default.target`; `systemctl --user daemon-reload` and `systemctl --user enable <name>.service` | `$XDG_CONFIG_HOME/systemd/user/<name>.service` |
+  | macOS | a LaunchAgent with `RunAtLoad`, loaded by launchd at your next login | `~/Library/LaunchAgents/<name>.plist` |
+
+  The name is `kalfa-auto-` and a short hash of the repository's path, so
+  every repository can have its own. The job runs the kalfa executable that
+  ran `install` (reinstall after moving it; a `go run` build is refused) and
+  appends its output to `.kalfa/service.log`. On Linux and macOS the job
+  gets the `PATH` that `install` ran with, so it finds `claude`, `codex` and
+  your gates' tools; no other variable is carried, so API keys must come from
+  where the CLIs normally read them. On Windows the task runs in your session
+  through `cmd.exe`, so a console window stays open while the resumed run
+  works: closing it stops the run (resumable, like `kalfa stop`). `install` registers nothing
+  that runs now and prints exactly what it registered: the command, the
+  file and its full contents. It never asks for administrator rights; if the
+  system tool refuses, it prints why and leaves nothing registered.
+
+```bash
+kalfa service install     # register the job for this repository
+kalfa service status      # registered or not, and the job's last result
+kalfa service uninstall   # remove what install made, and nothing else
+```
+
+`uninstall` touches only the job of this repository's name, and only if it
+carries the `Written by kalfa service install` marker; a task, unit or plist
+someone else wrote under that name is left alone, and so is
+`.kalfa/service.log`.
+
 ## The panel
 
 ```bash
@@ -770,7 +817,9 @@ unless every one of these holds. Each is tested.
   leaves out `queue list` itself, which the Queue view replaces, and
   `queue remove` itself and `queue skip` itself, which edit the queue file
   and stay with the CLI. It leaves out `gc` itself too: removing worktrees
-  and artifacts is a deliberate cleanup that stays with the CLI.
+  and artifacts is a deliberate cleanup that stays with the CLI, and
+  `service install`, `service uninstall` and `service status`: registering a
+  logon job changes your scheduler and stays with the CLI.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
   (unless it is a dry run), `auto`, `queue add`, `stop`, and anything with `--force` or
   `--new` are refused unless the request says it was confirmed. Only one of

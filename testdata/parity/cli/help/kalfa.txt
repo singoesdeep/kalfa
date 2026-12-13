@@ -32,4 +32,6 @@ Commands:
                          finished runs; lists only, unless --yes
   panel [options]        Serve a local web panel for this repository on
                          127.0.0.1
+  service                Register a per-user job that resumes a crashed or
+                         interrupted run at logon
   help [command]         display help for command

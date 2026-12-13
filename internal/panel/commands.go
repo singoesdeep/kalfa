@@ -328,7 +328,12 @@ var Excluded = []Exclusion{
 	{Command: "queue remove", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
 	{Command: "queue skip", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
 	{Command: "gc", Reason: "removing worktrees and artifacts is a deliberate cleanup that stays with the CLI"},
+	{Command: "service install", Reason: serviceReason},
+	{Command: "service uninstall", Reason: serviceReason},
+	{Command: "service status", Reason: serviceReason},
 }
+
+const serviceReason = "registering a logon job changes the user's scheduler and stays with the CLI"
 
 // The ArgvError codes.
 const (

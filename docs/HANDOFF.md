@@ -141,7 +141,7 @@ delivery:
   it crashed or stopped `interrupted` or `provider_unavailable`, and otherwise
   exits 0 printing why there is nothing to resume. It journals
   `auto_recovered` with what it found.
-- **`kalfa service install|uninstall|status`** registers a per-user job that
+- **(Fixed in Go, 2026-12-13.) `kalfa service install|uninstall|status`** registers a per-user job that
   runs `kalfa auto --resume --if-needed` in this repository at logon (and, on
   Windows, on resume from hibernation if the scheduler allows it without
   administrator rights): `schtasks` on Windows, a `systemd --user` unit on

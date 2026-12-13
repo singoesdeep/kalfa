@@ -244,7 +244,7 @@ func TestCommandCatalog(t *testing.T) {
 			names = append(names, name)
 		}
 		equal(t, sorted(names), sorted([]string{
-			"auto --jsonl", "gc", "panel", "queue list", "queue remove", "queue skip", "run --jsonl", "status --interval", "status --watch",
+			"auto --jsonl", "gc", "panel", "queue list", "queue remove", "queue skip", "run --jsonl", "service install", "service status", "service uninstall", "status --interval", "status --watch",
 		}))
 		for _, e := range panel.Excluded {
 			if jsstr.Len(e.Reason) <= 10 {
