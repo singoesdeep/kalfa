@@ -30,8 +30,8 @@ func (e *envRecorder) Invoke(_ context.Context, _ string, opts agents.InvokeOpti
 // HANDOFF H3c (ADR 0312): the runner's lane for the gates waits on the
 // run's one pool of policy.gate_slots, journals the wait so `kalfa status`
 // can show it, and gives agents the lane environment only above parallel 1.
-// Run itself refuses parallel > 1 until lanes are ported, so the lane is
-// driven here as the lane host will drive it.
+// The lane is driven here directly, as the lane host drives it, so the
+// slot wait can be observed without running a whole parallel run.
 func TestRunnerGateLane(t *testing.T) {
 	t.Parallel()
 	repo := newRunnerRepo(t)

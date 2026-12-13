@@ -254,15 +254,29 @@ wrong, beyond the hardware:
   saturated; otherwise it waits, and the wait is shown in `kalfa status`
   and the journal. `parallel` is a ceiling, not a promise.
 
-Done means: this repository's own Go suite runs with `parallel: 3` for a
-full goal on the 16 GB development machine without a gate timeout, a builder
-timeout or a crash, and peak memory stays under 80% (sampled into the run's
-artifacts). Only then does this repository go back above `parallel: 1`.
+Done means (still open): this repository's own Go suite runs with
+`parallel: 3` for a full goal on the 16 GB development machine without a
+gate timeout, a builder timeout or a crash, and peak memory stays under 80%
+(sampled into the run's artifacts). Only then does this repository go back
+above `parallel: 1`.
 
 The gate slot, the CPU share and lane admission are built in Go, and the lane
 host that uses them was ported on 2026-12-13: `parallel` above 1 runs again
-(ADR 0313, ADR 0314, ADR 0326, ADR 0327). The acceptance run above is still to
-be done by a person on the real machine.
+(ADR 0313, ADR 0314, ADR 0326, ADR 0327). The acceptance run above has not
+been done. A person does it on the real machine after the lanes goal, and
+until then this repository's kalfa.yaml stays at `parallel: 1`.
+
+- **(Implemented in Go, 2026-12-13, ADR 0325-0328.) The lane host.** Parallel
+  lanes are ported to the Go runner: `policy.parallel` above 1 runs
+  independent tasks at once, each in its own worktree, and lands them on the
+  run branch one at a time. Every lane shares the run's gate slots and
+  admission.
+- **(Confirmed with tests, 2026-12-13, ADR 0329.) Lanes in status.**
+  `kalfa status` lists every running lane with its worktree. While the run is
+  live it also lists the lanes waiting for a gate slot or for the machine. The
+  panel serves the same run as live, with each lane's record, and serves the
+  waits through its described journal. `kalfa validate` prints the parallel
+  schedule for `parallel` above 1, with the gate slots and the CPU share.
 
 Tests: the gate slot serialises gates of two lanes (stubbed gates that record
 their start and end); the CPU share reaches the gate's environment; a

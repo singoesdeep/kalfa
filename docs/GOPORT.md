@@ -103,6 +103,8 @@ of this queue.
   `provider-unavailable.test.ts`. A run started by the TypeScript runner and
   interrupted resumes under the Go runner (a test does exactly that with a
   state file the TypeScript runner wrote).
+- Parallel lanes and landing were ported on 2026-12-13 (`internal/runner`
+  lanes.go and lanerun.go, ADR 0325-0328).
 
 ## G4. Followup, autopilot, queue, gc, planning, doctor
 

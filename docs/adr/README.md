@@ -336,6 +336,7 @@ this index before starting work; open only the records that bear on it.
 | [0326](./0326-go-lanes-are-goroutines-under-one-scheduler-with-locked-shared-runner-state.md) | Go lanes are goroutines under one scheduler on Run's goroutine, with the Runner's shared state locked and errors drained before they are returned | accepted | L2 |
 | [0327](./0327-a-lane-is-admitted-on-machine-load-inside-its-own-goroutine-before-its-worktree-is-cut.md) | A lane is admitted on machine load inside its own goroutine, before its worktree is cut | accepted | L2 |
 | [0328](./0328-in-a-lane-unreviewed-work-lands-through-the-landing-like-any-passed-attempt.md) | In a lane, gate-passed work whose review cannot run for budget lands through the landing like any passed attempt | accepted | L2 |
+| [0329](./0329-panel-shows-lane-waits-through-the-described-journal-not-the-overview.md) | The panel shows lane waits through its described journal, not as a new field of `/api/overview` | accepted | L3 |
 
 ## Superseding a decision
 
