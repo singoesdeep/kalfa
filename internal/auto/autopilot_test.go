@@ -331,8 +331,9 @@ func TestAutopilot(t *testing.T) {
 	})
 
 	// 'lands review churn and follows up below the severity threshold with parallel=2'
-	// is not ported: it needs parallel lanes, which the Go runner refuses until
-	// they are ported (TestRunnerRefusesParallelLanes).
+	// is not ported yet: it was held back while the Go runner had no parallel
+	// lanes, and the lane host's own tests are in internal/runner
+	// (parallel_test.go).
 
 	t.Run("refuses an isolation directory redirected inside the checkout before starting a chain", func(t *testing.T) {
 		t.Parallel()

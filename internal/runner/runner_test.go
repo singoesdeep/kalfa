@@ -871,32 +871,3 @@ func TestRunnerJournalKeyOrder(t *testing.T) {
 		t.Errorf("task_skipped reason = %v", reason)
 	}
 }
-
-// Go-only: parallel lanes are not ported yet, and a run in a worktree that
-// would use them says so instead of running one task at a time silently.
-func TestRunnerRefusesParallelLanes(t *testing.T) {
-	t.Parallel()
-	repo := newRunnerRepo(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitIn(t, repo, "worktree", "add", "-q", "-b", "kalfa/testrun", wt)
-	cfg := mustConfig(t, map[string]any{"isolation": map[string]any{"mode": "worktree"}, "policy": policy("parallel", 2)})
-	p, issues := plan.ParsePlan(map[string]any{"version": 1, "goal": "test", "tasks": []any{task("T1", "first")}})
-	if len(issues) > 0 {
-		t.Fatalf("plan: %s", validation.FormatValidationErrors(issues))
-	}
-	store, err := state.NewStateStore(repo, "testrun", "plan.json", "", state.StoreOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	j, err := journal.New(repo, "testrun", "", nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := New(Options{
-		Cwd: repo, WorkDir: wt, Config: cfg, Plan: p, PlanPath: "plan.json", RunID: "testrun",
-		Store: store, Journal: j, MakeInvoker: func(string) agents.Invoker { return newStub(ok) },
-	})
-	if _, err := r.Run(context.Background()); err != errParallel {
-		t.Fatalf("Run: %v, want %v", err, errParallel)
-	}
-}

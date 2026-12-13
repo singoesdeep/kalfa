@@ -28,9 +28,9 @@ func (r *Runner) runTask(task plan.Task, ctx *taskContext) (state.TaskStatus, er
 		return status, err
 	}
 	stashRef := ""
-	// G3:lanes
-	// A lane's work stays in its worktree and is not stashed.
-	if r.opts.Config.Policy.CommitPerTask {
+	// A lane's work stays in its worktree and is not stashed: a resume
+	// parks it on a branch and restarts the task.
+	if ctx.lane == nil && r.opts.Config.Policy.CommitPerTask {
 		if ctx.attemptHead != "" {
 			head, err := git.HeadSha(ctx.dir)
 			if err != nil {
@@ -54,7 +54,12 @@ func (r *Runner) runTask(task plan.Task, ctx *taskContext) (state.TaskStatus, er
 	}); err != nil {
 		return "", err
 	}
-	if err := r.event("task_interrupted", fields{}.add("taskId", task.ID).str("stashRef", stashRef)...); err != nil {
+	worktree := ""
+	if ctx.lane != nil {
+		worktree = ctx.lane.worktree
+	}
+	if err := r.event("task_interrupted", fields{}.add("taskId", task.ID).str("worktree", worktree).
+		str("stashRef", stashRef)...); err != nil {
 		return "", err
 	}
 	return state.TaskPending, nil
@@ -102,25 +107,39 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 	// Kept of the task ceiling for the review before the builder starts.
 	reserve := r.reviewReserve(wantsReview && r.reviewer != nil)
 
-	// G3:lanes
-	// In a lane the task's own worktree is cut here instead.
-	if err := store.SetStatus(task.ID, state.TaskRunning, nil); err != nil {
-		return "", err
-	}
-	adrsBefore, err := adrCount(ctx.dir)
-	if err != nil {
-		return "", err
-	}
-	if err := r.refreshBoard(false); err != nil {
-		return "", err
-	}
-	// Land the board BEFORE the builder starts, so the builder and the
-	// reviewer look at nothing but the task's own work.
-	if err := r.commitBookkeeping("kalfa: start " + task.ID); err != nil {
-		return "", err
-	}
-	if err := r.event("task_start", field("taskId", task.ID), field("title", task.Title)); err != nil {
-		return "", err
+	var adrsBefore int
+	if r.lanes != nil {
+		// Its own worktree, cut from the run branch tip, set up from scratch.
+		if err := store.SetStatus(task.ID, state.TaskRunning, nil); err != nil {
+			return "", err
+		}
+		if err := r.event("task_start", field("taskId", task.ID), field("title", task.Title), field("lane", true)); err != nil {
+			return "", err
+		}
+		started, err := r.laneCut(task, ctx, 1)
+		if err != nil || started != "" {
+			return started, err
+		}
+		adrsBefore = ctx.lane.adrsBefore
+	} else {
+		if err := store.SetStatus(task.ID, state.TaskRunning, nil); err != nil {
+			return "", err
+		}
+		var err error
+		if adrsBefore, err = adrCount(ctx.dir); err != nil {
+			return "", err
+		}
+		if err := r.refreshBoard(false); err != nil {
+			return "", err
+		}
+		// Land the board BEFORE the builder starts, so the builder and the
+		// reviewer look at nothing but the task's own work.
+		if err := r.commitBookkeeping("kalfa: start " + task.ID); err != nil {
+			return "", err
+		}
+		if err := r.event("task_start", field("taskId", task.ID), field("title", task.Title)); err != nil {
+			return "", err
+		}
 	}
 
 	feedback := []types.Feedback{}
@@ -138,9 +157,23 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if r.aborted() {
 			break
 		}
-		// G3:lanes
-		// A lane's grant is cleared here, and a lane whose landing failed is
-		// cut again from the tip.
+		// A grant from the previous attempt is in the store by now.
+		if r.lanes != nil {
+			r.lanes.clearGrant(task.ID)
+		}
+		// A landing that conflicted or was reverted: start again from the
+		// tip. Before the budget check, because it spends nothing and can
+		// take a while (setup), during which other lanes' grants change.
+		if ctx.lane != nil && ctx.lane.fresh && ctx.costStop == nil {
+			recut, err := r.laneCut(task, ctx, attempt)
+			if err != nil || recut != "" {
+				return recut, err
+			}
+			adrsBefore = ctx.lane.adrsBefore
+			if r.aborted() {
+				break
+			}
+		}
 
 		// Before every attempt, not only between tasks: one task's retries
 		// can spend what was left of the whole run.
@@ -294,6 +327,9 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 			if extra.stoppedBy != "" {
 				a.StoppedBy = &extra.stoppedBy
+			}
+			if extra.landing != "" {
+				a.Landing = &extra.landing
 			}
 			return store.AddAttempt(task.ID, a)
 		}
@@ -500,6 +536,21 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			if reviewAllowance.hit != nil && gatesProved(gateResults) {
 				// The review cannot run for budget, but the gates passed: the
 				// work lands, reported as unreviewed, instead of being lost.
+				if ctx.lane != nil {
+					// In a lane it lands on the run branch like any other
+					// passed attempt (ADR 0328).
+					why := reviewAllowance.hit.reason + " before review"
+					landed, fb, err := r.laneLand(laneLanding{task: task, attempt: attempt, ctx: ctx, adrsBefore: adrsBefore,
+						evidence: &evidence, record: record, passed: attemptExtra{gates: gateResults, stoppedBy: stoppedByReviewBudget},
+						unreviewed: why})
+					ctx.lastEvidence = evidence
+					if err != nil || landed {
+						return landedStatus(landed), err
+					}
+					feedback = fb
+					ctx.lastFeedback = fb
+					continue
+				}
 				if err := r.landUnreviewed(task.ID, attempt, reviewAllowance.hit.reason+" before review", evidence, func() error {
 					return record(state.OutcomePassed, attemptExtra{gates: gateResults, stoppedBy: stoppedByReviewBudget})
 				}); err != nil {
@@ -567,6 +618,19 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				// review's own budget stop is not the run's: a ceiling that
 				// is really reached stops the next attempt's budget check.
 				ctx.costStop = nil
+				if ctx.lane != nil {
+					why := "the review reached its budget: " + *rv.Error
+					landed, fb, err := r.laneLand(laneLanding{task: task, attempt: attempt, ctx: ctx, adrsBefore: adrsBefore,
+						evidence: &evidence, record: record, passed: attemptExtra{gates: gateResults, reviewCostUsd: rv.CostUsd,
+							stoppedBy: stoppedByReviewBudget}, unreviewed: why})
+					ctx.lastEvidence = evidence
+					if err != nil || landed {
+						return landedStatus(landed), err
+					}
+					feedback = fb
+					ctx.lastFeedback = fb
+					continue
+				}
 				if err := r.landUnreviewed(task.ID, attempt, "the review reached its budget: "+*rv.Error, evidence, func() error {
 					return record(state.OutcomePassed, attemptExtra{gates: gateResults, reviewCostUsd: rv.CostUsd,
 						stoppedBy: stoppedByReviewBudget})
@@ -716,8 +780,25 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			passed = attemptExtra{gates: gateResults}
 		}
 
-		// G3:lanes
-		// In a lane the passed attempt lands on the run branch here.
+		if ctx.lane != nil {
+			// Landing is part of the attempt: a conflict with work that
+			// landed meanwhile, or gates that fail on the combination, is a
+			// failed attempt like any other — fed back, and retried from the
+			// new tip.
+			landed, fb, err := r.laneLand(laneLanding{task: task, attempt: attempt, ctx: ctx, adrsBefore: adrsBefore,
+				evidence: &evidence, record: record, passed: passed, landedOverReview: landedOverReview})
+			ctx.lastEvidence = evidence
+			if err != nil || landed {
+				return landedStatus(landed), err
+			}
+			feedback = fb
+			ctx.lastFeedback = fb
+			// A conflict or failed combined-tree gate is now the final failure.
+			if landedOverReview != nil {
+				ctx.reviewRounds = [][]types.ReviewFinding{}
+			}
+			continue
+		}
 
 		outcome := state.OutcomePassed
 		var landedBlocking []types.ReviewFinding
@@ -739,8 +820,16 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 	if err := r.providerWait.Check(); err != nil {
 		return "", err
 	}
-	// G3:lanes
-	// An interrupted lane is left running, with its worktree, for a resume.
+	// Interrupted, in a lane: left running, with its worktree, for a resume
+	// to discard and restart. Blocking it would park half a builder's work as
+	// if it had failed on its merits, and spend a replan on it.
+	if ctx.lane != nil && r.aborted() && ctx.costStop == nil {
+		r.lanes.clearGrant(task.ID)
+		if err := r.event("task_interrupted", field("taskId", task.ID), field("worktree", ctx.lane.worktree)); err != nil {
+			return "", err
+		}
+		return state.TaskRunning, nil
+	}
 
 	// Every attempt reached review and blocked there, each time on something
 	// new: the work kept passing its gates while the bar kept moving.
@@ -816,6 +905,9 @@ type attemptExtra struct {
 	blockingFindings int
 	// "" is absent.
 	stoppedBy string
+	// Parallel lanes: "conflict" or "reverted" when the attempt passed but
+	// did not land. "" is absent.
+	landing string
 }
 
 // builderRun is what invokeBuilder returns: the agent's run and how many

@@ -47,16 +47,25 @@ func (r *Runner) setupBranch() (string, error) {
 // refreshBoard re-renders TASKS.md. Called after every status change so a
 // run killed mid-task still leaves an accurate board on disk.
 func (r *Runner) refreshBoard(now bool) error {
-	// G3:lanes
-	// In parallel lanes the board is written only when now is set.
-	_ = now
-	return board.WriteBoard(r.workDir, r.plan, r.opts.Store.Run())
+	// In parallel lanes the run worktree may be mid-landing or mid-replan,
+	// and a board written under either would be swept into the wrong commit
+	// or read as the planner changing the tree. So there the board is
+	// written only right before a bookkeeping commit (now), inside the
+	// serialized section, and the run worktree is clean everywhere else.
+	// State is still written at once; `kalfa status` reads that.
+	if r.lanes != nil && !now {
+		return nil
+	}
+	p := r.currentPlan()
+	var err error
+	r.opts.Store.View(func(run *state.RunRecord) { err = board.WriteBoard(r.workDir, p, run) })
+	return err
 }
 
 // remainingAfter is the tasks still to come after current, so the reviewer
 // can spot a change that paints one of them into a corner.
 func (r *Runner) remainingAfter(current plan.Task) []prompts.TaskRef {
-	ordered := plan.TopoOrder(r.plan)
+	ordered := plan.TopoOrder(r.currentPlan())
 	index := -1
 	for i, t := range ordered {
 		if t.ID == current.ID {
@@ -76,7 +85,7 @@ func (r *Runner) remainingAfter(current plan.Task) []prompts.TaskRef {
 // completedSoFar is the tasks already committed in this run, in plan order.
 func (r *Runner) completedSoFar() []prompts.TaskRef {
 	out := []prompts.TaskRef{}
-	for _, t := range plan.TopoOrder(r.plan) {
+	for _, t := range plan.TopoOrder(r.currentPlan()) {
 		if r.opts.Store.IsDone(t.ID) {
 			out = append(out, prompts.TaskRef{ID: t.ID, Title: t.Title})
 		}

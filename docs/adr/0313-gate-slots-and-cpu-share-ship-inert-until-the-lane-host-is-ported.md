@@ -1,6 +1,6 @@
 # 0313. Gate slots and the CPU share ship as lane-ready parts, inert until the lane host is ported and hands every lane `r.gateSlots`
 
-- **Status:** accepted
+- **Status:** accepted; amended 2026-12-13 by L2: the lane host has landed
 - **Task:** T2
 - **Reversal cost:** trivial
 
@@ -51,3 +51,11 @@ How the slots and the share behave is ADR 0312.
 - **Only the config keys and docs, with no runtime parts.** That would leave
   nothing tested and push the whole design onto the lane-host task.
   Rejected.
+
+## Amendment (L2, 2026-12-13)
+The lane host is ported (`internal/runner/lanerun.go`, ADR 0326) and
+`errParallel` is gone. The contract above holds: every lane shares the run's
+one `r.gateSlots` and `r.admission`; attempt gates and the landing re-run of
+required gates go through `gates.RunGatesIn` with `r.gateLane(...)`; and
+`r.parallel` is the effective lane count (1 when the run has no lanes). Gate
+slots and the CPU share are no longer inert at `parallel > 1`.

@@ -320,7 +320,7 @@ this index before starting work; open only the records that bear on it.
 | [0310](./0310-self-hosting-deny-rules-target-go-install-and-go-run.md) | Kalfa's own deny rules block `go install` of `./cmd/kalfa` and `go run ./cmd/kalfa run|stop|auto` instead of the npm and `dist/` forms | accepted | T4 |
 | [0311](./0311-agents-gates-and-probes-run-in-a-job-object-or-process-group-killed-when-the-attempt-ends.md) | Run every agent, gate and doctor probe in a Windows job object or a POSIX process group, killed once the attempt has ended | accepted | T1 |
 | [0312](./0312-heavy-gates-take-an-in-process-gate-slot-and-lanes-get-a-cpu-share.md) | Heavy gates take a slot from one in-process pool per run, per gate, and gates and agents get a CPU share in their environment | accepted | T2 |
-| [0313](./0313-gate-slots-and-cpu-share-ship-inert-until-the-lane-host-is-ported.md) | Gate slots and the CPU share ship as lane-ready parts, inert until the lane host is ported and hands every lane `r.gateSlots` | accepted | T2 |
+| [0313](./0313-gate-slots-and-cpu-share-ship-inert-until-the-lane-host-is-ported.md) | Gate slots and the CPU share ship as lane-ready parts, inert until the lane host is ported and hands every lane `r.gateSlots` | accepted; amended 2026-12-13 by l2: the lane host has landed | T2 |
 | [0314](./0314-lanes-and-heavy-gates-wait-on-machine-load-behind-an-injected-probe.md) | Lanes and heavy gates wait on machine load read through an injected probe; runs sample memory into machine.json and flag gate failures under load | accepted | T3 |
 | [0315](./0315-parallel-builders-run-targeted-tests-and-claude-builders-default-to-strict-mcp-config.md) | In a parallel run the builder prompt asks for targeted tests only, and a claude builder defaults to `strict_mcp_config: true` | accepted | T4 |
 | [0316](./0316-a-provider-unavailable-stop-is-a-resumable-last-stop-not-a-chain-end.md) | A `provider_unavailable` stop is a resumable `lastStop`, not a chain end, and its queue goal stays `running`, superseding the provider part of ADR 0129 | accepted | T5 |
@@ -333,6 +333,9 @@ this index before starting work; open only the records that bear on it.
 | [0323](./0323-reserve-a-review-share-of-the-task-ceiling-and-land-gated-work-a-review-cannot-afford.md) | Reserve `policy.review_budget_share` of the task ceiling for the review, and land gate-passed work whose review cannot run for budget as unreviewed | accepted | T8 |
 | [0324](./0324-e2e-declares-the-binarys-sources-to-the-go-test-cache-by-reading-them-in-testmain.md) | `internal/e2e` declares the kalfa binary's sources to the go test cache by reading them in TestMain | accepted | T9 |
 | [0325](./0325-go-lane-host-guards-its-state-and-serializes-lane-worktree-changes.md) | The Go lane host guards its shared state behind a mutex, serializes lane worktree changes, and keeps an arrival-order lane lock | accepted | L1 |
+| [0326](./0326-go-lanes-are-goroutines-under-one-scheduler-with-locked-shared-runner-state.md) | Go lanes are goroutines under one scheduler on Run's goroutine, with the Runner's shared state locked and errors drained before they are returned | accepted | L2 |
+| [0327](./0327-a-lane-is-admitted-on-machine-load-inside-its-own-goroutine-before-its-worktree-is-cut.md) | A lane is admitted on machine load inside its own goroutine, before its worktree is cut | accepted | L2 |
+| [0328](./0328-in-a-lane-unreviewed-work-lands-through-the-landing-like-any-passed-attempt.md) | In a lane, gate-passed work whose review cannot run for budget lands through the landing like any passed attempt | accepted | L2 |
 
 ## Superseding a decision
 

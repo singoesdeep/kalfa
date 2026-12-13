@@ -211,7 +211,7 @@ before showed 3 vitest runs with 45 workers and 3 `go test ./...` at once on
 16 logical cores and 16 GB; tests that take 1s took 15-64s. What Kalfa did
 wrong, beyond the hardware:
 
-- **(Built in Go, 2026-12-12; inert until the lane host is ported, ADR 0313.) No coordination across lanes.** Every lane runs every gate whenever it
+- **(Built in Go, 2026-12-12; live since the lane host was ported, 2026-12-13, ADR 0313.) No coordination across lanes.** Every lane runs every gate whenever it
   is ready, and each test runner sizes itself to the whole machine. Gates
   that are marked heavy (or all gates, by default) take a repository-wide
   slot: at most `policy.gate_slots` (default 1) lanes run gates at once,
@@ -248,7 +248,7 @@ wrong, beyond the hardware:
   job object above closes it: assign the process to a job with
   KILL_ON_JOB_CLOSE before it can create children (start it suspended), and
   terminate the job instead of walking the tree.
-- **(Built in Go, 2026-12-12; inert until the lane host is ported, ADR 0314.) Lanes start without looking at the machine.** A new lane (and a heavy
+- **(Built in Go, 2026-12-12; live since the lane host was ported, 2026-12-13, ADR 0314.) Lanes start without looking at the machine.** A new lane (and a heavy
   gate) is admitted only while free memory stays above
   `policy.min_free_memory_mb` (default: 25% of RAM) and the CPU is not
   saturated; otherwise it waits, and the wait is shown in `kalfa status`
@@ -259,10 +259,10 @@ full goal on the 16 GB development machine without a gate timeout, a builder
 timeout or a crash, and peak memory stays under 80% (sampled into the run's
 artifacts). Only then does this repository go back above `parallel: 1`.
 
-The gate slot, the CPU share and lane admission are built in Go but stay
-inert until the lane host is ported: `parallel` above 1 does not run yet
-(ADR 0313, ADR 0314). The acceptance run above is still to be done by a
-person on the real machine.
+The gate slot, the CPU share and lane admission are built in Go, and the lane
+host that uses them was ported on 2026-12-13: `parallel` above 1 runs again
+(ADR 0313, ADR 0314, ADR 0326, ADR 0327). The acceptance run above is still to
+be done by a person on the real machine.
 
 Tests: the gate slot serialises gates of two lanes (stubbed gates that record
 their start and end); the CPU share reaches the gate's environment; a

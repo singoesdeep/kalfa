@@ -44,8 +44,8 @@ type taskContext struct {
 	reviewRounds [][]types.ReviewFinding
 	// Set by the block when the review did not converge.
 	nonConvergence *review.NonConvergence
-	// G3:lanes
-	// lane is added with parallel lanes.
+	// Parallel lanes only: the task's own worktree and landing state.
+	lane *laneState
 }
 
 func newTaskContext(dir string) *taskContext {

@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -251,4 +252,28 @@ func TestRunDoctorUnresolvableGate(t *testing.T) {
 			t.Error("report.OK = true, want false with a failing required gate")
 		}
 	})
+}
+
+// Ports tests/parallel.test.ts "doctor fails a config with parallel > 1 and
+// isolation.mode: none".
+func TestRunDoctorParallelNeedsWorktrees(t *testing.T) {
+	repo := t.TempDir()
+	runGit(t, repo, "init", "-q")
+	writeTestFile(t, filepath.Join(repo, "kalfa.yaml"),
+		"agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n  parallel: 2\nisolation:\n  mode: none\n")
+
+	report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: notFoundProbe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.OK {
+		t.Error("report.OK = true, want false")
+	}
+	checks, err := json.Marshal(report.Checks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(checks), "needs isolation.mode: worktree") {
+		t.Errorf("checks = %s, want one that says the config needs isolation.mode: worktree", checks)
+	}
 }

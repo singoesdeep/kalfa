@@ -38,6 +38,10 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	testBinary = abs
+	// A gate command of the parallel tests (parallel_test.go).
+	if len(os.Args) > 1 && os.Args[1] == helperArg {
+		os.Exit(runHelper(os.Args[2:]))
+	}
 	// Dispatched before m.Run, so a fake CLI's flags never reach the testing
 	// flag parser.
 	if os.Getenv(fakeCLIEnv) == "" {

@@ -2,9 +2,9 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/adr"
@@ -101,14 +101,20 @@ type Runner struct {
 	// Nil unless policy.review is set and agents.reviewer is configured.
 	reviewer agents.Invoker
 
-	// The plan being executed. Starts as Options.Plan.
-	plan plan.Plan
+	// The plan being executed. Starts as Options.Plan. A replan replaces it
+	// while other lanes read it, so past Run's start it is read and written
+	// through currentPlan and setPlan, under planMu.
+	plan   plan.Plan
+	planMu sync.Mutex
 	// See Options.WorkDir. Every git, gate, agent and report call uses this.
 	workDir string
-	// G3:lanes
-	// The lane host is added with parallel lanes.
-	// parallel is the effective policy.parallel, set by Run; 0 before. Above
-	// 1, gates and agents get process.LaneEnv and heavy gates take a slot.
+	// Set while tasks run in parallel lanes (lanes.go); nil one at a time.
+	lanes *laneHost
+	// emitMu keeps OnEvent to one caller at a time: lanes emit from their
+	// own goroutines (ADR 0326).
+	emitMu sync.Mutex
+	// parallel is the effective lane count, set by Run; 0 before. Above 1,
+	// gates and agents get process.LaneEnv and heavy gates take a slot.
 	parallel int
 	// gateSlots is the run's policy.gate_slots pool, shared by every lane:
 	// the lane host must hand each lane this one pool (ADR 0312).
@@ -182,8 +188,9 @@ func (r *Runner) providerInvoker(agent agents.Invoker, taskID string) agents.Inv
 		// The charge has no way to fail; see ADR 0211.
 		_ = r.noteCost(run.Quality())
 		_ = r.opts.Store.AddTaskCost(taskID, run.CostUsd)
-		// G3:lanes
-		// The lane's grant is reduced by run.CostUsd here.
+		if r.lanes != nil {
+			r.lanes.spend(taskID, run.CostUsd)
+		}
 	})
 }
 
@@ -202,8 +209,19 @@ func (r *Runner) systemPrompt() string {
 	return prompts.AutonomyContract
 }
 
-// errParallel is returned by Run while parallel lanes are not ported.
-var errParallel = errors.New("parallel lanes are not ported to Go yet")
+// currentPlan is the plan being executed.
+func (r *Runner) currentPlan() plan.Plan {
+	r.planMu.Lock()
+	defer r.planMu.Unlock()
+	return r.plan
+}
+
+// setPlan replaces the plan being executed: a replan adopting a revision.
+func (r *Runner) setPlan(p plan.Plan) {
+	r.planMu.Lock()
+	defer r.planMu.Unlock()
+	r.plan = p
+}
 
 // Run runs the plan to its end and reports what happened. ctx is the
 // TypeScript AbortSignal: cancelling it stops the run as 'aborted by user'.
@@ -318,17 +336,25 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 		return RunSummary{}, err
 	}
 
-	// G3:lanes
-	// With isolation and a branch, recoverInterruptedLanes runs here.
+	// Tasks an interrupted run left in flight in their own worktrees. Before
+	// setup and before anything is committed, whatever `parallel` is now.
+	if isolated && branch != "" {
+		if err := r.recoverInterruptedLanes(branch); err != nil {
+			return RunSummary{}, err
+		}
+	}
+
 	parallel, err := r.effectiveParallel(isolated)
 	if err != nil {
 		return RunSummary{}, err
 	}
-	r.parallel = parallel
-	if parallel > 1 {
-		// G3:lanes
-		// A lane host is built here and `parallel` recorded in the run meta.
-		return RunSummary{}, errParallel
+	r.parallel = 1
+	if parallel > 1 && branch != "" {
+		r.lanes = newLaneHost(parallel, branch, cwd)
+		r.parallel = parallel
+		if err := store.SetRunMeta(state.RunMeta{Parallel: &parallel}); err != nil {
+			return RunSummary{}, err
+		}
 	}
 
 	// Memory used, sampled for as long as the run goes on (ADR 0314).
@@ -366,13 +392,22 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 	}
 	start := fields{}.add("total", len(tasks)).str("branch", branch).add("baseCommit", baseCommit).
 		add("goal", p.Goal).str("runDir", runDir).str("worktree", worktree).add("order", order)
+	emitted := fields{}.add("total", len(tasks)).str("branch", branch).str("runDir", runDir).str("workDir", worktree)
+	if r.lanes != nil {
+		start = start.add("parallel", parallel)
+		emitted = emitted.add("parallel", parallel)
+	}
 	if err := r.event("run_start", start...); err != nil {
 		return RunSummary{}, err
 	}
-	r.emit(Event{Type: "run_start", Fields: fields{}.add("total", len(tasks)).str("branch", branch).
-		str("runDir", runDir).str("workDir", worktree)})
+	r.emit(Event{Type: "run_start", Fields: emitted})
 
-	stop, err := r.runInOrder(tasks)
+	var stop string
+	if r.lanes != nil {
+		stop, err = r.runLanes()
+	} else {
+		stop, err = r.runInOrder(tasks)
+	}
 	if err != nil {
 		return RunSummary{}, err
 	}
@@ -538,7 +573,7 @@ func (r *Runner) runInOrder(initial []plan.Task) (string, error) {
 				return "", err
 			}
 			if revised {
-				tasks = plan.TopoOrder(r.plan)
+				tasks = plan.TopoOrder(r.currentPlan())
 				index = -1
 			}
 			if reason := r.providerWait.Reason(); reason != "" {

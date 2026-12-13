@@ -155,6 +155,16 @@ func copyFile(src, dst string) error {
 // Run is the record. Change it only through the store's methods.
 func (s *StateStore) Run() *RunRecord { return s.record }
 
+// View calls fn with the record under the store's lock, so a reader that
+// walks it (the board) never meets a write from another goroutine halfway:
+// parallel lanes change the record while one of them renders it. fn must
+// not call a StateStore method.
+func (s *StateStore) View(fn func(*RunRecord)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(s.record)
+}
+
 // flush writes the record as JSON.stringify(record, null, 2), with no
 // trailing newline, to state.json.tmp and renames it over state.json. The
 // caller holds mu (or is the constructor).
