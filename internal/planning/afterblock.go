@@ -135,12 +135,18 @@ func ReplanAfterBlock(ctx context.Context, host ReplanHost) (ReplanOutcome, erro
 
 	revision := store.ReplanCount() + 1
 	at := jsstr.ISOString(time.Now())
+	// Read under the store's lock: lanes still running may insert task
+	// records meanwhile (ADR 0326).
 	retiredBefore := []string{}
-	for _, r := range store.Run().Replans {
-		for _, t := range r.Retired {
-			retiredBefore = append(retiredBefore, t.ID)
+	var taskIDs []string
+	store.View(func(run *state.RunRecord) {
+		for _, r := range run.Replans {
+			for _, t := range r.Retired {
+				retiredBefore = append(retiredBefore, t.ID)
+			}
 		}
-	}
+		taskIDs = append(taskIDs, run.Tasks.Keys()...)
+	})
 	input := ReplanInput{
 		Plan:    host.Plan,
 		Trigger: trigger,
@@ -172,7 +178,7 @@ func ReplanAfterBlock(ctx context.Context, host ReplanHost) (ReplanOutcome, erro
 			}
 		}
 	}
-	input.UsedIDs = uniqueStrings(append(store.Run().Tasks.Keys(), retiredBefore...))
+	input.UsedIDs = uniqueStrings(append(taskIDs, retiredBefore...))
 	if text, ok := spec.ReadSpec(cwd); ok && text != "" {
 		if nonGoals, ok := ExtractNonGoals(text); ok {
 			input.NonGoals = nonGoals

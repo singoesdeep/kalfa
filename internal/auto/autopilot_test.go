@@ -331,9 +331,8 @@ func TestAutopilot(t *testing.T) {
 	})
 
 	// 'lands review churn and follows up below the severity threshold with parallel=2'
-	// is not ported here: it was held back while the Go runner had no parallel
-	// lanes. The lane host has since been ported, and its own tests are in
-	// internal/runner (parallel_test.go).
+	// is not ported yet. It was held back while the Go runner had no parallel
+	// lanes; now that it has them, this autopilot-level case is still to port.
 
 	t.Run("refuses an isolation directory redirected inside the checkout before starting a chain", func(t *testing.T) {
 		t.Parallel()
@@ -596,9 +595,10 @@ func TestAutopilot(t *testing.T) {
 	}
 
 	// 'refuses a parallel lane directory redirected into the checkout' is not
-	// ported here: it runs with policy.parallel 2, and it was held back while
-	// the Go runner had no parallel lanes. The lane host has since been
-	// ported; its own tests are in internal/runner (parallel_test.go).
+	// ported yet: it runs with policy.parallel 2 and was held back while the
+	// Go runner had no parallel lanes. The refusal itself is covered at the
+	// runner level by TestCheckLanePath (internal/runner/lanes_test.go); this
+	// autopilot-level case is still to port.
 
 	// it.each([false, true])('commits replans inside the active worktree (follow-up round: %s)')
 	for _, followupRound := range []bool{false, true} {
