@@ -1373,6 +1373,7 @@ func TestAutoExitCodeMaps(t *testing.T) {
 		"no_pending":           0,
 		"max_goals":            0,
 		"cost":                 0,
+		"blocked":              1,
 		"provider_unavailable": 1,
 		"interrupted":          130,
 	}

@@ -287,8 +287,12 @@ func captureTasks(round *state.AutoRound, record *state.RunRecord, summary *runn
 		round.Done = done
 	}
 	round.Blocked = []state.RoundBlocked{}
+	round.Skipped = nil
 	round.Protected = []state.RoundProtected{}
 	for _, task := range tasks {
+		if task.Status == state.TaskSkipped {
+			round.Skipped = append(round.Skipped, task.ID)
+		}
 		if task.Status == state.TaskBlocked {
 			blocked := state.RoundBlocked{TaskID: task.ID}
 			if truthy(task.Reason) {
@@ -374,15 +378,25 @@ func collectFindings(cwd string, chain *state.ChainState, round *state.AutoRound
 }
 
 // chainLimit is why the chain must end after round index, or "" for none.
+//
+// A round that left tasks blocked or skipped is never converged: its
+// follow-up retries them. When a task the follow-up retried is blocked or
+// skipped again, the chain ends stalled (ADR 0322).
 func chainLimit(chain *state.ChainState, index int, findingsKnown bool) state.EndReason {
-	if findingsKnown && chain.Runs[index].OpenAtThreshold == 0 {
+	unfinished := chain.Runs[index].Unfinished(index)
+	if findingsKnown && chain.Runs[index].OpenAtThreshold == 0 && len(unfinished) == 0 {
 		return state.EndConverged
+	}
+	if len(stillUnfinished(chain, index)) > 0 {
+		return state.EndStalled
 	}
 	if index >= chain.Settings.MaxRounds {
 		return state.EndMaxRounds
 	}
 	threshold := chain.Settings.StallRounds
-	if findingsKnown && index >= threshold {
+	// Open findings that are not decreasing stall the chain; a round with
+	// none open goes on only to retry its unfinished tasks.
+	if findingsKnown && index >= threshold && chain.Runs[index].OpenAtThreshold > 0 {
 		// chain.runs.slice(-threshold).every(...); stall_rounds is positive.
 		stalled := true
 		start := max(len(chain.Runs)-threshold, 0)
@@ -400,6 +414,25 @@ func chainLimit(chain *state.ChainState, index int, findingsKnown bool) state.En
 		return state.EndCost
 	}
 	return ""
+}
+
+// stillUnfinished is the tasks round index left blocked or skipped that the
+// round before it had left so too: a retry that did not finish them.
+func stillUnfinished(chain *state.ChainState, index int) []string {
+	if index == 0 {
+		return nil
+	}
+	before := map[string]bool{}
+	for _, id := range chain.Runs[index-1].Unfinished(index - 1) {
+		before[id] = true
+	}
+	var again []string
+	for _, id := range chain.Runs[index].Unfinished(index) {
+		if before[id] {
+			again = append(again, id)
+		}
+	}
+	return again
 }
 
 func totalCost(chain *state.ChainState) float64 {
@@ -729,6 +762,10 @@ func commitFollowup(rc roundCtx, chain *state.ChainState, round *state.AutoRound
 			return nil, err
 		}
 	}
+	retry, err := retryTasks(rc.cwd, chain, round, index)
+	if err != nil {
+		return nil, err
+	}
 	var output strings.Builder
 	run := rc.opts.Followup
 	if run == nil {
@@ -737,7 +774,7 @@ func commitFollowup(rc roundCtx, chain *state.ChainState, round *state.AutoRound
 	code, err := run(followup.FollowupOptions{
 		Cwd: workDir, StateCwd: rc.cwd, RunID: round.RunID, Round: index + 1, Force: true,
 		MaxFollowupRounds: chain.Settings.MaxRounds, MaxFindingsPerTask: chain.MaxFindingsPerTask,
-		SelectOpen: selected, Write: func(line string) { output.WriteString(line) },
+		SelectOpen: selected, Retry: retry, Write: func(line string) { output.WriteString(line) },
 	})
 	if err != nil {
 		return nil, err
@@ -769,6 +806,67 @@ func commitFollowup(rc roundCtx, chain *state.ChainState, round *state.AutoRound
 		return nil, err
 	}
 	return &followupResult{tip: tip, tasks: len(p.Tasks)}, nil
+}
+
+// retryTasks is the tasks round index left blocked or skipped, as the plan
+// the round's run ended on defines them (its active revision after a
+// replan), for its follow-up to run again (ADR 0322). A task that plan no
+// longer has is not retried.
+func retryTasks(cwd string, chain *state.ChainState, round *state.AutoRound, index int) ([]followup.RetryTask, error) {
+	ids := round.Unfinished(index)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	record, err := state.ReadRunRecord(cwd, state.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	if record == nil || record.RunID != round.RunID {
+		record = state.ReadAncestorState(cwd, round.RunID, state.StateDir)
+	}
+	var p plan.Plan
+	switch {
+	case record != nil && record.ActivePlan != nil:
+		p, err = planning.LoadRevision(cwd, record.ActivePlan.Path)
+	case index == 0:
+		p, err = initialPlan(cwd, chain, round)
+	default:
+		var text string
+		if text, err = git.ShowHeadAt(cwd, round.StartPoint, followup.PlanFile); err == nil {
+			p, err = parsePlanJSON([]byte(text))
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	tasks := map[string]plan.Task{}
+	for _, t := range p.Tasks {
+		tasks[t.ID] = t
+	}
+	blocked := map[string]state.RoundBlocked{}
+	for _, b := range round.Blocked {
+		blocked[b.TaskID] = b
+	}
+	retry := []followup.RetryTask{}
+	for _, id := range ids {
+		task, ok := tasks[id]
+		if !ok {
+			continue
+		}
+		r := followup.RetryTask{Task: task}
+		if b, ok := blocked[id]; ok {
+			r.Reason, r.Parked = optText(b.Reason), optText(b.Parked)
+		} else {
+			r.Skipped = true
+			if record != nil {
+				if rec, ok := record.Tasks.Get(id); ok && rec != nil {
+					r.Reason = optText(rec.Reason)
+				}
+			}
+		}
+		retry = append(retry, r)
+	}
+	return retry, nil
 }
 
 // mergedSettings is AutopilotSchema.parse({ ...config.autopilot, ...settings }).
@@ -1052,6 +1150,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		}
 		result := AutoSummary{
 			ChainID: chain.ChainID, Reason: reason, Rounds: rounds, CostUsd: totalCost(chain), ReportPath: reportPath,
+			Unfinished: chain.LastRoundUnfinished(),
 		}
 		if final != nil {
 			result.FinalBranch = strPtr(final.Branch)
@@ -1347,7 +1446,11 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 					if limit == "" {
 						limit = state.EndFollowupFailed
 					}
-					return stopResult{reason: limit, detail: evidenceError}, nil
+					detail := evidenceError
+					if again := stillUnfinished(chain, index); limit == state.EndStalled && len(again) > 0 && detail == nil {
+						detail = strPtr("still blocked or skipped after a retry: " + strings.Join(again, ", "))
+					}
+					return stopResult{reason: limit, detail: detail}, nil
 				}
 				base, err := git.RevParse(cwd, "refs/heads/"+round.Branch)
 				if err != nil {

@@ -751,3 +751,63 @@ func TestMachineLoadConfig(t *testing.T) {
 		}
 	})
 }
+
+// policy.review_budget_share (ADR 0323): optional, 0 to 0.9, and a config
+// without it parses to exactly what it did before and reserves 0.2.
+func TestReviewBudgetShareConfig(t *testing.T) {
+	base := func(policy map[string]any) map[string]any {
+		p := map[string]any{"review": true}
+		for k, v := range policy {
+			p[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}, "reviewer": map[string]any{"provider": "claude"}},
+			"policy": p,
+		}
+	}
+
+	t.Run("an absent key keeps the old parse and defaults to 0.2", func(t *testing.T) {
+		c := mustParse(t, base(map[string]any{"max_task_cost_usd": 5}))
+		if c.Policy.ReviewBudgetShare != nil {
+			t.Fatalf("absent key parsed to %v", *c.Policy.ReviewBudgetShare)
+		}
+		if c.Policy.ReviewReserveShare() != 0.2 {
+			t.Fatalf("share %v", c.Policy.ReviewReserveShare())
+		}
+		if text := marshal(t, c); strings.Contains(text, "review_budget_share") {
+			t.Fatalf("the parsed config grew a key it was not given: %s", text)
+		}
+	})
+
+	t.Run("an old kalfa.yaml without it loads with the default", func(t *testing.T) {
+		dir := t.TempDir()
+		yaml := "agents:\n  builder:\n    provider: claude\n  reviewer:\n    provider: claude\npolicy:\n  review: true\n  max_task_cost_usd: 12\n"
+		if err := os.WriteFile(filepath.Join(dir, "kalfa.yaml"), []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c, _, err := LoadConfig(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Policy.ReviewBudgetShare != nil || c.Policy.ReviewReserveShare() != 0.2 {
+			t.Fatalf("share %v", c.Policy.ReviewReserveShare())
+		}
+	})
+
+	t.Run("parses the bounds", func(t *testing.T) {
+		for _, share := range []float64{0, 0.35, 0.9} {
+			c := mustParse(t, base(map[string]any{"review_budget_share": share}))
+			if c.Policy.ReviewReserveShare() != share {
+				t.Fatalf("parsed %v, want %v", c.Policy.ReviewReserveShare(), share)
+			}
+		}
+	})
+
+	t.Run("rejects values out of range", func(t *testing.T) {
+		for _, bad := range []any{-0.1, 0.91, 1, "0.2"} {
+			if _, issues := Parse(base(map[string]any{"review_budget_share": bad})); len(issues) == 0 {
+				t.Fatalf("review_budget_share: %v parsed", bad)
+			}
+		}
+	})
+}

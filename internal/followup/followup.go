@@ -192,6 +192,9 @@ func Followup(opts FollowupOptions) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	if next, hasPlan, err = WithRetries(runID, round, next, hasPlan, opts.Retry); err != nil {
+		return 1, err
+	}
 	// `kalfa run` refuses to start fresh over an unfinished run in state.
 	// Unreadable state: `kalfa run` will say so itself.
 	unfinished := false

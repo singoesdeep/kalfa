@@ -158,7 +158,7 @@ delivery:
 
 ## H3b. Gaps found running the Go port queue (2026-12-08)
 
-- **A goal with blocked tasks counts as done.** Chain 20261208-151318 (goal
+- **(Fixed in Go, 2026-12-13.) A goal with blocked tasks counts as done.** Chain 20261208-151318 (goal
   G1) ended `converged` after round 0 with 5 tasks done, 1 blocked and 6
   skipped behind it, because follow-up rounds only act on findings. The queue
   marked G1 `done` and planned G2 on the incomplete branch. A chain whose
@@ -167,7 +167,7 @@ delivery:
   prompt) and the skipped ones behind them, and if they stay blocked the
   chain ends `stalled` and the queue stops instead of stacking the next goal
   on it.
-- **The reviewer gets only what the builder left.** The task ceiling was
+- **(Fixed in Go, 2026-12-13.) The reviewer gets only what the builder left.** The task ceiling was
   $12; a builder spent $8.66 and the reviewer was stopped by
   `--max-budget-usd` on what remained, which blocked the task although the
   gates passed. A review that cannot run for budget reasons must not cost

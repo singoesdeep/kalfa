@@ -58,7 +58,10 @@ type FollowupOptions struct {
 	// policy.followup_max_findings_per_task: the target size for area tasks.
 	// Default 6.
 	MaxFindingsPerTask int
-	Write              func(text string)
+	// Tasks the run left blocked or skipped, planned again ahead of the
+	// findings tasks (ADR 0322). Only autopilot sets it.
+	Retry []RetryTask
+	Write func(text string)
 }
 
 // DefaultMaxFollowupRounds is DEFAULT_MAX_FOLLOWUP_ROUNDS.

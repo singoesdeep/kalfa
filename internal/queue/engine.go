@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -103,10 +104,26 @@ type chainResult struct {
 	reason      state.EndReason
 	costUsd     float64
 	finalBranch *string
+	// The tasks the chain's last round left blocked or skipped.
+	unfinished []string
 }
 
 func resultOf(summary auto.AutoSummary) chainResult {
-	return chainResult{chainID: summary.ChainID, reason: summary.Reason, costUsd: summary.CostUsd, finalBranch: summary.FinalBranch}
+	return chainResult{chainID: summary.ChainID, reason: summary.Reason, costUsd: summary.CostUsd, finalBranch: summary.FinalBranch,
+		unfinished: summary.Unfinished}
+}
+
+// incomplete reports whether a chain that ended as a done goal does would
+// leave its final branch missing tasks: the queue then ends instead of
+// stacking the next goal on that branch (ADR 0322).
+func (r chainResult) incomplete() bool {
+	return doneReasons[r.reason] && len(r.unfinished) > 0
+}
+
+// unfinishedText names a chain's unfinished tasks for a goal's reason.
+func (r chainResult) unfinishedText() string {
+	return "chain " + r.chainID + " ended " + string(r.reason) + " with " + strconv.Itoa(len(r.unfinished)) +
+		" task(s) still blocked or skipped: " + strings.Join(r.unfinished, ", ")
 }
 
 // normalized is JSON.parse(JSON.stringify(value)).
@@ -179,6 +196,7 @@ func chainSummary(cwd string, chain state.ChainState) chainResult {
 	if chain.Ended() {
 		result.reason = *chain.EndReason
 	}
+	result.unfinished = chain.LastRoundUnfinished()
 	for _, run := range chain.Runs {
 		result.costUsd += run.CostUsd
 	}
@@ -607,6 +625,10 @@ func (q *queueRun) settleInitialPlan(result chainResult) (*QueueSummary, error) 
 		return q.stopResumable(state.QueueStopReason(result.reason),
 			"the initial plan's chain "+result.chainID+" ended "+string(result.reason))
 	}
+	if result.incomplete() {
+		q.write("queue: the initial plan's " + result.unfinishedText() + "; not planning the next goal on it\n")
+		return q.finish(state.QueueEndBlocked)
+	}
 	return nil, nil
 }
 
@@ -687,7 +709,11 @@ func (q *queueRun) settleGoal(goal *plan.Goal, result chainResult) (*QueueSummar
 		}
 		return q.stopResumable(state.QueueStopInterrupted, "goal "+goal.ID+"'s chain "+result.chainID+" was interrupted")
 	}
-	if doneReasons[result.reason] {
+	incomplete := result.incomplete()
+	if incomplete {
+		goal.Status = plan.GoalStatus("failed")
+		goal.Reason = strPtr(result.unfinishedText())
+	} else if doneReasons[result.reason] {
 		goal.Status = plan.GoalStatus("done")
 	} else {
 		goal.Status = plan.GoalStatus("failed")
@@ -715,6 +741,10 @@ func (q *queueRun) settleGoal(goal *plan.Goal, result chainResult) (*QueueSummar
 		return nil, err
 	}
 	q.st.Current = nil
+	if incomplete {
+		q.write("queue: goal " + goal.ID + "'s " + result.unfinishedText() + "; not planning the next goal on it\n")
+		return q.finish(state.QueueEndBlocked)
+	}
 	return nil, q.save()
 }
 

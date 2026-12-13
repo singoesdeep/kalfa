@@ -183,6 +183,22 @@ type Policy struct {
 	// a heavy gate waits, and above which a failed gate is said to have
 	// failed under load. Nil means unset, which is 0.9: see CPUBusyLimit.
 	MaxCPUBusy *float64 `json:"max_cpu_busy,omitempty"`
+	// ReviewBudgetShare is the share, 0 to 0.9, of max_task_cost_usd kept
+	// for a reviewed task's review: the builder may not spend into it. Nil
+	// means unset, which is 0.2: see ReviewReserveShare (ADR 0323).
+	ReviewBudgetShare *float64 `json:"review_budget_share,omitempty"`
+}
+
+// DefaultReviewBudgetShare is policy.review_budget_share when it is unset.
+const DefaultReviewBudgetShare = 0.2
+
+// ReviewReserveShare is policy.review_budget_share, or its default of 0.2.
+// It applies only to a task that is reviewed; the caller decides that.
+func (p Policy) ReviewReserveShare() float64 {
+	if p.ReviewBudgetShare == nil {
+		return DefaultReviewBudgetShare
+	}
+	return *p.ReviewBudgetShare
 }
 
 // DefaultMaxCPUBusy is policy.max_cpu_busy when it is unset.
@@ -402,7 +418,7 @@ func (o *object) requiredNum(key string, c numberChecks) float64 {
 	return f
 }
 
-var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "min_free_memory_mb", "max_cpu_busy"}
+var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "min_free_memory_mb", "max_cpu_busy", "review_budget_share"}
 
 // policy also returns parallel as zod parsed it: the superRefine runs on a
 // value that only failed int(), and prints it as JavaScript would (1.5).
@@ -440,6 +456,8 @@ func (p *parser) policy(v any, path []string) (Policy, float64, validation.Statu
 	c.GateSlots = o.optInt("gate_slots", atLeast(1).int())
 	c.MinFreeMemoryMB = o.optInt("min_free_memory_mb", atLeast(0).int())
 	c.MaxCPUBusy = o.optNum("max_cpu_busy", numberChecks{hasMin: true, min: 0, hasMax: true, max: 1, maxInclusive: true})
+	c.ReviewBudgetShare = o.optNum("review_budget_share",
+		numberChecks{hasMin: true, min: 0, inclusive: true, hasMax: true, max: 0.9, maxInclusive: true})
 	return c, parallel, o.close(policyKeys)
 }
 

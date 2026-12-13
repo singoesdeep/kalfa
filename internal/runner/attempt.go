@@ -99,6 +99,8 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 	if task.Review != nil {
 		wantsReview = *task.Review
 	}
+	// Kept of the task ceiling for the review before the builder starts.
+	reserve := r.reviewReserve(wantsReview && r.reviewer != nil)
 
 	// G3:lanes
 	// In a lane the task's own worktree is cut here instead.
@@ -142,7 +144,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 
 		// Before every attempt, not only between tasks: one task's retries
 		// can spend what was left of the whole run.
-		allow := r.budget(task.ID, 0)
+		allow := r.builderBudget(task.ID, r.budget(task.ID, 0), reserve)
 		stop := ctx.costStop
 		if stop == nil {
 			stop = allow.hit
@@ -493,7 +495,18 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if wantsReview && r.reviewer != nil {
 			label := r.reviewer.Label()
 			// The builder's spend this attempt is real but not yet in the store.
-			reviewAllowance := r.budget(task.ID, run.CostUsd)
+			// It gets at least the reserve of the task ceiling (ADR 0323).
+			reviewAllowance := r.budgetAtLeast(task.ID, run.CostUsd, reserve)
+			if reviewAllowance.hit != nil && gatesProved(gateResults) {
+				// The review cannot run for budget, but the gates passed: the
+				// work lands, reported as unreviewed, instead of being lost.
+				if err := r.landUnreviewed(task.ID, attempt, reviewAllowance.hit.reason+" before review", evidence, func() error {
+					return record(state.OutcomePassed, attemptExtra{gates: gateResults, stoppedBy: stoppedByReviewBudget})
+				}); err != nil {
+					return "", err
+				}
+				return r.completeTask(task, attempt, adrsBefore, ctx, nil)
+			}
 			if reviewAllowance.hit != nil {
 				// Recorded, so the builder's cost lands in the totals; then the
 				// task stops the way an interrupted one does — stashed and
@@ -547,6 +560,18 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				return "", err
 			}
 
+			if hasText(rv.Error) && rv.BudgetExceeded != nil && *rv.BudgetExceeded && r.providerWait.Reason() == "" &&
+				gatesProved(gateResults) {
+				// Stopped at its own budget before it could answer: the gates
+				// passed, so the work lands, reported as unreviewed.
+				if err := r.landUnreviewed(task.ID, attempt, "the review reached its budget: "+*rv.Error, evidence, func() error {
+					return record(state.OutcomePassed, attemptExtra{gates: gateResults, reviewCostUsd: rv.CostUsd,
+						stoppedBy: stoppedByReviewBudget})
+				}); err != nil {
+					return "", err
+				}
+				return r.completeTask(task, attempt, adrsBefore, ctx, nil)
+			}
 			if hasText(rv.Error) {
 				// The run was stopped for an unavailable provider while this
 				// review was in flight. The task pauses for the resume, with
@@ -738,6 +763,45 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		reason = "no attempt passed verification in " + strconv.Itoa(maxAttempts) + " attempts"
 	}
 	return r.blockTask(task, reason, adrsBefore, ctx)
+}
+
+// stoppedByReviewBudget is an attempt's stoppedBy when it landed unreviewed
+// because its review could not run for budget (ADR 0323).
+const stoppedByReviewBudget = "review_budget"
+
+// gatesProved reports whether an attempt's gates ran and passed: at least
+// one gate ran, and every gate that ran passed. Only such work may land when
+// its review cannot run for budget.
+func gatesProved(results []types.GateResult) bool {
+	ran := false
+	for _, g := range results {
+		if g.Skipped != nil && *g.Skipped {
+			continue
+		}
+		if !g.Ok {
+			return false
+		}
+		ran = true
+	}
+	return ran
+}
+
+// landUnreviewed records that a task whose gates passed lands without a
+// review because the review could not run for budget: the attempt (through
+// recordAttempt), a review_unaffordable event and the commit decision, all
+// naming why.
+func (r *Runner) landUnreviewed(taskID string, attempt int, why string, evidence []string, recordAttempt func() error) error {
+	if err := recordAttempt(); err != nil {
+		return err
+	}
+	reason := "landed unreviewed: " + why + "; the gates passed"
+	r.emit(Event{Type: "review_unaffordable", Fields: fields{}.add("taskId", taskID).add("attempt", attempt).add("reason", reason)})
+	if err := r.event("review_unaffordable", field("taskId", taskID), field("attempt", attempt), field("reason", reason)); err != nil {
+		return err
+	}
+	return r.recordDecision(taskID, attempt, decision{
+		Outcome: state.OutcomePassed, Next: "commit", Reason: &reason, Evidence: evidence,
+	})
 }
 
 // attemptExtra is what an attempt record carries beyond the builder's run:

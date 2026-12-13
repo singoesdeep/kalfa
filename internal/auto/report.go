@@ -48,6 +48,9 @@ type AutoSummary struct {
 	FinalBranch *string
 	ReportPath  string
 	Detail      *string
+	// The tasks the chain's last round that ran left blocked or skipped:
+	// work its final branch is missing (ADR 0322). Empty when there are none.
+	Unfinished []string
 }
 
 // WriteReport writes the chain's REPORT.md, .kalfa/auto/<chainId>/REPORT.md,

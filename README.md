@@ -1250,14 +1250,19 @@ run and chain state under `.kalfa/` in your checkout.
 ### Stop rules
 
 The first applicable rule wins. Blocked tasks in an otherwise finished run
-appear in the report, and the chain can still follow up its findings.
+appear in the report, and the chain can still follow up its findings. A
+round that left tasks blocked, or skipped behind a blocked one, never
+converges: its follow-up round runs them again under their own ids, with the
+block reason and where the blocked work is parked added to the task's
+details, ahead of any findings tasks.
 
 | Reason | When | Exit code |
 |---|---|---:|
 | `interrupted` | Ctrl-C, `kalfa stop`, or a run error interrupts the chain. | 130 |
 | `provider_unavailable` | A fatal provider error, an exhausted wait, or an exhausted invocation budget stops provider retries. The chain stays resumable. | 1 |
 | `run_stopped` | The runner stops early, for example on a run or chain cost ceiling or the consecutive-block limit. | 1 |
-| `converged` | The chain has no open findings at or above `fix_severity` and no open blockers carried from tasks landed over review. | 0 |
+| `converged` | The chain has no open findings at or above `fix_severity`, no open blockers carried from tasks landed over review, and its last round left no task blocked or skipped. | 0 |
+| `stalled` | A task the follow-up round retried is blocked or skipped again (the report's detail names it). | 0 |
 | `max_rounds` | The configured number of follow-up rounds has run. | 0 |
 | `stalled` | For `stall_rounds` consecutive rounds, each round left at least as many eligible open findings as the preceding round. | 0 |
 | `cost` | The recorded chain spend has reached the effective `autopilot.max_cost_usd` after a round. | 0 |
@@ -1403,11 +1408,14 @@ branch the goal builds on, and a goal whose spec is not there fails.
    first builds on your `HEAD`. The last goal's final branch holds everything,
    and the report says so.
 5. **Done or failed.** A goal whose chain ends `converged`, `max_rounds`,
-   `stalled` or `cost` is `done`; any other end except `interrupted` and
+   `stalled` or `cost` is `done`, unless the chain's last round left tasks
+   blocked or skipped: then the goal is `failed` and the queue ends `blocked`
+   (exit `1`) instead of planning the next goal on an incomplete branch. The
+   same holds for the hand-made plan's chain. Any other end except `interrupted` and
    `provider_unavailable` makes it `failed`, and so does a plan that is still invalid after the repair
    retries, a planner provider failure that is not fatal, or a planner that
-   moved `HEAD` in its planning worktree. A failed goal does not stop the
-   queue: the next goal runs.
+   moved `HEAD` in its planning worktree. Apart from a chain left blocked,
+   a failed goal does not stop the queue: the next goal runs.
 6. **What stops the queue.** It ends when no goal is pending, after
    `--max-goals <n>` goals have been started, or when the queue's spend has
    reached `--max-cost <usd>`. With `--queue`, `--max-cost` caps the whole
@@ -1593,7 +1601,15 @@ no network access by default, which is what stops a push or a publish there;
   runaway call can spend through it. Hitting it mid-task stops the run the way
   an interruption does: the task's work is stashed, the task is blocked with
   the reason, and `stoppedEarly` says which ceiling. `max_task_cost_usd` does
-  the same for one task and lets the run carry on. `max_chain_cost_usd` is
+  the same for one task and lets the run carry on. A reviewed task keeps
+  `review_budget_share` of `max_task_cost_usd` (default 0.2) for its review:
+  the builder's `--max-budget-usd` (and codex's estimated-cost kill) is what
+  is left of the task ceiling minus that reserve, and the review is given at
+  least the reserve even when the builder overshot. A review that still
+  cannot run for budget (a run or chain ceiling, or the review stopped at its
+  own budget) does not cost work whose gates ran and passed: the task lands,
+  its attempt records `stoppedBy: review_budget` and the journal a
+  `review_unaffordable` event saying it landed unreviewed. `max_chain_cost_usd` is
   checked at the same points against this run's spend plus its follow-up
   ancestors', and stops the run the same way.
 - **An interrupted run is not silently repeated.** `kalfa run` refuses to
@@ -1621,6 +1637,7 @@ policy:
   provider_wait_minutes: 180 # per agent invocation, starting at its first transient error
   # max_run_cost_usd: 25.0    # whole run; checked before every attempt and review
   # max_task_cost_usd: 5.0    # one task, all attempts; blocks that task, run continues
+  # review_budget_share: 0.2  # 0-0.9 of max_task_cost_usd kept for a reviewed task's review
   # max_chain_cost_usd: 100.0 # this run plus its follow-up ancestors; stops the run
   max_followup_rounds: 3      # rounds `kalfa followup` will plan; past it, residual risk
   followup_max_findings_per_task: 6 # target for split area tasks

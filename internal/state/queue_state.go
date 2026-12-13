@@ -24,13 +24,15 @@ import (
 // know are stripped, at every level: QueueState has no Extra, and a key read
 // from disk that it does not know is gone after the next save.
 
-// QueueEndReason is why a queue ended: no_pending, max_goals or cost.
+// QueueEndReason is why a queue ended: no_pending, max_goals, cost, or
+// blocked when a chain ended with tasks still blocked or skipped (ADR 0322).
 type QueueEndReason string
 
 const (
 	QueueEndNoPending QueueEndReason = "no_pending"
 	QueueEndMaxGoals  QueueEndReason = "max_goals"
 	QueueEndCost      QueueEndReason = "cost"
+	QueueEndBlocked   QueueEndReason = "blocked"
 )
 
 // QueueStopReason is why a queue stopped short: provider_unavailable or
@@ -43,7 +45,7 @@ const (
 )
 
 var (
-	queueEndReasons  = []string{"no_pending", "max_goals", "cost"}
+	queueEndReasons  = []string{"no_pending", "max_goals", "cost", "blocked"}
 	queueStopReasons = []string{"provider_unavailable", "interrupted"}
 	queuePhases      = []string{"planning", "running"}
 )
