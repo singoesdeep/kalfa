@@ -7,15 +7,17 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261213-145109` · branch `kalfa/20261213-145109` · started 2026-12-13T11:51:10.252Z
 **Status:** in progress
 
-1/3 done · 1 running · 1 pending · $6.7908
+2/3 done · 1 running · $12.8353+
+
+> Costs are a FLOOR, not a total (`+`): an agent reported neither its
+> cost nor token counts Kalfa could price, so its spend is missing here.
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` L1: Port the lane host (lanes.ts) to internal/runner/lanes.go | done | 1 | `5feec5f4` | $6.7908 |
-| 2 | `[~]` L2: Run tasks in lanes and land them: Runner.Run with parallel above 1 | running | 0 | — | $0.0000 |
-| 3 | `[ ]` L3: Parallel runs in status, validate and the docs | pending | 0 | — | — |
+| 2 | `[x]` L2: Run tasks in lanes and land them: Runner.Run with parallel above 1 | done | 2 | `af682834` | $6.0445 |
+| 3 | `[~]` L3: Parallel runs in status, validate and the docs | running | 0 | — | $0.0000 |
 
 ## Next
 
-- `kalfa run --run-id 20261213-145109` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
