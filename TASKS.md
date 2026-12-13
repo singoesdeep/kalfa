@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261213-145109` · branch `kalfa/20261213-145109` · started 2026-12-13T11:51:10.252Z
 **Status:** in progress
 
-0/3 done · 3 pending · $0.0000
+0/3 done · 1 running · 2 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` L1: Port the lane host (lanes.ts) to internal/runner/lanes.go | pending | 0 | — | — |
+| 1 | `[~]` L1: Port the lane host (lanes.ts) to internal/runner/lanes.go | running | 0 | — | $0.0000 |
 | 2 | `[ ]` L2: Run tasks in lanes and land them: Runner.Run with parallel above 1 | pending | 0 | — | — |
 | 3 | `[ ]` L3: Parallel runs in status, validate and the docs | pending | 0 | — | — |
 
