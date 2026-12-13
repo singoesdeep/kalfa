@@ -9,8 +9,7 @@ import (
 )
 
 // HANDOFF H3c (ADR 0315): a run at parallel 1 hands the builder the prompt
-// without the parallel-run testing instruction. Run refuses parallel > 1
-// until lanes are ported; the attempt path appends
+// without the parallel-run testing instruction; the attempt path appends
 // prompts.WithParallelTesting(prompt, r.parallel) for both.
 func TestRunnerParallelOnePromptHasNoTargetedTestsInstruction(t *testing.T) {
 	t.Parallel()
@@ -35,8 +34,8 @@ func TestRunnerParallelOnePromptHasNoTargetedTestsInstruction(t *testing.T) {
 
 // The attempt path's prompt: with parallel 2 both the first and the retry
 // prompt carry the targeted-tests instruction; with parallel 1 neither does.
-// Run refuses parallel > 1 until lanes are ported, so the parallel is set as
-// the lane host will set it.
+// The parallel is set here as the lane host sets it, so the attempt path
+// can be driven without running a whole parallel run.
 func TestRunnerBuilderPromptTargetedTests(t *testing.T) {
 	t.Parallel()
 	const instruction = "Run only the tests of what you changed"

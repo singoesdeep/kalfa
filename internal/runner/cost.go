@@ -36,14 +36,13 @@ func (r *Runner) noteCost(quality state.CostQuality) error {
 // under". The TypeScript's EPSILON in budget().
 const costEpsilon = 0.0001
 
-// Which limit set an invocation's budget: the TypeScript's Binding. "share",
-// a parallel lane's slice of the run's, is added with lanes.
+// Which limit set an invocation's budget: the TypeScript's Binding. "share"
+// is a parallel lane's slice of the run's.
 const (
 	bindingRun   = "run"
 	bindingChain = "chain"
 	bindingTask  = "task"
-	// G3:lanes
-	// bindingShare = "share" is added with parallel lanes.
+	bindingShare = "share"
 )
 
 // allowance is what budget returns: what the next invocation may spend
@@ -87,6 +86,7 @@ func (r *Runner) budgetAtLeast(taskID string, pendingUsd, taskFloor float64) all
 	type level struct {
 		left    float64
 		binding string
+		cap     float64
 	}
 	var runLevel *level
 	if runCap != nil {
@@ -94,7 +94,7 @@ func (r *Runner) budgetAtLeast(taskID string, pendingUsd, taskFloor float64) all
 		if left <= costEpsilon {
 			return allowance{hit: &costStop{scope: "run", reason: "run cost ceiling " + usd(*runCap) + " reached"}}
 		}
-		runLevel = &level{left: left, binding: bindingRun}
+		runLevel = &level{left: left, binding: bindingRun, cap: *runCap}
 	}
 	if chainCap != nil {
 		left := *chainCap - r.ancestorsUsd - r.opts.Store.TotalCostUsd() - pendingUsd
@@ -102,17 +102,34 @@ func (r *Runner) budgetAtLeast(taskID string, pendingUsd, taskFloor float64) all
 			return allowance{hit: &costStop{scope: "run", reason: "chain cost ceiling " + usd(*chainCap) + " reached"}}
 		}
 		if runLevel == nil || left < runLevel.left {
-			runLevel = &level{left: left, binding: bindingChain}
+			runLevel = &level{left: left, binding: bindingChain, cap: *chainCap}
 		}
 	}
 	if runLevel != nil {
 		left := runLevel.left
 		remaining = &left
 		binding = runLevel.binding
-		// G3:lanes
-		// Parallel lanes share what is left (lanes.ts runShare): a share at or
-		// under the epsilon is a "no share of the run budget left" task hit,
-		// and a share under what is left becomes the remainder, bound "share".
+		// Parallel lanes share what is left. See lanes.go runShare: grants
+		// other lanes hold are not theirs to spend twice, and what is not
+		// granted is split between this task and the lanes still to ask.
+		if r.lanes != nil {
+			share := r.lanes.runShare(taskID, left)
+			// Everything left is promised to invocations in other lanes.
+			// Starting an agent with a budget of nothing would only stop it
+			// at once.
+			if share <= costEpsilon {
+				which := ""
+				if runLevel.binding == bindingChain {
+					which = "chain "
+				}
+				return allowance{hit: &costStop{scope: "task", reason: "no share of the run budget left — what remains under the " +
+					usd(runLevel.cap) + " " + which + "ceiling is held by tasks running in parallel"}}
+			}
+			if share < left {
+				remaining = &share
+				binding = bindingShare
+			}
+		}
 	}
 	if taskCap != nil {
 		left := max(*taskCap-r.opts.Store.Task(taskID).CostUsd-pendingUsd, taskFloor)
@@ -165,13 +182,19 @@ func (r *Runner) builderBudget(taskID string, allow allowance, reserve float64) 
 
 // grant records, for parallel lanes, what an invocation may spend on top of
 // what this attempt has already spent but not yet recorded, so other lanes
-// asking in the meantime see it as taken. Without lanes — the only path
-// ported — it does nothing.
+// asking in the meantime see it as taken. Cleared when the next attempt
+// starts, by which time the spend is in the store. Without lanes, or with
+// neither a run nor a chain cap, it does nothing.
 func (r *Runner) grant(taskID string, pendingUsd float64, remaining *float64) {
-	// G3:lanes
-	// With lanes and a run or chain cap, lanes.grants[taskID] is set to
-	// pendingUsd + (remaining or 0) here.
-	_, _, _ = taskID, pendingUsd, remaining
+	pol := r.opts.Config.Policy
+	if r.lanes == nil || (pol.MaxRunCostUsd == nil && pol.MaxChainCostUsd == nil) {
+		return
+	}
+	left := 0.0
+	if remaining != nil {
+		left = *remaining
+	}
+	r.lanes.setGrant(taskID, pendingUsd+left)
 }
 
 // exhausted is the ceiling an invocation that stopped at its budget ran
@@ -184,10 +207,16 @@ func (r *Runner) exhausted(taskID string, pendingUsd float64, binding string) *c
 	if hit := r.budget(taskID, pendingUsd).hit; hit != nil {
 		return hit
 	}
-	// G3:lanes
-	// A "share" binding is a task-scoped "its share of the run budget ran
-	// out" here.
 	pol := r.opts.Config.Policy
+	// Stopped at its slice of a run budget other lanes are also drawing on:
+	// this task is done for, the run is not — the rest is still there.
+	if binding == bindingShare {
+		reason := "its share of the run budget ran out"
+		if pol.MaxRunCostUsd != nil {
+			reason += " (" + usd(*pol.MaxRunCostUsd) + " ceiling, shared by parallel tasks)"
+		}
+		return &costStop{scope: "task", reason: reason}
+	}
 	which := binding
 	if which == "" {
 		which = bindingRun

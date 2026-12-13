@@ -734,3 +734,45 @@ func TestParityStateFiles(t *testing.T) {
 		})
 	}
 }
+
+// testdata/parity/board/mixed/state.json holds the lane fields the
+// TypeScript runner wrote in a parallel run: the run's parallel, a running
+// task's worktree, a blocked task's blockedBranch and the landing outcome
+// of an attempt that passed and failed to land.
+func TestParallelRunLaneFields(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join("..", "..", "testdata", "parity", "board", "mixed", "state.json")
+	loaded, err := ReadStateFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded == nil {
+		t.Fatal("ReadStateFile returned nil")
+	}
+	r := loaded.Record
+	if r.Parallel == nil || *r.Parallel != 3 {
+		t.Errorf("Parallel = %v, want 3", r.Parallel)
+	}
+	if d := task(t, r, "D"); d.Status != TaskRunning || d.Worktree == nil || *d.Worktree != "/wt/20261202-031500.tasks/D-1" {
+		t.Errorf("D = %+v", d)
+	}
+	g := task(t, r, "G")
+	if g.BlockedBranch == nil || *g.BlockedBranch != "kalfa/20261202-031500-G-blocked" {
+		t.Errorf("G blockedBranch = %v", g.BlockedBranch)
+	}
+	if a := g.Attempts[0]; a.Outcome != OutcomePassed || a.Landing == nil || *a.Landing != "conflict" {
+		t.Errorf("G attempt = %+v", a)
+	}
+	if a := task(t, r, "H").Attempts[0]; a.Landing == nil || *a.Landing != "reverted" {
+		t.Errorf("H attempt = %+v", a)
+	}
+	out, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"parallel":3`, `"worktree":"/wt/20261202-031500.tasks/D-1"`, `"blockedBranch":"kalfa/20261202-031500-G-blocked"`, `"landing":"conflict"`, `"landing":"reverted"`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("written back without %s", want)
+		}
+	}
+}

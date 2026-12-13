@@ -59,6 +59,8 @@ func (fs fields) ptr(key string, value *string) fields {
 
 func (r *Runner) emit(event Event) {
 	if r.opts.OnEvent != nil {
+		r.emitMu.Lock()
+		defer r.emitMu.Unlock()
 		r.opts.OnEvent(event)
 	}
 }

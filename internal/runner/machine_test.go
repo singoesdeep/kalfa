@@ -90,8 +90,8 @@ func eventuallyMachine(t *testing.T, what string, cond func() bool) {
 
 // HANDOFF H3c (ADR 0314): with free memory below the floor, the first lane
 // starts and the second waits, journalled with the numbers so `kalfa
-// status` can show it, until memory recovers. Run refuses parallel > 1
-// until lanes are ported, so the lanes are driven as the lane host will.
+// status` can show it, until memory recovers. The lanes are driven here as
+// goroutines; TestParallelSecondLaneWaitsForMemory does it through Run.
 func TestRunnerLaneAdmission(t *testing.T) {
 	t.Parallel()
 	repo := newRunnerRepo(t)

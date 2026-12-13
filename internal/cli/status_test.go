@@ -872,3 +872,59 @@ func TestStatusShowsLoadWaits(t *testing.T) {
 	_, out = runStatus(t, dir, func(int) bool { return false }, false)
 	mustNotContain(t, out, "waiting for the machine")
 }
+
+// A live parallel run, from its state file and journal: kalfa status lists
+// every lane with its worktree, the lanes waiting for a gate slot and for
+// the machine, and none of it once the run is no longer live.
+func TestStatusShowsTheLanesOfARunningParallelRun(t *testing.T) {
+	t.Parallel()
+	// The fixture is a parallel: 2 run with R1 and R5 running in lanes.
+	const lane1 = `C:\work\.kalfa-worktrees\tohum\20261201-152808.tasks\R1-1`
+	const lane5 = `C:\work\.kalfa-worktrees\tohum\20261201-152808.tasks\R5-1`
+	dir := statusRepo(t)
+	at := `{"at":"2026-12-01T12:40:00.000Z","runId":"` + statusRunID + `",`
+	writeFile(t, filepath.Join(dir, ".kalfa", "journal.jsonl"),
+		at+`"type":"gate_slot_wait","taskId":"R1","attempt":1,"name":"test","inUse":1,"slots":1}`+"\n"+
+			at+`"type":"load_wait","taskId":"R5","kind":"lane","freeMb":900,"totalMb":16000,"minFreeMb":4000,"maxCpuBusy":0.9,"reason":"free memory 900 MB is below 4000 MB"}`+"\n"+
+			// Another run's wait is not this run's.
+			`{"at":"2026-12-01T12:40:00.000Z","runId":"other-run","type":"gate_slot_wait","taskId":"X9","attempt":1,"name":"test","inUse":1,"slots":1}`+"\n")
+
+	_, out := runStatus(t, dir, func(int) bool { return true }, false)
+	if !strings.HasSuffix(firstLine(out), " in progress") {
+		t.Errorf("first line %q does not end in in progress", firstLine(out))
+	}
+	mustContain(t, out, "  running now: 2\n"+
+		"    R1  "+lane1+"\n"+
+		"    R5  "+lane5+"\n")
+	mustContain(t, out, "1/3 done, 2 running")
+	mustContain(t, out, "\nwaiting for a gate slot (policy.gate_slots):\n  R1/1  test  since 2026-12-01T12:40:00.000Z\n")
+	mustContain(t, out, "\nwaiting for the machine (policy.min_free_memory_mb, policy.max_cpu_busy):\n"+
+		"  R5  new lane  since 2026-12-01T12:40:00.000Z — free memory 900 MB is below 4000 MB\n")
+	mustNotContain(t, out, "X9")
+
+	// Once the slot is taken and the lane admitted, nothing is waiting.
+	f, err := os.OpenFile(filepath.Join(dir, ".kalfa", "journal.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(at + `"type":"gate_slot_acquired","taskId":"R1","attempt":1,"name":"test","waitedMs":4000,"acquired":true}` + "\n" +
+		at + `"type":"load_admitted","taskId":"R5","kind":"lane","waitedMs":5000,"admitted":true}` + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out = runStatus(t, dir, func(int) bool { return true }, false)
+	mustContain(t, out, "running now: 2")
+	mustNotContain(t, out, "waiting for a gate slot")
+	mustNotContain(t, out, "waiting for the machine")
+
+	// A dead run's lanes are interrupted, not running, and wait for nothing.
+	_, out = runStatus(t, dir, func(int) bool { return false }, false)
+	mustContain(t, out, "  interrupted: 2\n"+
+		"    R1  "+lane1+"\n"+
+		"    R5  "+lane5+"\n")
+	mustContain(t, out, "2 interrupted (a resume restarts them)")
+	mustNotContain(t, out, "running now")
+}

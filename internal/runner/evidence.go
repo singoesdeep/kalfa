@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/adr"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/gates"
 	"github.com/singoesdeep/kalfa/internal/git"
@@ -112,6 +113,9 @@ type decision struct {
 	Blocking []types.ReviewFinding
 	Gates    []decisionGate
 	Evidence []string
+	// Set at landing when the lane's decision records were renumbered: old
+	// file -> new file.
+	AdrsRenumbered []adr.AdrRenumbering
 }
 
 // decisionFile is decision.json, keys in the TypeScript's order: taskId,
@@ -126,6 +130,8 @@ type decisionFile struct {
 	Blocking []types.ReviewFinding `json:"blocking,omitempty"`
 	Gates    []decisionGate        `json:"gates,omitempty"`
 	Evidence []string              `json:"evidence"`
+	// Left out unless a landing renumbered records.
+	AdrsRenumbered []adr.AdrRenumbering `json:"adrsRenumbered,omitempty"`
 }
 
 // recordDecision writes decision.json beside the attempt's evidence: the
@@ -145,7 +151,8 @@ func (r *Runner) recordDecision(taskID string, attempt int, d decision) error {
 		Gates:    d.Gates,
 		// Deduplicated: a gate that both streams to disk and appears in the
 		// evidence list would otherwise be cited twice.
-		Evidence: unique(d.Evidence),
+		Evidence:       unique(d.Evidence),
+		AdrsRenumbered: d.AdrsRenumbered,
 	}
 	text, err := indentJSON(file)
 	if err != nil {

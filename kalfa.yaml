@@ -115,8 +115,9 @@ policy:
   # gates that fail on the combination, costs that task an attempt. Needs
   # isolation.mode: worktree. `kalfa validate` shows how much your plan allows.
   # 1, not 3: on 2026-12-09 three lanes ran 3 vitest suites (45 workers) and 3
-  # go test ./... at once on 16 GB and the machine crashed. Back up only after
-  # parallel mode coordinates heavy commands across lanes (docs/HANDOFF.md H3c).
+  # go test ./... at once on 16 GB and the machine crashed. Parallel mode now
+  # coordinates heavy commands across lanes; back up only after the parallel 3
+  # acceptance run of docs/HANDOFF.md H3c has passed.
   parallel: 1
   # Cost ceilings, checked before every attempt and every review. Each claude
   # call also gets --max-budget-usd set to what is left, so one runaway call

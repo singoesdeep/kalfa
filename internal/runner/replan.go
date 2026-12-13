@@ -64,7 +64,7 @@ func (r *Runner) replan(task plan.Task, handled *handledSet, blockDetail string,
 		RunID:    opts.RunID,
 		Config:   opts.Config,
 		PlanPath: opts.PlanPath,
-		Plan:     r.plan,
+		Plan:     r.currentPlan(),
 		Store:    store,
 		Journal:  opts.Journal,
 		Planner: func() agents.Invoker {
@@ -87,7 +87,7 @@ func (r *Runner) replan(task plan.Task, handled *handledSet, blockDetail string,
 		Settled: settled,
 		Running: running,
 		Adopt: func(p plan.Plan) {
-			r.plan = p
+			r.setPlan(p)
 			keep(r.refreshBoard(true))
 		},
 		CommitBookkeeping: func(message string) {

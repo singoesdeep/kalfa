@@ -53,9 +53,8 @@ func (r *Runner) blockedDetail(ctx *taskContext) string {
 		switch {
 		case ctx.lastStashRef != "":
 			hint = "the work is in the stash below and only needs committing."
-		// G3:lanes
-		// A lane's parked branch: "the work is on the branch below and only
-		// needs bringing over."
+		case ctx.lane != nil && ctx.lane.parkedBranch != "":
+			hint = "the work is on the branch below and only needs bringing over."
 		default:
 			hint = "check `git log` and `git status` for where the work ended up — " +
 				"nothing was stashed for this task."
@@ -69,9 +68,19 @@ func (r *Runner) blockedDetail(ctx *taskContext) string {
 
 // blockTask blocks the task: its work parked, its report written.
 func (r *Runner) blockTask(task plan.Task, reason string, adrsBefore int, ctx *taskContext) (state.TaskStatus, error) {
-	// G3:lanes
-	// In a lane the block is serialized with the other lanes and the lane
-	// discarded afterwards.
+	// In a lane the report and the board go to the run worktree, which
+	// other lanes are landing into: serialized like every other write there.
+	if ctx.lane != nil && r.lanes != nil {
+		var status state.TaskStatus
+		err := r.serialized(func() error {
+			var err error
+			if status, err = r.blockTaskNow(task, reason, adrsBefore, ctx); err != nil {
+				return err
+			}
+			return r.laneDiscard(task, ctx)
+		})
+		return status, err
+	}
 	return r.blockTaskNow(task, reason, adrsBefore, ctx)
 }
 
@@ -91,9 +100,20 @@ func (r *Runner) blockTaskNow(task plan.Task, reason string, adrsBefore int, ctx
 	adrsWritten := max(0, count-adrsBefore)
 
 	stashRef := ""
-	// G3:lanes
-	// In a lane the work is committed to a branch of its own instead.
-	if r.opts.Config.Policy.StashFailedWork {
+	blockedBranch := ""
+	if ctx.lane != nil && r.lanes != nil {
+		// No shared tree to keep clean, and no shared stash stack to put it
+		// on: the work is committed onto a branch of its own, by name, where
+		// `git log` finds it.
+		if err := r.phase(task.ID, attempt, state.PhaseStash, "committing the abandoned work to a branch"); err != nil {
+			return "", err
+		}
+		blockedBranch = r.lanes.parkTaskWork(*ctx.lane, task.ID,
+			"kalfa: abandoned work of blocked "+task.ID+"\n\n"+reason+"\n\nkalfa-run: "+r.opts.RunID)
+		if blockedBranch != "" {
+			ctx.lane.parkedBranch = blockedBranch
+		}
+	} else if r.opts.Config.Policy.StashFailedWork {
 		clean, err := git.IsClean(cwd)
 		if err != nil {
 			return "", err
@@ -122,6 +142,9 @@ func (r *Runner) blockTaskNow(task plan.Task, reason string, adrsBefore int, ctx
 		if stashRef != "" {
 			t.StashRef = &stashRef
 		}
+		if blockedBranch != "" {
+			t.BlockedBranch = &blockedBranch
+		}
 	}); err != nil {
 		return "", err
 	}
@@ -131,7 +154,8 @@ func (r *Runner) blockTaskNow(task plan.Task, reason string, adrsBefore int, ctx
 		return "", err
 	}
 	if err := r.event("task_blocked", fields{}.add("taskId", task.ID).add("attempt", attempt).add("reason", reason).
-		add("adrsWritten", adrsWritten).str("stashRef", stashRef).str("artifactsDir", ctx.lastArtifactsDir).
+		add("adrsWritten", adrsWritten).str("stashRef", stashRef).str("blockedBranch", blockedBranch).
+		str("artifactsDir", ctx.lastArtifactsDir).
 		add("evidence", unique(ctx.lastEvidence))...); err != nil {
 		return "", err
 	}
@@ -150,15 +174,22 @@ func (r *Runner) blockTaskNow(task plan.Task, reason string, adrsBefore int, ctx
 		where := "  See docs/adr/."
 		if stashRef != "" {
 			where = "  In the stash below, under docs/adr/. They are not in your tree."
+		} else if blockedBranch != "" {
+			where = "  On the branch below, under docs/adr/. They are not on the run branch."
 		}
-		// G3:lanes
-		// A lane's parked branch: "  On the branch below, under docs/adr/.
-		// They are not on the run branch."
 		sections = append(sections, "DECISIONS RECORDED: "+strconv.Itoa(adrsWritten)+
 			" — the worker's own account of its choices.\n"+where)
 	}
-	// G3:lanes
-	// A lane's parked branch adds its ABANDONED WORK section here.
+	if blockedBranch != "" {
+		runBranch := r.lanes.runBranch
+		sections = append(sections, strings.Join([]string{
+			"ABANDONED WORK: committed to branch " + blockedBranch,
+			"  git log -p " + runBranch + ".." + blockedBranch,
+			"                          see it",
+			"  git cherry-pick " + runBranch + ".." + blockedBranch,
+			"                          bring it onto the branch you are on",
+		}, "\n"))
+	}
 	if stashRef != "" {
 		sections = append(sections, strings.Join([]string{
 			"ABANDONED WORK: parked in stash " + stashRef,
