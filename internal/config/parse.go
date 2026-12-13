@@ -65,6 +65,10 @@ type numberChecks struct {
 	hasMin    bool
 	min       float64
 	inclusive bool
+	// hasMax is a .max() (maxInclusive) or .lt(), checked after the minimum.
+	hasMax       bool
+	max          float64
+	maxInclusive bool
 }
 
 var (
@@ -94,6 +98,10 @@ func (p *parser) number(v any, path []string, c numberChecks) (float64, validati
 	}
 	if c.hasMin && (f < c.min || (!c.inclusive && f == c.min)) {
 		p.add(validation.NumberTooSmall(path, c.min, c.inclusive))
+		status = validation.Dirty
+	}
+	if c.hasMax && (f > c.max || (!c.maxInclusive && f == c.max)) {
+		p.add(validation.NumberTooBig(path, c.max, c.maxInclusive))
 		status = validation.Dirty
 	}
 	return f, status

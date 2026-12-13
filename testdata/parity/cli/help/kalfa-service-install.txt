@@ -1,0 +1,6 @@
+Usage: kalfa service install [options]
+
+Register the job for this repository and print exactly what was registered
+
+Options:
+  -h, --help  display help for command

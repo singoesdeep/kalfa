@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -103,10 +104,26 @@ type chainResult struct {
 	reason      state.EndReason
 	costUsd     float64
 	finalBranch *string
+	// The tasks the chain's last round left blocked or skipped.
+	unfinished []string
 }
 
 func resultOf(summary auto.AutoSummary) chainResult {
-	return chainResult{chainID: summary.ChainID, reason: summary.Reason, costUsd: summary.CostUsd, finalBranch: summary.FinalBranch}
+	return chainResult{chainID: summary.ChainID, reason: summary.Reason, costUsd: summary.CostUsd, finalBranch: summary.FinalBranch,
+		unfinished: summary.Unfinished}
+}
+
+// incomplete reports whether a chain that ended as a done goal does would
+// leave its final branch missing tasks: the queue then ends instead of
+// stacking the next goal on that branch (ADR 0322).
+func (r chainResult) incomplete() bool {
+	return doneReasons[r.reason] && len(r.unfinished) > 0
+}
+
+// unfinishedText names a chain's unfinished tasks for a goal's reason.
+func (r chainResult) unfinishedText() string {
+	return "chain " + r.chainID + " ended " + string(r.reason) + " with " + strconv.Itoa(len(r.unfinished)) +
+		" task(s) still blocked or skipped: " + strings.Join(r.unfinished, ", ")
 }
 
 // normalized is JSON.parse(JSON.stringify(value)).
@@ -176,9 +193,10 @@ func hasUnrunPlan(cwd string) (bool, error) {
 // while no queue was watching.
 func chainSummary(cwd string, chain state.ChainState) chainResult {
 	result := chainResult{chainID: chain.ChainID, reason: state.EndInterrupted}
-	if chain.EndReason != nil {
+	if chain.Ended() {
 		result.reason = *chain.EndReason
 	}
+	result.unfinished = chain.LastRoundUnfinished()
 	for _, run := range chain.Runs {
 		result.costUsd += run.CostUsd
 	}
@@ -607,6 +625,10 @@ func (q *queueRun) settleInitialPlan(result chainResult) (*QueueSummary, error) 
 		return q.stopResumable(state.QueueStopReason(result.reason),
 			"the initial plan's chain "+result.chainID+" ended "+string(result.reason))
 	}
+	if result.incomplete() {
+		q.write("queue: the initial plan's " + result.unfinishedText() + "; not planning the next goal on it\n")
+		return q.finish(state.QueueEndBlocked)
+	}
 	return nil, nil
 }
 
@@ -620,11 +642,24 @@ func (q *queueRun) runInitial(resume bool) (*QueueSummary, error) {
 		}
 		for _, chain := range chains {
 			if chain.ChainID == q.st.InitialPlan.ChainID {
-				if chain.EndReason != nil {
+				if chain.Ended() {
 					return q.settleInitialPlan(chainSummary(q.cwd, chain))
 				}
 				break
 			}
+		}
+		// `kalfa auto --resume` continues the newest unfinished chain; it
+		// must be the initial plan's, as runGoalChain checks for a goal's.
+		next := "none"
+		for _, chain := range chains {
+			if !chain.Ended() {
+				next = chain.ChainID
+				break
+			}
+		}
+		if next != q.st.InitialPlan.ChainID {
+			return nil, errors.New("the plan in " + followup.PlanFile + " runs chain " + q.st.InitialPlan.ChainID +
+				", but the chain a resume would continue is " + next)
 		}
 	}
 	verb := "running"
@@ -675,14 +710,23 @@ func (q *queueRun) settleGoal(goal *plan.Goal, result chainResult) (*QueueSummar
 		goal.FinalBranch = nil
 	}
 	current.ChainID = strPtr(result.chainID)
-	if result.reason == state.EndInterrupted {
-		// The chain itself is resumable; the goal stays running with it.
+	if state.ResumableStop(result.reason) {
+		// The chain itself is resumable; the goal stays running with it, and
+		// so does a goal whose chain a provider outage stopped (ADR 0316).
 		if err := q.save(); err != nil {
 			return nil, err
 		}
+		if result.reason == state.EndProviderUnavailable {
+			return q.stopResumable(state.QueueStopProviderUnavailable,
+				"goal "+goal.ID+"'s chain "+result.chainID+" stopped provider_unavailable")
+		}
 		return q.stopResumable(state.QueueStopInterrupted, "goal "+goal.ID+"'s chain "+result.chainID+" was interrupted")
 	}
-	if doneReasons[result.reason] {
+	incomplete := result.incomplete()
+	if incomplete {
+		goal.Status = plan.GoalStatus("failed")
+		goal.Reason = strPtr(result.unfinishedText())
+	} else if doneReasons[result.reason] {
 		goal.Status = plan.GoalStatus("done")
 	} else {
 		goal.Status = plan.GoalStatus("failed")
@@ -709,11 +753,11 @@ func (q *queueRun) settleGoal(goal *plan.Goal, result chainResult) (*QueueSummar
 	if err := q.removePlanWorktree(worktree); err != nil {
 		return nil, err
 	}
-	if result.reason == state.EndProviderUnavailable {
-		return q.stopResumable(state.QueueStopProviderUnavailable,
-			"goal "+goal.ID+"'s chain "+result.chainID+" ended provider_unavailable")
-	}
 	q.st.Current = nil
+	if incomplete {
+		q.write("queue: goal " + goal.ID + "'s " + result.unfinishedText() + "; not planning the next goal on it\n")
+		return q.finish(state.QueueEndBlocked)
+	}
 	return nil, q.save()
 }
 
@@ -753,7 +797,7 @@ func (q *queueRun) runGoalChain(goal *plan.Goal, resume bool) (*QueueSummary, er
 		}
 		var next *string
 		for _, chain := range chains {
-			if chain.EndReason == nil {
+			if !chain.Ended() {
 				next = strPtr(chain.ChainID)
 				break
 			}
@@ -967,8 +1011,15 @@ func (q *queueRun) continueCurrent() (*QueueSummary, error) {
 		q.reloadConfig()
 		return q.planAndRun(goal)
 	}
+	if reopenLegacyProviderGoal(goal) {
+		// An older version failed this goal when its chain stopped
+		// provider_unavailable; the chain is resumable, so is the goal (ADR 0316).
+		if err := q.save(); err != nil {
+			return nil, err
+		}
+	}
 	if goal.Status != plan.GoalStatus("running") {
-		// Already settled (a chain that ended provider_unavailable); move on.
+		// Already settled; move on.
 		worktree, err := q.planWorktree(goal.ID)
 		if err != nil {
 			return nil, err
@@ -997,7 +1048,7 @@ func (q *queueRun) continueCurrent() (*QueueSummary, error) {
 			break
 		}
 	}
-	if chain != nil && chain.EndReason != nil {
+	if chain != nil && chain.Ended() {
 		current.ChainID = strPtr(chain.ChainID)
 		return q.settleGoal(goal, chainSummary(q.cwd, *chain))
 	}
@@ -1012,6 +1063,21 @@ func (q *queueRun) continueCurrent() (*QueueSummary, error) {
 		}
 	}
 	return q.runGoalChain(goal, chain != nil)
+}
+
+// reopenLegacyProviderGoal puts back to running a goal an older version
+// marked failed because its chain ended provider_unavailable, and reports
+// whether it did. Its chain id and cost are kept; settleGoal replaces the
+// cost when the resumed chain stops.
+func reopenLegacyProviderGoal(goal *plan.Goal) bool {
+	if goal.Status != plan.GoalStatus("failed") || goal.EndReason == nil ||
+		*goal.EndReason != string(state.EndProviderUnavailable) {
+		return false
+	}
+	goal.Status = plan.GoalStatus("running")
+	goal.Reason = nil
+	goal.FinishedAt = nil
+	return true
 }
 
 // conclude runs once per invocation, when the queue ends or stops
@@ -1111,7 +1177,12 @@ func (q *queueRun) drive(runInitialPlan bool) (*QueueSummary, error) {
 		if stopped, err := q.runInitial(false); err != nil || stopped != nil {
 			return stopped, err
 		}
-	} else if q.opts.Resume && q.st.InitialPlan != nil && q.st.InitialPlan.EndReason == string(state.EndInterrupted) {
+	} else if q.opts.Resume && q.st.InitialPlan != nil && state.ResumableStop(state.EndReason(q.st.InitialPlan.EndReason)) &&
+		q.st.Current == nil && len(StartedGoals(q.st)) == 0 {
+		// A provider-stopped initial plan resumes too (ADR 0316), but only
+		// while no goal has started: an older version that stopped on it
+		// moved on to the goals on its next resume and left the endReason
+		// behind, and the goals already build on what it left.
 		if stopped, err := q.runInitial(true); err != nil || stopped != nil {
 			return stopped, err
 		}
@@ -1204,6 +1275,12 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 			return QueueSummary{}, errors.New("no queue to resume")
 		}
 		q.st = unfinished
+		// A live process already running this queue is not resumed under it.
+		owner, err := state.ClaimQueue(cwd, q.st.QueueID, state.HolderOptions{})
+		if err != nil {
+			return QueueSummary{}, err
+		}
+		defer owner.Release()
 		stopText := ""
 		if q.st.LastStop != nil {
 			stopText = ", last stopped: " + string(q.st.LastStop.Reason)
@@ -1238,6 +1315,14 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 			Version: 1, QueueID: queueID, StartedAt: startedAt, BaseSha: baseSha, BaseBranch: baseBranch,
 			Goals: file.Goals, CostUsd: 0, MaxGoals: opts.MaxGoals, MaxCostUsd: opts.MaxCostUsd,
 		}
+		// The owner file says a live process runs this queue, through its
+		// planning as well as its chains: without it the queue reads as
+		// crashed (ADR 0318).
+		owner, err := state.ClaimQueue(cwd, queueID, state.HolderOptions{})
+		if err != nil {
+			return QueueSummary{}, err
+		}
+		defer owner.Release()
 	}
 	if err := q.save(); err != nil {
 		return QueueSummary{}, err

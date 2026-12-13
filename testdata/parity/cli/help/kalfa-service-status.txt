@@ -1,0 +1,6 @@
+Usage: kalfa service status [options]
+
+Show whether the job is registered for this repository and its last result
+
+Options:
+  -h, --help  display help for command

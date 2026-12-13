@@ -310,10 +310,27 @@ func TestClaudeReviewerDefaults(t *testing.T) {
 		}
 	})
 
-	t.Run("never narrows the builder this way", func(t *testing.T) {
+	t.Run("never narrows the builder's tools, but keeps its MCP servers off", func(t *testing.T) {
 		c := mustParse(t, map[string]any{"agents": map[string]any{"builder": map[string]any{"provider": "claude"}}, "policy": map[string]any{"review": false}})
-		if c.Agents.Builder.Tools != nil || c.Agents.Builder.StrictMCPConfig != nil {
+		if c.Agents.Builder.Tools != nil || c.Agents.Builder.PermissionMode != "bypassPermissions" {
 			t.Fatalf("builder = %+v", c.Agents.Builder)
+		}
+		if c.Agents.Builder.StrictMCPConfig == nil || !*c.Agents.Builder.StrictMCPConfig {
+			t.Fatalf("builder strict_mcp_config = %v", c.Agents.Builder.StrictMCPConfig)
+		}
+	})
+
+	t.Run("keeps a builder's explicit strict_mcp_config: false", func(t *testing.T) {
+		c := mustParse(t, map[string]any{"agents": map[string]any{"builder": map[string]any{"provider": "claude", "strict_mcp_config": false}}, "policy": map[string]any{"review": false}})
+		if c.Agents.Builder.StrictMCPConfig == nil || *c.Agents.Builder.StrictMCPConfig {
+			t.Fatalf("builder strict_mcp_config = %v", c.Agents.Builder.StrictMCPConfig)
+		}
+	})
+
+	t.Run("leaves a codex builder alone", func(t *testing.T) {
+		c := mustParse(t, map[string]any{"agents": map[string]any{"builder": map[string]any{"provider": "codex"}}, "policy": map[string]any{"review": false}})
+		if c.Agents.Builder.StrictMCPConfig != nil {
+			t.Fatalf("builder strict_mcp_config = %v", *c.Agents.Builder.StrictMCPConfig)
 		}
 	})
 
@@ -615,4 +632,182 @@ func TestInvalidPatterns(t *testing.T) {
 	if !reflect.DeepEqual(got, []string{"(", "[z-a]"}) {
 		t.Fatalf("got %v", got)
 	}
+}
+
+// policy.gate_slots and a gate's heavy (ADR 0312): optional, and a config
+// without them parses to exactly what it did before they existed.
+func TestGateSlotsConfig(t *testing.T) {
+	base := func(policy map[string]any, gate map[string]any) map[string]any {
+		p := map[string]any{"review": false}
+		for k, v := range policy {
+			p[k] = v
+		}
+		g := map[string]any{"name": "test", "run": "go test ./..."}
+		for k, v := range gate {
+			g[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{g},
+			"policy": p,
+		}
+	}
+
+	t.Run("absent keys keep the old parse and default to one slot, every gate heavy", func(t *testing.T) {
+		c := mustParse(t, base(nil, nil))
+		if c.Policy.GateSlots != nil || c.Gates[0].Heavy != nil {
+			t.Fatalf("absent keys parsed to %v, %v", c.Policy.GateSlots, c.Gates[0].Heavy)
+		}
+		if c.Policy.Slots() != 1 || !c.Gates[0].IsHeavy() {
+			t.Fatalf("slots %d heavy %v", c.Policy.Slots(), c.Gates[0].IsHeavy())
+		}
+		text := marshal(t, c)
+		if strings.Contains(text, "gate_slots") || strings.Contains(text, "heavy") {
+			t.Fatalf("the parsed config grew keys it was not given: %s", text)
+		}
+		// A gate built in code, like the setup commands, is heavy too.
+		if !(Gate{}).IsHeavy() || (Policy{}).Slots() != 1 {
+			t.Fatal("zero values are not the defaults")
+		}
+	})
+
+	t.Run("parses both keys", func(t *testing.T) {
+		c := mustParse(t, base(map[string]any{"gate_slots": 2}, map[string]any{"heavy": false}))
+		if c.Policy.Slots() != 2 || c.Gates[0].IsHeavy() {
+			t.Fatalf("slots %d heavy %v", c.Policy.Slots(), c.Gates[0].IsHeavy())
+		}
+		c = mustParse(t, base(nil, map[string]any{"heavy": true}))
+		if !c.Gates[0].IsHeavy() {
+			t.Fatal("heavy: true parsed as light")
+		}
+	})
+
+	t.Run("rejects a gate_slots below 1 or not an integer, and a heavy that is not a boolean", func(t *testing.T) {
+		for _, bad := range []any{0, -1, 1.5, "2"} {
+			if _, issues := Parse(base(map[string]any{"gate_slots": bad}, nil)); len(issues) == 0 {
+				t.Fatalf("gate_slots: %v parsed", bad)
+			}
+		}
+		if _, issues := Parse(base(nil, map[string]any{"heavy": "yes"})); len(issues) == 0 {
+			t.Fatal("heavy: \"yes\" parsed")
+		}
+	})
+}
+
+// policy.min_free_memory_mb and policy.max_cpu_busy (ADR 0314): optional,
+// and a config without them parses to exactly what it did before.
+func TestMachineLoadConfig(t *testing.T) {
+	base := func(policy map[string]any) map[string]any {
+		p := map[string]any{"review": false}
+		for k, v := range policy {
+			p[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{map[string]any{"name": "test", "run": "go test ./..."}},
+			"policy": p,
+		}
+	}
+
+	t.Run("absent keys keep the old parse and default to 0.9", func(t *testing.T) {
+		c := mustParse(t, base(nil))
+		if c.Policy.MinFreeMemoryMB != nil || c.Policy.MaxCPUBusy != nil {
+			t.Fatalf("absent keys parsed to %v, %v", c.Policy.MinFreeMemoryMB, c.Policy.MaxCPUBusy)
+		}
+		if c.Policy.CPUBusyLimit() != 0.9 {
+			t.Fatalf("cpu limit %v", c.Policy.CPUBusyLimit())
+		}
+		text := marshal(t, c)
+		if strings.Contains(text, "min_free_memory_mb") || strings.Contains(text, "max_cpu_busy") {
+			t.Fatalf("the parsed config grew keys it was not given: %s", text)
+		}
+	})
+
+	t.Run("parses both keys", func(t *testing.T) {
+		c := mustParse(t, base(map[string]any{"min_free_memory_mb": 2048, "max_cpu_busy": 0.75}))
+		if *c.Policy.MinFreeMemoryMB != 2048 || c.Policy.CPUBusyLimit() != 0.75 {
+			t.Fatalf("parsed %v, %v", *c.Policy.MinFreeMemoryMB, c.Policy.CPUBusyLimit())
+		}
+		c = mustParse(t, base(map[string]any{"min_free_memory_mb": 0, "max_cpu_busy": 1}))
+		if *c.Policy.MinFreeMemoryMB != 0 || c.Policy.CPUBusyLimit() != 1 {
+			t.Fatalf("parsed %v, %v", *c.Policy.MinFreeMemoryMB, c.Policy.CPUBusyLimit())
+		}
+	})
+
+	t.Run("rejects values out of range", func(t *testing.T) {
+		for _, bad := range []any{-1, 1.5, "2048"} {
+			if _, issues := Parse(base(map[string]any{"min_free_memory_mb": bad})); len(issues) == 0 {
+				t.Fatalf("min_free_memory_mb: %v parsed", bad)
+			}
+		}
+		for _, bad := range []any{0, -0.1, 1.01, "0.9"} {
+			if _, issues := Parse(base(map[string]any{"max_cpu_busy": bad})); len(issues) == 0 {
+				t.Fatalf("max_cpu_busy: %v parsed", bad)
+			}
+		}
+		_, issues := Parse(base(map[string]any{"max_cpu_busy": 2}))
+		if len(issues) != 1 || issues[0].Message != "Number must be less than or equal to 1" {
+			t.Fatalf("issues = %+v", issues)
+		}
+	})
+}
+
+// policy.review_budget_share (ADR 0323): optional, 0 to 0.9, and a config
+// without it parses to exactly what it did before and reserves 0.2.
+func TestReviewBudgetShareConfig(t *testing.T) {
+	base := func(policy map[string]any) map[string]any {
+		p := map[string]any{"review": true}
+		for k, v := range policy {
+			p[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}, "reviewer": map[string]any{"provider": "claude"}},
+			"policy": p,
+		}
+	}
+
+	t.Run("an absent key keeps the old parse and defaults to 0.2", func(t *testing.T) {
+		c := mustParse(t, base(map[string]any{"max_task_cost_usd": 5}))
+		if c.Policy.ReviewBudgetShare != nil {
+			t.Fatalf("absent key parsed to %v", *c.Policy.ReviewBudgetShare)
+		}
+		if c.Policy.ReviewReserveShare() != 0.2 {
+			t.Fatalf("share %v", c.Policy.ReviewReserveShare())
+		}
+		if text := marshal(t, c); strings.Contains(text, "review_budget_share") {
+			t.Fatalf("the parsed config grew a key it was not given: %s", text)
+		}
+	})
+
+	t.Run("an old kalfa.yaml without it loads with the default", func(t *testing.T) {
+		dir := t.TempDir()
+		yaml := "agents:\n  builder:\n    provider: claude\n  reviewer:\n    provider: claude\npolicy:\n  review: true\n  max_task_cost_usd: 12\n"
+		if err := os.WriteFile(filepath.Join(dir, "kalfa.yaml"), []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c, _, err := LoadConfig(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Policy.ReviewBudgetShare != nil || c.Policy.ReviewReserveShare() != 0.2 {
+			t.Fatalf("share %v", c.Policy.ReviewReserveShare())
+		}
+	})
+
+	t.Run("parses the bounds", func(t *testing.T) {
+		for _, share := range []float64{0, 0.35, 0.9} {
+			c := mustParse(t, base(map[string]any{"review_budget_share": share}))
+			if c.Policy.ReviewReserveShare() != share {
+				t.Fatalf("parsed %v, want %v", c.Policy.ReviewReserveShare(), share)
+			}
+		}
+	})
+
+	t.Run("rejects values out of range", func(t *testing.T) {
+		for _, bad := range []any{-0.1, 0.91, 1, "0.2"} {
+			if _, issues := Parse(base(map[string]any{"review_budget_share": bad})); len(issues) == 0 {
+				t.Fatalf("review_budget_share: %v parsed", bad)
+			}
+		}
+	})
 }

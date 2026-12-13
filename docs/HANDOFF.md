@@ -19,7 +19,7 @@ promises by default.
 
 ## Ground rules
 
-- No new dependencies. Node ≥ 20, TypeScript, the existing modules.
+- No new dependencies. Go, the existing modules.
 - Old state and old configs keep loading; every new setting is optional and
   off by default.
 - **Without configuration Kalfa still never touches a remote.** Pushing and
@@ -115,12 +115,12 @@ delivery:
 
 ## H3. Surviving a dead process
 
-- **Recognising a crash.** A chain or queue whose state is not `ended` while
+- **(Fixed in Go, 2026-12-13.) Recognising a crash.** A chain or queue whose state is not `ended` while
   no live process holds its lock (the pid in the lock is dead, or there is
   no lock) is `crashed`. `kalfa status` says so (`chain <id> stopped without
   ending (process gone); resume with kalfa auto --resume`) instead of
   showing it as running, and the panel shows the same.
-- **A provider outage is resumable.** Today a chain that ends
+- **(Fixed in Go, 2026-12-12.) A provider outage is resumable.** Today a chain that ends
   `provider_unavailable` is final: `kalfa auto --resume` refuses it
   (`already ended`), and the README sends the user to `kalfa run --run-id`,
   which finishes the round but abandons the chain's follow-up rounds. On
@@ -131,17 +131,17 @@ delivery:
   and then the loop. The report and exit code stay as they are. Test: a
   chain stopped by a fatal provider failure resumes, finishes the round and
   runs its follow-up.
-- **The outage's cause line.** In that outage every wait printed one line of
+- **(Fixed in Go, 2026-12-12.) The outage's cause line.** In that outage every wait printed one line of
   codex's stderr, `ERROR rmcp::transport::worker: ... (https://chatgpt.com/backend-api/ps/mcp)`:
   a log line from an MCP client inside codex, not necessarily why the call
   failed. Prefer codex's own final error (the last `ERROR` that is not from
   `rmcp`, or the exit status) when one exists, and keep the full stderr in
   the attempt's artifacts. Test with recorded stderr from both shapes.
-- **`kalfa auto --resume --if-needed`** resumes the latest chain or queue if
+- **(Fixed in Go, 2026-12-13.) `kalfa auto --resume --if-needed`** resumes the latest chain or queue if
   it crashed or stopped `interrupted` or `provider_unavailable`, and otherwise
   exits 0 printing why there is nothing to resume. It journals
   `auto_recovered` with what it found.
-- **`kalfa service install|uninstall|status`** registers a per-user job that
+- **(Fixed in Go, 2026-12-13.) `kalfa service install|uninstall|status`** registers a per-user job that
   runs `kalfa auto --resume --if-needed` in this repository at logon (and, on
   Windows, on resume from hibernation if the scheduler allows it without
   administrator rights): `schtasks` on Windows, a `systemd --user` unit on
@@ -158,7 +158,7 @@ delivery:
 
 ## H3b. Gaps found running the Go port queue (2026-12-08)
 
-- **A goal with blocked tasks counts as done.** Chain 20261208-151318 (goal
+- **(Fixed in Go, 2026-12-13.) A goal with blocked tasks counts as done.** Chain 20261208-151318 (goal
   G1) ended `converged` after round 0 with 5 tasks done, 1 blocked and 6
   skipped behind it, because follow-up rounds only act on findings. The queue
   marked G1 `done` and planned G2 on the incomplete branch. A chain whose
@@ -167,13 +167,13 @@ delivery:
   prompt) and the skipped ones behind them, and if they stay blocked the
   chain ends `stalled` and the queue stops instead of stacking the next goal
   on it.
-- **The reviewer gets only what the builder left.** The task ceiling was
+- **(Fixed in Go, 2026-12-13.) The reviewer gets only what the builder left.** The task ceiling was
   $12; a builder spent $8.66 and the reviewer was stopped by
   `--max-budget-usd` on what remained, which blocked the task although the
   gates passed. A review that cannot run for budget reasons must not cost
   the work: reserve a review share of the task ceiling before the builder
   starts, or give the review its own ceiling.
-- **An internet outage fails the goal.** On 2026-12-10 DNS failed for about
+- **(Fixed in Go, 2026-12-12.) An internet outage fails the goal.** On 2026-12-10 DNS failed for about
   three hours (`ENOTFOUND`); the provider wait gave up, the chain ended
   `provider_unavailable`, the queue marked G5 `failed` with 10 of 19 tasks
   done, and only `kalfa run --run-id <id> --plan <plan>` could continue it
@@ -189,13 +189,13 @@ delivery:
   its goals live in `.kalfa/queue/<id>.json`; `queue list` reads
   `kalfa.queue.json` and shows every goal `pending`. It should show the
   running queue's goals when there is one.
-- **`kalfa auto` cannot leave an interrupted run behind.** After a reboot
+- **(Fixed in Go, 2026-12-13.) `kalfa auto` cannot leave an interrupted run behind.** After a reboot
   killed the last task of a cleanup run (2026-12-11), `kalfa auto` with a new
   plan refused: "run … is unfinished; resume it before starting a chain".
   `kalfa run` has `--new` for this; `kalfa auto` needs it too, and the
   interrupted run should be marked abandoned in its run record.
 
-- **A cached `go test` can pass a gate on stale results.** The cutover run's
+- **(Fixed in Go, 2026-12-13.) A cached `go test` can pass a gate on stale results.** The cutover run's
   T4 changed the skill text `kalfa init` writes, and its go-test gate passed
   while `internal/e2e` would have failed: that package builds the kalfa
   binary at run time, so `go test` does not see changes to the binary's
@@ -211,7 +211,7 @@ before showed 3 vitest runs with 45 workers and 3 `go test ./...` at once on
 16 logical cores and 16 GB; tests that take 1s took 15-64s. What Kalfa did
 wrong, beyond the hardware:
 
-- **No coordination across lanes.** Every lane runs every gate whenever it
+- **(Built in Go, 2026-12-12; inert until the lane host is ported, ADR 0313.) No coordination across lanes.** Every lane runs every gate whenever it
   is ready, and each test runner sizes itself to the whole machine. Gates
   that are marked heavy (or all gates, by default) take a repository-wide
   slot: at most `policy.gate_slots` (default 1) lanes run gates at once,
@@ -219,26 +219,26 @@ wrong, beyond the hardware:
   Gates and agents get `KALFA_LANES` and a CPU share in the environment
   (`GOMAXPROCS`, `GOFLAGS=-p=<n>`, `VITEST_MAX_WORKERS` when unset) of
   cores / parallel.
-- **Processes outlive their attempt.** A builder's background commands
+- **(Fixed in Go, 2026-12-12.) Processes outlive their attempt.** A builder's background commands
   (claude's `run_in_background`, `npm test > file &`) kept running after the
   attempt ended normally; Kalfa kills the process tree only on timeout or
   abort, and an orphan is no longer in the tree. Every agent and gate runs in
   a Windows job object (kill-on-close) or its own process group on POSIX, and
   the whole group is killed when the attempt ends, however it ends; a test
   starts a background child and checks it is gone afterwards.
-- **Builders bypass the gates.** Builders ran the full suites themselves,
+- **(Fixed in Go, 2026-12-12.) Builders bypass the gates.** Builders ran the full suites themselves,
   in the background, polling with `until grep` loops. In parallel mode the
   task prompt says: run the tests of what you changed; Kalfa runs the full
   gates after you.
-- **Builders started the user's MCP servers** (`npx rea-agents mcp` per
+- **(Fixed in Go, 2026-12-12.) Builders started the user's MCP servers** (`npx rea-agents mcp` per
   attempt). The default builder gets `strict_mcp_config: true` like the
   reviewer.
-- **Load-sensitive tests feed back.** Under load a timing-dependent vitest
+- **(Fixed in Go, 2026-12-12.) Load-sensitive tests feed back.** Under load a timing-dependent vitest
   case failed, the builder chased it, timed out, and the retry added load.
   A gate failure while the machine was saturated (load above a threshold
   during the gate) is reported as such in the retry prompt.
 
-- **A kill can miss a process that is being created (seen 2026-12-11).**
+- **(Fixed in Go, 2026-12-12.) A kill can miss a process that is being created (seen 2026-12-11).**
   On Windows a command runs under cmd.exe and `process.KillTree` runs
   `taskkill /PID <cmd> /T /F`, which snapshots the tree and then kills it. A
   kill that lands while cmd.exe is still creating its child (a timeout or
@@ -248,7 +248,7 @@ wrong, beyond the hardware:
   job object above closes it: assign the process to a job with
   KILL_ON_JOB_CLOSE before it can create children (start it suspended), and
   terminate the job instead of walking the tree.
-- **Lanes start without looking at the machine.** A new lane (and a heavy
+- **(Built in Go, 2026-12-12; inert until the lane host is ported, ADR 0314.) Lanes start without looking at the machine.** A new lane (and a heavy
   gate) is admitted only while free memory stays above
   `policy.min_free_memory_mb` (default: 25% of RAM) and the CPU is not
   saturated; otherwise it waits, and the wait is shown in `kalfa status`
@@ -258,6 +258,11 @@ Done means: this repository's own Go suite runs with `parallel: 3` for a
 full goal on the 16 GB development machine without a gate timeout, a builder
 timeout or a crash, and peak memory stays under 80% (sampled into the run's
 artifacts). Only then does this repository go back above `parallel: 1`.
+
+The gate slot, the CPU share and lane admission are built in Go but stay
+inert until the lane host is ported: `parallel` above 1 does not run yet
+(ADR 0313, ADR 0314). The acceptance run above is still to be done by a
+person on the real machine.
 
 Tests: the gate slot serialises gates of two lanes (stubbed gates that record
 their start and end); the CPU share reaches the gate's environment; a

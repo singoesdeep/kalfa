@@ -511,6 +511,8 @@ stays).
 | `kalfa run --verbose` | Print every command, tool call and gate line as it happens |
 | `kalfa run --jsonl` | Emit the structured event stream on stdout; prose moves to stderr |
 | `kalfa auto` | Run the plan and follow up on review findings until the chain stops. Resume an unfinished chain with `--resume` |
+| `kalfa auto --resume --if-needed` | Resume the latest chain or queue only if it crashed (`kalfa status` says `stopped without ending (process gone)`) or stopped `interrupted` or `provider_unavailable`; otherwise print why there is nothing to resume and exit 0. Journals `auto_recovered`. Safe to run at logon or from a scheduler |
+| `kalfa auto --new` | Start a new chain even though the last run is unfinished; that run's record gets `abandonedAt` |
 | `kalfa queue add "<goal>" [--spec <path>]` | Append a pending goal to `kalfa.queue.json` and print its id. Calls no agents, runs no git |
 | `kalfa queue list [--json]` | Show the queued goals with their status, spec, chain, branch and cost |
 | `kalfa queue remove <id>` | Remove a goal that is still pending |
@@ -520,6 +522,7 @@ stays).
 | `kalfa followup [--run-id <id>] [--force]` | Carry a run's review findings into `kalfa.findings.json`, a findings list and a follow-up plan. Calls no agents, spends nothing |
 | `kalfa contract` | Print the autonomy contract handed to every agent |
 | `kalfa panel [--port <n>]` | Serve a local web page on 127.0.0.1 for running commands and watching runs. Ctrl-C closes it; a run keeps going |
+| `kalfa service install\|uninstall\|status` | Register (or remove, or report on) a per-user job that runs `kalfa auto --resume --if-needed` in this repository at logon: `schtasks` on Windows, a `systemd --user` unit on Linux, a LaunchAgent on macOS. Never needs administrator rights. See [If the machine dies](#if-the-machine-dies) |
 
 ## Watching a run you are not sitting in front of
 
@@ -578,7 +581,11 @@ resume with: kalfa run --run-id 20261201-152808
 
 A finished run is never live, whatever the lock says. `kalfa status --json`
 adds `"live": true|false` to the record; nothing is written back to the state
-or the lock. `status --watch` uses the same check to notice a run that died,
+or the lock. A chain or queue that is not ended, recorded no stop, and that no
+live process holds crashed: status prints `chain <id> stopped without ending
+(process gone); resume with kalfa auto --resume` (or the queue's line) instead
+of showing it running, and `--json` adds `"crashed": true` to its `autopilot`
+or `queue` object. `kalfa auto --resume --if-needed` resumes it. `status --watch` uses the same check to notice a run that died,
 and keeps its exit codes: `3` when the run is neither finished nor live.
 
 ### Stopping a run
@@ -657,6 +664,52 @@ the planner learned about your repository, and artifacts are meant to be
 pasted into issues; set `observability.capture_prompts: true` to keep them.
 
 No hidden model reasoning is ever recorded.
+
+## If the machine dies
+
+A run outlives its terminal, but not a power cut, a bugcheck or a forced
+reboot. Three pieces get it going again without you:
+
+- **Crash detection.** A chain or queue that has not ended, recorded no stop,
+  and that no live process holds has crashed. `kalfa status` says
+  `chain <id> stopped without ending (process gone); resume with kalfa auto --resume`
+  instead of showing it running.
+- **`kalfa auto --resume --if-needed`** resumes the latest chain or queue if it
+  crashed or stopped `interrupted` or `provider_unavailable`, and otherwise
+  prints why there is nothing to resume and exits 0. It is safe to run at
+  every logon.
+- **`kalfa service install`** registers a per-user job that runs exactly that
+  command in this repository when you log in:
+
+  | Platform | What install registers | Where |
+  |---|---|---|
+  | Windows | a Task Scheduler task with a logon trigger for you, and a trigger on resume from sleep or hibernation where the scheduler allows it without administrator rights; created with `schtasks /Create /TN <name> /XML <file> /F` | the root task folder |
+  | Linux | a `systemd --user` unit, `Type=simple`, enabled for `default.target`; `systemctl --user daemon-reload` and `systemctl --user enable <name>.service` | `$XDG_CONFIG_HOME/systemd/user/<name>.service` |
+  | macOS | a LaunchAgent with `RunAtLoad`, loaded by launchd at your next login | `~/Library/LaunchAgents/<name>.plist` |
+
+  The name is `kalfa-auto-` and a short hash of the repository's path, so
+  every repository can have its own. The job runs the kalfa executable that
+  ran `install` (reinstall after moving it; a `go run` build is refused) and
+  appends its output to `.kalfa/service.log`. On Linux and macOS the job
+  gets the `PATH` that `install` ran with, so it finds `claude`, `codex` and
+  your gates' tools; no other variable is carried, so API keys must come from
+  where the CLIs normally read them. On Windows the task runs in your session
+  through `cmd.exe`, so a console window stays open while the resumed run
+  works: closing it stops the run (resumable, like `kalfa stop`). `install` registers nothing
+  that runs now and prints exactly what it registered: the command, the
+  file and its full contents. It never asks for administrator rights; if the
+  system tool refuses, it prints why and leaves nothing registered.
+
+```bash
+kalfa service install     # register the job for this repository
+kalfa service status      # registered or not, and the job's last result
+kalfa service uninstall   # remove what install made, and nothing else
+```
+
+`uninstall` touches only the job of this repository's name, and only if it
+carries the `Written by kalfa service install` marker; a task, unit or plist
+someone else wrote under that name is left alone, and so is
+`.kalfa/service.log`.
 
 ## The panel
 
@@ -764,7 +817,9 @@ unless every one of these holds. Each is tested.
   leaves out `queue list` itself, which the Queue view replaces, and
   `queue remove` itself and `queue skip` itself, which edit the queue file
   and stay with the CLI. It leaves out `gc` itself too: removing worktrees
-  and artifacts is a deliberate cleanup that stays with the CLI.
+  and artifacts is a deliberate cleanup that stays with the CLI, and
+  `service install`, `service uninstall` and `service status`: registering a
+  logon job changes your scheduler and stays with the CLI.
 - **It asks the server, not the page, to confirm what is dangerous.** `run`
   (unless it is a dry run), `auto`, `queue add`, `stop`, and anything with `--force` or
   `--new` are refused unless the request says it was confirmed. Only one of
@@ -1195,14 +1250,19 @@ run and chain state under `.kalfa/` in your checkout.
 ### Stop rules
 
 The first applicable rule wins. Blocked tasks in an otherwise finished run
-appear in the report, and the chain can still follow up its findings.
+appear in the report, and the chain can still follow up its findings. A
+round that left tasks blocked, or skipped behind a blocked one, never
+converges: its follow-up round runs them again under their own ids, with the
+block reason and where the blocked work is parked added to the task's
+details, ahead of any findings tasks.
 
 | Reason | When | Exit code |
 |---|---|---:|
 | `interrupted` | Ctrl-C, `kalfa stop`, or a run error interrupts the chain. | 130 |
-| `provider_unavailable` | A fatal provider error, an exhausted wait, or an exhausted invocation budget stops provider retries. | 1 |
+| `provider_unavailable` | A fatal provider error, an exhausted wait, or an exhausted invocation budget stops provider retries. The chain stays resumable. | 1 |
 | `run_stopped` | The runner stops early, for example on a run or chain cost ceiling or the consecutive-block limit. | 1 |
-| `converged` | The chain has no open findings at or above `fix_severity` and no open blockers carried from tasks landed over review. | 0 |
+| `converged` | The chain has no open findings at or above `fix_severity`, no open blockers carried from tasks landed over review, and its last round left no task blocked or skipped. | 0 |
+| `stalled` | A task the follow-up round retried is blocked or skipped again (the report's detail names it). | 0 |
 | `max_rounds` | The configured number of follow-up rounds has run. | 0 |
 | `stalled` | For `stall_rounds` consecutive rounds, each round left at least as many eligible open findings as the preceding round. | 0 |
 | `cost` | The recorded chain spend has reached the effective `autopilot.max_cost_usd` after a round. | 0 |
@@ -1248,17 +1308,26 @@ hint. If the process is killed before
 it can write a report, the next resume uses the last saved checkpoint in
 `.kalfa/auto/<chainId>.json`. `kalfa auto --resume` continues the latest
 unfinished chain using its saved plan and limits. It resumes the interrupted
-run or continues a pending follow-up, then returns to the loop. A terminal
-outcome such as `provider_unavailable` ends the chain. After restoring the
-provider, use the `kalfa run --run-id <id>` command shown by `kalfa status`
-to resume that round on its own. Pass `--plan <path>` if the round used a plan
-other than `kalfa.plan.json` in your checkout. Round 0 uses the plan `kalfa
-auto` started with. A follow-up round uses the `kalfa.plan.json` committed at
-its starting commit. Do not point `--plan` at the round's worktree: with
-`isolation.keep: false` the chain's end can remove a clean worktree, and
-`kalfa run` reads the plan before it recreates the worktree. Copy the plan out
-of the starting commit instead. `kalfa status --json` shows it as
-`baseCommit`:
+run or continues a pending follow-up, then returns to the loop.
+
+A chain stopped `provider_unavailable` resumes the same way. The outage stops
+the round's run and keeps its worktree, and the chain records
+`lastStop: provider_unavailable` instead of ending. The report and exit code
+1 are as for any stop. Once the provider is back, `kalfa auto --resume` runs
+the round's pending tasks (tasks already `done` are skipped), then its
+follow-up, and the loop goes on. `kalfa status` shows the same command. A
+chain that an older version ended `provider_unavailable` resumes the same way.
+
+A terminal outcome such as `run_stopped` ends the chain. To finish that
+round's tasks anyway, use the `kalfa run --run-id <id>` command shown by
+`kalfa status` to resume the round on its own. Pass `--plan <path>` if the
+round used a plan other than `kalfa.plan.json` in your checkout. Round 0 uses
+the plan `kalfa auto` started with. A follow-up round uses the
+`kalfa.plan.json` committed at its starting commit. Do not point `--plan` at
+the round's worktree: with `isolation.keep: false` the chain's end can remove
+a clean worktree, and `kalfa run` reads the plan before it recreates the
+worktree. Copy the plan out of the starting commit instead. `kalfa status
+--json` shows it as `baseCommit`:
 
 ```sh
 git show <baseCommit>:kalfa.plan.json > .kalfa/round-plan.json
@@ -1339,12 +1408,14 @@ branch the goal builds on, and a goal whose spec is not there fails.
    first builds on your `HEAD`. The last goal's final branch holds everything,
    and the report says so.
 5. **Done or failed.** A goal whose chain ends `converged`, `max_rounds`,
-   `stalled` or `cost` is `done`; any other end except `interrupted` makes it
-   `failed`, and so does a plan that is still invalid after the repair
+   `stalled` or `cost` is `done`, unless the chain's last round left tasks
+   blocked or skipped: then the goal is `failed` and the queue ends `blocked`
+   (exit `1`) instead of planning the next goal on an incomplete branch. The
+   same holds for the hand-made plan's chain. Any other end except `interrupted` and
+   `provider_unavailable` makes it `failed`, and so does a plan that is still invalid after the repair
    retries, a planner provider failure that is not fatal, or a planner that
-   moved `HEAD` in its planning worktree. Apart from a chain that ends
-   `provider_unavailable` (step 7), a failed goal does not stop the queue: the
-   next goal runs.
+   moved `HEAD` in its planning worktree. Apart from a chain left blocked,
+   a failed goal does not stop the queue: the next goal runs.
 6. **What stops the queue.** It ends when no goal is pending, after
    `--max-goals <n>` goals have been started, or when the queue's spend has
    reached `--max-cost <usd>`. With `--queue`, `--max-cost` caps the whole
@@ -1353,9 +1424,11 @@ branch the goal builds on, and a goal whose spec is not there fails.
    this invocation starts; given on the command line they are not saved with
    the queue, so goals started after `--resume` use the `kalfa.yaml` values.
    Those three ends exit `0`.
-7. **What pauses it.** A chain that ends `interrupted` (Ctrl-C, `kalfa stop`)
-   leaves its goal `running`; a chain that ends `provider_unavailable` fails
-   its goal; a fatal planner provider failure puts the goal back to `pending`.
+7. **What pauses it.** A chain that stops `interrupted` (Ctrl-C, `kalfa stop`)
+   or `provider_unavailable` leaves its goal `running`, and the resume
+   continues that chain. A goal an older version failed for a
+   `provider_unavailable` chain is put back to `running` and resumed too. A
+   fatal planner provider failure puts the goal back to `pending`.
    Each stops the queue resumably, exiting `130` when interrupted and `1` when
    the provider is unavailable. `kalfa auto --queue --resume` continues it
    where it stopped, with the `--max-goals` and `--max-cost` the queue started
@@ -1528,7 +1601,15 @@ no network access by default, which is what stops a push or a publish there;
   runaway call can spend through it. Hitting it mid-task stops the run the way
   an interruption does: the task's work is stashed, the task is blocked with
   the reason, and `stoppedEarly` says which ceiling. `max_task_cost_usd` does
-  the same for one task and lets the run carry on. `max_chain_cost_usd` is
+  the same for one task and lets the run carry on. A reviewed task keeps
+  `review_budget_share` of `max_task_cost_usd` (default 0.2) for its review:
+  the builder's `--max-budget-usd` (and codex's estimated-cost kill) is what
+  is left of the task ceiling minus that reserve, and the review is given at
+  least the reserve even when the builder overshot. A review that still
+  cannot run for budget (a run or chain ceiling, or the review stopped at its
+  own budget) does not cost work whose gates ran and passed: the task lands,
+  its attempt records `stoppedBy: review_budget` and the journal a
+  `review_unaffordable` event saying it landed unreviewed. `max_chain_cost_usd` is
   checked at the same points against this run's spend plus its follow-up
   ancestors', and stops the run the same way.
 - **An interrupted run is not silently repeated.** `kalfa run` refuses to
@@ -1556,6 +1637,7 @@ policy:
   provider_wait_minutes: 180 # per agent invocation, starting at its first transient error
   # max_run_cost_usd: 25.0    # whole run; checked before every attempt and review
   # max_task_cost_usd: 5.0    # one task, all attempts; blocks that task, run continues
+  # review_budget_share: 0.2  # 0-0.9 of max_task_cost_usd kept for a reviewed task's review
   # max_chain_cost_usd: 100.0 # this run plus its follow-up ancestors; stops the run
   max_followup_rounds: 3      # rounds `kalfa followup` will plan; past it, residual risk
   followup_max_findings_per_task: 6 # target for split area tasks
@@ -1566,6 +1648,10 @@ policy:
   max_replans: 2              # planner consultations per run, failed ones included
   parallel: 1                 # independent tasks at once; 2–3 is a good start.
                               # >1 needs isolation.mode: worktree and commit_per_task
+  gate_slots: 1               # with parallel >1: lanes that may run heavy gates at once
+  # min_free_memory_mb: 4096  # with parallel >1: hold new lanes and heavy gates below it
+                              # default: 25% of physical memory
+  max_cpu_busy: 0.9           # CPU busy fraction (0-1] counted as saturated
 
 agents:
   # builder: ... reviewer: ...
@@ -1584,6 +1670,15 @@ behavior. `TASKS.md` marks the task as `landed over review` and lists the
 unresolved blockers and their evidence. Follow-up carries blocking findings
 from every attempt with their original severity. Autopilot counts those
 findings at any `fix_severity`, subject to its round, stall and cost limits.
+
+### The builder's MCP servers
+
+A claude builder loads none of your MCP servers: when `agents.builder` is
+claude and does not set `strict_mcp_config`, it defaults to `true` and the
+builder runs with `--strict-mcp-config`, as the claude reviewer does. A
+builder that needs an MCP server says so with `strict_mcp_config: false`; an
+explicit value is always kept. Codex builders are unaffected. The builder's
+tools are not narrowed: only MCP servers are left out.
 
 ### The planner: `agents.planner`
 
@@ -1632,6 +1727,10 @@ stay pending for resume. In parallel runs, already issued calls may finish.
 
 Kalfa prints and journals `provider_wait` and `provider_unavailable` events.
 The stop reason is `provider unavailable: <provider>: <first line of the message>`.
+When that first line would be a log line from `rmcp`, the MCP client inside
+Codex, Kalfa uses Codex's own last `ERROR` line instead, or `codex exited
+<code>` when there is none. The attempt's `builder.stderr.log` keeps the full
+stderr.
 `kalfa status` shows the reason and the run's resume command. The run exits
 with code `1` and sends a `failed` notification if configured for that event.
 
@@ -1676,6 +1775,12 @@ them reported without forcing a retry. A gate that runs past its `timeout_ms`,
 or is interrupted by Ctrl-C, has its whole process tree killed — the shell and
 every process it started — so a command that never exits, such as a test runner
 in watch mode, fails the gate instead of hanging the run.
+
+A gate is **heavy** unless it says `heavy: false`. In a run with
+`policy.parallel` above 1, a heavy gate takes one of `policy.gate_slots` slots
+(see [Gate slots and CPU share](#gate-slots-and-cpu-share)); mark a check that
+is quick and light, such as a linter on the changed files, `heavy: false` to let
+it run whenever its lane is ready.
 
 ```yaml
 observability:
@@ -1795,6 +1900,61 @@ to any other text that cites the old numbers.
   finish — they have been paid for.
 - **Dependents of a blocked task are skipped** after the replan has had its say,
   exactly as one at a time.
+
+### Gate slots and CPU share
+
+N lanes running N full test suites at once, each sized to the whole machine,
+can take a workstation down. So in a run with `policy.parallel` above 1:
+
+- **Heavy gates take a slot.** A lane runs a heavy gate only while it holds one
+  of the repository's `policy.gate_slots` slots (an integer, at least 1;
+  default 1). The other lanes wait. The wait is journalled (`gate_slot_wait`,
+  then `gate_slot_acquired` with `waitedMs`), printed by `kalfa status --watch`,
+  and listed by `kalfa status` while the run is live. It is **not** counted
+  against the gate's `timeout_ms` or in its duration: the clock starts when the
+  gate does. Each gate takes its slot for as long as it runs and gives it back
+  before the next. Gates with `heavy: false` take no slot.
+- **Gates and agents get a CPU share.** Their environment has
+  `KALFA_LANES=<parallel>` and, only where Kalfa's own environment does not
+  already set them, `GOMAXPROCS`, `GOFLAGS=-p=<n>` and `VITEST_MAX_WORKERS`,
+  where n = max(1, logical CPUs / parallel). A `GOFLAGS` without `-p` gets
+  ` -p=<n>` appended; one that has `-p` is left alone.
+
+- **Builders run only targeted tests.** The builder's task prompt (and every
+  retry prompt) gains a `## Running tests in a parallel run` section: run only
+  the tests of what you changed, do not run the full test suite or start test
+  runs in the background; Kalfa runs the full verification commands after you
+  finish. The gates still run the whole suite, in their slot.
+
+With `parallel: 1` none of this applies: no slot, nothing added to the
+environment, and the builder prompt is unchanged.
+
+### Machine load
+
+Kalfa reads the machine's free physical memory and how busy its CPUs are
+(`GlobalMemoryStatusEx` and `GetSystemTimes` on Windows, `/proc/meminfo` and
+`/proc/stat` on Linux, `sysctl` and `vm_stat` on macOS, where the CPU is not
+read). A figure it cannot read never holds anything back.
+
+- **Lanes and heavy gates wait for room.** In a run with `policy.parallel`
+  above 1, a new lane, and a heavy gate before it takes its slot, starts only
+  while free memory is at or above `policy.min_free_memory_mb` (default: 25%
+  of physical memory) and the CPU is not busier than `policy.max_cpu_busy`
+  (default 0.9). Otherwise it waits, re-reading the machine every 5 seconds.
+  The wait is journalled with the numbers (`load_wait`, then `load_admitted`
+  with `waitedMs`), printed by `kalfa status --watch`, and listed by
+  `kalfa status` while the run is live. A run cannot deadlock on it: the first
+  lane, and any lane that starts when no other is running, is never held, and
+  a heavy gate goes ahead when every running lane is waiting for one.
+- **Memory is sampled.** Every 10 seconds while a run is in progress, Kalfa
+  writes memory used (and CPU busy, where known) to
+  `.kalfa/runs/<run-id>/artifacts/machine.json`, with the peak:
+  `{"runId", "intervalMs", "peak": {"usedMb", "at"}, "samples": [{"at",
+  "usedMb", "freeMb", "totalMb", "cpuBusy"}]}`.
+- **Failures under load are flagged.** The CPU is read every 2 seconds while a
+  gate runs. When a gate fails and the CPU was busier than `max_cpu_busy`
+  during it, the retry prompt says the failure happened under load and may be
+  timing-related, below the gate's output.
 
 ### Cost
 

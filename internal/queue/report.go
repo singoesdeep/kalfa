@@ -20,6 +20,7 @@ var reportReasons = map[string]string{
 	"no_pending":           "no pending goals left",
 	"max_goals":            "goal limit reached",
 	"cost":                 "queue cost limit reached",
+	"blocked":              "a chain left tasks blocked or skipped",
 	"interrupted":          "interrupted and ready to resume",
 	"provider_unavailable": "provider unavailable, ready to resume",
 }

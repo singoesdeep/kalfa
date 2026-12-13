@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/singoesdeep/kalfa/internal/config"
@@ -76,10 +78,17 @@ type AutoRound struct {
 	Worktree    string  `json:"worktree"`
 	ParentRunID *string `json:"parentRunId,omitempty"`
 	// "pending", "running", "finished", "interrupted" or "stopped".
-	Status          RoundStatus      `json:"status"`
-	CostUsd         float64          `json:"costUsd"`
-	Done            int              `json:"done"`
-	Blocked         []RoundBlocked   `json:"blocked"`
+	Status  RoundStatus    `json:"status"`
+	CostUsd float64        `json:"costUsd"`
+	Done    int            `json:"done"`
+	Blocked []RoundBlocked `json:"blocked"`
+	// The tasks the round's run left skipped behind a blocked one. Absent in
+	// chains saved before it was recorded, and omitted when empty.
+	Skipped []string `json:"skipped,omitempty"`
+	// The blocked or skipped tasks a replan took out of the run's plan: their
+	// replacements carry the work, so they are not unfinished. Omitted when
+	// empty.
+	Replaced        []string         `json:"replaced,omitempty"`
 	Protected       []RoundProtected `json:"protected"`
 	Raised          int              `json:"raised"`
 	Fixed           int              `json:"fixed"`
@@ -91,6 +100,47 @@ type AutoRound struct {
 	FollowupCommit  *string          `json:"followupCommit,omitempty"`
 	// Extra holds the keys read from disk that AutoRound does not know.
 	Extra Extra `json:"-"`
+}
+
+// Unfinished is the ids of the tasks round index of a chain left blocked
+// or skipped and a follow-up retries, blocked first, in recorded order. A
+// follow-up round's own findings tasks (F<index>.<n>) are left out: their
+// findings stay open in the ledger and the next follow-up plans them again
+// (ADR 0322). Tasks a replan retired (Replaced) are left out too.
+func (r AutoRound) Unfinished(index int) []string {
+	prefix := "F" + strconv.Itoa(index) + "."
+	ids := []string{}
+	add := func(id string) {
+		if slices.Contains(r.Replaced, id) {
+			return
+		}
+		if index > 0 && strings.HasPrefix(id, prefix) {
+			if _, err := strconv.Atoi(id[len(prefix):]); err == nil {
+				return
+			}
+		}
+		ids = append(ids, id)
+	}
+	for _, b := range r.Blocked {
+		add(b.TaskID)
+	}
+	for _, id := range r.Skipped {
+		add(id)
+	}
+	return ids
+}
+
+// LastRoundUnfinished is Unfinished of the chain's last round that ran: the
+// work its final branch is still missing. A pending round (planned, never
+// run) is passed over.
+func (c ChainState) LastRoundUnfinished() []string {
+	for i := len(c.Runs) - 1; i >= 0; i-- {
+		if c.Runs[i].Status == "pending" {
+			continue
+		}
+		return c.Runs[i].Unfinished(i)
+	}
+	return []string{}
 }
 
 // ChainState is a whole autopilot chain. Fields are in the order the chain
@@ -113,9 +163,10 @@ type ChainState struct {
 	Residual []plan.LedgerEntry `json:"residual"`
 	// "run", "followup" or "ended".
 	Phase ChainPhase `json:"phase"`
-	// Only ever "interrupted".
+	// "interrupted" or "provider_unavailable": a resumable stop.
 	LastStop *string `json:"lastStop,omitempty"`
-	// Never EndInterrupted.
+	// Never EndInterrupted, and never EndProviderUnavailable in chains this
+	// version saves (ADR 0316).
 	EndReason *EndReason `json:"endReason,omitempty"`
 	// Extra holds the keys read from disk that ChainState does not know.
 	Extra Extra `json:"-"`
@@ -124,7 +175,7 @@ type ChainState struct {
 var (
 	roundKeys = []string{
 		"runId", "branch", "startPoint", "worktree", "parentRunId", "status", "costUsd", "done",
-		"blocked", "protected", "raised", "fixed", "rejected", "open", "openAtThreshold", "openIds",
+		"blocked", "skipped", "replaced", "protected", "raised", "fixed", "rejected", "open", "openAtThreshold", "openIds",
 		"followupBase", "followupCommit",
 	}
 	chainKeys = []string{

@@ -299,7 +299,10 @@ func ProbeCli(ctx context.Context, binary string) ProbeResult {
 	// A descendant that outlives the kill must not keep the probe from
 	// returning (ADR 0243).
 	cmd.WaitDelay = process.StdioDrain
-	if err := cmd.Start(); err != nil {
+	// In its own job object or process group, ended once the probe is
+	// over, however it ends (ADR 0311).
+	group, err := process.Start(cmd)
+	if err != nil {
 		// ENOENT, a NUL byte in the name, and any other spawn error are
 		// equally "not usable" from the operator's point of view.
 		return ProbeResult{}
@@ -329,6 +332,7 @@ func ProbeCli(ctx context.Context, binary string) ProbeResult {
 	})
 
 	waitErr := cmd.Wait()
+	group.Kill()
 
 	mu.Lock()
 	settled = true

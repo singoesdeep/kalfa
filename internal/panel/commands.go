@@ -234,8 +234,16 @@ var Catalog = []CatalogCommand{
 			{ID: "plan", Flag: "--plan", Kind: KindString, Default: "kalfa.plan.json", Help: "initial plan file (default: kalfa.plan.json)"},
 			{
 				ID: "resume", Flag: "--resume", Kind: KindBoolean, Default: false,
-				Conflicts: []string{"plan", "maxRounds", "fixSeverity", "maxCost", "maxGoals"},
+				Conflicts: []string{"plan", "maxRounds", "fixSeverity", "maxCost", "maxGoals", "new"},
 				Help:      "continue the most recent unfinished chain using its saved plan and limits",
+			},
+			{
+				ID: "ifNeeded", Flag: "--if-needed", Kind: KindBoolean, Default: false,
+				Help: "with --resume: resume the latest chain or queue (with --queue, the latest queue) only if it crashed or stopped interrupted or provider_unavailable; otherwise say why and exit 0",
+			},
+			{
+				ID: "new", Flag: "--new", Kind: KindBoolean, Default: false, Dangerous: true,
+				Help: "start a new chain even though the last run is unfinished, marking that run abandoned",
 			},
 			{
 				ID: "maxRounds", Flag: "--max-rounds", Kind: KindNumber, Min: num(0), Max: num(maxSafeInteger),
@@ -251,7 +259,7 @@ var Catalog = []CatalogCommand{
 			},
 			{
 				ID: "queue", Flag: "--queue", Kind: KindBoolean, Default: false,
-				Conflicts: []string{"plan"},
+				Conflicts: []string{"plan", "new"},
 				Help:      "plan and run each pending goal of kalfa.queue.json, each stacked on the last; --max-cost then caps the whole queue",
 			},
 			{
@@ -320,7 +328,12 @@ var Excluded = []Exclusion{
 	{Command: "queue remove", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
 	{Command: "queue skip", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
 	{Command: "gc", Reason: "removing worktrees and artifacts is a deliberate cleanup that stays with the CLI"},
+	{Command: "service install", Reason: serviceReason},
+	{Command: "service uninstall", Reason: serviceReason},
+	{Command: "service status", Reason: serviceReason},
 }
+
+const serviceReason = "registering a logon job changes the user's scheduler and stays with the CLI"
 
 // The ArgvError codes.
 const (

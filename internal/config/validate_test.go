@@ -179,6 +179,9 @@ func TestRenderValidate(t *testing.T) {
 				"      wave 2: C, E\n" +
 				"      wave 3: D\n" +
 				"    each task's worktree runs setup first: npm ci && npm run build\n" +
+				"    heavy gates take one of 1 gate slot(s) (policy.gate_slots): test\n" +
+				"    gates and agents get KALFA_LANES=2; GOMAXPROCS, GOFLAGS -p and VITEST_MAX_WORKERS\n" +
+				"    default to logical CPUs / 2\n" +
 				"\n" +
 				"ok\n",
 		},

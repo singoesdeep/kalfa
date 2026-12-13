@@ -135,6 +135,17 @@ type Gate struct {
 	Required       bool   `json:"required"`
 	TimeoutMs      int    `json:"timeout_ms"`
 	MaxOutputChars int    `json:"max_output_chars"`
+	// Heavy says the gate takes one of policy.gate_slots while it runs in a
+	// run with parallel lanes. Nil means unset, which is heavy: see IsHeavy.
+	// A pointer, so a config without the key parses to the same value it
+	// always did (ADR 0312).
+	Heavy *bool `json:"heavy,omitempty"`
+}
+
+// IsHeavy is whether the gate takes a gate slot: every gate is heavy unless
+// it says heavy: false.
+func (g Gate) IsHeavy() bool {
+	return g.Heavy == nil || *g.Heavy
 }
 
 // Policy is PolicySchema.
@@ -161,6 +172,55 @@ type Policy struct {
 	MaxTaskCostUsd              *float64 `json:"max_task_cost_usd,omitempty"`
 	DenyCommands                []string `json:"deny_commands"`
 	Parallel                    int      `json:"parallel"`
+	// GateSlots is how many lanes may run heavy gates at once. Nil means
+	// unset, which is 1: see Slots (ADR 0312).
+	GateSlots *int `json:"gate_slots,omitempty"`
+	// MinFreeMemoryMB is the free physical memory, in MB, below which a
+	// new lane or a heavy gate waits in a run with parallel lanes. Nil means
+	// unset, which is 25% of the machine's total (ADR 0314).
+	MinFreeMemoryMB *int `json:"min_free_memory_mb,omitempty"`
+	// MaxCPUBusy is the CPU busy fraction, 0 to 1, above which a new lane or
+	// a heavy gate waits, and above which a failed gate is said to have
+	// failed under load. Nil means unset, which is 0.9: see CPUBusyLimit.
+	MaxCPUBusy *float64 `json:"max_cpu_busy,omitempty"`
+	// ReviewBudgetShare is the share, 0 to 0.9, of max_task_cost_usd kept
+	// for a reviewed task's review: the builder may not spend into it. Nil
+	// means unset, which is 0.2: see ReviewReserveShare (ADR 0323).
+	ReviewBudgetShare *float64 `json:"review_budget_share,omitempty"`
+}
+
+// DefaultReviewBudgetShare is policy.review_budget_share when it is unset.
+const DefaultReviewBudgetShare = 0.2
+
+// ReviewReserveShare is policy.review_budget_share, or its default of 0.2.
+// It applies only to a task that is reviewed; the caller decides that.
+func (p Policy) ReviewReserveShare() float64 {
+	if p.ReviewBudgetShare == nil {
+		return DefaultReviewBudgetShare
+	}
+	return *p.ReviewBudgetShare
+}
+
+// DefaultMaxCPUBusy is policy.max_cpu_busy when it is unset.
+const DefaultMaxCPUBusy = 0.9
+
+// CPUBusyLimit is policy.max_cpu_busy, or its default of 0.9.
+func (p Policy) CPUBusyLimit() float64 {
+	if p.MaxCPUBusy == nil {
+		return DefaultMaxCPUBusy
+	}
+	return *p.MaxCPUBusy
+}
+
+// DefaultGateSlots is policy.gate_slots when it is unset.
+const DefaultGateSlots = 1
+
+// Slots is policy.gate_slots, or its default of 1.
+func (p Policy) Slots() int {
+	if p.GateSlots == nil {
+		return DefaultGateSlots
+	}
+	return *p.GateSlots
 }
 
 // Observability is ObservabilitySchema.
@@ -255,6 +315,31 @@ func ApplyReviewerDefaults(raw any) any {
 	return out
 }
 
+// ApplyBuilderDefaults fills in a claude builder's defaults on the raw
+// (decoded, unparsed) agent, for the keys the user left out: today only
+// strict_mcp_config, true, so the builder loads none of the user's MCP
+// servers (ADR 0315). An explicit strict_mcp_config, even false or null,
+// is kept. Anything that is not an object with provider "claude" is
+// returned unchanged. The input is never modified.
+func ApplyBuilderDefaults(raw any) any {
+	agent, ok := validation.AsObject(raw)
+	if !ok {
+		return raw
+	}
+	if p, ok := agent["provider"].(string); !ok || p != "claude" {
+		return raw
+	}
+	if _, given := agent["strict_mcp_config"]; given {
+		return raw
+	}
+	out := make(map[string]any, len(agent)+1)
+	for k, v := range agent {
+		out[k] = v
+	}
+	out["strict_mcp_config"] = true
+	return out
+}
+
 func toAny(values []string) []any {
 	out := make([]any, len(values))
 	for i, v := range values {
@@ -292,7 +377,7 @@ func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
 	return a, o.close(agentKeys)
 }
 
-var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars"}
+var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy"}
 
 func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	o, ok := p.openObject(v, path)
@@ -305,6 +390,7 @@ func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	g.Required = o.boolean("required", true)
 	g.TimeoutMs = o.integer("timeout_ms", positive, 10*60*1000)
 	g.MaxOutputChars = o.integer("max_output_chars", positive, 6000)
+	g.Heavy = o.optBool("heavy")
 	return g, o.close(gateKeys)
 }
 
@@ -332,7 +418,7 @@ func (o *object) requiredNum(key string, c numberChecks) float64 {
 	return f
 }
 
-var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel"}
+var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "min_free_memory_mb", "max_cpu_busy", "review_budget_share"}
 
 // policy also returns parallel as zod parsed it: the superRefine runs on a
 // value that only failed int(), and prints it as JavaScript would (1.5).
@@ -367,6 +453,11 @@ func (p *parser) policy(v any, path []string) (Policy, float64, validation.Statu
 	c.DenyCommands = o.strs("deny_commands", 0, 0, DefaultDenyCommands)
 	parallel := o.num("parallel", atLeast(1).int(), 1)
 	c.Parallel = toInt(parallel)
+	c.GateSlots = o.optInt("gate_slots", atLeast(1).int())
+	c.MinFreeMemoryMB = o.optInt("min_free_memory_mb", atLeast(0).int())
+	c.MaxCPUBusy = o.optNum("max_cpu_busy", numberChecks{hasMin: true, min: 0, hasMax: true, max: 1, maxInclusive: true})
+	c.ReviewBudgetShare = o.optNum("review_budget_share",
+		numberChecks{hasMin: true, min: 0, inclusive: true, hasMax: true, max: 0.9, maxInclusive: true})
 	return c, parallel, o.close(policyKeys)
 }
 
@@ -488,7 +579,7 @@ func (p *parser) agents(v any, path []string) (Agents, validation.Status) {
 	}
 	var c Agents
 	if raw, at, present := o.get("builder"); present {
-		b, st := p.agent(raw, at)
+		b, st := p.agent(ApplyBuilderDefaults(raw), at)
 		o.merge(st)
 		c.Builder = b
 	} else {

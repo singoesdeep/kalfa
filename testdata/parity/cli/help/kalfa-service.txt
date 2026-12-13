@@ -1,0 +1,15 @@
+Usage: kalfa service [options] [command]
+
+Register a per-user job that resumes a crashed or interrupted run at logon
+
+Options:
+  -h, --help      display help for command
+
+Commands:
+  install         Register the job for this repository and print exactly what
+                  was registered
+  uninstall       Remove the job install registered for this repository, and
+                  nothing else
+  status          Show whether the job is registered for this repository and
+                  its last result
+  help [command]  display help for command

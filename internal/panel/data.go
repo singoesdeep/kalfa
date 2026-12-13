@@ -143,7 +143,9 @@ func DataRoutes(ctx *Context, deps DataDeps) []Route {
 		{
 			Method: GET,
 			Path:   "/api/queue",
-			Handle: func(Request) (Response, error) { return ok(queueBody{Queue: latestQueue(r), File: queueFile(r)}) },
+			Handle: func(Request) (Response, error) {
+				return ok(queueBody{Queue: latestQueue(r, deps.IsAlive), File: queueFile(r)})
+			},
 		},
 		{
 			Method: GET,

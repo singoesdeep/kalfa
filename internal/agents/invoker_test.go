@@ -385,3 +385,19 @@ func TestAgentInvokerGo(t *testing.T) {
 		}
 	})
 }
+
+// HANDOFF H3c: InvokeOptions.Env reaches the claude CLI (ADR 0312).
+func TestAgentInvokerClaudeEnv(t *testing.T) {
+	dir := fakeCli(t, "kalfa-fake-claude-", "claude", "claude-env")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	agent := NewAgentInvoker(mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000}), nil)
+	run, err := agent.Invoke(context.Background(), "do the task", InvokeOptions{
+		Cwd: dir, Env: []string{"KALFA_LANES=2", "GOFLAGS=-mod=mod -p=3"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "KALFA_LANES=2 GOFLAGS=-mod=mod -p=3"; run.Text != want {
+		t.Fatalf("text = %q, want %q (error %v)", run.Text, want, deref(run.Error))
+	}
+}

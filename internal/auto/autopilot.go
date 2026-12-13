@@ -21,6 +21,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/notify"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/planning"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/runner"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/validation"
@@ -61,6 +62,13 @@ type Options struct {
 	PlanPath   string
 	Settings   *Settings
 	Resume     bool
+	// With Resume: resume this chain, not the newest unfinished one. It
+	// must exist and not have ended. `kalfa auto --resume --if-needed` sets
+	// it to the chain it judged (ADR 0319).
+	ResumeChainID string
+	// Without Resume: start a new chain even though the last run is
+	// unfinished, marking that run abandoned in its run record (ADR 0320).
+	New bool
 	// Where a new chain's round zero starts. The user's checkout is never
 	// switched. Ignored on resume: the saved chain state wins.
 	StartPoint *StartPoint
@@ -279,8 +287,24 @@ func captureTasks(round *state.AutoRound, record *state.RunRecord, summary *runn
 		round.Done = done
 	}
 	round.Blocked = []state.RoundBlocked{}
+	round.Skipped = nil
+	round.Replaced = nil
 	round.Protected = []state.RoundProtected{}
+	// A replan retires the task it rewrote, split or dropped; its record
+	// stays blocked, but its replacements carry the work (ADR 0322).
+	retired := map[string]bool{}
+	for _, replan := range record.Replans {
+		for _, t := range replan.Retired {
+			retired[t.ID] = true
+		}
+	}
 	for _, task := range tasks {
+		if task.Status == state.TaskSkipped {
+			round.Skipped = append(round.Skipped, task.ID)
+		}
+		if (task.Status == state.TaskSkipped || task.Status == state.TaskBlocked) && retired[task.ID] {
+			round.Replaced = append(round.Replaced, task.ID)
+		}
 		if task.Status == state.TaskBlocked {
 			blocked := state.RoundBlocked{TaskID: task.ID}
 			if truthy(task.Reason) {
@@ -366,15 +390,25 @@ func collectFindings(cwd string, chain *state.ChainState, round *state.AutoRound
 }
 
 // chainLimit is why the chain must end after round index, or "" for none.
+//
+// A round that left tasks blocked or skipped is never converged: its
+// follow-up retries them. When a task the follow-up retried is blocked or
+// skipped again, the chain ends stalled (ADR 0322).
 func chainLimit(chain *state.ChainState, index int, findingsKnown bool) state.EndReason {
-	if findingsKnown && chain.Runs[index].OpenAtThreshold == 0 {
+	unfinished := chain.Runs[index].Unfinished(index)
+	if findingsKnown && chain.Runs[index].OpenAtThreshold == 0 && len(unfinished) == 0 {
 		return state.EndConverged
+	}
+	if len(stillUnfinished(chain, index)) > 0 {
+		return state.EndStalled
 	}
 	if index >= chain.Settings.MaxRounds {
 		return state.EndMaxRounds
 	}
 	threshold := chain.Settings.StallRounds
-	if findingsKnown && index >= threshold {
+	// Open findings that are not decreasing stall the chain; a round with
+	// none open goes on only to retry its unfinished tasks.
+	if findingsKnown && index >= threshold && chain.Runs[index].OpenAtThreshold > 0 {
 		// chain.runs.slice(-threshold).every(...); stall_rounds is positive.
 		stalled := true
 		start := max(len(chain.Runs)-threshold, 0)
@@ -392,6 +426,25 @@ func chainLimit(chain *state.ChainState, index int, findingsKnown bool) state.En
 		return state.EndCost
 	}
 	return ""
+}
+
+// stillUnfinished is the tasks round index left blocked or skipped that the
+// round before it had left so too: a retry that did not finish them.
+func stillUnfinished(chain *state.ChainState, index int) []string {
+	if index == 0 {
+		return nil
+	}
+	before := map[string]bool{}
+	for _, id := range chain.Runs[index-1].Unfinished(index - 1) {
+		before[id] = true
+	}
+	var again []string
+	for _, id := range chain.Runs[index].Unfinished(index) {
+		if before[id] {
+			again = append(again, id)
+		}
+	}
+	return again
 }
 
 func totalCost(chain *state.ChainState) float64 {
@@ -634,7 +687,7 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 	options := runner.Options{
 		Cwd: cwd, WorkDir: workspace.WorkDir, Config: runCfg,
 		Plan: p, PlanPath: planPath, RunID: round.RunID, Store: store, Journal: j, Artifacts: artifacts,
-		OnEvent: rc.opts.OnEvent,
+		OnEvent: rc.opts.OnEvent, MachineProbe: process.SystemProbe{},
 	}
 	if len(setup) > 0 {
 		options.Setup = setup
@@ -721,6 +774,10 @@ func commitFollowup(rc roundCtx, chain *state.ChainState, round *state.AutoRound
 			return nil, err
 		}
 	}
+	retry, err := retryTasks(rc.cwd, chain, round, index)
+	if err != nil {
+		return nil, err
+	}
 	var output strings.Builder
 	run := rc.opts.Followup
 	if run == nil {
@@ -729,7 +786,7 @@ func commitFollowup(rc roundCtx, chain *state.ChainState, round *state.AutoRound
 	code, err := run(followup.FollowupOptions{
 		Cwd: workDir, StateCwd: rc.cwd, RunID: round.RunID, Round: index + 1, Force: true,
 		MaxFollowupRounds: chain.Settings.MaxRounds, MaxFindingsPerTask: chain.MaxFindingsPerTask,
-		SelectOpen: selected, Write: func(line string) { output.WriteString(line) },
+		SelectOpen: selected, Retry: retry, Write: func(line string) { output.WriteString(line) },
 	})
 	if err != nil {
 		return nil, err
@@ -761,6 +818,67 @@ func commitFollowup(rc roundCtx, chain *state.ChainState, round *state.AutoRound
 		return nil, err
 	}
 	return &followupResult{tip: tip, tasks: len(p.Tasks)}, nil
+}
+
+// retryTasks is the tasks round index left blocked or skipped, as the plan
+// the round's run ended on defines them (its active revision after a
+// replan), for its follow-up to run again (ADR 0322). A task that plan no
+// longer has is not retried.
+func retryTasks(cwd string, chain *state.ChainState, round *state.AutoRound, index int) ([]followup.RetryTask, error) {
+	ids := round.Unfinished(index)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	record, err := state.ReadRunRecord(cwd, state.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	if record == nil || record.RunID != round.RunID {
+		record = state.ReadAncestorState(cwd, round.RunID, state.StateDir)
+	}
+	var p plan.Plan
+	switch {
+	case record != nil && record.ActivePlan != nil:
+		p, err = planning.LoadRevision(cwd, record.ActivePlan.Path)
+	case index == 0:
+		p, err = initialPlan(cwd, chain, round)
+	default:
+		var text string
+		if text, err = git.ShowHeadAt(cwd, round.StartPoint, followup.PlanFile); err == nil {
+			p, err = parsePlanJSON([]byte(text))
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	tasks := map[string]plan.Task{}
+	for _, t := range p.Tasks {
+		tasks[t.ID] = t
+	}
+	blocked := map[string]state.RoundBlocked{}
+	for _, b := range round.Blocked {
+		blocked[b.TaskID] = b
+	}
+	retry := []followup.RetryTask{}
+	for _, id := range ids {
+		task, ok := tasks[id]
+		if !ok {
+			continue
+		}
+		r := followup.RetryTask{Task: task}
+		if b, ok := blocked[id]; ok {
+			r.Reason, r.Parked = optText(b.Reason), optText(b.Parked)
+		} else {
+			r.Skipped = true
+			if record != nil {
+				if rec, ok := record.Tasks.Get(id); ok && rec != nil {
+					r.Reason = optText(rec.Reason)
+				}
+			}
+		}
+		retry = append(retry, r)
+	}
+	return retry, nil
 }
 
 // mergedSettings is AutopilotSchema.parse({ ...config.autopilot, ...settings }).
@@ -850,7 +968,10 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 	if err != nil {
 		return AutoSummary{}, err
 	}
-	unfinished := func(record *state.RunRecord) bool { return record != nil && !truthy(record.FinishedAt) }
+	// An abandoned run was left unfinished on purpose (ADR 0320).
+	unfinished := func(record *state.RunRecord) bool {
+		return record != nil && !truthy(record.FinishedAt) && !truthy(record.AbandonedAt)
+	}
 	chain := &state.ChainState{}
 	if opts.Resume {
 		chains, err := state.ReadChains(cwd, state.StateDir)
@@ -859,10 +980,16 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		}
 		found := -1
 		for i := range chains {
-			if chains[i].EndReason == nil {
+			if opts.ResumeChainID != "" && chains[i].ChainID != opts.ResumeChainID {
+				continue
+			}
+			if !chains[i].Ended() {
 				found = i
 				break
 			}
+		}
+		if found < 0 && opts.ResumeChainID != "" {
+			return AutoSummary{}, errors.New("autopilot chain " + opts.ResumeChainID + " is not there to resume, or has ended")
 		}
 		if found < 0 {
 			if len(chains) > 0 {
@@ -876,9 +1003,17 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 			return AutoSummary{}, errors.New("no autopilot chain to resume")
 		}
 		*chain = chains[found]
+		// An older version ended a chain provider_unavailable; it resumes
+		// like one this version stopped there (ADR 0316).
+		if chain.ReopenLegacyProviderStop() {
+			if err := state.SaveChain(cwd, *chain); err != nil {
+				return AutoSummary{}, err
+			}
+		}
 	} else {
-		if unfinished(previous) {
-			return AutoSummary{}, errors.New("run " + previous.RunID + " is unfinished; resume it before starting a chain")
+		if unfinished(previous) && !opts.New {
+			return AutoSummary{}, errors.New("run " + previous.RunID + " is unfinished; resume it before starting a chain, " +
+				"or start over with kalfa auto --new")
 		}
 		if !strings.Contains(cfg.Policy.Branch, "{run_id}") {
 			return AutoSummary{}, errors.New("autopilot requires {run_id} in policy.branch")
@@ -923,6 +1058,19 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		round, err := nextRound(cwd, cfg, cfg.Policy.Branch, baseCommit, "")
 		if err != nil {
 			return AutoSummary{}, err
+		}
+		// --new: the run left behind says it was abandoned, in state.json
+		// before the new round's store archives it (ADR 0320).
+		if unfinished(previous) {
+			store, err := state.NewStateStore(cwd, previous.RunID, previous.PlanPath, state.StateDir, state.StoreOptions{})
+			if err != nil {
+				return AutoSummary{}, err
+			}
+			if err := store.Abandon(); err != nil {
+				return AutoSummary{}, err
+			}
+			previous = store.Run()
+			write("abandoned unfinished run " + previous.RunID + "; starting a new chain\n")
 		}
 		*chain = state.ChainState{
 			ChainID: round.RunID, StartedAt: jsstr.ISOString(time.Now()), Settings: settings,
@@ -1014,6 +1162,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		}
 		result := AutoSummary{
 			ChainID: chain.ChainID, Reason: reason, Rounds: rounds, CostUsd: totalCost(chain), ReportPath: reportPath,
+			Unfinished: chain.LastRoundUnfinished(),
 		}
 		if final != nil {
 			result.FinalBranch = strPtr(final.Branch)
@@ -1021,7 +1170,9 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		if truthy(detail) {
 			result.Detail = strPtr(redactor.Redact(*detail).Text)
 		}
-		if reason == state.EndInterrupted {
+		// A resumable stop is kept in lastStop, never as the end (ADR 0316).
+		resumable := state.ResumableStop(reason)
+		if resumable {
 			chain.LastStop = strPtr(string(reason))
 		} else {
 			chain.LastStop = nil
@@ -1086,7 +1237,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 			write("kalfa: " + warning + "\n")
 		}
 		if final != nil {
-			if reason != state.EndInterrupted {
+			if !resumable {
 				clean(*final)
 			} else {
 				settled(*final)
@@ -1095,7 +1246,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		// isolation.gc.auto: collect what finished runs left, as `kalfa gc --yes`
 		// would, once the chain has really ended. A failure is a warning only;
 		// the chain's result is already decided.
-		if reason != state.EndInterrupted && cfg.Isolation.GC != nil && cfg.Isolation.GC.Auto {
+		if !resumable && cfg.Isolation.GC != nil && cfg.Isolation.GC.Auto {
 			collect := opts.CollectGarbage
 			if collect == nil {
 				collect = gc.CollectGarbage
@@ -1215,7 +1366,10 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 				if record == nil || record.RunID != round.RunID {
 					record = state.ReadAncestorState(cwd, round.RunID, state.StateDir)
 				}
+				// A run a provider outage stopped is resumed like an interrupted one:
+				// its pending tasks run again (ADR 0316).
 				runEnded := record != nil && truthy(record.FinishedAt) && !InterruptedStop(optText(record.StoppedEarly)) &&
+					!providerPattern.MatchString(optText(record.StoppedEarly)) &&
 					hasEvent(events, func(event map[string]any) bool {
 						at, ok := event["at"].(string)
 						return event["runId"] == round.RunID && event["type"] == "run_end" && ok && at >= *record.FinishedAt
@@ -1272,7 +1426,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 					stopReason = state.EndRunStopped
 				}
 				switch stopReason {
-				case state.EndInterrupted:
+				case state.EndInterrupted, state.EndProviderUnavailable:
 					round.Status = "interrupted"
 				case "":
 					round.Status = "finished"
@@ -1304,7 +1458,11 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 					if limit == "" {
 						limit = state.EndFollowupFailed
 					}
-					return stopResult{reason: limit, detail: evidenceError}, nil
+					detail := evidenceError
+					if again := stillUnfinished(chain, index); limit == state.EndStalled && len(again) > 0 && detail == nil {
+						detail = strPtr("still blocked or skipped after a retry: " + strings.Join(again, ", "))
+					}
+					return stopResult{reason: limit, detail: detail}, nil
 				}
 				base, err := git.RevParse(cwd, "refs/heads/"+round.Branch)
 				if err != nil {

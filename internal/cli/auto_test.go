@@ -350,6 +350,20 @@ func (f *autoFixture) stubAgents(invoke invokeFunc) {
 	autoStubs.Store(stubKey(f.cwd), invoke)
 }
 
+// stopOnCost is a builder that writes a file and spends 0.01 a build, which a
+// max_run_cost_usd of 0.01 stops at, and a reviewer that finds nothing.
+func stopOnCost(t *testing.T) func(context.Context, string, agents.InvokeOptions) types.AgentRun {
+	return func(_ context.Context, role string, opts agents.InvokeOptions) types.AgentRun {
+		if role == "reviewer" {
+			return reviewRun(t, nil)
+		}
+		if err := os.WriteFile(filepath.Join(opts.Cwd, "work.txt"), []byte("build\n"), 0o644); err != nil {
+			t.Error(err)
+		}
+		return success()
+	}
+}
+
 func success() types.AgentRun {
 	known := true
 	return types.AgentRun{Text: "done", Ok: true, CostUsd: 0.01, CostKnown: &known, DurationMs: 1}
@@ -689,8 +703,9 @@ func TestAutoCLI(t *testing.T) {
 			t.Errorf("exit %d", code)
 		}
 		chain := f.chain()
-		if endReason(chain) != "provider_unavailable" {
-			t.Fatalf("endReason %s", endReason(chain))
+		// Resumable: the stop is the chain's lastStop, not its end (ADR 0316).
+		if endReason(chain) != "undefined" || chain.LastStop == nil || *chain.LastStop != "provider_unavailable" {
+			t.Fatalf("endReason %s, lastStop %v", endReason(chain), chain.LastStop)
 		}
 		j, err := journal.New(f.cwd, chain.ChainID, "", nil, nil)
 		if err != nil {
@@ -1012,7 +1027,10 @@ func TestAutoCLI(t *testing.T) {
 	t.Run("resumes a stopped follow-up round with kalfa run from the plan recovered as the README says", func(t *testing.T) {
 		t.Parallel()
 		f := newAutoFixture(t)
-		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil, map[string]any{
+		// One blocked task stops round 1's run, which ends the chain run_stopped
+		// and removes its worktree; a provider stop would leave the chain
+		// resumable instead (ADR 0316).
+		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, map[string]any{"max_attempts": 1, "abort_after_consecutive_blocks": 1}, nil, map[string]any{
 			"isolation": map[string]any{"mode": "worktree", "keep": false},
 		}))
 		f.git("commit", "-qam", "remove finished worktrees")
@@ -1029,9 +1047,8 @@ func TestAutoCLI(t *testing.T) {
 			}
 			builds++
 			if builds == 2 {
-				run := providerFailure()
-				run.CostUsd = 0
-				return run
+				known := true
+				return types.AgentRun{Text: "could not build", Ok: false, CostKnown: &known, DurationMs: 1}
 			}
 			if err := os.WriteFile(filepath.Join(opts.Cwd, "work.txt"), []byte("build "+strconv.Itoa(builds)+"\n"), 0o644); err != nil {
 				t.Error(err)
@@ -1042,7 +1059,7 @@ func TestAutoCLI(t *testing.T) {
 			t.Errorf("exit %d", code)
 		}
 		chain := f.chain()
-		if endReason(chain) != "provider_unavailable" || len(chain.Runs) < 2 {
+		if endReason(chain) != "run_stopped" || len(chain.Runs) < 2 {
 			t.Fatalf("endReason %s, %d rounds", endReason(chain), len(chain.Runs))
 		}
 		round := chain.Runs[1]
@@ -1100,6 +1117,82 @@ func TestAutoCLI(t *testing.T) {
 		}
 	})
 
+	t.Run("resumes a provider-stopped follow-up round with kalfa auto --resume, as the README says", func(t *testing.T) {
+		t.Parallel()
+		f := newAutoFixture(t)
+		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil, map[string]any{
+			"isolation": map[string]any{"mode": "worktree", "keep": false},
+		}))
+		f.git("commit", "-qam", "remove finished worktrees")
+		var mu sync.Mutex
+		builds := 0
+		f.stubAgents(func(_ context.Context, role string, opts agents.InvokeOptions) types.AgentRun {
+			mu.Lock()
+			defer mu.Unlock()
+			if role == "reviewer" {
+				if builds == 1 {
+					return reviewRun(t, []map[string]any{autoMajor})
+				}
+				return reviewRun(t, nil)
+			}
+			builds++
+			if builds == 2 {
+				run := providerFailure()
+				run.CostUsd = 0
+				return run
+			}
+			if err := os.WriteFile(filepath.Join(opts.Cwd, "work.txt"), []byte("build "+strconv.Itoa(builds)+"\n"), 0o644); err != nil {
+				t.Error(err)
+			}
+			return success()
+		})
+		if code := f.cli("auto"); code != 1 {
+			t.Errorf("exit %d", code)
+		}
+		chain := f.chain()
+		if endReason(chain) != "undefined" || chain.LastStop == nil || *chain.LastStop != "provider_unavailable" || len(chain.Runs) < 2 {
+			t.Fatalf("endReason %s, lastStop %v, %d rounds", endReason(chain), chain.LastStop, len(chain.Runs))
+		}
+		round := chain.Runs[1]
+		if round.ParentRunID == nil || *round.ParentRunID != chain.ChainID {
+			t.Errorf("parentRunId %v", round.ParentRunID)
+		}
+		// The round's worktree stays for the resume, even with isolation.keep: false.
+		if !pathExists(round.Worktree) {
+			t.Error("the worktree was removed")
+		}
+
+		// The documented recovery (ADR 0316).
+		readme := strings.Join(strings.Fields(readFile(t, filepath.Join("..", "..", "README.md"))), " ")
+		mustContain(t, readme, "A chain stopped `provider_unavailable` resumes the same way")
+		status := ""
+		if code, err := showStatus(statusOptions{Cwd: f.cwd, PlanPath: "kalfa.plan.json", Write: func(line string) { status += line }}); err != nil || code != 0 {
+			t.Fatalf("status %d %v", code, err)
+		}
+		mustContain(t, status, "kalfa auto --resume")
+
+		if code := f.cli("auto", "--resume"); code != 0 {
+			t.Fatalf("resume exit %d\n%s", code, f.stderr.String())
+		}
+		// The loop went on to a real end: this builder never fixes the finding.
+		resumedChain := f.chain()
+		if !resumedChain.Ended() || endReason(resumedChain) == "provider_unavailable" || resumedChain.LastStop != nil {
+			t.Fatalf("endReason %s, lastStop %v", endReason(resumedChain), resumedChain.LastStop)
+		}
+		record := state.ReadAncestorState(f.cwd, round.RunID, "")
+		if record == nil || record.FinishedAt == nil || record.StoppedEarly != nil {
+			t.Fatalf("round record %+v", record)
+		}
+		if record.Tasks.Len() == 0 {
+			t.Error("the round has no tasks")
+		}
+		for _, task := range record.Tasks.Values() {
+			if task.Status != state.TaskDone {
+				t.Errorf("task %s is %s", task.ID, task.Status)
+			}
+		}
+	})
+
 	t.Run("gives the run preflight warnings on stderr in JSONL mode", func(t *testing.T) {
 		t.Parallel()
 		f := newAutoFixture(t)
@@ -1131,16 +1224,18 @@ func TestAutoCLI(t *testing.T) {
 	t.Run("points a stopped round at the branch once autopilot removes its worktree", func(t *testing.T) {
 		t.Parallel()
 		f := newAutoFixture(t)
-		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil, map[string]any{
+		// A run cost ceiling stops the run, and that stop ends the chain; a
+		// provider stop no longer does (ADR 0316).
+		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, map[string]any{"max_run_cost_usd": 0.01}, nil, map[string]any{
 			"isolation": map[string]any{"mode": "worktree", "keep": false},
 		}))
 		f.git("commit", "-qam", "remove finished worktrees")
-		f.stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
+		f.stubAgents(stopOnCost(t))
 		if code := f.cli("auto"); code != 1 {
 			t.Errorf("exit %d", code)
 		}
 		chain := f.chain()
-		if endReason(chain) != "provider_unavailable" {
+		if endReason(chain) != "run_stopped" {
 			t.Fatalf("endReason %s", endReason(chain))
 		}
 		round := chain.Runs[0]
@@ -1175,17 +1270,17 @@ func TestAutoCLI(t *testing.T) {
 		// worktree stays.
 		hook := filepath.Join(f.root, exeName("notify-dirty"))
 		installBinary(t, hook)
-		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil, map[string]any{
+		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, map[string]any{"max_run_cost_usd": 0.01}, nil, map[string]any{
 			"isolation": map[string]any{"mode": "worktree", "keep": false},
 			"notify":    map[string]any{"command": `"` + hook + `"`, "on": []string{}},
 		}))
 		f.git("commit", "-qam", "remove finished worktrees")
-		f.stubAgents(func(context.Context, string, agents.InvokeOptions) types.AgentRun { return providerFailure() })
+		f.stubAgents(stopOnCost(t))
 		if code := f.cli("auto"); code != 1 {
 			t.Errorf("exit %d", code)
 		}
 		chain := f.chain()
-		if endReason(chain) != "provider_unavailable" {
+		if endReason(chain) != "run_stopped" {
 			t.Fatalf("endReason %s", endReason(chain))
 		}
 		round := chain.Runs[0]
@@ -1278,6 +1373,7 @@ func TestAutoExitCodeMaps(t *testing.T) {
 		"no_pending":           0,
 		"max_goals":            0,
 		"cost":                 0,
+		"blocked":              1,
 		"provider_unavailable": 1,
 		"interrupted":          130,
 	}

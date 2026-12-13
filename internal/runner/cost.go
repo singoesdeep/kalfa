@@ -68,6 +68,14 @@ func usd(amount float64) string {
 // is the smaller of what is left of the run (or chain) and of the task, and
 // it becomes the invocation's own hard limit.
 func (r *Runner) budget(taskID string, pendingUsd float64) allowance {
+	return r.budgetAtLeast(taskID, pendingUsd, 0)
+}
+
+// budgetAtLeast is budget with what is left of the task ceiling raised to
+// at least taskFloor: a review gets at least its reserve even when the
+// builder overshot into it (ADR 0323). The run and chain ceilings are not
+// raised.
+func (r *Runner) budgetAtLeast(taskID string, pendingUsd, taskFloor float64) allowance {
 	pol := r.opts.Config.Policy
 	runCap, chainCap, taskCap := pol.MaxRunCostUsd, pol.MaxChainCostUsd, pol.MaxTaskCostUsd
 	var remaining *float64
@@ -107,7 +115,7 @@ func (r *Runner) budget(taskID string, pendingUsd float64) allowance {
 		// and a share under what is left becomes the remainder, bound "share".
 	}
 	if taskCap != nil {
-		left := *taskCap - r.opts.Store.Task(taskID).CostUsd - pendingUsd
+		left := max(*taskCap-r.opts.Store.Task(taskID).CostUsd-pendingUsd, taskFloor)
 		if left <= costEpsilon {
 			return allowance{hit: &costStop{scope: "task", reason: "task cost ceiling " + usd(*taskCap) + " reached"}}
 		}
@@ -120,6 +128,39 @@ func (r *Runner) budget(taskID string, pendingUsd float64) allowance {
 		return allowance{}
 	}
 	return allowance{remaining: remaining, binding: binding}
+}
+
+// reviewReserve is what a task keeps of policy.max_task_cost_usd for its
+// review, policy.review_budget_share of that ceiling (ADR 0323): 0 for a
+// task that is not reviewed or when there is no task ceiling.
+func (r *Runner) reviewReserve(reviewed bool) float64 {
+	pol := r.opts.Config.Policy
+	if !reviewed || pol.MaxTaskCostUsd == nil {
+		return 0
+	}
+	return *pol.MaxTaskCostUsd * pol.ReviewReserveShare()
+}
+
+// builderBudget is allow, what the next attempt may spend, with the review
+// reserve taken out of what is left of the task ceiling: the builder's
+// --max-budget-usd (and codex's estimated-cost kill) leaves the reserve for
+// the review. When nothing but the reserve is left, the task ceiling is hit
+// for the builder.
+func (r *Runner) builderBudget(taskID string, allow allowance, reserve float64) allowance {
+	taskCap := r.opts.Config.Policy.MaxTaskCostUsd
+	if allow.hit != nil || reserve <= 0 || taskCap == nil {
+		return allow
+	}
+	left := *taskCap - r.opts.Store.Task(taskID).CostUsd - reserve
+	if left <= costEpsilon {
+		return allowance{hit: &costStop{scope: "task", reason: "task cost ceiling " + usd(*taskCap) +
+			" reached: what is left is the review reserve of " + usd(reserve)}}
+	}
+	if allow.remaining == nil || left < *allow.remaining {
+		allow.remaining = &left
+		allow.binding = bindingTask
+	}
+	return allow
 }
 
 // grant records, for parallel lanes, what an invocation may spend on top of

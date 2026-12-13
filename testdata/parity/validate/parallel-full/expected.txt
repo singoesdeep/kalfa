@@ -36,5 +36,8 @@ plan    <PATH>
       wave 3: T4, T7
       wave 4: T5
     each task's worktree runs setup first: npm ci && npm run build
+    heavy gates take one of 1 gate slot(s) (policy.gate_slots): typecheck, test
+    gates and agents get KALFA_LANES=3; GOMAXPROCS, GOFLAGS -p and VITEST_MAX_WORKERS
+    default to logical CPUs / 3
 
 ok

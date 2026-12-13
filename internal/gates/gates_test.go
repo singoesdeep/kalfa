@@ -528,10 +528,17 @@ func TestRunGateWhenTheShellExitsButADescendantKeepsThePipes(t *testing.T) {
 		if got == 0 {
 			t.Fatalf("no pid seen; output %q", result.Output)
 		}
-		// The descendant still runs, so the pipes never closed: the gate
-		// settled on exit plus the drain, not on the pipes closing.
-		if !alive(got) {
-			t.Errorf("descendant %d not alive", got)
+		// The gate settled on the shell's exit plus the drain, not on the
+		// pipes closing (the elapsed checks below), and then ended the
+		// descendant that held them: RunGate kills the gate's whole process
+		// group or job when the gate ends (ADR 0311). The kill is
+		// asynchronous, so wait briefly for it to land.
+		deadline := time.Now().Add(5 * time.Second)
+		for alive(got) && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if alive(got) {
+			t.Errorf("descendant %d still alive after the gate ended", got)
 		}
 		if elapsed >= time.Duration(timeoutMs)*time.Millisecond+15*time.Second {
 			t.Errorf("elapsed = %v", elapsed)
@@ -633,5 +640,24 @@ func TestStreamWriterDecoding(t *testing.T) {
 				t.Errorf("output = %q, want %q", run.output.String(), c.want)
 			}
 		})
+	}
+}
+
+// docs/HANDOFF.md H3c 'Processes outlive their attempt' (ADR 0311). The gate
+// starts a background command and exits 0; once RunGate returns, that
+// command is gone with the rest of the gate's job object or process group.
+func TestRunGateEndsWhatTheGateLeftRunning(t *testing.T) {
+	t.Setenv(helperEnv, "background")
+	result := RunGate(context.Background(), gate(func(g *config.Gate) { g.Name, g.Run, g.TimeoutMs = "bg", bin(), 30_000 }), cwd(t), nil)
+	pid, ok := pidIn(result.Output)
+	if !ok {
+		t.Fatalf("no pid in output %q", result.Output)
+	}
+	defer killPid(pid)
+	if !result.Ok || result.ExitCode != 0 {
+		t.Fatalf("ok = %v, exitCode = %d, want a pass\n%s", result.Ok, result.ExitCode, result.Output)
+	}
+	if !settleDeath(pid) {
+		t.Errorf("background command %d outlived the gate", pid)
 	}
 }

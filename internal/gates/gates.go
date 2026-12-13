@@ -230,7 +230,9 @@ func decodeUTF8(b []byte) string {
 // runShell runs command under the platform shell. ctx plays the role of the
 // TypeScript AbortSignal. A non-nil error means the command could not be
 // started.
-func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk func(stream, chunk string)) (shellResult, error) {
+//
+// extraEnv is appended last, so it wins over the same name earlier on.
+func runShell(ctx context.Context, command, cwd string, timeoutMs int, extraEnv []string, onChunk func(stream, chunk string)) (shellResult, error) {
 	cmd := process.ShellCommand(command)
 	cmd.Dir = cwd
 	// Stdin nil is the null device: a gate that reads stdin sees its end.
@@ -240,6 +242,7 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk f
 		"NO_COLOR=1",
 		"FORCE_COLOR=0",
 	)
+	cmd.Env = append(cmd.Env, extraEnv...)
 	run := &shellRun{onChunk: onChunk}
 	stdout := &streamWriter{run: run, stream: "stdout"}
 	stderr := &streamWriter{run: run, stream: "stderr"}
@@ -250,7 +253,10 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk f
 	// from returning, so the process's exit starts a bounded drain.
 	cmd.WaitDelay = process.StdioDrain
 
-	if err := cmd.Start(); err != nil {
+	// In its own job object or process group, ended once the gate is over,
+	// however it ends: nothing the gate left running outlives it (ADR 0311).
+	group, err := process.Start(cmd)
+	if err != nil {
 		return shellResult{}, err
 	}
 
@@ -309,6 +315,7 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, onChunk f
 	// after it, and what each decoder holds back is flushed, as Node's
 	// decoder does at a stream's end (ADR 0167).
 	_ = cmd.Wait()
+	group.Kill()
 	stdout.flush()
 	stderr.flush()
 
@@ -350,11 +357,34 @@ func TrimOutput(output string, maxChars int) string {
 
 // RunGate runs one gate in cwd. A done ctx aborts it.
 func RunGate(ctx context.Context, gate config.Gate, cwd string, obs *GateObserver) types.GateResult {
+	return RunGateIn(ctx, gate, cwd, obs, Lane{})
+}
+
+// RunGateIn is RunGate for a gate run by lane. A heavy gate first waits for
+// the lane's Admit, when it has one (ADR 0314), then for one of the lane's
+// slots; each wait comes before the gate starts, so it is
+// neither part of its timeout nor of its duration, and OnStart is called
+// once the slot is held. A ctx done while waiting ends the gate as aborted
+// without starting it, and without any observer callback: there was no
+// command to report.
+func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObserver, lane Lane) types.GateResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if obs == nil {
 		obs = &GateObserver{}
+	}
+	release, aborted := lane.acquire(ctx, gate)
+	defer release()
+	if aborted != "" {
+		command := gate.Run
+		return types.GateResult{
+			Name:     gate.Name,
+			Ok:       false,
+			ExitCode: -1,
+			Output:   TrimOutput(fmt.Sprintf("Gate \"%s\" was aborted while it waited for %s.", gate.Name, aborted), gate.MaxOutputChars),
+			Command:  &command,
+		}
 	}
 	started := time.Now()
 	var sinks *GateSinks
@@ -384,7 +414,7 @@ func RunGate(ctx context.Context, gate config.Gate, cwd string, obs *GateObserve
 		return result
 	}
 
-	res, err := runShell(ctx, gate.Run, cwd, gate.TimeoutMs, func(stream, chunk string) {
+	res, err := runShell(ctx, gate.Run, cwd, gate.TimeoutMs, process.LaneEnv(lane.Parallel), func(stream, chunk string) {
 		if sinks != nil {
 			if stream == "stdout" {
 				sinks.Stdout.write(chunk)
@@ -444,6 +474,12 @@ func RunGate(ctx context.Context, gate config.Gate, cwd string, obs *GateObserve
 // failure. A type error makes the test output noise, and the agent is better
 // served by one real error than by a cascade.
 func RunGates(ctx context.Context, gates []config.Gate, cwd string, obs *GateObserver) []types.GateResult {
+	return RunGatesIn(ctx, gates, cwd, obs, Lane{})
+}
+
+// RunGatesIn is RunGates for gates run by lane: each heavy gate takes a slot
+// for as long as it runs (RunGateIn), and gives it back before the next.
+func RunGatesIn(ctx context.Context, gates []config.Gate, cwd string, obs *GateObserver, lane Lane) []types.GateResult {
 	results := []types.GateResult{}
 	halted := false
 	for _, gate := range gates {
@@ -461,7 +497,7 @@ func RunGates(ctx context.Context, gates []config.Gate, cwd string, obs *GateObs
 			})
 			continue
 		}
-		result := RunGate(ctx, gate, cwd, obs)
+		result := RunGateIn(ctx, gate, cwd, obs, lane)
 		results = append(results, result)
 		if !result.Ok && gate.Required {
 			halted = true

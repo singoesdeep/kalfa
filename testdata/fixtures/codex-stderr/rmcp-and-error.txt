@@ -1,0 +1,4 @@
+2026-12-07T09:12:40.118204Z  WARN codex_core::mcp_connection_manager: MCP client for `codex_apps` is reconnecting
+2026-12-07T09:12:44.531917Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when Client(error sending request for url (https://chatgpt.com/backend-api/ps/mcp))
+2026-12-07T09:12:51.007341Z ERROR codex_exec: stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)
+2026-12-07T09:12:51.009110Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when Client(error sending request for url (https://chatgpt.com/backend-api/ps/mcp))

@@ -244,7 +244,7 @@ func TestCommandCatalog(t *testing.T) {
 			names = append(names, name)
 		}
 		equal(t, sorted(names), sorted([]string{
-			"auto --jsonl", "gc", "panel", "queue list", "queue remove", "queue skip", "run --jsonl", "status --interval", "status --watch",
+			"auto --jsonl", "gc", "panel", "queue list", "queue remove", "queue skip", "run --jsonl", "service install", "service status", "service uninstall", "status --interval", "status --watch",
 		}))
 		for _, e := range panel.Excluded {
 			if jsstr.Len(e.Reason) <= 10 {
@@ -280,7 +280,7 @@ func TestCommandCatalog(t *testing.T) {
 	t.Run("offers the goal queue: auto --queue and --max-goals, and a dangerous queue-add on the queue add subcommand", func(t *testing.T) {
 		auto := panel.FindCommand("auto")
 		queue := optionByID(auto, "queue")
-		if queue == nil || queue.Flag != "--queue" || queue.Kind != panel.KindBoolean || !reflect.DeepEqual(queue.Conflicts, []string{"plan"}) {
+		if queue == nil || queue.Flag != "--queue" || queue.Kind != panel.KindBoolean || !reflect.DeepEqual(queue.Conflicts, []string{"plan", "new"}) {
 			t.Fatalf("auto queue option: %#v", queue)
 		}
 		maxGoals := optionByID(auto, "maxGoals")

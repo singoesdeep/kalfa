@@ -167,7 +167,7 @@ func PlanGc(cwd string, isolation config.Isolation, opts Options) (GcPlan, error
 	}
 	chainOf := map[string]string{}
 	for _, chain := range chains {
-		if chain.EndReason != nil {
+		if chain.Ended() {
 			continue
 		}
 		for _, round := range chain.Runs {

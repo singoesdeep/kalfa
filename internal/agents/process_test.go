@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -243,5 +244,49 @@ func TestProcWriterDecodes(t *testing.T) {
 	w.flush()
 	if got := run.stdout.String(); got != "€\uFFFDx\uFFFD" {
 		t.Errorf("decoded %q", got)
+	}
+}
+
+// docs/HANDOFF.md H3c 'Processes outlive their attempt' (ADR 0311). The CLI
+// starts a grandchild and exits 0; once RunProcess returns, the grandchild
+// is gone with the rest of the CLI's job object or process group.
+func TestRunProcessEndsWhatTheCLILeftRunning(t *testing.T) {
+	dir := tempDir(t, "kalfa-proc-")
+	t.Setenv(helperEnv, "leaky-exit")
+	result, err := RunProcess(context.Background(), testBinary, nil, "", RunOptions{Cwd: dir, Timeout: 60 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killGrandchild(result.Stderr) })
+	if result.Code == nil || *result.Code != 0 {
+		t.Fatalf("code = %v, want 0\nstderr: %s", result.Code, result.Stderr)
+	}
+	m := grandchildLine.FindStringSubmatch(result.Stderr)
+	if m == nil {
+		t.Fatalf("no grandchild pid in stderr %q", result.Stderr)
+	}
+	pid, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gone(pid, 10*time.Second) {
+		t.Errorf("grandchild %d outlived the run", pid)
+	}
+}
+
+// HANDOFF H3c: RunOptions.Env reaches the agent's process on top of
+// Kalfa's own environment, and nil leaves it as it was (ADR 0312).
+func TestRunProcessEnv(t *testing.T) {
+	t.Parallel()
+	dir := tempDir(t, "kalfa-proc-")
+	res, err := RunProcess(context.Background(), testBinary, nil, "", RunOptions{
+		Cwd: dir, Timeout: 20 * time.Second,
+		Env: []string{helperEnv + "=laneenv", "KALFA_LANES=3", "GOMAXPROCS=4"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "KALFA_LANES=3 GOMAXPROCS=4"; res.Stdout != want {
+		t.Fatalf("stdout = %q, want %q", res.Stdout, want)
 	}
 }

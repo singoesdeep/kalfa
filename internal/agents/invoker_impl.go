@@ -174,6 +174,7 @@ func (a *AgentInvoker) invokeClaude(ctx context.Context, prompt string, opts Inv
 		Timeout:  a.timeout(),
 		OnSpawn:  opts.OnSpawn,
 		OnOutput: opts.OnOutput,
+		Env:      opts.Env,
 	}
 	if opts.OnToolEvent != nil {
 		runOpts.OnLine = func(line string) {
@@ -308,6 +309,7 @@ func (a *AgentInvoker) invokeCodex(ctx context.Context, prompt string, opts Invo
 		Timeout:  a.timeout(),
 		OnSpawn:  opts.OnSpawn,
 		OnOutput: opts.OnOutput,
+		Env:      opts.Env,
 		OnLine: func(line string) {
 			usage.Add(line)
 			spent, ok := estimate()
@@ -346,7 +348,7 @@ func (a *AgentInvoker) invokeCodex(ctx context.Context, prompt string, opts Invo
 	})
 	var providerFailure *types.ProviderFailure
 	if ctx.Err() == nil && !outcome.BudgetExceeded {
-		providerFailure = CodexProviderFailure(res.Stdout, res.Stderr)
+		providerFailure = CodexCause(CodexProviderFailure(res.Stdout, res.Stderr), res.Stderr, res.Code)
 	}
 	estimated, known := estimate()
 	quality := types.CostUnknown

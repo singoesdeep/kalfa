@@ -149,7 +149,8 @@ with that reason:
 | `interrupted` | the run was stopped (Ctrl-C, `kalfa stop`) or crashed |
 | `provider_unavailable` | the run stopped because a provider could not be reached (A0) |
 | `run_stopped` | the run ended early on its own: cost ceiling, chain ceiling, consecutive-block abort |
-| `converged` | no open findings at or above `fix_severity` remain for this chain |
+| `converged` | no open findings at or above `fix_severity` remain for this chain, and the round left no task blocked or skipped |
+| `stalled` | a task the follow-up round retried was blocked or skipped again |
 | `max_rounds` | `max_rounds` follow-up rounds have run |
 | `stalled` | `stall_rounds` consecutive rounds each left at least as many open findings at or above `fix_severity` as the round before |
 | `cost` | the chain's spend has reached `autopilot.max_cost_usd` (or `policy.max_chain_cost_usd`) |
@@ -157,7 +158,12 @@ with that reason:
 
 Blocked tasks inside a run that otherwise finished do not stop the chain:
 they are carried into the report and the run's findings are still followed
-up. "Open findings for this chain" means ledger entries with `status: open`
+up, and they keep the chain from converging. The follow-up round retries
+every task the round left blocked, and every task skipped behind one, under
+its own id and ahead of the findings tasks, with the block reason (and where
+the blocked work is parked) appended to its details; a follow-up round's own
+findings tasks are not retried, because their findings stay open and are
+planned again (ADR 0322). "Open findings for this chain" means ledger entries with `status: open`
 whose `runId` is one of the chain's runs.
 
 ### Chain state and resume
@@ -175,7 +181,9 @@ whose `runId` is one of the chain's runs.
   `auto_start` (chainId, settings), `auto_round` (chainId, round, runId,
   branch, parentRunId), `auto_followup` (chainId, runId, open counts per
   severity, tasks planned), `auto_end` (chainId, reason, rounds, costUsd,
-  finalBranch). `kalfa status` and `status --watch` describe them in one
+  finalBranch), `auto_recovered` (kind, chainId or queueId, found, resumed:
+  what `kalfa auto --resume --if-needed` judged, ADR 0319). `kalfa status`
+  and `status --watch` describe them in one
   line each. A round whose start finds that `kalfa.yaml` no longer loads
   journals `config_reload_failed` (path, problem) and keeps the previous
   configuration (ADR 0142).

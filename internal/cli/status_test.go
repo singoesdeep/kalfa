@@ -384,8 +384,22 @@ func fabricateQueue(t *testing.T, dir string, edit func(*state.QueueState)) {
 	}
 }
 
+// queueOwnerPid is the pid holdQueue's owner file names; tests that inject
+// a pid check treat it as the live process running the queue.
+const queueOwnerPid = 424242
+
+// holdQueue writes the queue's owner file naming pid, as a running RunQueue
+// holds it: without one, an unfinished queue with no recorded stop has
+// crashed (ADR 0318).
+func holdQueue(t *testing.T, dir, queueID string, pid int) {
+	t.Helper()
+	writeFile(t, state.QueueOwnerPath(dir, queueID),
+		`{"pid":`+strconv.Itoa(pid)+`,"runId":"`+queueID+`","startedAt":"2026-12-07T12:00:00.000Z","command":"kalfa auto --queue"}`)
+}
+
 func TestStatusWhileAQueueIsUnfinished(t *testing.T) {
 	never := func(int) bool { return false }
+	queueLive := func(pid int) bool { return pid == queueOwnerPid }
 
 	t.Run("prints the queue line and adds a queue object to --json", func(t *testing.T) {
 		dir := statusRepo(t)
@@ -419,7 +433,8 @@ func TestStatusWhileAQueueIsUnfinished(t *testing.T) {
 	t.Run("shows the next pending goal between goals", func(t *testing.T) {
 		dir := statusRepo(t)
 		fabricateQueue(t, dir, func(q *state.QueueState) { q.Current = nil })
-		_, out := runStatus(t, dir, never, false)
+		holdQueue(t, dir, "20261207-120000", queueOwnerPid)
+		_, out := runStatus(t, dir, queueLive, false)
 		mustContain(t, out, "queue 20261207-120000 · goal G3 (3 of 3) · pending")
 	})
 
@@ -436,9 +451,10 @@ func TestStatusWhileAQueueIsUnfinished(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		_, out := runStatus(t, dir, never, false)
+		holdQueue(t, dir, "20261207-120000", queueOwnerPid)
+		_, out := runStatus(t, dir, queueLive, false)
 		mustContain(t, out, "queue 20261207-120000 · goal G2 (2 of 3) · running")
-		_, text := runStatus(t, dir, never, true)
+		_, text := runStatus(t, dir, queueLive, true)
 		queue, _ := parseJSONObject(t, text)["queue"].(map[string]any)
 		for key, want := range map[string]any{"queueId": "20261207-120000", "goalId": "G2", "position": 2.0, "total": 3.0, "phase": "running"} {
 			if queue[key] != want {
@@ -617,6 +633,7 @@ func TestStatusCommand(t *testing.T) {
 		dir := statusRepo(t)
 		lockFor(t, dir, exitedPid(t))
 		fabricateQueue(t, dir, nil)
+		holdQueue(t, dir, "20261207-120000", os.Getpid())
 		out, errOut, code := run(t, dir, "--json")
 		if errOut != "" || code != 0 {
 			t.Fatalf("got %q %d", errOut, code)
@@ -651,6 +668,7 @@ func TestStatusCommand(t *testing.T) {
 	t.Run("with no run state, a queue planning its first goal prints only the queue line", func(t *testing.T) {
 		dir := t.TempDir()
 		fabricateQueue(t, dir, func(q *state.QueueState) { q.Current.Phase = "planning" })
+		holdQueue(t, dir, "20261207-120000", os.Getpid())
 		out, errOut, code := run(t, dir)
 		if want := "queue 20261207-120000 · goal G2 (2 of 3) · planning\n"; out != want || errOut != "" || code != 0 {
 			t.Errorf("got %q %q %d, want %q", out, errOut, code, want)
@@ -820,4 +838,37 @@ func TestProviderUnavailableStatus(t *testing.T) {
 		mustContain(t, status, stoppedEarly)
 		mustContain(t, status, "kalfa run --run-id provider-test")
 	})
+}
+
+// ADR 0312: a live run names the lanes waiting for a gate slot; a dead one
+// does not, since nothing is waiting any more.
+func TestStatusShowsGateSlotWaits(t *testing.T) {
+	t.Parallel()
+	dir := statusRepo(t)
+	writeFile(t, filepath.Join(dir, ".kalfa", "journal.jsonl"),
+		`{"at":"2026-12-01T15:30:00.000Z","runId":"`+statusRunID+`","type":"gate_slot_wait","taskId":"R5","attempt":1,"name":"test","inUse":1,"slots":1}`+"\n")
+	_, out := runStatus(t, dir, func(int) bool { return true }, false)
+	mustContain(t, out, "waiting for a gate slot (policy.gate_slots):\n  R5/1  test  since 2026-12-01T15:30:00.000Z\n")
+	_, out = runStatus(t, dir, func(int) bool { return false }, false)
+	mustNotContain(t, out, "waiting for a gate slot")
+}
+
+// ADR 0314: a live run names the lanes and gates held on the machine's
+// load, with the numbers; an admitted one is no longer listed.
+func TestStatusShowsLoadWaits(t *testing.T) {
+	t.Parallel()
+	dir := statusRepo(t)
+	at := `{"at":"2026-12-01T15:30:00.000Z","runId":"` + statusRunID + `",`
+	writeFile(t, filepath.Join(dir, ".kalfa", "journal.jsonl"),
+		at+`"type":"load_wait","taskId":"R5","kind":"lane","freeMb":900,"totalMb":16000,"minFreeMb":4000,"maxCpuBusy":0.9,"reason":"free memory 900 MB is below 4000 MB"}`+"\n"+
+			at+`"type":"load_wait","taskId":"R6","attempt":2,"kind":"gate","phase":"gate","name":"test","cpuBusy":0.97,"maxCpuBusy":0.9,"reason":"CPU 97% busy is above 90%"}`+"\n"+
+			at+`"type":"load_wait","taskId":"R7","kind":"lane","reason":"free memory 1 MB is below 4000 MB"}`+"\n"+
+			at+`"type":"load_admitted","taskId":"R7","kind":"lane","waitedMs":5000,"admitted":true}`+"\n")
+	_, out := runStatus(t, dir, func(int) bool { return true }, false)
+	mustContain(t, out, "waiting for the machine (policy.min_free_memory_mb, policy.max_cpu_busy):\n"+
+		"  R5  new lane  since 2026-12-01T15:30:00.000Z — free memory 900 MB is below 4000 MB\n"+
+		"  R6/2  test  since 2026-12-01T15:30:00.000Z — CPU 97% busy is above 90%\n")
+	mustNotContain(t, out, "R7")
+	_, out = runStatus(t, dir, func(int) bool { return false }, false)
+	mustNotContain(t, out, "waiting for the machine")
 }

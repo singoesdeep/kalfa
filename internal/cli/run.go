@@ -18,6 +18,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/notify"
 	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/runner"
 	"github.com/singoesdeep/kalfa/internal/state"
 )
@@ -256,6 +257,11 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		cancel()
 		select {
 		case <-signals:
+			// Agents and gates lead their own process groups on POSIX,
+			// so the terminal's SIGINT no longer reaches them: end them
+			// before exiting rather than leave a builder editing the
+			// worktree after the user force-quit.
+			process.KillAll()
 			release()
 			exitProcess(130)
 		case <-finished:
@@ -266,6 +272,7 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 	options := runner.Options{
 		Cwd: cwd, WorkDir: workspace.WorkDir, Config: cfg, Plan: p, PlanPath: planPath,
 		RunID: runID, Store: store, Journal: j, Artifacts: artifacts,
+		MachineProbe: process.SystemProbe{},
 	}
 	if len(setup) > 0 {
 		options.Setup = setup

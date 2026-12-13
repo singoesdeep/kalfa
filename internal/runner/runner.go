@@ -10,11 +10,13 @@ import (
 	"github.com/singoesdeep/kalfa/internal/adr"
 	"github.com/singoesdeep/kalfa/internal/agents"
 	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/gates"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/journal"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/planning"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
@@ -54,6 +56,19 @@ type Options struct {
 	// real planner when MakeInvoker is nil too, and no planner at all when
 	// MakeInvoker is set, so a stubbed run never reaches a real CLI.
 	MakePlanner func() agents.Invoker
+	// MachineProbe reads the machine's memory and CPU (ADR 0314). Nil, as
+	// tests leave it, reads nothing: no machine.json, no load note, and no
+	// lane or gate is ever held on load. The CLI passes process.SystemProbe.
+	MachineProbe process.Probe
+	// MachineSampleInterval is how often machine.json gets a sample; 0 is
+	// DefaultMachineSampleInterval.
+	MachineSampleInterval time.Duration
+	// LoadRecheckInterval is how often a held lane or gate reads the machine
+	// again; 0 is process.DefaultRecheck.
+	LoadRecheckInterval time.Duration
+	// LoadWatchInterval is how often the CPU is read while a gate runs; 0
+	// is two seconds.
+	LoadWatchInterval time.Duration
 }
 
 // RunSummary is what a run reports when it ends. Branch and StoppedEarly
@@ -92,6 +107,16 @@ type Runner struct {
 	workDir string
 	// G3:lanes
 	// The lane host is added with parallel lanes.
+	// parallel is the effective policy.parallel, set by Run; 0 before. Above
+	// 1, gates and agents get process.LaneEnv and heavy gates take a slot.
+	parallel int
+	// gateSlots is the run's policy.gate_slots pool, shared by every lane:
+	// the lane host must hand each lane this one pool (ADR 0312).
+	gateSlots *gates.Slots
+	// admission holds a new lane or a heavy gate while the machine has no
+	// room for it; nil without Options.MachineProbe. Like gateSlots, the
+	// lane host must hand every lane this one (ADR 0314).
+	admission *process.Admission
 	// What the runs before this one in its chain spent, read once at start
 	// when policy.max_chain_cost_usd is set. A missing ancestor counts as $0.
 	ancestorsUsd float64
@@ -102,9 +127,12 @@ type Runner struct {
 
 // New builds a Runner.
 func New(opts Options) *Runner {
-	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir}
+	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir, gateSlots: gates.NewSlots(opts.Config.Policy.Slots())}
 	if r.workDir == "" {
 		r.workDir = opts.Cwd
+	}
+	if opts.MachineProbe != nil {
+		r.admission = process.NewAdmission(opts.MachineProbe, loadLimits(opts.Config.Policy), opts.LoadRecheckInterval)
 	}
 	makeInvoker := opts.MakeInvoker
 	if makeInvoker == nil {
@@ -147,6 +175,9 @@ func (r *Runner) newProviderWait(ctx context.Context) *agents.ProviderWait {
 // providerInvoker wraps agent so it waits out a provider that is
 // temporarily unavailable, charging what each failed call spent.
 func (r *Runner) providerInvoker(agent agents.Invoker, taskID string) agents.Invoker {
+	if env := process.LaneEnv(r.parallel); len(env) > 0 {
+		agent = laneEnvInvoker{Invoker: agent, env: env}
+	}
 	return r.providerWait.Wrap(agent, taskID, func(run types.AgentRun) {
 		// The charge has no way to fail; see ADR 0211.
 		_ = r.noteCost(run.Quality())
@@ -293,11 +324,16 @@ func (r *Runner) Run(ctx context.Context) (RunSummary, error) {
 	if err != nil {
 		return RunSummary{}, err
 	}
+	r.parallel = parallel
 	if parallel > 1 {
 		// G3:lanes
 		// A lane host is built here and `parallel` recorded in the run meta.
 		return RunSummary{}, errParallel
 	}
+
+	// Memory used, sampled for as long as the run goes on (ADR 0314).
+	sampler := r.startMachineSampler()
+	defer sampler.stop()
 
 	// Before anything is committed: a setup that leaves files git does not
 	// ignore would otherwise have them swept into the first commit.

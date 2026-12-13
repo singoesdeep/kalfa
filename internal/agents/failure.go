@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/singoesdeep/kalfa/internal/jsstr"
@@ -185,4 +186,50 @@ func fromMatchingLine(stderr string, pattern *regexp.Regexp) string {
 	// can begin with the line break.
 	start := strings.LastIndexAny(stderr[:match[0]+1], "\n\r") + 1
 	return jsstr.Trim(stderr[start:])
+}
+
+var (
+	// An ERROR log line, wherever its timestamp or colour codes leave the
+	// level.
+	errorLine = regexp.MustCompile(`\bERROR\b`)
+	// A line logged by rmcp, the MCP client inside codex.
+	rmcpLine = regexp.MustCompile(`\brmcp::`)
+	// An ANSI colour code, which codex's tracing output carries on a terminal.
+	ansiColour = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+)
+
+// plainLine is a trimmed log line without its colour codes.
+func plainLine(line string) string {
+	return jsstr.Trim(ansiColour.ReplaceAllString(line, ""))
+}
+
+// CodexCause prefers codex's own error to an rmcp log line as the cause of a
+// failed codex call (ADR 0317). When the failure's first line, the line a
+// provider wait prints, is an rmcp line, the cause becomes the last ERROR
+// line of stderr that is not from rmcp, without its colour codes, or,
+// failing that, the exit status
+// (`codex exited <code>`, "null" for a signal). The original message
+// follows it on the next lines, so its reset hints still count. The kind is
+// kept. Any other failure, and nil, is returned as it is.
+func CodexCause(failure *types.ProviderFailure, stderr string, code *int) *types.ProviderFailure {
+	if failure == nil || !rmcpLine.MatchString(plainLine(FirstLine(failure.Message))) {
+		return failure
+	}
+	cause := ""
+	lines := strings.FieldsFunc(stderr, func(r rune) bool { return r == '\n' || r == '\r' })
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := plainLine(lines[i])
+		if errorLine.MatchString(line) && !rmcpLine.MatchString(line) {
+			cause = line
+			break
+		}
+	}
+	if cause == "" {
+		status := "null"
+		if code != nil {
+			status = strconv.Itoa(*code)
+		}
+		cause = "codex exited " + status
+	}
+	return &types.ProviderFailure{Kind: failure.Kind, Message: cause + "\n" + failure.Message}
 }

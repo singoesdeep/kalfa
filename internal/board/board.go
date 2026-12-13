@@ -309,6 +309,12 @@ func RenderBoard(p plan.Plan, run *state.RunRecord) string {
 		if rec != nil && rec.LandedOverReview != nil {
 			statusCell += ", landed over review (" + strconv.Itoa(len(rec.LandedOverReview.Findings)) + " blocking)"
 		}
+		// A task whose review could not run for budget landed on its gates (ADR 0323).
+		if status == state.TaskDone && len(rec.Attempts) > 0 {
+			if by := rec.Attempts[len(rec.Attempts)-1].StoppedBy; by != nil && *by == "review_budget" {
+				statusCell += ", landed unreviewed (review budget)"
+			}
+		}
 		if revision, ok := retiredBy(run, t.ID); ok && !inPlan(p, t.ID) {
 			statusCell += ", replanned (rev " + strconv.Itoa(revision) + ")"
 		}

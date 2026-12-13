@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/singoesdeep/kalfa/internal/service"
 )
 
 // Env is everything a command touches outside its arguments.
@@ -21,6 +23,9 @@ type Env struct {
 	// NotifySignals relays interrupts to c until stop is called. nil means
 	// signal.Notify(c, os.Interrupt, syscall.SIGTERM), stopped by signal.Stop.
 	NotifySignals func(c chan<- os.Signal) (stop func())
+	// Service is the machine `kalfa service` registers its job on. nil means
+	// service.Real(): this machine and the running executable.
+	Service *service.System
 }
 
 func defaultNotifySignals(c chan<- os.Signal) func() {
@@ -78,6 +83,7 @@ func newProgram(env *Env) *command {
 		newQueueCmd(env),
 		newGcCmd(env),
 		newPanelCmd(env),
+		newServiceCmd(env),
 	} {
 		program.addCommand(sub)
 	}

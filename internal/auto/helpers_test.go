@@ -39,6 +39,12 @@ type fixture struct {
 	// onBuild, when set, is called on every builder invocation of the
 	// stub options() builds; the resume tests count them.
 	onBuild func()
+	// buildFailure, when set, is asked first on every builder invocation;
+	// a non-nil run is returned in place of the build.
+	buildFailure func(prompt string) *types.AgentRun
+	// reviewOverride, when set, answers every reviewer invocation it
+	// returns a run for.
+	reviewOverride func() *types.AgentRun
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -380,10 +386,20 @@ func (f *fixture) options(
 				}
 				if role == "reviewer" {
 					return stub(func(string, agents.InvokeOptions) types.AgentRun {
+						if f.reviewOverride != nil {
+							if over := f.reviewOverride(); over != nil {
+								return *over
+							}
+						}
 						return agentResult(reviewText(t, reviews(run)), 0)
 					})
 				}
 				return stub(func(prompt string, invocation agents.InvokeOptions) types.AgentRun {
+					if f.buildFailure != nil {
+						if failed := f.buildFailure(prompt); failed != nil {
+							return *failed
+						}
+					}
 					if f.onBuild != nil {
 						f.onBuild()
 					}

@@ -258,7 +258,9 @@ func latestAutoEvent(path, chainID string) *DescribedEvent {
 			index.seq++
 			value := entry.Value.(map[string]any)
 			kind, _ := value["type"].(string)
-			if id, ok := value["chainId"].(string); ok && strings.HasPrefix(kind, "auto_") {
+			// auto_recovered is a later invocation's judgement of the chain,
+			// not something the chain did (ADR 0319).
+			if id, ok := value["chainId"].(string); ok && strings.HasPrefix(kind, "auto_") && kind != "auto_recovered" {
 				index.latest[id] = indexedEvent{seq: index.seq, entry: entry}
 			}
 		}
@@ -279,11 +281,14 @@ type autopilotView struct {
 	Round       int             `json:"round"`
 	LatestEvent *DescribedEvent `json:"latestEvent"`
 	HasReport   bool            `json:"hasReport"`
+	// Crashed: unfinished, no recorded stop, and no live process holds it,
+	// as `kalfa status` says (ADR 0318). Written only when true.
+	Crashed bool `json:"crashed,omitempty"`
 }
 
 // autopilotForRun is the chain that ran runID as one of its rounds, with
 // its latest autopilot event; nil when no chain did.
-func autopilotForRun(r repo, runID string) *autopilotView {
+func autopilotForRun(r repo, runID string, isAlive func(pid int) bool) *autopilotView {
 	chains, _ := panelChains(r)
 	for _, chain := range chains {
 		round := slices.IndexFunc(chain.state.Runs, func(run state.AutoRound) bool { return run.RunID == runID })
@@ -295,7 +300,9 @@ func autopilotForRun(r repo, runID string) *autopilotView {
 			latest = latestAutoEvent(journalFile, chain.state.ChainID)
 		}
 		_, hasReport := reportFile(r, chain.state.ChainID)
-		return &autopilotView{ChainID: chain.state.ChainID, Round: round, LatestEvent: latest, HasReport: hasReport}
+		crashed := state.ChainCondition(r.cwd, chain.state,
+			state.HolderOptions{StateDir: r.stateDir, IsAlive: isAlive}) == state.ConditionCrashed
+		return &autopilotView{ChainID: chain.state.ChainID, Round: round, LatestEvent: latest, HasReport: hasReport, Crashed: crashed}
 	}
 	return nil
 }

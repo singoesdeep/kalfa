@@ -13,6 +13,7 @@ const END_REASONS = {
   no_pending: 'Finished: no pending goals left',
   max_goals: 'Finished: goal limit reached',
   cost: 'Finished: queue cost limit reached',
+  blocked: 'Ended: a chain left tasks blocked',
 };
 const STOP_REASONS = {
   interrupted: 'Stopped: interrupted, ready to resume',

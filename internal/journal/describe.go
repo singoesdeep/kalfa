@@ -53,6 +53,19 @@ func Describe(event map[string]any) (string, bool) {
 			line += " · " + b
 		}
 		return line, true
+	case "auto_recovered":
+		// kalfa auto --resume --if-needed (ADR 0319). Not in the TypeScript.
+		line := "autopilot recovery · nothing to resume"
+		if kind, ok := e.field("kind"); ok && kind != "" {
+			id, _ := e.field(kind + "Id")
+			line = "autopilot recovery · " + kind + " " + id + " " + e.fieldOr("found", "")
+			if resumed, _ := event["resumed"].(bool); resumed {
+				line += " · resuming"
+			} else {
+				line += " · nothing to resume"
+			}
+		}
+		return line, true
 	case "queue_start":
 		return "queue " + e.text("queueId") + " started · " + valueString(e.get("goals")) + " pending goal(s)", true
 	case "queue_goal":
@@ -172,6 +185,29 @@ func Describe(event map[string]any) (string, bool) {
 			line += "; its work is on " + b
 		}
 		return line, true
+	// A lane waiting for one of policy.gate_slots before a heavy gate
+	// (ADR 0312). Not in the TypeScript, which had no gate slots.
+	case "gate_slot_wait":
+		return prefixWhere(where) + "waiting for a gate slot for " + e.fieldOr("name", "") + " — " +
+			validation.FormatNumber(toNumber(e.get("inUse"))) + " of " +
+			validation.FormatNumber(toNumber(e.get("slots"))) + " in use", true
+	case "gate_slot_acquired":
+		waited := validation.FormatNumber(math.Round(toNumber(e.get("waitedMs"))/100) / 10)
+		if !truthy(e.get("acquired")) {
+			return prefixWhere(where) + "gave up waiting for a gate slot for " + e.fieldOr("name", "") +
+				" after " + waited + "s", true
+		}
+		return prefixWhere(where) + "gate slot for " + e.fieldOr("name", "") + " after " + waited + "s", true
+	// A new lane or a heavy gate held while the machine has no room for it
+	// (ADR 0314). Not in the TypeScript.
+	case "load_wait":
+		return prefixWhere(where) + loadSubject(e) + " waits for the machine: " + e.fieldOr("reason", ""), true
+	case "load_admitted":
+		waited := validation.FormatNumber(math.Round(toNumber(e.get("waitedMs"))/100) / 10)
+		if !truthy(e.get("admitted")) {
+			return prefixWhere(where) + loadSubject(e) + " gave up waiting for the machine after " + waited + "s", true
+		}
+		return prefixWhere(where) + loadSubject(e) + " admitted after " + waited + "s", true
 	case "lane_failed":
 		return where + " KALFA ERROR — " + e.fieldOr("error", ""), true
 	case "provider_wait":
@@ -396,4 +432,13 @@ func failedGates(results any) []any {
 		}
 	}
 	return names
+}
+
+// loadSubject is what a load_wait or load_admitted held: "lane" or
+// "gate <name>".
+func loadSubject(e jsEvent) string {
+	if e.fieldOr("kind", "") == "gate" {
+		return "gate " + e.fieldOr("name", "")
+	}
+	return "lane"
 }

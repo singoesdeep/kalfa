@@ -283,6 +283,10 @@ type queueFixture struct {
 	// beforeBuild is called by the stub builder before each build, so a
 	// test can interrupt mid-chain.
 	beforeBuild func()
+	// failNextBuild makes the next build a fatal provider failure, once.
+	failNextBuild bool
+	// failBuilds makes every build fail, so its task blocks.
+	failBuilds bool
 	// chains are the options of every chain runChain started.
 	chains []auto.Options
 	// plannedOn is where each goal was planned: the commit its planning
@@ -508,6 +512,18 @@ func (f *queueFixture) runChain(ctx context.Context, opts auto.Options) (auto.Au
 			return &chainStub{invoke: func(_ string, invocation agents.InvokeOptions) types.AgentRun {
 				f.mu.Lock()
 				before := f.beforeBuild
+				if f.failNextBuild {
+					f.failNextBuild = false
+					f.mu.Unlock()
+					known := true
+					return types.AgentRun{Text: "Failed to authenticate: expired login", CostKnown: &known, DurationMs: 1,
+						ProviderFailure: &types.ProviderFailure{Kind: types.ProviderFatal, Message: "Failed to authenticate: expired login"}}
+				}
+				if f.failBuilds {
+					f.mu.Unlock()
+					known, message := true, "the build failed"
+					return types.AgentRun{Text: message, Error: &message, CostKnown: &known, DurationMs: 1}
+				}
 				f.built++
 				n := f.built
 				f.mu.Unlock()

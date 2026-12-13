@@ -1,0 +1,6 @@
+Usage: kalfa service uninstall [options]
+
+Remove the job install registered for this repository, and nothing else
+
+Options:
+  -h, --help  display help for command
