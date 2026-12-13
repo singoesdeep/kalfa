@@ -331,6 +331,7 @@ this index before starting work; open only the records that bear on it.
 | [0321](./0321-kalfa-service-registers-a-per-user-logon-job-through-the-platform-scheduler.md) | `kalfa service` registers a per-user logon job through each platform's own scheduler, named by a hash of the repository path, removable only by its marker, and adds `service` to the frozen root help golden | accepted | T7 |
 | [0322](./0322-a-round-with-blocked-tasks-retries-them-and-a-queue-ends-on-a-chain-left-blocked.md) | A round that leaves tasks blocked or skipped retries them in its follow-up, ends `stalled` when a retry stays blocked, and a queue ends `blocked` on such a chain | accepted | T8 |
 | [0323](./0323-reserve-a-review-share-of-the-task-ceiling-and-land-gated-work-a-review-cannot-afford.md) | Reserve `policy.review_budget_share` of the task ceiling for the review, and land gate-passed work whose review cannot run for budget as unreviewed | accepted | T8 |
+| [0324](./0324-e2e-declares-the-binarys-sources-to-the-go-test-cache-by-reading-them-in-testmain.md) | `internal/e2e` declares the kalfa binary's sources to the go test cache by reading them in TestMain | accepted | T9 |
 
 ## Superseding a decision
 
