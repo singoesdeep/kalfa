@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Reliability round (docs/HANDOFF.md H3, H3b, H3c): agent and gate processes die with their attempt, parallel lanes coordinate gates and respect the machine's memory and CPU, a provider outage or crash is resumable and recognised, goals with blocked tasks do not count as done, reviews keep their budget, and kalfa can register itself to resume after a reboot.
 
 **Run:** `20261212-181919` · branch `kalfa/20261212-181919` · started 2026-12-12T15:19:21.209Z
-**Finished:** 2026-12-12T22:07:18.639Z
+**Status:** in progress
 
 5/9 done · 4 pending · $49.9919
 
