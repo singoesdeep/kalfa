@@ -58,6 +58,9 @@ type QueueView struct {
 	FinalBranch *string            `json:"finalBranch,omitempty"`
 	Current     *QueueCurrentView  `json:"current,omitempty"`
 	Goals       []QueueGoalView    `json:"goals"`
+	// Crashed: unfinished, no recorded stop, and no live process holds it,
+	// as `kalfa status` says (ADR 0318). Written only when true.
+	Crashed bool `json:"crashed,omitempty"`
 }
 
 var queueStateName = regexp.MustCompile(`^\d{8}-\d{6}\.json$`)
@@ -141,7 +144,7 @@ func optionalString[T ~string](v *T) *string {
 	return &s
 }
 
-func queueView(r repo, st state.QueueState) QueueView {
+func queueView(r repo, st state.QueueState, isAlive func(pid int) bool) QueueView {
 	view := QueueView{
 		QueueID:     st.QueueID,
 		EndReason:   optionalString(st.EndReason),
@@ -149,6 +152,7 @@ func queueView(r repo, st state.QueueState) QueueView {
 		FinalBranch: st.FinalBranch,
 		Goals:       make([]QueueGoalView, 0, len(st.Goals)),
 	}
+	view.Crashed = state.QueueCondition(r.cwd, st, state.HolderOptions{IsAlive: isAlive}) == state.ConditionCrashed
 	if st.LastStop != nil {
 		view.LastStop = &QueueLastStopView{Reason: string(st.LastStop.Reason), Detail: st.LastStop.Detail}
 	}
@@ -173,7 +177,7 @@ func queueView(r repo, st state.QueueState) QueueView {
 
 // latestQueue is the newest queue's progress: null when no queue ever ran,
 // a problem when its state does not read.
-func latestQueue(r repo) Field[QueueView] {
+func latestQueue(r repo, isAlive func(pid int) bool) Field[QueueView] {
 	found := attempt(func() (*queueStateFile, error) { return newestStateFile(r) })
 	if found.Value == nil {
 		return problemField[QueueView](found.Problem)
@@ -184,7 +188,7 @@ func latestQueue(r repo) Field[QueueView] {
 		if err != nil {
 			return nil, err
 		}
-		view := queueView(r, st)
+		view := queueView(r, st, isAlive)
 		return &view, nil
 	})
 }

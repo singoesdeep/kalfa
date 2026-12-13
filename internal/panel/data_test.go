@@ -802,3 +802,54 @@ func TestPanelDataUnparsable(t *testing.T) {
 		wantMatch(t, at(res.body, "plan", "problem"), `could not be parsed`, "plan.problem")
 	})
 }
+
+// docs/HANDOFF.md H3 (ADR 0318): the overview's autopilot and the queue view
+// say a chain or queue crashed as `kalfa status` does.
+func TestPanelDataCrashed(t *testing.T) {
+	t.Parallel()
+	unfinished := func(t *testing.T, cwd string) {
+		t.Helper()
+		put(t, cwd, ".kalfa/auto/"+repoParentID+".json", jsonLine(t, ev("chainId", repoParentID,
+			"startedAt", "2026-11-30T09:00:00Z", "phase", "run", "runs", []any{ev("runId", repoParentID), ev("runId", repoRunID)})))
+	}
+	queueState := `{"version":1,"queueId":"20261207-120000","startedAt":"2026-12-07T12:00:00.000Z","baseSha":"` +
+		strings.Repeat("a", 40) + `","baseBranch":"main","goals":[{"id":"G1","goal":"g","status":"running"}],` +
+		`"current":{"goalId":"G1","phase":"planning"},"costUsd":0}`
+
+	t.Run("an unfinished chain and queue that no live process holds crashed", func(t *testing.T) {
+		t.Parallel()
+		f := fabricate(t)
+		unfinished(t, f.cwd)
+		put(t, f.cwd, ".kalfa/queue/20261207-120000.json", queueState)
+		p := startPanel(t, f.cwd, DataDeps{})
+		wantEqual(t, at(p.get("/api/overview").body, "autopilot", "crashed"), true, "autopilot.crashed")
+		wantEqual(t, at(p.get("/api/queue").body, "queue", "crashed"), true, "queue.crashed")
+	})
+
+	t.Run("a later auto_recovered does not replace the chain's latest event", func(t *testing.T) {
+		t.Parallel()
+		f := fabricate(t)
+		checkpoint(t, f.cwd, repoParentID, "2026-11-30T09:00:00Z", repoRunID)
+		appendText(t, f.journal,
+			eventLine(t, "type", "auto_end", "chainId", repoParentID, "runId", repoParentID, "reason", "converged")+
+				eventLine(t, "type", "auto_recovered", "kind", "chain", "chainId", repoParentID, "runId", repoParentID, "found", "ended", "resumed", false))
+		p := startPanel(t, f.cwd, DataDeps{})
+		wantEqual(t, at(p.get("/api/overview").body, "autopilot", "latestEvent", "event", "type"), "auto_end", "latestEvent type")
+	})
+
+	t.Run("a live run lock on the chain's round and a live queue owner are not a crash", func(t *testing.T) {
+		t.Parallel()
+		f := fabricate(t)
+		unfinished(t, f.cwd)
+		put(t, f.cwd, ".kalfa/queue/20261207-120000.json", queueState)
+		put(t, f.cwd, ".kalfa/run.lock", `{"pid":999999,"runId":"`+repoRunID+`","startedAt":"x","command":"kalfa auto"}`)
+		put(t, f.cwd, ".kalfa/queue/20261207-120000.lock", `{"pid":999999,"runId":"20261207-120000","startedAt":"x","command":"kalfa auto --queue"}`)
+		p := startPanel(t, f.cwd, DataDeps{IsAlive: func(pid int) bool { return pid == 999999 }})
+		if _, ok := at(p.get("/api/overview").body, "autopilot").(map[string]any)["crashed"]; ok {
+			t.Error("autopilot.crashed is set for a held chain")
+		}
+		if _, ok := at(p.get("/api/queue").body, "queue").(map[string]any)["crashed"]; ok {
+			t.Error("queue.crashed is set for a held queue")
+		}
+	})
+}

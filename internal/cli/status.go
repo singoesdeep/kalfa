@@ -52,6 +52,9 @@ type queueStatus struct {
 	// CostUsd is the queue's spend.
 	CostUsd  float64              `json:"costUsd"`
 	LastStop *state.QueueLastStop `json:"lastStop,omitempty"`
+	// Crashed: unfinished, no recorded stop, and no live process holds it
+	// (ADR 0318). Written only when true.
+	Crashed bool `json:"crashed,omitempty"`
 }
 
 // autopilotStatus is the autopilot object of showStatus.
@@ -62,6 +65,9 @@ type autopilotStatus struct {
 	Phase     state.ChainPhase `json:"phase"`
 	EndReason *state.EndReason `json:"endReason,omitempty"`
 	LastStop  *string          `json:"lastStop,omitempty"`
+	// Crashed: unfinished, no recorded stop, and no live process holds it
+	// (ADR 0318). Written only when true.
+	Crashed bool `json:"crashed,omitempty"`
 }
 
 // newestUnfinishedQueue is the saved state of the newest queue with no
@@ -85,7 +91,7 @@ func newestUnfinishedQueue(cwd string) (*state.QueueState, error) {
 // --queue --resume` would continue (ADR 0135). Between goals, or after a
 // stop that sent its goal back to pending, the goal shown is the next
 // pending one. nil when there is none.
-func unfinishedQueue(cwd string) (*queueStatus, error) {
+func unfinishedQueue(cwd string, isAlive func(pid int) bool) (*queueStatus, error) {
 	queue, err := newestUnfinishedQueue(cwd)
 	if err != nil || queue == nil {
 		return nil, err
@@ -115,6 +121,7 @@ func unfinishedQueue(cwd string) (*queueStatus, error) {
 		phase = queue.Current.Phase
 	}
 	out := &queueStatus{QueueID: queue.QueueID, Total: len(queue.Goals), Phase: phase, CostUsd: queue.CostUsd, LastStop: queue.LastStop}
+	out.Crashed = state.QueueCondition(cwd, *queue, state.HolderOptions{IsAlive: isAlive}) == state.ConditionCrashed
 	if goalID != "" {
 		out.GoalID = &goalID
 	}
@@ -127,6 +134,9 @@ func unfinishedQueue(cwd string) (*queueStatus, error) {
 
 // renderQueueStatus is the queue line of `kalfa status`.
 func renderQueueStatus(queue *queueStatus) string {
+	if queue.Crashed {
+		return state.CrashedQueueLine(queue.QueueID) + "\n"
+	}
 	goal := ""
 	if truthy(queue.GoalID) {
 		position := "undefined"
@@ -159,7 +169,7 @@ func showStatus(opts statusOptions) (int, error) {
 		return 1
 	}
 
-	queue, err := unfinishedQueue(cwd)
+	queue, err := unfinishedQueue(cwd, opts.IsAlive)
 	if err != nil {
 		// An unreadable queue file must not hide the run's status.
 		queue = nil
@@ -241,6 +251,8 @@ func showStatus(opts statusOptions) (int, error) {
 		if truthy(chainState.LastStop) {
 			autopilot.LastStop = chainState.LastStop
 		}
+		autopilot.Crashed = state.ChainCondition(cwd, *chainState,
+			state.HolderOptions{StateDir: stateDir, IsAlive: opts.IsAlive}) == state.ConditionCrashed
 	}
 
 	if opts.JSON {
@@ -298,7 +310,10 @@ func showStatus(opts statusOptions) (int, error) {
 		loadWaits, _ := journal.LoadWaits(journalPath, run.RunID)
 		write(renderLoadWaits(loadWaits))
 	}
-	if autopilot != nil {
+	if autopilot != nil && autopilot.Crashed {
+		// Not "· run" as if it were still going (ADR 0318).
+		write(state.CrashedChainLine(autopilot.ChainID, chainResume(cwd, queue, autopilot.ChainID)) + "\n")
+	} else if autopilot != nil {
 		write("autopilot " + autopilot.ChainID + " · round " + strconv.Itoa(autopilot.Round) +
 			" of at most " + strconv.Itoa(autopilot.MaxRounds) + " · " + string(autopilot.Phase) + "\n")
 	}
@@ -306,6 +321,15 @@ func showStatus(opts statusOptions) (int, error) {
 		write(renderQueueStatus(queue))
 	}
 	return 0, nil
+}
+
+// chainResume is the command that resumes a crashed chain: through its queue
+// when the unfinished queue ran it, so the queue goes on after it.
+func chainResume(cwd string, queue *queueStatus, chainID string) string {
+	if queue != nil && queueOf(cwd, chainID) == queue.QueueID && queue.QueueID != "" {
+		return "kalfa auto --queue --resume"
+	}
+	return "kalfa auto --resume"
 }
 
 // queueGoalPlanPrefix starts the subject of the commit in which the queue

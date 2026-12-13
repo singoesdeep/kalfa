@@ -154,24 +154,10 @@ func queueLockPidAlive(pid float64) bool {
 	return IsProcessAlive(int(pid))
 }
 
-// removeWaitLimit bounds how long removeQueueLock retries a remove that a
-// concurrent reader blocks. Readers hold the file for a single read.
-const removeWaitLimit = 2 * time.Second
-
 // removeQueueLock removes the queue lock. A file already gone is not an
 // error. On Windows a remove fails while another kalfa command has the lock
-// open to read its holder; that read is brief, so the remove is retried for
-// up to removeWaitLimit instead of failing the edit and leaving the lock.
+// open to read its holder; that read is brief, so the remove is retried
+// (removeRetrying) instead of failing the edit and leaving the lock.
 func removeQueueLock(path string) error {
-	deadline := time.Now().Add(removeWaitLimit)
-	for {
-		err := os.Remove(path)
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if !transientRemoveError(err) || !time.Now().Before(deadline) {
-			return err
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	return removeRetrying(path, os.Remove)
 }

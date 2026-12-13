@@ -325,6 +325,9 @@ this index before starting work; open only the records that bear on it.
 | [0315](./0315-parallel-builders-run-targeted-tests-and-claude-builders-default-to-strict-mcp-config.md) | In a parallel run the builder prompt asks for targeted tests only, and a claude builder defaults to `strict_mcp_config: true` | accepted | T4 |
 | [0316](./0316-a-provider-unavailable-stop-is-a-resumable-last-stop-not-a-chain-end.md) | A `provider_unavailable` stop is a resumable `lastStop`, not a chain end, and its queue goal stays `running`, superseding the provider part of ADR 0129 | accepted | T5 |
 | [0317](./0317-codex-cause-line-prefers-codex-own-error-over-rmcp-log-lines.md) | A codex failure's cause line is codex's own last `ERROR` line, or its exit status, never an rmcp log line | accepted | T5 |
+| [0318](./0318-a-chain-or-queue-with-no-recorded-stop-and-no-live-holder-crashed-and-queues-hold-an-owner-file.md) | A chain or queue with no recorded stop and no live holder has crashed, and a running queue holds an owner file to say it is live | accepted | T6 |
+| [0319](./0319-if-needed-judges-the-latest-chain-or-queue-before-the-lock-and-journals-auto-recovered.md) | `--if-needed` judges the latest chain or queue before taking any lock, resumes a queue's chains through the queue, and journals `auto_recovered` | accepted | T6 |
+| [0320](./0320-auto-new-marks-the-left-behind-run-abandoned-with-abandonedat.md) | `kalfa auto --new` marks the left-behind run with `abandonedAt` in its run record and leaves any chain it belonged to alone | accepted | T6 |
 
 ## Superseding a decision
 

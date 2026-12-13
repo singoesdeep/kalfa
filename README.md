@@ -511,6 +511,8 @@ stays).
 | `kalfa run --verbose` | Print every command, tool call and gate line as it happens |
 | `kalfa run --jsonl` | Emit the structured event stream on stdout; prose moves to stderr |
 | `kalfa auto` | Run the plan and follow up on review findings until the chain stops. Resume an unfinished chain with `--resume` |
+| `kalfa auto --resume --if-needed` | Resume the latest chain or queue only if it crashed (`kalfa status` says `stopped without ending (process gone)`) or stopped `interrupted` or `provider_unavailable`; otherwise print why there is nothing to resume and exit 0. Journals `auto_recovered`. Safe to run at logon or from a scheduler |
+| `kalfa auto --new` | Start a new chain even though the last run is unfinished; that run's record gets `abandonedAt` |
 | `kalfa queue add "<goal>" [--spec <path>]` | Append a pending goal to `kalfa.queue.json` and print its id. Calls no agents, runs no git |
 | `kalfa queue list [--json]` | Show the queued goals with their status, spec, chain, branch and cost |
 | `kalfa queue remove <id>` | Remove a goal that is still pending |
@@ -578,7 +580,11 @@ resume with: kalfa run --run-id 20261201-152808
 
 A finished run is never live, whatever the lock says. `kalfa status --json`
 adds `"live": true|false` to the record; nothing is written back to the state
-or the lock. `status --watch` uses the same check to notice a run that died,
+or the lock. A chain or queue that is not ended, recorded no stop, and that no
+live process holds crashed: status prints `chain <id> stopped without ending
+(process gone); resume with kalfa auto --resume` (or the queue's line) instead
+of showing it running, and `--json` adds `"crashed": true` to its `autopilot`
+or `queue` object. `kalfa auto --resume --if-needed` resumes it. `status --watch` uses the same check to notice a run that died,
 and keeps its exit codes: `3` when the run is neither finished nor live.
 
 ### Stopping a run

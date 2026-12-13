@@ -212,7 +212,7 @@ func overview(r repo, isAlive func(pid int) bool) overviewBody {
 		body.CostUsd = &cost
 		body.CostEstimated = record.CostEstimated != nil && *record.CostEstimated
 		body.CostIncomplete = record.CostIncomplete != nil && *record.CostIncomplete
-		body.Autopilot = autopilotForRun(r, record.RunID)
+		body.Autopilot = autopilotForRun(r, record.RunID, isAlive)
 		if record.ParentRunID != nil && *record.ParentRunID != "" {
 			ancestors := state.AncestorCost(cwd, *record.ParentRunID, stateDir)
 			body.Chain = &overviewChain{

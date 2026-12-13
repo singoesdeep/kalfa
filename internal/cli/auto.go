@@ -35,6 +35,10 @@ var autoExitCode = map[state.EndReason]int{
 	state.EndInterrupted:         130,
 }
 
+// autoIsAlive is the pid check --if-needed judges holders with. Test seam;
+// nil is the real check.
+var autoIsAlive func(pid int) bool
+
 // queueExitCode is QUEUE_EXIT_CODE: the exit code of each queue reason.
 var queueExitCode = map[string]int{
 	"no_pending":           0,
@@ -65,6 +69,8 @@ type autoOptions struct {
 	config      string
 	plan        string
 	resume      bool
+	ifNeeded    bool
+	fresh       bool
 	maxRounds   *int
 	fixSeverity *string
 	maxCost     *float64
@@ -76,10 +82,12 @@ type autoOptions struct {
 
 func autoOptionsOf(inv *Invocation) autoOptions {
 	opts := autoOptions{
-		resume:  inv.Bool("resume"),
-		verbose: inv.Bool("verbose"),
-		jsonl:   inv.Bool("jsonl"),
-		queue:   inv.Bool("queue"),
+		resume:   inv.Bool("resume"),
+		ifNeeded: inv.Bool("ifNeeded"),
+		fresh:    inv.Bool("new"),
+		verbose:  inv.Bool("verbose"),
+		jsonl:    inv.Bool("jsonl"),
+		queue:    inv.Bool("queue"),
 	}
 	opts.config, _ = inv.String("config")
 	opts.plan, _ = inv.String("plan")
@@ -150,6 +158,9 @@ func autoAction(ctx context.Context, env *Env, opts autoOptions) error {
 	if opts.maxGoals != nil && !opts.queue {
 		return errors.New("--max-goals needs --queue")
 	}
+	if opts.ifNeeded && !opts.resume {
+		return errors.New("--if-needed needs --resume")
+	}
 	cfg, _, err := config.LoadConfig(cwd, opts.config)
 	if err != nil {
 		var configErr *config.ConfigError
@@ -157,6 +168,28 @@ func autoAction(ctx context.Context, env *Env, opts autoOptions) error {
 			return errors.New(configErr.Message)
 		}
 		return err
+	}
+	// --if-needed: resume the latest chain or queue only when it crashed or
+	// stopped resumably; otherwise say why and exit 0 (ADR 0319).
+	resumeChainID := ""
+	if opts.ifNeeded {
+		recovery, err := auto.JudgeRecovery(cwd, opts.queue, state.HolderOptions{IsAlive: autoIsAlive})
+		if err != nil {
+			return err
+		}
+		redactor := state.NewRedactor(cfg.Observability.RedactPatterns, os.Environ())
+		if err := auto.JournalRecovery(cwd, recovery, redactor, nil); err != nil {
+			return err
+		}
+		write(recovery.Message + "\n")
+		if !recovery.Resume {
+			return nil
+		}
+		if recovery.Kind == "queue" {
+			opts.queue = true
+		} else {
+			resumeChainID = recovery.ID
+		}
 	}
 	// Each round reloads the config from the same file (ADR 0142).
 	settings := &auto.Settings{MaxRounds: opts.maxRounds, FixSeverity: opts.fixSeverity}
@@ -333,6 +366,7 @@ func autoAction(ctx context.Context, env *Env, opts autoOptions) error {
 	}
 	result, err := auto.RunAutopilot(chainCtx, rendering(auto.Options{
 		Cwd: cwd, Config: cfg, Settings: settings, Resume: opts.resume, PlanPath: opts.plan,
+		ResumeChainID: resumeChainID, New: opts.fresh,
 	}))
 	if err != nil {
 		return err

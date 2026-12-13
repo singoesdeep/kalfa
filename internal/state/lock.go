@@ -228,8 +228,9 @@ func (l *Lock) Release() {
 	}
 	l.released = true
 	if current := ReadLock(l.cwd, l.stateDir); current != nil && current.Pid == os.Getpid() {
-		// A stale lock is recoverable; failing here is not worth it.
-		_ = removeLock(l.path)
+		// A stale lock is recoverable; failing here is not worth it. A reader
+		// that has it open on Windows only delays the remove (removeRetrying).
+		_ = removeRetrying(l.path, removeLock)
 	}
 }
 
@@ -421,12 +422,9 @@ func removeTempFile(temp string) {
 }
 
 // removeLockFile removes a lock being taken over. Already gone is fine — the
-// retry decides.
+// retry decides. A reader holding it open on Windows is waited out.
 func removeLockFile(path string) error {
-	if err := removeLock(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return removeRetrying(path, removeLock)
 }
 
 // unreadableLock stands in for a lock that exists but cannot be parsed when

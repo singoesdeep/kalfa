@@ -348,6 +348,10 @@ type RunRecord struct {
 	RunDir *string `json:"runDir,omitempty"`
 	// Set when the run stopped before finishing the plan, with the reason.
 	StoppedEarly *string `json:"stoppedEarly,omitempty"`
+	// Set when the run was left unfinished on purpose, by `kalfa auto
+	// --new`: when it was abandoned. Autopilot no longer counts it as
+	// unfinished; it is kept as a record, not cleared on resume (ADR 0320).
+	AbandonedAt *string `json:"abandonedAt,omitempty"`
 	// "worktree" or "none". Absent means none: in the main checkout.
 	Isolation *string `json:"isolation,omitempty"`
 	// Absolute path of the run's worktree, when Isolation is worktree.
@@ -624,7 +628,7 @@ var (
 	changeKeys     = []string{"kind", "task", "into", "dep", "why"}
 	retiredKeys    = []string{"id", "title"}
 	replanKeys     = []string{"revision", "at", "trigger", "outcome", "summary", "changes", "retired", "warnings", "planFile", "rationaleFile", "error", "tries", "costUsd"}
-	runKeys        = []string{"schemaVersion", "runId", "costIncomplete", "costEstimated", "startedAt", "finishedAt", "planPath", "branch", "baseCommit", "runDir", "stoppedEarly", "isolation", "worktree", "baseBranch", "setupCompletedAt", "parallel", "parentRunId", "tasks", "activePlan", "replans"}
+	runKeys        = []string{"schemaVersion", "runId", "costIncomplete", "costEstimated", "startedAt", "finishedAt", "planPath", "branch", "baseCommit", "runDir", "stoppedEarly", "abandonedAt", "isolation", "worktree", "baseBranch", "setupCompletedAt", "parallel", "parentRunId", "tasks", "activePlan", "replans"}
 )
 
 // MarshalJSON writes the gate result with its passed-through keys.

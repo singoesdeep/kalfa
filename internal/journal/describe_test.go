@@ -209,3 +209,23 @@ func TestDescribeHandlesEveryTypeScriptEventType(t *testing.T) {
 		}
 	}
 }
+
+// auto_recovered is Go's own event (ADR 0319): `kalfa auto --resume
+// --if-needed` saying what it found.
+func TestDescribeAutoRecovered(t *testing.T) {
+	for _, c := range []struct {
+		event map[string]any
+		want  string
+	}{
+		{map[string]any{"type": "auto_recovered", "kind": "chain", "chainId": "c1", "found": "crashed", "resumed": true},
+			"autopilot recovery · chain c1 crashed · resuming"},
+		{map[string]any{"type": "auto_recovered", "kind": "queue", "queueId": "q1", "found": "ended", "resumed": false},
+			"autopilot recovery · queue q1 ended · nothing to resume"},
+		{map[string]any{"type": "auto_recovered", "found": "none", "resumed": false},
+			"autopilot recovery · nothing to resume"},
+	} {
+		if got, ok := Describe(c.event); !ok || got != c.want {
+			t.Errorf("Describe(%v) = %q, %v, want %q", c.event, got, ok, c.want)
+		}
+	}
+}

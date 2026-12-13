@@ -115,7 +115,7 @@ delivery:
 
 ## H3. Surviving a dead process
 
-- **Recognising a crash.** A chain or queue whose state is not `ended` while
+- **(Fixed in Go, 2026-12-13.) Recognising a crash.** A chain or queue whose state is not `ended` while
   no live process holds its lock (the pid in the lock is dead, or there is
   no lock) is `crashed`. `kalfa status` says so (`chain <id> stopped without
   ending (process gone); resume with kalfa auto --resume`) instead of
@@ -137,7 +137,7 @@ delivery:
   failed. Prefer codex's own final error (the last `ERROR` that is not from
   `rmcp`, or the exit status) when one exists, and keep the full stderr in
   the attempt's artifacts. Test with recorded stderr from both shapes.
-- **`kalfa auto --resume --if-needed`** resumes the latest chain or queue if
+- **(Fixed in Go, 2026-12-13.) `kalfa auto --resume --if-needed`** resumes the latest chain or queue if
   it crashed or stopped `interrupted` or `provider_unavailable`, and otherwise
   exits 0 printing why there is nothing to resume. It journals
   `auto_recovered` with what it found.
@@ -189,7 +189,7 @@ delivery:
   its goals live in `.kalfa/queue/<id>.json`; `queue list` reads
   `kalfa.queue.json` and shows every goal `pending`. It should show the
   running queue's goals when there is one.
-- **`kalfa auto` cannot leave an interrupted run behind.** After a reboot
+- **(Fixed in Go, 2026-12-13.) `kalfa auto` cannot leave an interrupted run behind.** After a reboot
   killed the last task of a cleanup run (2026-12-11), `kalfa auto` with a new
   plan refused: "run … is unfinished; resume it before starting a chain".
   `kalfa run` has `--new` for this; `kalfa auto` needs it too, and the

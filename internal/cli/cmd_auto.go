@@ -14,13 +14,15 @@ func newAutoCmd(env *Env) *command {
 	c.option("-c, --config <path>", "config file")
 	c.option("-p, --plan <path>", "initial plan file (default: kalfa.plan.json)")
 	c.option("--resume", "continue the most recent unfinished chain using its saved plan and limits").
-		withConflicts("plan", "maxRounds", "fixSeverity", "maxCost", "maxGoals")
+		withConflicts("plan", "maxRounds", "fixSeverity", "maxCost", "maxGoals", "new")
+	c.option("--if-needed", "with --resume: resume the latest chain or queue (with --queue, the latest queue) only if it crashed or stopped interrupted or provider_unavailable; otherwise say why and exit 0")
+	c.option("--new", "start a new chain even though the last run is unfinished, marking that run abandoned")
 	c.option("--max-rounds <n>", "maximum follow-up rounds after the initial run").withParser(parseRounds)
 	c.option("--fix-severity <blocker|major|minor>", "lowest finding severity to follow up").
 		withChoices("blocker", "major", "minor")
 	c.option("--max-cost <usd>", "whole-chain cost ceiling in USD").withParser(parseCost)
 	c.option("--queue", "plan and run each pending goal of kalfa.queue.json, each stacked on the last; --max-cost then caps the whole queue").
-		withConflicts("plan")
+		withConflicts("plan", "new")
 	c.option("--max-goals <n>", "with --queue: stop after starting this many goals").withParser(parsePositive)
 	c.option("-v, --verbose", "print every command, tool call and gate line as it happens")
 	c.option("--jsonl", "emit structured events on stdout and send prose to stderr")

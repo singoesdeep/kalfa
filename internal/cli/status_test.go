@@ -384,8 +384,22 @@ func fabricateQueue(t *testing.T, dir string, edit func(*state.QueueState)) {
 	}
 }
 
+// queueOwnerPid is the pid holdQueue's owner file names; tests that inject
+// a pid check treat it as the live process running the queue.
+const queueOwnerPid = 424242
+
+// holdQueue writes the queue's owner file naming pid, as a running RunQueue
+// holds it: without one, an unfinished queue with no recorded stop has
+// crashed (ADR 0318).
+func holdQueue(t *testing.T, dir, queueID string, pid int) {
+	t.Helper()
+	writeFile(t, state.QueueOwnerPath(dir, queueID),
+		`{"pid":`+strconv.Itoa(pid)+`,"runId":"`+queueID+`","startedAt":"2026-12-07T12:00:00.000Z","command":"kalfa auto --queue"}`)
+}
+
 func TestStatusWhileAQueueIsUnfinished(t *testing.T) {
 	never := func(int) bool { return false }
+	queueLive := func(pid int) bool { return pid == queueOwnerPid }
 
 	t.Run("prints the queue line and adds a queue object to --json", func(t *testing.T) {
 		dir := statusRepo(t)
@@ -419,7 +433,8 @@ func TestStatusWhileAQueueIsUnfinished(t *testing.T) {
 	t.Run("shows the next pending goal between goals", func(t *testing.T) {
 		dir := statusRepo(t)
 		fabricateQueue(t, dir, func(q *state.QueueState) { q.Current = nil })
-		_, out := runStatus(t, dir, never, false)
+		holdQueue(t, dir, "20261207-120000", queueOwnerPid)
+		_, out := runStatus(t, dir, queueLive, false)
 		mustContain(t, out, "queue 20261207-120000 · goal G3 (3 of 3) · pending")
 	})
 
@@ -436,9 +451,10 @@ func TestStatusWhileAQueueIsUnfinished(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		_, out := runStatus(t, dir, never, false)
+		holdQueue(t, dir, "20261207-120000", queueOwnerPid)
+		_, out := runStatus(t, dir, queueLive, false)
 		mustContain(t, out, "queue 20261207-120000 · goal G2 (2 of 3) · running")
-		_, text := runStatus(t, dir, never, true)
+		_, text := runStatus(t, dir, queueLive, true)
 		queue, _ := parseJSONObject(t, text)["queue"].(map[string]any)
 		for key, want := range map[string]any{"queueId": "20261207-120000", "goalId": "G2", "position": 2.0, "total": 3.0, "phase": "running"} {
 			if queue[key] != want {
@@ -617,6 +633,7 @@ func TestStatusCommand(t *testing.T) {
 		dir := statusRepo(t)
 		lockFor(t, dir, exitedPid(t))
 		fabricateQueue(t, dir, nil)
+		holdQueue(t, dir, "20261207-120000", os.Getpid())
 		out, errOut, code := run(t, dir, "--json")
 		if errOut != "" || code != 0 {
 			t.Fatalf("got %q %d", errOut, code)
@@ -651,6 +668,7 @@ func TestStatusCommand(t *testing.T) {
 	t.Run("with no run state, a queue planning its first goal prints only the queue line", func(t *testing.T) {
 		dir := t.TempDir()
 		fabricateQueue(t, dir, func(q *state.QueueState) { q.Current.Phase = "planning" })
+		holdQueue(t, dir, "20261207-120000", os.Getpid())
 		out, errOut, code := run(t, dir)
 		if want := "queue 20261207-120000 · goal G2 (2 of 3) · planning\n"; out != want || errOut != "" || code != 0 {
 			t.Errorf("got %q %q %d, want %q", out, errOut, code, want)

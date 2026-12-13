@@ -280,7 +280,7 @@ func TestCommandCatalog(t *testing.T) {
 	t.Run("offers the goal queue: auto --queue and --max-goals, and a dangerous queue-add on the queue add subcommand", func(t *testing.T) {
 		auto := panel.FindCommand("auto")
 		queue := optionByID(auto, "queue")
-		if queue == nil || queue.Flag != "--queue" || queue.Kind != panel.KindBoolean || !reflect.DeepEqual(queue.Conflicts, []string{"plan"}) {
+		if queue == nil || queue.Flag != "--queue" || queue.Kind != panel.KindBoolean || !reflect.DeepEqual(queue.Conflicts, []string{"plan", "new"}) {
 			t.Fatalf("auto queue option: %#v", queue)
 		}
 		maxGoals := optionByID(auto, "maxGoals")

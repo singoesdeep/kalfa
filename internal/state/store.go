@@ -224,6 +224,17 @@ func (s *StateStore) Reopen() error {
 	return s.flush()
 }
 
+// Abandon marks the run as left unfinished on purpose, now, and writes it:
+// `kalfa auto --new` starting a chain over it. It changes nothing else, so
+// the record still says how far the run got.
+func (s *StateStore) Abandon() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := jsstr.ISOString(time.Now())
+	s.record.AbandonedAt = &now
+	return s.flush()
+}
+
 // Task returns the task's record, adding a pending one when there is none.
 // Adding one does not write.
 func (s *StateStore) Task(id string) *TaskRecord {

@@ -800,6 +800,7 @@ func (p *stateParser) runRecord(obj *object) RunRecord {
 	r.BaseCommit = p.optStr(obj, "baseCommit", nil, 0)
 	r.RunDir = p.optStr(obj, "runDir", nil, 0)
 	r.StoppedEarly = p.optStr(obj, "stoppedEarly", nil, 0)
+	r.AbandonedAt = p.optStr(obj, "abandonedAt", nil, 0)
 	r.Isolation = p.optEnum(obj, "isolation", nil, isolationValues)
 	r.Worktree = p.optStr(obj, "worktree", nil, 0)
 	r.BaseBranch = p.optStr(obj, "baseBranch", nil, 0)

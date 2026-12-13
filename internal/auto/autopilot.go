@@ -62,6 +62,13 @@ type Options struct {
 	PlanPath   string
 	Settings   *Settings
 	Resume     bool
+	// With Resume: resume this chain, not the newest unfinished one. It
+	// must exist and not have ended. `kalfa auto --resume --if-needed` sets
+	// it to the chain it judged (ADR 0319).
+	ResumeChainID string
+	// Without Resume: start a new chain even though the last run is
+	// unfinished, marking that run abandoned in its run record (ADR 0320).
+	New bool
 	// Where a new chain's round zero starts. The user's checkout is never
 	// switched. Ignored on resume: the saved chain state wins.
 	StartPoint *StartPoint
@@ -851,7 +858,10 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 	if err != nil {
 		return AutoSummary{}, err
 	}
-	unfinished := func(record *state.RunRecord) bool { return record != nil && !truthy(record.FinishedAt) }
+	// An abandoned run was left unfinished on purpose (ADR 0320).
+	unfinished := func(record *state.RunRecord) bool {
+		return record != nil && !truthy(record.FinishedAt) && !truthy(record.AbandonedAt)
+	}
 	chain := &state.ChainState{}
 	if opts.Resume {
 		chains, err := state.ReadChains(cwd, state.StateDir)
@@ -860,10 +870,16 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		}
 		found := -1
 		for i := range chains {
+			if opts.ResumeChainID != "" && chains[i].ChainID != opts.ResumeChainID {
+				continue
+			}
 			if !chains[i].Ended() {
 				found = i
 				break
 			}
+		}
+		if found < 0 && opts.ResumeChainID != "" {
+			return AutoSummary{}, errors.New("autopilot chain " + opts.ResumeChainID + " is not there to resume, or has ended")
 		}
 		if found < 0 {
 			if len(chains) > 0 {
@@ -885,8 +901,9 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 			}
 		}
 	} else {
-		if unfinished(previous) {
-			return AutoSummary{}, errors.New("run " + previous.RunID + " is unfinished; resume it before starting a chain")
+		if unfinished(previous) && !opts.New {
+			return AutoSummary{}, errors.New("run " + previous.RunID + " is unfinished; resume it before starting a chain, " +
+				"or start over with kalfa auto --new")
 		}
 		if !strings.Contains(cfg.Policy.Branch, "{run_id}") {
 			return AutoSummary{}, errors.New("autopilot requires {run_id} in policy.branch")
@@ -931,6 +948,19 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		round, err := nextRound(cwd, cfg, cfg.Policy.Branch, baseCommit, "")
 		if err != nil {
 			return AutoSummary{}, err
+		}
+		// --new: the run left behind says it was abandoned, in state.json
+		// before the new round's store archives it (ADR 0320).
+		if unfinished(previous) {
+			store, err := state.NewStateStore(cwd, previous.RunID, previous.PlanPath, state.StateDir, state.StoreOptions{})
+			if err != nil {
+				return AutoSummary{}, err
+			}
+			if err := store.Abandon(); err != nil {
+				return AutoSummary{}, err
+			}
+			previous = store.Run()
+			write("abandoned unfinished run " + previous.RunID + "; starting a new chain\n")
 		}
 		*chain = state.ChainState{
 			ChainID: round.RunID, StartedAt: jsstr.ISOString(time.Now()), Settings: settings,

@@ -53,6 +53,19 @@ func Describe(event map[string]any) (string, bool) {
 			line += " · " + b
 		}
 		return line, true
+	case "auto_recovered":
+		// kalfa auto --resume --if-needed (ADR 0319). Not in the TypeScript.
+		line := "autopilot recovery · nothing to resume"
+		if kind, ok := e.field("kind"); ok && kind != "" {
+			id, _ := e.field(kind + "Id")
+			line = "autopilot recovery · " + kind + " " + id + " " + e.fieldOr("found", "")
+			if resumed, _ := event["resumed"].(bool); resumed {
+				line += " · resuming"
+			} else {
+				line += " · nothing to resume"
+			}
+		}
+		return line, true
 	case "queue_start":
 		return "queue " + e.text("queueId") + " started · " + valueString(e.get("goals")) + " pending goal(s)", true
 	case "queue_goal":

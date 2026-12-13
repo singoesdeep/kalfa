@@ -1228,6 +1228,12 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 			return QueueSummary{}, errors.New("no queue to resume")
 		}
 		q.st = unfinished
+		// A live process already running this queue is not resumed under it.
+		owner, err := state.ClaimQueue(cwd, q.st.QueueID, state.HolderOptions{})
+		if err != nil {
+			return QueueSummary{}, err
+		}
+		defer owner.Release()
 		stopText := ""
 		if q.st.LastStop != nil {
 			stopText = ", last stopped: " + string(q.st.LastStop.Reason)
@@ -1262,6 +1268,14 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 			Version: 1, QueueID: queueID, StartedAt: startedAt, BaseSha: baseSha, BaseBranch: baseBranch,
 			Goals: file.Goals, CostUsd: 0, MaxGoals: opts.MaxGoals, MaxCostUsd: opts.MaxCostUsd,
 		}
+		// The owner file says a live process runs this queue, through its
+		// planning as well as its chains: without it the queue reads as
+		// crashed (ADR 0318).
+		owner, err := state.ClaimQueue(cwd, queueID, state.HolderOptions{})
+		if err != nil {
+			return QueueSummary{}, err
+		}
+		defer owner.Release()
 	}
 	if err := q.save(); err != nil {
 		return QueueSummary{}, err
