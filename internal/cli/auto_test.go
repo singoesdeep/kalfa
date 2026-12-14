@@ -1024,7 +1024,7 @@ func TestAutoCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("resumes a stopped follow-up round with kalfa run from the plan recovered as the README says", func(t *testing.T) {
+	t.Run("resumes a stopped follow-up round with kalfa run from the plan recovered as the guide says", func(t *testing.T) {
 		t.Parallel()
 		f := newAutoFixture(t)
 		// One blocked task stops round 1's run, which ends the chain run_stopped
@@ -1075,7 +1075,7 @@ func TestAutoCLI(t *testing.T) {
 		}
 
 		// The documented recovery: the round's starting commit holds its plan.
-		readme := strings.Join(strings.Fields(readFile(t, filepath.Join("..", "..", "README.md"))), " ")
+		readme := strings.Join(strings.Fields(readFile(t, filepath.Join("..", "..", "docs", "GUIDE.md"))), " ")
 		mustContain(t, readme, "git show <baseCommit>:kalfa.plan.json > .kalfa/round-plan.json")
 		mustContain(t, readme, "kalfa run --run-id <id> --plan .kalfa/round-plan.json")
 		status := ""
@@ -1117,7 +1117,7 @@ func TestAutoCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("resumes a provider-stopped follow-up round with kalfa auto --resume, as the README says", func(t *testing.T) {
+	t.Run("resumes a provider-stopped follow-up round with kalfa auto --resume, as the guide says", func(t *testing.T) {
 		t.Parallel()
 		f := newAutoFixture(t)
 		writeFile(t, filepath.Join(f.cwd, "kalfa.yaml"), autoConfig(t, nil, nil, map[string]any{
@@ -1163,7 +1163,7 @@ func TestAutoCLI(t *testing.T) {
 		}
 
 		// The documented recovery (ADR 0316).
-		readme := strings.Join(strings.Fields(readFile(t, filepath.Join("..", "..", "README.md"))), " ")
+		readme := strings.Join(strings.Fields(readFile(t, filepath.Join("..", "..", "docs", "GUIDE.md"))), " ")
 		mustContain(t, readme, "A chain stopped `provider_unavailable` resumes the same way")
 		status := ""
 		if code, err := showStatus(statusOptions{Cwd: f.cwd, PlanPath: "kalfa.plan.json", Write: func(line string) { status += line }}); err != nil || code != 0 {
