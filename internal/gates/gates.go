@@ -361,7 +361,7 @@ func RunGate(ctx context.Context, gate config.Gate, cwd string, obs *GateObserve
 }
 
 // RunGateIn is RunGate for a gate run by lane. A heavy gate first waits for
-// the lane's Admit, when it has one (ADR 0314), then for one of the lane's
+// the lane's Admit, when it has one (ADRs 0314, 0333), then for one of the lane's
 // slots, then for a machine-wide slot (ADR 0331); each wait comes before the
 // gate starts, so it is
 // neither part of its timeout nor of its duration, and OnStart is called
@@ -375,7 +375,7 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 	if obs == nil {
 		obs = &GateObserver{}
 	}
-	release, slotEnv, aborted := lane.acquire(ctx, gate)
+	release, slotEnv, underLoad, aborted := lane.acquire(ctx, gate)
 	defer release()
 	if aborted != "" {
 		command := gate.Run
@@ -430,14 +430,15 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 	if err != nil {
 		// TODO(port): Go's start error text, not Node's (ADR 0168).
 		return finish(types.GateResult{
-			Name:       gate.Name,
-			Ok:         false,
-			ExitCode:   -1,
-			Output:     fmt.Sprintf("Gate \"%s\" could not be started: %s", gate.Name, err.Error()),
-			DurationMs: elapsed(),
-			Command:    &command,
-			StdoutPath: stdoutPath,
-			StderrPath: stderrPath,
+			Name:             gate.Name,
+			Ok:               false,
+			ExitCode:         -1,
+			Output:           fmt.Sprintf("Gate \"%s\" could not be started: %s", gate.Name, err.Error()),
+			DurationMs:       elapsed(),
+			StartedUnderLoad: underLoadPtr(underLoad),
+			Command:          &command,
+			StdoutPath:       stdoutPath,
+			StderrPath:       stderrPath,
 		})
 	}
 
@@ -453,14 +454,15 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 		exitCode = *res.code
 	}
 	result := types.GateResult{
-		Name:       gate.Name,
-		Ok:         res.code != nil && *res.code == 0 && !res.timedOut && !res.cancelled,
-		ExitCode:   exitCode,
-		Output:     trimmed,
-		DurationMs: elapsed(),
-		Command:    &command,
-		StdoutPath: stdoutPath,
-		StderrPath: stderrPath,
+		Name:             gate.Name,
+		Ok:               res.code != nil && *res.code == 0 && !res.timedOut && !res.cancelled,
+		StartedUnderLoad: underLoadPtr(underLoad),
+		ExitCode:         exitCode,
+		Output:           trimmed,
+		DurationMs:       elapsed(),
+		Command:          &command,
+		StdoutPath:       stdoutPath,
+		StderrPath:       stderrPath,
 	}
 	// TODO(port): the trimmed text includes the marker, so a trim shorter
 	// than the marker leaves truncated unset (ADR 0168).
@@ -469,6 +471,14 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 		result.Truncated = &truncated
 	}
 	return finish(result)
+}
+
+// underLoadPtr is GateResult.StartedUnderLoad for a reason, nil for "".
+func underLoadPtr(reason string) *string {
+	if reason == "" {
+		return nil
+	}
+	return &reason
 }
 
 // RunGates runs gates in declaration order, stopping at the first required

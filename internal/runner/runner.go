@@ -68,6 +68,11 @@ type Options struct {
 	// MachineSampleInterval is how often machine.json gets a sample; 0 is
 	// DefaultMachineSampleInterval.
 	MachineSampleInterval time.Duration
+	// InsideGate says this run runs inside a heavy gate of another Kalfa
+	// run (process.InsideGate): its own heavy gates then do not wait on the
+	// machine's load at parallel 1, since the gate around them is the load
+	// (ADR 0333). The CLI passes process.InsideGate().
+	InsideGate bool
 	// LoadRecheckInterval is how often a held lane or gate reads the machine
 	// again; 0 is process.DefaultRecheck.
 	LoadRecheckInterval time.Duration
@@ -144,6 +149,11 @@ func New(opts Options) *Runner {
 	}
 	if opts.MachineProbe != nil {
 		r.admission = process.NewAdmission(opts.MachineProbe, loadLimits(opts.Config.Policy), opts.LoadRecheckInterval)
+		if !opts.InsideGate {
+			// A heavy gate with no lane running waits on the machine too,
+			// for at most policy.gate_load_wait_max_ms (ADR 0333).
+			r.admission.SetSoloGateWait(opts.Config.Policy.GateLoadWaitMax())
+		}
 	}
 	makeInvoker := opts.MakeInvoker
 	if makeInvoker == nil {

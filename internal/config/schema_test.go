@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -841,6 +842,39 @@ func TestMachineGateSlotsConfig(t *testing.T) {
 	for _, bad := range []any{-1, 1.5, "2"} {
 		if _, issues := Parse(base(map[string]any{"machine_gate_slots": bad})); len(issues) == 0 {
 			t.Fatalf("machine_gate_slots: %v parsed", bad)
+		}
+	}
+}
+
+// policy.gate_load_wait_max_ms (ADR 0333): optional, default 30 minutes, 0
+// allowed, and a config without it parses and serialises as before.
+func TestGateLoadWaitMaxConfig(t *testing.T) {
+	base := func(policy map[string]any) map[string]any {
+		p := map[string]any{"review": false}
+		for k, v := range policy {
+			p[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{map[string]any{"name": "test", "run": "go test ./..."}},
+			"policy": p,
+		}
+	}
+	c := mustParse(t, base(nil))
+	if c.Policy.GateLoadWaitMaxMs != nil || c.Policy.GateLoadWaitMax() != 30*time.Minute {
+		t.Fatalf("absent key parsed to %v, wait %v", c.Policy.GateLoadWaitMaxMs, c.Policy.GateLoadWaitMax())
+	}
+	if text := marshal(t, c); strings.Contains(text, "gate_load_wait_max_ms") {
+		t.Fatalf("the parsed config grew a key it was not given: %s", text)
+	}
+	for _, n := range []int{0, 1, 60_000} {
+		if got := mustParse(t, base(map[string]any{"gate_load_wait_max_ms": n})).Policy.GateLoadWaitMax(); got != time.Duration(n)*time.Millisecond {
+			t.Fatalf("gate_load_wait_max_ms: %d parsed to %v", n, got)
+		}
+	}
+	for _, bad := range []any{-1, 1.5, "2"} {
+		if _, issues := Parse(base(map[string]any{"gate_load_wait_max_ms": bad})); len(issues) == 0 {
+			t.Fatalf("gate_load_wait_max_ms: %v parsed", bad)
 		}
 	}
 }

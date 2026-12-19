@@ -75,10 +75,12 @@ type Lane struct {
 	// false). The wait is not part of the gate's timeout or duration.
 	OnSlotAcquired func(gate config.Gate, waited time.Duration, acquired bool)
 	// Admit, when set, holds a heavy gate until the machine has room for it
-	// (policy.min_free_memory_mb, policy.max_cpu_busy; ADR 0314). It is
-	// called before the slot is taken, so a lane held on load holds no slot
-	// that other lanes need. False means ctx ended the wait.
-	Admit func(ctx context.Context, gate config.Gate) bool
+	// (policy.min_free_memory_mb, policy.max_cpu_busy; ADRs 0314, 0333), at
+	// any Parallel. It is called before any slot is taken, so a lane held on
+	// load holds no slot that other lanes need. ok false means ctx ended the
+	// wait; underLoad, when not "", is why the machine still read too high
+	// when the gate was let start anyway because its wait ran out.
+	Admit func(ctx context.Context, gate config.Gate) (ok bool, underLoad string)
 	// Machine is the machine-wide pool every Kalfa process of the user
 	// shares (policy.machine_gate_slots, ADR 0331). Nil takes none. A heavy
 	// gate takes one at any Parallel, after the run's own slot.
@@ -97,42 +99,46 @@ type Lane struct {
 
 // acquire admits gate on the machine's load, takes a slot of the run's pool
 // and then a machine-wide slot for it, when the lane needs them: admission
-// and the run's slot only at parallel > 1 (ADRs 0312, 0314), the machine
-// slot at any parallel (ADR 0331). release is never nil and gives back what
-// was taken, last taken first; env is what the gate's environment gains for
-// the machine slot. aborted is what held the gate when ctx ended the wait
-// ("" when it may start), and then nothing is held.
-func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), env []string, aborted string) {
+// at any parallel (ADRs 0314, 0333), the run's slot only at parallel > 1
+// (ADR 0312), the machine slot at any parallel (ADR 0331). release is never
+// nil and gives back what was taken, last taken first; env is what the
+// gate's environment gains for the machine slot; underLoad is why the gate
+// starts on a loaded machine after its bounded wait ran out, or "".
+// aborted is what held the gate when ctx ended the wait ("" when it may
+// start), and then nothing is held.
+func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), env []string, underLoad, aborted string) {
 	noop := func() {}
 	if !gate.IsHeavy() {
-		return noop, nil, ""
+		return noop, nil, "", ""
+	}
+	if l.Admit != nil {
+		ok, under := l.Admit(ctx, gate)
+		if !ok {
+			return noop, nil, "", "the machine's load to drop"
+		}
+		underLoad = under
 	}
 	runRelease := noop
-	if l.Parallel > 1 {
-		if l.Admit != nil && !l.Admit(ctx, gate) {
-			return noop, nil, "the machine's load to drop"
-		}
-		if l.Slots != nil {
-			if l.Slots.TryAcquire() {
-				runRelease = l.Slots.Release
-			} else {
-				if l.OnSlotWait != nil {
-					l.OnSlotWait(gate, l.Slots.InUse(), l.Slots.Size())
-				}
-				started := time.Now()
-				err := l.Slots.Acquire(ctx)
-				if l.OnSlotAcquired != nil {
-					l.OnSlotAcquired(gate, time.Since(started), err == nil)
-				}
-				if err != nil {
-					return noop, nil, "a gate slot"
-				}
-				runRelease = l.Slots.Release
+	if l.Parallel > 1 && l.Slots != nil {
+		if l.Slots.TryAcquire() {
+			runRelease = l.Slots.Release
+		} else {
+			if l.OnSlotWait != nil {
+				l.OnSlotWait(gate, l.Slots.InUse(), l.Slots.Size())
 			}
+			started := time.Now()
+			err := l.Slots.Acquire(ctx)
+			if l.OnSlotAcquired != nil {
+				l.OnSlotAcquired(gate, time.Since(started), err == nil)
+			}
+			if err != nil {
+				return noop, nil, "", "a gate slot"
+			}
+			runRelease = l.Slots.Release
 		}
 	}
 	if l.Machine == nil || l.Machine.Size() <= 0 {
-		return runRelease, nil, ""
+		return runRelease, nil, underLoad, ""
 	}
 	holder := l.Holder
 	holder.Gate = gate.Name
@@ -149,14 +155,14 @@ func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), en
 	if slot == nil {
 		if ctx.Err() != nil {
 			runRelease()
-			return noop, nil, "a machine-wide gate slot"
+			return noop, nil, "", "a machine-wide gate slot"
 		}
 		// The slot directory is broken (the error is not about a holder):
 		// run the gate without a machine slot rather than hold the run on it.
-		return runRelease, nil, ""
+		return runRelease, nil, underLoad, ""
 	}
 	return func() {
 		slot.Release()
 		runRelease()
-	}, []string{process.InGateSlotEnv + "=" + slot.Path()}, ""
+	}, []string{process.InGateSlotEnv + "=" + slot.Path()}, underLoad, ""
 }

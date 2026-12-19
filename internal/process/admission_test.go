@@ -179,7 +179,8 @@ func TestAdmissionGates(t *testing.T) {
 	t.Parallel()
 	probe := &fakeProbe{load: hot}
 	a := NewAdmission(probe, Limits{MaxCPUBusy: 0.9}, time.Hour)
-	if !a.Gate(context.Background(), Waiter{}) {
+	// With no solo wait set, a gate with no lane host is not held.
+	if ok, under := a.Gate(context.Background(), Waiter{}); !ok || under != "" {
 		t.Fatal("a gate with no lane host was held")
 	}
 	if probe.n.Load() != 0 {
@@ -197,7 +198,8 @@ func TestAdmissionGates(t *testing.T) {
 	gateA := make(chan bool, 1)
 	var waitedA atomic.Bool
 	go func() {
-		gateA <- a.Gate(context.Background(), Waiter{OnWait: func(Check) { waitedA.Store(true) }})
+		ok, _ := a.Gate(context.Background(), Waiter{OnWait: func(Check) { waitedA.Store(true) }})
+		gateA <- ok
 	}()
 	eventually(t, "lane A's gate to wait", waitedA.Load)
 	select {
@@ -207,7 +209,7 @@ func TestAdmissionGates(t *testing.T) {
 	}
 	// Lane B now waits for its own gate: nothing is working, so one goes.
 	gateB := make(chan bool, 1)
-	go func() { gateB <- a.Gate(context.Background(), Waiter{}) }()
+	go func() { ok, _ := a.Gate(context.Background(), Waiter{}); gateB <- ok }()
 	var other chan bool
 	select {
 	case ok := <-gateA:
@@ -232,4 +234,85 @@ func TestAdmissionGates(t *testing.T) {
 	}
 	releaseA()
 	releaseB()
+}
+
+// ADR 0333: with no lane running, a heavy gate waits while memory is low
+// and starts when it recovers, announced once.
+func TestAdmissionSoloGateWaitsForMemory(t *testing.T) {
+	t.Parallel()
+	probe := &fakeProbe{load: low}
+	a := NewAdmission(probe, Limits{MaxCPUBusy: 0.9}, 10*time.Millisecond)
+	a.SetSoloGateWait(time.Hour)
+	var (
+		waits  atomic.Int64
+		doneOK atomic.Bool
+		under  atomic.Bool
+	)
+	type result struct {
+		ok    bool
+		under string
+	}
+	got := make(chan result, 1)
+	go func() {
+		ok, u := a.Gate(context.Background(), Waiter{
+			OnWait: func(Check) { waits.Add(1) },
+			OnDone: func(c Check, _ time.Duration, ok bool) { doneOK.Store(ok); under.Store(c.UnderLoad) },
+		})
+		got <- result{ok, u}
+	}()
+	eventually(t, "the gate to wait", func() bool { return waits.Load() == 1 })
+	n := probe.n.Load()
+	eventually(t, "re-checks", func() bool { return probe.n.Load() > n+2 })
+	select {
+	case <-got:
+		t.Fatal("the gate started on low memory")
+	default:
+	}
+	probe.set(plenty)
+	r := <-got
+	if !r.ok || r.under != "" || !doneOK.Load() || under.Load() || waits.Load() != 1 {
+		t.Fatalf("result %+v, done %v, under %v, waits %d", r, doneOK.Load(), under.Load(), waits.Load())
+	}
+}
+
+// ADR 0333: a machine that never recovers holds a solo gate only for the
+// bound; it then starts under load and says why.
+func TestAdmissionSoloGateBounded(t *testing.T) {
+	t.Parallel()
+	probe := &fakeProbe{load: low}
+	a := NewAdmission(probe, Limits{MaxCPUBusy: 0.9}, time.Hour)
+	a.SetSoloGateWait(60 * time.Millisecond)
+	var last Check
+	started := time.Now()
+	ok, under := a.Gate(context.Background(), Waiter{OnDone: func(c Check, _ time.Duration, _ bool) { last = c }})
+	if !ok || under != "free memory 1000 MB is below 4000 MB" || !last.UnderLoad {
+		t.Fatalf("ok %v, under %q, last %+v", ok, under, last)
+	}
+	if waited := time.Since(started); waited < 60*time.Millisecond || waited > 10*time.Second {
+		t.Fatalf("waited %v", waited)
+	}
+}
+
+// A cancelled solo wait admits nothing.
+func TestAdmissionSoloGateCancelled(t *testing.T) {
+	t.Parallel()
+	a := NewAdmission(&fakeProbe{load: hot}, Limits{MaxCPUBusy: 0.9}, 10*time.Millisecond)
+	a.SetSoloGateWait(time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	var admitted atomic.Bool
+	admitted.Store(true)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ok, _ := a.Gate(ctx, Waiter{OnDone: func(_ Check, _ time.Duration, ok bool) { admitted.Store(ok) }})
+		if ok {
+			t.Error("admitted after cancel")
+		}
+	}()
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	<-done
+	if admitted.Load() {
+		t.Fatal("OnDone reported an admission")
+	}
 }

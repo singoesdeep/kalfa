@@ -203,7 +203,10 @@ func TestRunnerGateAdmission(t *testing.T) {
 func TestRunnerWritesMachineJSON(t *testing.T) {
 	t.Parallel()
 	repo := newRunnerRepo(t)
-	h := harness(t, repo, nil, []any{task("T1", "one")}, newStub(writes(t, repo, "a.txt", "x\n")))
+	// The resume below reads low memory: its gate waits only briefly at
+	// parallel 1 (ADR 0333).
+	h := harness(t, repo, map[string]any{"policy": policy("gate_load_wait_max_ms", 50)}, []any{task("T1", "one")},
+		newStub(writes(t, repo, "a.txt", "x\n")))
 	artifacts, err := state.NewArtifactStore(repo, "testrun", nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -290,7 +293,10 @@ func TestRunnerRetryPromptNotesLoad(t *testing.T) {
 			t.Parallel()
 			repo := newRunnerRepo(t)
 			rec := &promptRecorder{t: t, repo: repo}
-			h := harness(t, repo, map[string]any{"gates": []any{gate("flaky", "exit 1")}, "policy": policy("max_attempts", 2)},
+			// A saturated machine holds the gate at parallel 1 only briefly
+			// (ADR 0333); it then fails under load and gets the note.
+			h := harness(t, repo, map[string]any{"gates": []any{gate("flaky", "exit 1")},
+				"policy": policy("max_attempts", 2, "gate_load_wait_max_ms", 50)},
 				[]any{task("T1", "one")}, rec)
 			r := withProbe(t, h, &fakeProbe{load: tc.load}, nil)
 			if _, err := r.Run(context.Background()); err != nil {

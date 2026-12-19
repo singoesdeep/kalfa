@@ -608,6 +608,8 @@ func (p *stateParser) gate(v any, path []string) GateRecord {
 			g.StdoutPath = &s
 		case k == "stderrPath" && isStr:
 			g.StderrPath = &s
+		case k == "startedUnderLoad" && isStr:
+			g.StartedUnderLoad = &s
 		default:
 			return false
 		}

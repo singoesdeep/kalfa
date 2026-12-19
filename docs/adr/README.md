@@ -321,7 +321,7 @@ this index before starting work; open only the records that bear on it.
 | [0311](./0311-agents-gates-and-probes-run-in-a-job-object-or-process-group-killed-when-the-attempt-ends.md) | Run every agent, gate and doctor probe in a Windows job object or a POSIX process group, killed once the attempt has ended | accepted | T1 |
 | [0312](./0312-heavy-gates-take-an-in-process-gate-slot-and-lanes-get-a-cpu-share.md) | Heavy gates take a slot from one in-process pool per run, per gate, and gates and agents get a CPU share in their environment | accepted | T2 |
 | [0313](./0313-gate-slots-and-cpu-share-ship-inert-until-the-lane-host-is-ported.md) | Gate slots and the CPU share ship as lane-ready parts, inert until the lane host is ported and hands every lane `r.gateSlots` | accepted; amended 2026-12-13 by l2: the lane host has landed | T2 |
-| [0314](./0314-lanes-and-heavy-gates-wait-on-machine-load-behind-an-injected-probe.md) | Lanes and heavy gates wait on machine load read through an injected probe; runs sample memory into machine.json and flag gate failures under load | accepted | T3 |
+| [0314](./0314-lanes-and-heavy-gates-wait-on-machine-load-behind-an-injected-probe.md) | Lanes and heavy gates wait on machine load read through an injected probe; runs sample memory into machine.json and flag gate failures under load | accepted; amended 2026-12-19 by m2 (adr 0333): a heavy gate with no lane running waits on the machine too, bounded by `policy.gate_load_wait_max_ms` | T3 |
 | [0315](./0315-parallel-builders-run-targeted-tests-and-claude-builders-default-to-strict-mcp-config.md) | In a parallel run the builder prompt asks for targeted tests only, and a claude builder defaults to `strict_mcp_config: true` | accepted | T4 |
 | [0316](./0316-a-provider-unavailable-stop-is-a-resumable-last-stop-not-a-chain-end.md) | A `provider_unavailable` stop is a resumable `lastStop`, not a chain end, and its queue goal stays `running`, superseding the provider part of ADR 0129 | accepted | T5 |
 | [0317](./0317-codex-cause-line-prefers-codex-own-error-over-rmcp-log-lines.md) | A codex failure's cause line is codex's own last `ERROR` line, or its exit status, never an rmcp log line | accepted | T5 |
@@ -338,6 +338,7 @@ this index before starting work; open only the records that bear on it.
 | [0328](./0328-in-a-lane-unreviewed-work-lands-through-the-landing-like-any-passed-attempt.md) | In a lane, gate-passed work whose review cannot run for budget lands through the landing like any passed attempt | accepted | L2 |
 | [0329](./0329-panel-shows-lane-waits-through-the-described-journal-not-the-overview.md) | The panel shows lane waits through its described journal, not as a new field of `/api/overview` | accepted | L3 |
 | [0331](./0331-heavy-gates-take-a-machine-wide-slot-held-as-an-os-file-lock.md) | Heavy gates take a machine-wide slot, held as an OS file lock in the user cache directory, at any parallel | accepted | M1 |
+| [0333](./0333-heavy-gates-wait-on-machine-load-at-parallel-one-for-a-bounded-time.md) | A heavy gate with no lane running waits on the machine's load for at most `policy.gate_load_wait_max_ms`, then starts under load | accepted | M2 |
 
 ## Superseding a decision
 

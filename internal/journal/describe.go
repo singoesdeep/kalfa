@@ -219,6 +219,11 @@ func Describe(event map[string]any) (string, bool) {
 		if !truthy(e.get("admitted")) {
 			return prefixWhere(where) + loadSubject(e) + " gave up waiting for the machine after " + waited + "s", true
 		}
+		if truthy(e.get("underLoad")) {
+			// ADR 0333: the bounded wait ran out and the gate started anyway.
+			return prefixWhere(where) + loadSubject(e) + " started under load after waiting " + waited +
+				"s (policy.gate_load_wait_max_ms): " + e.fieldOr("reason", ""), true
+		}
 		return prefixWhere(where) + loadSubject(e) + " admitted after " + waited + "s", true
 	case "lane_failed":
 		return where + " KALFA ERROR — " + e.fieldOr("error", ""), true

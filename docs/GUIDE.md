@@ -1654,9 +1654,11 @@ policy:
   gate_slots: 1               # with parallel >1: lanes that may run heavy gates at once
   machine_gate_slots: 1       # at any parallel: heavy gates at once across every Kalfa
                               # process of this user on this machine; 0 turns it off
-  # min_free_memory_mb: 4096  # with parallel >1: hold new lanes and heavy gates below it
+  # min_free_memory_mb: 4096  # hold new lanes and heavy gates below it
                               # default: 25% of physical memory
   max_cpu_busy: 0.9           # CPU busy fraction (0-1] counted as saturated
+  gate_load_wait_max_ms: 1800000 # at parallel 1: the longest a heavy gate waits for
+                              # the machine before it starts under load; 0 = no wait
 
 agents:
   # builder: ... reviewer: ...
@@ -1983,6 +1985,21 @@ read). A figure it cannot read never holds anything back.
   `kalfa status` while the run is live. A run cannot deadlock on it: the first
   lane, and any lane that starts when no other is running, is never held, and
   a heavy gate goes ahead when every running lane is waiting for one.
+- **Heavy gates wait for room at parallel 1 too, for a while.** With
+  `policy.parallel` at 1, a heavy gate (before it takes its machine-wide slot)
+  also waits while free memory is below `policy.min_free_memory_mb` or the CPU
+  is busier than `policy.max_cpu_busy`, re-reading every 5 seconds, journalled
+  and shown the same way (`load_wait`, `load_admitted`, kind `gate`). Other
+  programs, or another Kalfa run, may be what holds the memory, and one run
+  cannot free it, so the wait is bounded by `policy.gate_load_wait_max_ms`
+  (an integer, at least 0; default 1800000, 30 minutes; 0 turns the wait
+  off). When the bound runs out the gate starts anyway: `load_admitted` gets
+  `"underLoad": true` (described as "started under load"), the gate's
+  `command_finished` and its record in the attempt get `startedUnderLoad`
+  with the reason, and `gates/<name>.load.txt` is written beside its streams.
+  A light gate (`heavy: false`) never waits, and a Kalfa run started inside
+  another Kalfa run's heavy gate (`KALFA_IN_GATE_SLOT` set) does not wait at
+  parallel 1.
 - **Memory is sampled.** Every 10 seconds while a run is in progress, Kalfa
   writes memory used (and CPU busy, where known) to
   `.kalfa/runs/<run-id>/artifacts/machine.json`, with the peak:

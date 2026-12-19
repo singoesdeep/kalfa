@@ -8,6 +8,8 @@
 package config
 
 import (
+	"time"
+
 	"github.com/singoesdeep/kalfa/internal/validation"
 )
 
@@ -181,13 +183,19 @@ type Policy struct {
 	// MachineSlots (ADR 0331).
 	MachineGateSlots *int `json:"machine_gate_slots,omitempty"`
 	// MinFreeMemoryMB is the free physical memory, in MB, below which a
-	// new lane or a heavy gate waits in a run with parallel lanes. Nil means
-	// unset, which is 25% of the machine's total (ADR 0314).
+	// new lane or a heavy gate waits: in a run with parallel lanes (ADR
+	// 0314), and at parallel 1 for at most gate_load_wait_max_ms (ADR 0333).
+	// Nil means unset, which is 25% of the machine's total.
 	MinFreeMemoryMB *int `json:"min_free_memory_mb,omitempty"`
 	// MaxCPUBusy is the CPU busy fraction, 0 to 1, above which a new lane or
 	// a heavy gate waits, and above which a failed gate is said to have
 	// failed under load. Nil means unset, which is 0.9: see CPUBusyLimit.
 	MaxCPUBusy *float64 `json:"max_cpu_busy,omitempty"`
+	// GateLoadWaitMaxMs bounds how long a heavy gate of a run at parallel 1
+	// waits for the machine's load to drop before it starts anyway, under
+	// load. Nil means unset, which is 1800000 (30 minutes); 0 turns the wait
+	// off: see GateLoadWaitMax (ADR 0333).
+	GateLoadWaitMaxMs *int `json:"gate_load_wait_max_ms,omitempty"`
 	// ReviewBudgetShare is the share, 0 to 0.9, of max_task_cost_usd kept
 	// for a reviewed task's review: the builder may not spend into it. Nil
 	// means unset, which is 0.2: see ReviewReserveShare (ADR 0323).
@@ -215,6 +223,21 @@ func (p Policy) CPUBusyLimit() float64 {
 		return DefaultMaxCPUBusy
 	}
 	return *p.MaxCPUBusy
+}
+
+// DefaultGateLoadWaitMaxMs is policy.gate_load_wait_max_ms when it is
+// unset: 30 minutes.
+const DefaultGateLoadWaitMaxMs = 1_800_000
+
+// GateLoadWaitMax is policy.gate_load_wait_max_ms, or its default of 30
+// minutes, as a duration. 0 means a heavy gate at parallel 1 does not wait
+// on the machine's load.
+func (p Policy) GateLoadWaitMax() time.Duration {
+	ms := DefaultGateLoadWaitMaxMs
+	if p.GateLoadWaitMaxMs != nil {
+		ms = *p.GateLoadWaitMaxMs
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 // DefaultGateSlots is policy.gate_slots when it is unset.
@@ -435,7 +458,7 @@ func (o *object) requiredNum(key string, c numberChecks) float64 {
 	return f
 }
 
-var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "machine_gate_slots", "min_free_memory_mb", "max_cpu_busy", "review_budget_share"}
+var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "machine_gate_slots", "min_free_memory_mb", "max_cpu_busy", "gate_load_wait_max_ms", "review_budget_share"}
 
 // policy also returns parallel as zod parsed it: the superRefine runs on a
 // value that only failed int(), and prints it as JavaScript would (1.5).
@@ -474,6 +497,7 @@ func (p *parser) policy(v any, path []string) (Policy, float64, validation.Statu
 	c.MachineGateSlots = o.optInt("machine_gate_slots", atLeast(0).int())
 	c.MinFreeMemoryMB = o.optInt("min_free_memory_mb", atLeast(0).int())
 	c.MaxCPUBusy = o.optNum("max_cpu_busy", numberChecks{hasMin: true, min: 0, hasMax: true, max: 1, maxInclusive: true})
+	c.GateLoadWaitMaxMs = o.optInt("gate_load_wait_max_ms", atLeast(0).int())
 	c.ReviewBudgetShare = o.optNum("review_budget_share",
 		numberChecks{hasMin: true, min: 0, inclusive: true, hasMax: true, max: 0.9, maxInclusive: true})
 	return c, parallel, o.close(policyKeys)

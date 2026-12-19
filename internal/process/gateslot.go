@@ -70,7 +70,7 @@ func GateSlotDir() (string, error) {
 // inside a gate that already holds a slot (InGateSlotEnv), or when there is
 // no directory for the slots.
 func NewMachineGateSlots(n int) *MachineGateSlots {
-	if n <= 0 || os.Getenv(InGateSlotEnv) != "" {
+	if n <= 0 || InsideGate() {
 		return nil
 	}
 	dir, err := GateSlotDir()
@@ -79,6 +79,12 @@ func NewMachineGateSlots(n int) *MachineGateSlots {
 	}
 	return &MachineGateSlots{Dir: dir, N: n}
 }
+
+// InsideGate is whether this process runs inside a Kalfa gate that holds a
+// machine-wide slot (InGateSlotEnv). Such a run is already the heavy gate:
+// it takes no machine slot, and its own gates do not wait on the machine's
+// load at parallel 1 (ADR 0333).
+func InsideGate() bool { return os.Getenv(InGateSlotEnv) != "" }
 
 // Size is how many slots the pool has.
 func (m *MachineGateSlots) Size() int { return m.N }

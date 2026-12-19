@@ -85,6 +85,9 @@ func TestDescribeLoadEvents(t *testing.T) {
 			"T2 lane admitted after 12.3s"},
 		{map[string]any{"type": "load_admitted", "taskId": "T2", "attempt": 1.0, "kind": "gate", "name": "test", "waitedMs": 400.0, "admitted": false},
 			"T2/1 gate test gave up waiting for the machine after 0.4s"},
+		{map[string]any{"type": "load_admitted", "taskId": "T1", "attempt": 1.0, "kind": "gate", "name": "test", "waitedMs": 1800000.0,
+			"admitted": true, "underLoad": true, "reason": "free memory 900 MB is below 4000 MB"},
+			"T1/1 gate test started under load after waiting 1800s (policy.gate_load_wait_max_ms): free memory 900 MB is below 4000 MB"},
 	}
 	for _, tc := range cases {
 		got, ok := Describe(tc.event)

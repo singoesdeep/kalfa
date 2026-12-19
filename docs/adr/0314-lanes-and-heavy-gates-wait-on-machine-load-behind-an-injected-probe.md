@@ -1,6 +1,6 @@
 # 0314. Lanes and heavy gates wait on machine load read through an injected probe; runs sample memory into machine.json and flag gate failures under load
 
-- **Status:** accepted
+- **Status:** accepted; amended 2026-12-19 by M2 (ADR 0333): a heavy gate with no lane running waits on the machine too, bounded by `policy.gate_load_wait_max_ms`
 - **Task:** T3
 - **Reversal cost:** moderate
 

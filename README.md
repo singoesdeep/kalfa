@@ -180,6 +180,7 @@ policy:
   max_attempts: 3
   parallel: 1                   # independent tasks at once
   machine_gate_slots: 1         # heavy gates at once across every Kalfa run of yours on this machine; 0 = off
+  gate_load_wait_max_ms: 1800000 # longest a heavy gate waits for free memory / CPU at parallel 1; 0 = no wait
   max_run_cost_usd: 25
   max_task_cost_usd: 5
 ```

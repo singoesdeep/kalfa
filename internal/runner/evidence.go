@@ -88,8 +88,16 @@ func (r *Runner) gateObserver(ctx *taskContext, taskID string, attempt int, fold
 			fs := fields{}.add("taskId", taskID).add("attempt", attempt).add("phase", string(state.PhaseGate)).
 				add("name", result.Name).add("exitCode", result.ExitCode).add("ok", result.Ok).
 				add("durationMs", sinceMs(since)).ptr("stdoutPath", nonEmpty(result.StdoutPath)).
-				ptr("stderrPath", nonEmpty(result.StderrPath))
+				ptr("stderrPath", nonEmpty(result.StderrPath)).ptr("startedUnderLoad", result.StartedUnderLoad)
 			keep(r.commandEnd(fs))
+			// A gate let start on a loaded machine after its bounded wait
+			// says so beside its streams (ADR 0333).
+			if result.StartedUnderLoad != nil && artifacts != nil {
+				_, err := artifacts.Write(taskID, attempt, folder+"/"+result.Name+".load.txt",
+					"This gate started under load: it waited policy.gate_load_wait_max_ms for the machine and the machine still read "+
+						*result.StartedUnderLoad+".\n")
+				keep(err)
+			}
 		},
 	}
 }
