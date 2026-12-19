@@ -272,7 +272,8 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 	options := runner.Options{
 		Cwd: cwd, WorkDir: workspace.WorkDir, Config: cfg, Plan: p, PlanPath: planPath,
 		RunID: runID, Store: store, Journal: j, Artifacts: artifacts,
-		MachineProbe: process.SystemProbe{},
+		MachineProbe:     process.SystemProbe{},
+		MachineGateSlots: process.NewMachineGateSlots(cfg.Policy.MachineSlots()),
 	}
 	if len(setup) > 0 {
 		options.Setup = setup

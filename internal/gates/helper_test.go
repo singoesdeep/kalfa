@@ -137,6 +137,13 @@ func runHelper(mode string) int {
 		fmt.Println("late")
 		time.Sleep(60 * time.Second)
 		return 0
+	case "machinegate":
+		// A Kalfa stand-in running heavy gates under a machine-wide slot, or,
+		// with the argument exclusive, one of those gates (ADR 0331).
+		if len(os.Args) > 2 && os.Args[1] == "exclusive" {
+			return exclusiveGate(os.Args[2])
+		}
+		return runMachineGates()
 	case "rungate":
 		// The calling process of "releases the pipes": run the real RunGate
 		// and exit once it returns.

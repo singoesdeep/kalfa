@@ -1652,6 +1652,8 @@ policy:
   parallel: 1                 # independent tasks at once; 2–3 is a good start.
                               # >1 needs isolation.mode: worktree and commit_per_task
   gate_slots: 1               # with parallel >1: lanes that may run heavy gates at once
+  machine_gate_slots: 1       # at any parallel: heavy gates at once across every Kalfa
+                              # process of this user on this machine; 0 turns it off
   # min_free_memory_mb: 4096  # with parallel >1: hold new lanes and heavy gates below it
                               # default: 25% of physical memory
   max_cpu_busy: 0.9           # CPU busy fraction (0-1] counted as saturated
@@ -1929,8 +1931,40 @@ can take a workstation down. So in a run with `policy.parallel` above 1:
   runs in the background; Kalfa runs the full verification commands after you
   finish. The gates still run the whole suite, in their slot.
 
-With `parallel: 1` none of this applies: no slot, nothing added to the
-environment, and the builder prompt is unchanged.
+With `parallel: 1` none of this applies: no run slot, nothing added to the
+environment, and the builder prompt is unchanged. The machine-wide slot below
+still does.
+
+### Machine-wide gate slots
+
+Two Kalfa runs in two repositories know nothing of each other's lanes, so each
+could run its full test suite at the same moment. So every heavy gate of every
+run, at any `policy.parallel` including 1, also takes one of
+`policy.machine_gate_slots` slots (an integer, at least 0; default 1; 0 turns
+them off) shared by every Kalfa process of your user on this machine:
+
+- **The slots are OS file locks** on `slot-<i>.lock` in
+  `<user cache dir>/kalfa/gate-slots` (`%LocalAppData%\kalfa\gate-slots` on
+  Windows, `~/.cache/kalfa/gate-slots` on Linux, `~/Library/Caches/kalfa/gate-slots`
+  on macOS; `KALFA_GATE_SLOT_DIR` overrides it). `LockFileEx` on Windows,
+  `flock` elsewhere. The OS drops the lock of a process that dies, so a crashed
+  run never leaves a slot taken and there is nothing to clean up. A waiter
+  tries again every second.
+- **The order is admission, run slot, machine slot.** A heavy gate first waits
+  on the machine's load and for its run's `gate_slots` slot (both only with
+  `parallel` above 1), then for a machine slot. None of the waits counts
+  against the gate's `timeout_ms` or its duration.
+- **The wait names the holder.** While it holds a slot, Kalfa writes
+  `slot-<i>.json` beside it: `{"pid", "repo", "runId", "taskId", "gate",
+  "startedAt"}`. A waiting gate journals `machine_slot_wait` with `heldBy`
+  ("gate test of task T3 in /home/me/other (run …, pid …)") and `holders`, then
+  `machine_slot_acquired` with `waitedMs`. `kalfa status --watch` and the panel's
+  journal print both, and `kalfa status` lists open waits while the run is live.
+- **A Kalfa inside a gate takes none.** A gate holding a slot gets
+  `KALFA_IN_GATE_SLOT` in its environment, and a Kalfa started under it (a test
+  suite that runs Kalfa) takes no slot: its gates are part of that gate, and
+  waiting would wait for itself.
+- Commands in `isolation.setup` take no slot.
 
 ### Machine load
 

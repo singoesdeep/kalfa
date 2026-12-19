@@ -337,6 +337,7 @@ this index before starting work; open only the records that bear on it.
 | [0327](./0327-a-lane-is-admitted-on-machine-load-inside-its-own-goroutine-before-its-worktree-is-cut.md) | A lane is admitted on machine load inside its own goroutine, before its worktree is cut | accepted | L2 |
 | [0328](./0328-in-a-lane-unreviewed-work-lands-through-the-landing-like-any-passed-attempt.md) | In a lane, gate-passed work whose review cannot run for budget lands through the landing like any passed attempt | accepted | L2 |
 | [0329](./0329-panel-shows-lane-waits-through-the-described-journal-not-the-overview.md) | The panel shows lane waits through its described journal, not as a new field of `/api/overview` | accepted | L3 |
+| [0331](./0331-heavy-gates-take-a-machine-wide-slot-held-as-an-os-file-lock.md) | Heavy gates take a machine-wide slot, held as an OS file lock in the user cache directory, at any parallel | accepted | M1 |
 
 ## Superseding a decision
 

@@ -48,6 +48,43 @@ func SlotWaits(path, runID string) ([]SlotWait, error) {
 	return waits, err
 }
 
+// MachineSlotWait is a heavy gate waiting for one of
+// policy.machine_gate_slots, as the journal records it (ADR 0331).
+type MachineSlotWait struct {
+	TaskID  string
+	Attempt int
+	// Gate is the gate's name.
+	Gate string
+	// Since is the machine_slot_wait event's `at`.
+	Since string
+	// HeldBy names who held the slots when the wait began.
+	HeldBy string
+}
+
+// MachineSlotWaits is SlotWaits for machine_slot_wait events that have no
+// machine_slot_acquired yet.
+func MachineSlotWaits(path, runID string) ([]MachineSlotWait, error) {
+	var waits []MachineSlotWait
+	key := func(w MachineSlotWait) string { return w.TaskID + "\n" + strconv.Itoa(w.Attempt) + "\n" + w.Gate }
+	err := scanRun(path, runID, func(ev waitLine) {
+		w := MachineSlotWait{TaskID: ev.TaskID, Attempt: int(ev.Attempt), Gate: ev.Name, Since: ev.At, HeldBy: ev.HeldBy}
+		switch ev.Type {
+		case "machine_slot_wait":
+			waits = append(waits, w)
+		case "machine_slot_acquired":
+			for i := range waits {
+				if key(waits[i]) == key(w) {
+					waits = append(waits[:i], waits[i+1:]...)
+					break
+				}
+			}
+		case "run_start", "run_end":
+			waits = nil
+		}
+	})
+	return waits, err
+}
+
 // LoadWait is a new lane or a heavy gate held while the machine has no room
 // for it, as the journal records it (ADR 0314).
 type LoadWait struct {
@@ -100,6 +137,7 @@ type waitLine struct {
 	Name    string  `json:"name"`
 	Kind    string  `json:"kind"`
 	Reason  string  `json:"reason"`
+	HeldBy  string  `json:"heldBy"`
 }
 
 // scanRun calls each with every line of runID in the journal at path. A

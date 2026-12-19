@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/singoesdeep/kalfa/internal/process"
 )
 
 // The stand-ins of tests/operator-docs.test.ts and
@@ -36,6 +38,10 @@ const (
 var testBinary string
 
 func TestMain(m *testing.M) {
+	// The runs these tests start, in this process or in a kalfa binary that
+	// inherits this environment, take no machine-wide gate slot: they would
+	// wait on each other and on every real Kalfa run of this user (ADR 0331).
+	_ = os.Setenv(process.InGateSlotEnv, "test")
 	abs, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

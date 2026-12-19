@@ -60,6 +60,11 @@ type Options struct {
 	// tests leave it, reads nothing: no machine.json, no load note, and no
 	// lane or gate is ever held on load. The CLI passes process.SystemProbe.
 	MachineProbe process.Probe
+	// MachineGateSlots is the machine-wide pool of policy.machine_gate_slots
+	// every heavy gate takes one of, at any parallel (ADR 0331). Nil, as
+	// tests leave it, takes none. The CLI passes
+	// process.NewMachineGateSlots(policy.MachineSlots()).
+	MachineGateSlots *process.MachineGateSlots
 	// MachineSampleInterval is how often machine.json gets a sample; 0 is
 	// DefaultMachineSampleInterval.
 	MachineSampleInterval time.Duration

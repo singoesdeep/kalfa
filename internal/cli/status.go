@@ -306,6 +306,10 @@ func showStatus(opts statusOptions) (int, error) {
 		journalPath := filepath.Join(cwd, stateDir, "journal.jsonl")
 		waits, _ := journal.SlotWaits(journalPath, run.RunID)
 		write(renderSlotWaits(waits))
+		// Nor are heavy gates waiting for a slot another Kalfa process on
+		// this machine holds (ADR 0331); the line names that holder.
+		machineWaits, _ := journal.MachineSlotWaits(journalPath, run.RunID)
+		write(renderMachineSlotWaits(machineWaits))
 		// Nor are lanes and gates held on the machine's load (ADR 0314).
 		loadWaits, _ := journal.LoadWaits(journalPath, run.RunID)
 		write(renderLoadWaits(loadWaits))
@@ -419,6 +423,25 @@ func renderSlotWaits(waits []journal.SlotWait) string {
 	out.WriteString("\nwaiting for a gate slot (policy.gate_slots):\n")
 	for _, w := range waits {
 		out.WriteString("  " + w.TaskID + "/" + strconv.Itoa(w.Attempt) + "  " + w.Gate + "  since " + w.Since + "\n")
+	}
+	return out.String()
+}
+
+// renderMachineSlotWaits names the heavy gates waiting for a machine-wide
+// gate slot and who holds it, or nothing when none is (ADR 0331).
+func renderMachineSlotWaits(waits []journal.MachineSlotWait) string {
+	if len(waits) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("\nwaiting for a machine-wide gate slot (policy.machine_gate_slots):\n")
+	for _, w := range waits {
+		heldBy := w.HeldBy
+		if heldBy == "" {
+			heldBy = "an unknown holder"
+		}
+		out.WriteString("  " + w.TaskID + "/" + strconv.Itoa(w.Attempt) + "  " + w.Gate + "  since " + w.Since +
+			" — held by " + heldBy + "\n")
 	}
 	return out.String()
 }

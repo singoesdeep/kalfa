@@ -179,6 +179,7 @@ gates:                          # what replaces your approval
 policy:
   max_attempts: 3
   parallel: 1                   # independent tasks at once
+  machine_gate_slots: 1         # heavy gates at once across every Kalfa run of yours on this machine; 0 = off
   max_run_cost_usd: 25
   max_task_cost_usd: 5
 ```

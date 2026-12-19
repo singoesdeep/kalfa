@@ -198,6 +198,18 @@ func Describe(event map[string]any) (string, bool) {
 				" after " + waited + "s", true
 		}
 		return prefixWhere(where) + "gate slot for " + e.fieldOr("name", "") + " after " + waited + "s", true
+	// A heavy gate waiting for one of policy.machine_gate_slots, which every
+	// Kalfa process of the user shares (ADR 0331). Not in the TypeScript.
+	case "machine_slot_wait":
+		return prefixWhere(where) + "waiting for a machine-wide gate slot for " + e.fieldOr("name", "") +
+			" — held by " + e.fieldOr("heldBy", "an unknown holder"), true
+	case "machine_slot_acquired":
+		waited := validation.FormatNumber(math.Round(toNumber(e.get("waitedMs"))/100) / 10)
+		if !truthy(e.get("acquired")) {
+			return prefixWhere(where) + "gave up waiting for a machine-wide gate slot for " + e.fieldOr("name", "") +
+				" after " + waited + "s", true
+		}
+		return prefixWhere(where) + "machine-wide gate slot for " + e.fieldOr("name", "") + " after " + waited + "s", true
 	// A new lane or a heavy gate held while the machine has no room for it
 	// (ADR 0314). Not in the TypeScript.
 	case "load_wait":
