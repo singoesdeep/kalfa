@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261219-131514` · branch `kalfa/20261219-131514` · started 2026-12-19T10:15:15.678Z
 **Status:** in progress
 
-0/2 done · 2 pending · $0.0000
+0/2 done · 1 running · 1 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` M1: A machine-wide gate slot shared by every Kalfa process of the user | pending | 0 | — | — |
+| 1 | `[~]` M1: A machine-wide gate slot shared by every Kalfa process of the user | running | 0 | — | $0.0000 |
 | 2 | `[ ]` M2: Heavy gates wait for memory at parallel 1 too, with a bounded wait | pending | 0 | — | — |
 
 ## Next
