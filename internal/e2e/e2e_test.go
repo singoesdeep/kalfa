@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/singoesdeep/kalfa/internal/process"
 )
 
 // The scenario setup below is the Go twin of scripts/e2e-parity.mjs: the same
@@ -228,6 +230,9 @@ func scenarioEnv(t *testing.T, root, bin, e2e, gitDir, nodeDir string) []string 
 		"TZ=UTC",
 		"NO_COLOR=1",
 		"KALFA_E2E_DIR="+e2e,
+		// The scenarios' runs take no machine-wide gate slot (ADR 0331): they
+		// would wait on each other and on every real Kalfa run of this user.
+		process.InGateSlotEnv+"=test",
 	)
 }
 

@@ -66,6 +66,10 @@ func TestMain(m *testing.M) {
 	case "sleep":
 		time.Sleep(helperLife)
 		os.Exit(0)
+	case "gateslot":
+		// Hold a machine-wide gate slot in the directory gateSlotDirTestEnv
+		// names, report it, then wait to be killed (ADR 0331).
+		os.Exit(holdGateSlot())
 	case "exit3":
 		fmt.Fprint(os.Stderr, "  bad option \n\n")
 		os.Exit(3)

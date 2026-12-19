@@ -853,6 +853,24 @@ func TestStatusShowsGateSlotWaits(t *testing.T) {
 	mustNotContain(t, out, "waiting for a gate slot")
 }
 
+// ADR 0331: a live run names the heavy gates waiting for a machine-wide
+// gate slot and who holds it; an acquired one, or a dead run, lists none.
+func TestStatusShowsMachineSlotWaits(t *testing.T) {
+	t.Parallel()
+	dir := statusRepo(t)
+	at := `{"at":"2026-12-01T15:30:00.000Z","runId":"` + statusRunID + `",`
+	writeFile(t, filepath.Join(dir, ".kalfa", "journal.jsonl"),
+		at+`"type":"machine_slot_wait","taskId":"R5","attempt":1,"name":"test","slots":1,"heldBy":"gate suite of task X1 in /home/u/other (run other-run, pid 4242)"}`+"\n"+
+			at+`"type":"machine_slot_wait","taskId":"R6","attempt":1,"name":"test","slots":1,"heldBy":"x"}`+"\n"+
+			at+`"type":"machine_slot_acquired","taskId":"R6","attempt":1,"name":"test","waitedMs":900,"acquired":true}`+"\n")
+	_, out := runStatus(t, dir, func(int) bool { return true }, false)
+	mustContain(t, out, "waiting for a machine-wide gate slot (policy.machine_gate_slots):\n"+
+		"  R5/1  test  since 2026-12-01T15:30:00.000Z — held by gate suite of task X1 in /home/u/other (run other-run, pid 4242)\n")
+	mustNotContain(t, out, "R6/1")
+	_, out = runStatus(t, dir, func(int) bool { return false }, false)
+	mustNotContain(t, out, "machine-wide gate slot")
+}
+
 // ADR 0314: a live run names the lanes and gates held on the machine's
 // load, with the numbers; an admitted one is no longer listed.
 func TestStatusShowsLoadWaits(t *testing.T) {

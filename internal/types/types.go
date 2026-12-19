@@ -145,6 +145,10 @@ type GateResult struct {
 	StderrPath *string `json:"stderrPath,omitempty"`
 	// True when Output is a tail of something longer.
 	Truncated *bool `json:"truncated,omitempty"`
+	// Set when a heavy gate started on a loaded machine because its bounded
+	// wait for the load to drop ran out (ADR 0333): why the machine still
+	// read too high. Its timing failures may be the load's.
+	StartedUnderLoad *string `json:"startedUnderLoad,omitempty"`
 }
 
 // ReviewClaim is what kind of claim a finding is making, as the reviewer

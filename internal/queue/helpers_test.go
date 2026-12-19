@@ -23,6 +23,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/auto"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/runner"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
@@ -175,6 +176,10 @@ const notifyInboxEnv = "KALFA_QUEUE_TEST_NOTIFY_INBOX"
 var testBinary string
 
 func TestMain(m *testing.M) {
+	// The runs these tests start, in this process or in a kalfa binary that
+	// inherits this environment, take no machine-wide gate slot: they would
+	// wait on each other and on every real Kalfa run of this user (ADR 0331).
+	_ = os.Setenv(process.InGateSlotEnv, "test")
 	abs, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

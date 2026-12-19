@@ -18,10 +18,11 @@ import (
 )
 
 // Machine load (HANDOFF H3c, ADR 0314): the run samples memory into
-// machine.json, notes a gate that failed on a saturated CPU, and, in a run
-// with parallel lanes, holds a new lane or a heavy gate while the machine
-// has no room for it. All of it needs Options.MachineProbe; without one the
-// runner reads nothing.
+// machine.json, notes a gate that failed on a saturated CPU, and holds a
+// new lane (in a run with parallel lanes) or a heavy gate while the machine
+// has no room for it; at parallel 1 a heavy gate is held for at most
+// policy.gate_load_wait_max_ms and then starts under load (ADR 0333). All of
+// it needs Options.MachineProbe; without one the runner reads nothing.
 
 // DefaultMachineSampleInterval is how often a run samples memory for
 // machine.json.
@@ -56,7 +57,9 @@ func roundTo(f float64, places int) float64 {
 
 // loadWaiter journals and emits a held start: load_wait when it is first
 // held, load_admitted when it ends. kind is "lane" or "gate"; name is the
-// gate's. A journal error is kept in *errp.
+// gate's. A gate let start because its bounded wait ran out has
+// underLoad: true on its load_admitted (ADR 0333). A journal error is kept
+// in *errp.
 func (r *Runner) loadWaiter(taskID string, attempt int, kind, name string, errp *error) process.Waiter {
 	keep := func(err error) {
 		if err != nil && *errp == nil {
@@ -81,7 +84,11 @@ func (r *Runner) loadWaiter(taskID string, attempt int, kind, name string, errp 
 			keep(r.event("load_wait", fs...))
 		},
 		OnDone: func(c process.Check, waited time.Duration, admitted bool) {
-			fs := loadFields(base().add("waitedMs", waited.Milliseconds()).add("admitted", admitted), c)
+			fs := base().add("waitedMs", waited.Milliseconds()).add("admitted", admitted)
+			if c.UnderLoad {
+				fs = fs.add("underLoad", true)
+			}
+			fs = loadFields(fs, c)
 			r.emit(Event{Type: "load_admitted", Fields: fs})
 			keep(r.event("load_admitted", fs...))
 		},
@@ -102,12 +109,13 @@ func (r *Runner) admitLane(taskID string) (release func(), ok bool, err error) {
 }
 
 // gateAdmit is a lane's Admit hook for its heavy gates, or nil with no
-// probe.
-func (r *Runner) gateAdmit(taskID string, attempt int, errp *error) func(context.Context, config.Gate) bool {
+// probe. With lanes it applies ADR 0314; with none (parallel 1) it holds a
+// heavy gate for at most policy.gate_load_wait_max_ms (ADR 0333).
+func (r *Runner) gateAdmit(taskID string, attempt int, errp *error) func(context.Context, config.Gate) (bool, string) {
 	if r.admission == nil {
 		return nil
 	}
-	return func(ctx context.Context, gate config.Gate) bool {
+	return func(ctx context.Context, gate config.Gate) (bool, string) {
 		return r.admission.Gate(ctx, r.loadWaiter(taskID, attempt, "gate", gate.Name, errp))
 	}
 }

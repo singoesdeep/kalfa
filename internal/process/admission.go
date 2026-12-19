@@ -47,6 +47,10 @@ type Check struct {
 	MaxCPUBusy float64
 	// Reason says why the reading is too high, or is "" when it is not.
 	Reason string
+	// UnderLoad is set on the last reading of a gate wait that ended
+	// because its bound ran out (ADR 0333): the gate was admitted although
+	// the machine still read over a limit.
+	UnderLoad bool
 }
 
 // Check reads load against the limits. Unknown figures hold nothing back.
@@ -88,10 +92,22 @@ const DefaultRecheck = 5 * time.Second
 // It cannot deadlock a run. A lane is always admitted when no lane is
 // running, and a gate is always admitted when every running lane is itself
 // waiting for its gate to be admitted, so something is always working.
+//
+// A heavy gate with no lane running (a run one task at a time) waits on
+// the machine too, but only for SoloGateWait (ADR 0333): one run cannot
+// free the memory other programs use, so after that it starts anyway.
 type Admission struct {
 	probe   Probe
 	limits  Limits
 	recheck time.Duration
+	// soloMax bounds a gate's wait with no lane running; 0 or less admits
+	// such a gate at once without reading the machine.
+	soloMax time.Duration
+	// soloSpent is set once a solo gate's wait ran out with the machine
+	// still over a limit: the load is the machine's baseline, not a burst,
+	// so later solo gates start under load without waiting again, until a
+	// reading under every limit clears it (ADR 0333).
+	soloSpent bool
 
 	mu sync.Mutex
 	// lanes is how many lanes are admitted and not yet released.
@@ -111,6 +127,12 @@ func NewAdmission(probe Probe, limits Limits, recheck time.Duration) *Admission 
 	}
 	return &Admission{probe: probe, limits: limits, recheck: recheck, changed: make(chan struct{})}
 }
+
+// SetSoloGateWait sets how long a heavy gate waits on the machine when no
+// lane is running (policy.gate_load_wait_max_ms, ADR 0333). 0 or less, the
+// value of a new Admission, admits such a gate at once. Call it before the
+// admission is used.
+func (a *Admission) SetSoloGateWait(max time.Duration) { a.soloMax = max }
 
 // Limits are the thresholds the admission applies.
 func (a *Admission) Limits() Limits { return a.limits }
@@ -145,15 +167,21 @@ func (a *Admission) Lane(ctx context.Context, w Waiter) (release func(), ok bool
 	}, true
 }
 
-// Gate waits until a lane admitted by Lane may start a heavy gate. While it
-// waits, the lane counts as idle; when every running lane is idle the gate
-// is admitted whatever the machine reads. Called with no lane running (no
-// lane host), it admits at once.
-func (a *Admission) Gate(ctx context.Context, w Waiter) bool {
+// Gate waits until a heavy gate may start. ok is false when ctx ended the
+// wait. underLoad is the reason the machine still read too high when the
+// gate was admitted anyway because its wait ran out, or "".
+//
+// Called by a lane admitted by Lane, the lane counts as idle while it
+// waits, and when every running lane is idle the gate is admitted whatever
+// the machine reads (ADR 0314); that wait has no bound. Called with no lane
+// running (no lane host, a run at parallel 1), it waits while the machine
+// reads over a limit, for at most SoloGateWait, and then admits the gate
+// under load (ADR 0333).
+func (a *Admission) Gate(ctx context.Context, w Waiter) (ok bool, underLoad string) {
 	a.mu.Lock()
 	if a.lanes == 0 {
 		a.mu.Unlock()
-		return true
+		return a.soloGate(ctx, w)
 	}
 	a.active--
 	a.signal()
@@ -161,13 +189,91 @@ func (a *Admission) Gate(ctx context.Context, w Waiter) bool {
 	// The lane is counted active again under the same lock that admitted
 	// it, so two gates cannot both take the escape.
 	if a.wait(ctx, w, func() bool { return a.active == 0 }, func() { a.active++ }) {
-		return true
+		return true, ""
 	}
 	a.mu.Lock()
 	a.active++
 	a.signal()
 	a.mu.Unlock()
-	return false
+	return false, ""
+}
+
+// soloGate is Gate with no lane running: a wait on the machine alone,
+// bounded by soloMax.
+func (a *Admission) soloGate(ctx context.Context, w Waiter) (bool, string) {
+	if a.soloMax <= 0 {
+		return true, ""
+	}
+	deadline := time.Now().Add(a.soloMax)
+	var (
+		started time.Time
+		waiting bool
+		last    Check
+	)
+	done := func(admitted bool) {
+		if waiting && w.OnDone != nil {
+			w.OnDone(last, time.Since(started), admitted)
+		}
+	}
+	for {
+		if ctx.Err() != nil {
+			done(false)
+			return false, ""
+		}
+		last = a.limits.Check(a.probe.Sample(ctx))
+		if last.Reason == "" {
+			a.mu.Lock()
+			a.soloSpent = false
+			a.mu.Unlock()
+			done(true)
+			return true, ""
+		}
+		a.mu.Lock()
+		spent := a.soloSpent
+		a.mu.Unlock()
+		if spent {
+			// An earlier wait already ran out on this load: waiting
+			// again would only stall every gate of the run by soloMax.
+			// Announced as a wait of no length, so the journal still
+			// says this gate started under load.
+			if !waiting {
+				waiting, started = true, time.Now()
+				if w.OnWait != nil {
+					w.OnWait(last)
+				}
+			}
+			last.UnderLoad = true
+			done(true)
+			return true, last.Reason
+		}
+		if !waiting {
+			waiting, started = true, time.Now()
+			if w.OnWait != nil {
+				w.OnWait(last)
+			}
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			a.mu.Lock()
+			a.soloSpent = true
+			a.mu.Unlock()
+			last.UnderLoad = true
+			done(true)
+			return true, last.Reason
+		}
+		pause := a.recheck
+		if left < pause {
+			pause = left
+		}
+		timer := time.NewTimer(pause)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			done(false)
+			return false, ""
+		case <-timer.C:
+		}
+	}
 }
 
 // signal wakes every waiter. Called with mu held.

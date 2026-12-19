@@ -60,9 +60,19 @@ type Options struct {
 	// tests leave it, reads nothing: no machine.json, no load note, and no
 	// lane or gate is ever held on load. The CLI passes process.SystemProbe.
 	MachineProbe process.Probe
+	// MachineGateSlots is the machine-wide pool of policy.machine_gate_slots
+	// every heavy gate takes one of, at any parallel (ADR 0331). Nil, as
+	// tests leave it, takes none. The CLI passes
+	// process.NewMachineGateSlots(policy.MachineSlots()).
+	MachineGateSlots *process.MachineGateSlots
 	// MachineSampleInterval is how often machine.json gets a sample; 0 is
 	// DefaultMachineSampleInterval.
 	MachineSampleInterval time.Duration
+	// InsideGate says this run runs inside a heavy gate of another Kalfa
+	// run (process.InsideGate): its own heavy gates then do not wait on the
+	// machine's load at parallel 1, since the gate around them is the load
+	// (ADR 0333). The CLI passes process.InsideGate().
+	InsideGate bool
 	// LoadRecheckInterval is how often a held lane or gate reads the machine
 	// again; 0 is process.DefaultRecheck.
 	LoadRecheckInterval time.Duration
@@ -139,6 +149,11 @@ func New(opts Options) *Runner {
 	}
 	if opts.MachineProbe != nil {
 		r.admission = process.NewAdmission(opts.MachineProbe, loadLimits(opts.Config.Policy), opts.LoadRecheckInterval)
+		if !opts.InsideGate {
+			// A heavy gate with no lane running waits on the machine too,
+			// for at most policy.gate_load_wait_max_ms (ADR 0333).
+			r.admission.SetSoloGateWait(opts.Config.Policy.GateLoadWaitMax())
+		}
 	}
 	makeInvoker := opts.MakeInvoker
 	if makeInvoker == nil {

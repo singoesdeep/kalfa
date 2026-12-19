@@ -283,6 +283,29 @@ their start and end); the CPU share reaches the gate's environment; a
 builder stub that leaves a background child behind has it killed when its
 attempt ends normally, on Windows and POSIX.
 
+- **(Fixed in Go, 2026-12-19, M1 and M2, ADR 0331, ADR 0333.) Two Kalfa
+  processes on one machine (2026-12-14).** The development machine froze
+  (black screen, stuttering mouse, then a forced power-off) while two Kalfa
+  processes in two repositories each ran a full Go test suite gate at once:
+  this repository's acceptance run (one lane, `go test -p 4`) and the user's
+  own queue in another repository (`parallel: 1`, `go test ./...` with no CPU
+  limit). Memory was at 92-94%. The gate slots (ADR 0312) and the machine
+  admission (ADR 0314) lived inside one process, and at `parallel: 1` neither
+  applied, so the two processes never saw each other.
+  M1: every heavy gate, at any parallel, takes one of
+  `policy.machine_gate_slots` (default 1) machine-wide slots, an OS file lock
+  in the user's cache directory shared by every Kalfa process of the user; a
+  waiter is journalled and shown with who holds the slot.
+  M2: at `parallel: 1` a heavy gate also waits for the machine before it
+  takes the slots, while free memory is below `policy.min_free_memory_mb`
+  (default 25% of RAM) or the CPU is busier than `policy.max_cpu_busy`,
+  re-reading every 5 seconds, journalled and shown like a lane's wait. One run
+  cannot free memory others use, so the wait is bounded by
+  `policy.gate_load_wait_max_ms` (default 5 minutes): the gate then starts
+  anyway, and the journal, the attempt's gate record and a
+  `gates/<name>.load.txt` artifact say it started under load. With lanes, ADR
+  0314's rule stays: when every running lane waits, a gate goes.
+
 ## H4. Documentation
 
 A README section "In the morning: taking the work" after the autopilot and

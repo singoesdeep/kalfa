@@ -2,11 +2,13 @@ package runner
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/gates"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
@@ -37,6 +39,26 @@ func (r *Runner) gateLane(taskID string, attempt int, errp *error) gates.Lane {
 				add("name", gate.Name).add("waitedMs", waited.Milliseconds()).add("acquired", acquired)
 			r.emit(Event{Type: "gate_slot_acquired", Fields: fs})
 			keep(r.event("gate_slot_acquired", fs...))
+		},
+		// The machine-wide slot every Kalfa process of the user shares
+		// (ADR 0331): taken at any parallel, after the run's own slot. The
+		// wait names who holds it, from the holder records.
+		Machine: r.opts.MachineGateSlots,
+		Holder: process.GateSlotHolder{
+			PID: os.Getpid(), Repo: r.opts.Cwd, RunID: r.opts.RunID, TaskID: taskID,
+		},
+		OnMachineWait: func(gate config.Gate, holders []process.GateSlotHolder, size int) {
+			fs := fields{}.add("taskId", taskID).add("attempt", attempt).add("phase", string(state.PhaseGate)).
+				add("name", gate.Name).add("slots", size).
+				add("heldBy", process.DescribeGateSlotHolders(holders)).add("holders", holders)
+			r.emit(Event{Type: "machine_slot_wait", Fields: fs})
+			keep(r.event("machine_slot_wait", fs...))
+		},
+		OnMachineAcquired: func(gate config.Gate, waited time.Duration, acquired bool) {
+			fs := fields{}.add("taskId", taskID).add("attempt", attempt).add("phase", string(state.PhaseGate)).
+				add("name", gate.Name).add("waitedMs", waited.Milliseconds()).add("acquired", acquired)
+			r.emit(Event{Type: "machine_slot_acquired", Fields: fs})
+			keep(r.event("machine_slot_acquired", fs...))
 		},
 	}
 }

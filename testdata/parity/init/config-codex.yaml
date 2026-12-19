@@ -94,6 +94,11 @@ policy:
   # max_cpu_busy (default 0.9). The first lane always starts.
   # min_free_memory_mb: 4096
   # max_cpu_busy: 0.9
+  # At any parallel, a heavy gate also takes one of machine_gate_slots slots
+  # shared by every Kalfa process of yours on this machine (file locks in your
+  # user cache directory), so runs in two repositories never run their full
+  # test suites at once. The wait names who holds the slot. 0 turns it off.
+  # machine_gate_slots: 1
   # Cost ceilings, checked before every attempt and every review. Each claude
   # call also gets --max-budget-usd set to what is left, so one runaway call
   # stops itself; a codex call is killed once its ESTIMATED cost passes it.

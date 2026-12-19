@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/process"
 )
 
 // Slots is the repository-wide pool of gate slots, policy.gate_slots of
@@ -74,39 +75,94 @@ type Lane struct {
 	// false). The wait is not part of the gate's timeout or duration.
 	OnSlotAcquired func(gate config.Gate, waited time.Duration, acquired bool)
 	// Admit, when set, holds a heavy gate until the machine has room for it
-	// (policy.min_free_memory_mb, policy.max_cpu_busy; ADR 0314). It is
-	// called before the slot is taken, so a lane held on load holds no slot
-	// that other lanes need. False means ctx ended the wait.
-	Admit func(ctx context.Context, gate config.Gate) bool
+	// (policy.min_free_memory_mb, policy.max_cpu_busy; ADRs 0314, 0333), at
+	// any Parallel. It is called before any slot is taken, so a lane held on
+	// load holds no slot that other lanes need. ok false means ctx ended the
+	// wait; underLoad, when not "", is why the machine still read too high
+	// when the gate was let start anyway because its wait ran out.
+	Admit func(ctx context.Context, gate config.Gate) (ok bool, underLoad string)
+	// Machine is the machine-wide pool every Kalfa process of the user
+	// shares (policy.machine_gate_slots, ADR 0331). Nil takes none. A heavy
+	// gate takes one at any Parallel, after the run's own slot.
+	Machine *process.MachineGateSlots
+	// Holder is the holder record written while a machine slot is held;
+	// acquire fills in Gate and StartedAt.
+	Holder process.GateSlotHolder
+	// OnMachineWait is called when a heavy gate has to wait for a machine
+	// slot, with the records of who holds them; not when one is free.
+	OnMachineWait func(gate config.Gate, holders []process.GateSlotHolder, size int)
+	// OnMachineAcquired ends a wait OnMachineWait announced, with how long it
+	// took and whether a slot was taken. The wait is not part of the gate's
+	// timeout or duration.
+	OnMachineAcquired func(gate config.Gate, waited time.Duration, acquired bool)
 }
 
-// acquire admits gate on the machine's load and takes a slot for it, when
-// the lane needs either. release is never nil; aborted is what held the gate
-// when ctx ended the wait ("" when it may start), and then nothing is held.
-func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), aborted string) {
+// acquire admits gate on the machine's load, takes a slot of the run's pool
+// and then a machine-wide slot for it, when the lane needs them: admission
+// at any parallel (ADRs 0314, 0333), the run's slot only at parallel > 1
+// (ADR 0312), the machine slot at any parallel (ADR 0331). release is never
+// nil and gives back what was taken, last taken first; env is what the
+// gate's environment gains for the machine slot; underLoad is why the gate
+// starts on a loaded machine after its bounded wait ran out, or "".
+// aborted is what held the gate when ctx ended the wait ("" when it may
+// start), and then nothing is held.
+func (l Lane) acquire(ctx context.Context, gate config.Gate) (release func(), env []string, underLoad, aborted string) {
 	noop := func() {}
-	if l.Parallel <= 1 || !gate.IsHeavy() {
-		return noop, ""
+	if !gate.IsHeavy() {
+		return noop, nil, "", ""
 	}
-	if l.Admit != nil && !l.Admit(ctx, gate) {
-		return noop, "the machine's load to drop"
+	if l.Admit != nil {
+		ok, under := l.Admit(ctx, gate)
+		if !ok {
+			return noop, nil, "", "the machine's load to drop"
+		}
+		underLoad = under
 	}
-	if l.Slots == nil {
-		return noop, ""
+	runRelease := noop
+	if l.Parallel > 1 && l.Slots != nil {
+		if l.Slots.TryAcquire() {
+			runRelease = l.Slots.Release
+		} else {
+			if l.OnSlotWait != nil {
+				l.OnSlotWait(gate, l.Slots.InUse(), l.Slots.Size())
+			}
+			started := time.Now()
+			err := l.Slots.Acquire(ctx)
+			if l.OnSlotAcquired != nil {
+				l.OnSlotAcquired(gate, time.Since(started), err == nil)
+			}
+			if err != nil {
+				return noop, nil, "", "a gate slot"
+			}
+			runRelease = l.Slots.Release
+		}
 	}
-	if l.Slots.TryAcquire() {
-		return l.Slots.Release, ""
+	if l.Machine == nil || l.Machine.Size() <= 0 {
+		return runRelease, nil, underLoad, ""
 	}
-	if l.OnSlotWait != nil {
-		l.OnSlotWait(gate, l.Slots.InUse(), l.Slots.Size())
-	}
+	holder := l.Holder
+	holder.Gate = gate.Name
+	holder.StartedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	started := time.Now()
-	err := l.Slots.Acquire(ctx)
-	if l.OnSlotAcquired != nil {
-		l.OnSlotAcquired(gate, time.Since(started), err == nil)
+	slot, waited, _ := l.Machine.Acquire(ctx, holder, func(holders []process.GateSlotHolder) {
+		if l.OnMachineWait != nil {
+			l.OnMachineWait(gate, holders, l.Machine.Size())
+		}
+	})
+	if waited && l.OnMachineAcquired != nil {
+		l.OnMachineAcquired(gate, time.Since(started), slot != nil)
 	}
-	if err != nil {
-		return noop, "a gate slot"
+	if slot == nil {
+		if ctx.Err() != nil {
+			runRelease()
+			return noop, nil, "", "a machine-wide gate slot"
+		}
+		// The slot directory is broken (the error is not about a holder):
+		// run the gate without a machine slot rather than hold the run on it.
+		return runRelease, nil, underLoad, ""
 	}
-	return l.Slots.Release, ""
+	return func() {
+		slot.Release()
+		runRelease()
+	}, []string{process.InGateSlotEnv + "=" + slot.Path()}, underLoad, ""
 }

@@ -28,6 +28,7 @@ import (
 
 	"github.com/singoesdeep/kalfa/internal/cli"
 	"github.com/singoesdeep/kalfa/internal/panel"
+	"github.com/singoesdeep/kalfa/internal/process"
 	"github.com/singoesdeep/kalfa/internal/prompts"
 )
 
@@ -41,6 +42,10 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	// The runs these tests start, in this process or in a kalfa binary that
+	// inherits this environment, take no machine-wide gate slot: they would
+	// wait on each other and on every real Kalfa run of this user (ADR 0331).
+	_ = os.Setenv(process.InGateSlotEnv, "test")
 	// Dispatched before m.Run, so a helper's arguments never reach the
 	// testing flag parser.
 	switch os.Getenv(jobsHelperEnv) {
