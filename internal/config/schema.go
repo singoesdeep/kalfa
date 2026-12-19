@@ -193,7 +193,7 @@ type Policy struct {
 	MaxCPUBusy *float64 `json:"max_cpu_busy,omitempty"`
 	// GateLoadWaitMaxMs bounds how long a heavy gate of a run at parallel 1
 	// waits for the machine's load to drop before it starts anyway, under
-	// load. Nil means unset, which is 1800000 (30 minutes); 0 turns the wait
+	// load. Nil means unset, which is 300000 (5 minutes); 0 turns the wait
 	// off: see GateLoadWaitMax (ADR 0333).
 	GateLoadWaitMaxMs *int `json:"gate_load_wait_max_ms,omitempty"`
 	// ReviewBudgetShare is the share, 0 to 0.9, of max_task_cost_usd kept
@@ -226,10 +226,10 @@ func (p Policy) CPUBusyLimit() float64 {
 }
 
 // DefaultGateLoadWaitMaxMs is policy.gate_load_wait_max_ms when it is
-// unset: 30 minutes.
-const DefaultGateLoadWaitMaxMs = 1_800_000
+// unset: 5 minutes.
+const DefaultGateLoadWaitMaxMs = 300_000
 
-// GateLoadWaitMax is policy.gate_load_wait_max_ms, or its default of 30
+// GateLoadWaitMax is policy.gate_load_wait_max_ms, or its default of 5
 // minutes, as a duration. 0 means a heavy gate at parallel 1 does not wait
 // on the machine's load.
 func (p Policy) GateLoadWaitMax() time.Duration {

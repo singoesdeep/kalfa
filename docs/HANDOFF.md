@@ -301,7 +301,7 @@ attempt ends normally, on Windows and POSIX.
   (default 25% of RAM) or the CPU is busier than `policy.max_cpu_busy`,
   re-reading every 5 seconds, journalled and shown like a lane's wait. One run
   cannot free memory others use, so the wait is bounded by
-  `policy.gate_load_wait_max_ms` (default 30 minutes): the gate then starts
+  `policy.gate_load_wait_max_ms` (default 5 minutes): the gate then starts
   anyway, and the journal, the attempt's gate record and a
   `gates/<name>.load.txt` artifact say it started under load. With lanes, ADR
   0314's rule stays: when every running lane waits, a gate goes.

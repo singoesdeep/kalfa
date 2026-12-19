@@ -1657,7 +1657,7 @@ policy:
   # min_free_memory_mb: 4096  # hold new lanes and heavy gates below it
                               # default: 25% of physical memory
   max_cpu_busy: 0.9           # CPU busy fraction (0-1] counted as saturated
-  gate_load_wait_max_ms: 1800000 # at parallel 1: the longest a heavy gate waits for
+  gate_load_wait_max_ms: 300000 # at parallel 1: the longest a heavy gate waits for
                               # the machine before it starts under load; 0 = no wait
 
 agents:
@@ -1992,8 +1992,11 @@ read). A figure it cannot read never holds anything back.
   and shown the same way (`load_wait`, `load_admitted`, kind `gate`). Other
   programs, or another Kalfa run, may be what holds the memory, and one run
   cannot free it, so the wait is bounded by `policy.gate_load_wait_max_ms`
-  (an integer, at least 0; default 1800000, 30 minutes; 0 turns the wait
-  off). When the bound runs out the gate starts anyway: `load_admitted` gets
+  (an integer, at least 0; default 300000, 5 minutes; 0 turns the wait
+  off). When the bound runs out the gate starts anyway, and the run takes
+  the load for the machine's baseline: its later heavy gates start under
+  load at once, without waiting again, until a reading under every limit
+  ends that. When the bound runs out: `load_admitted` gets
   `"underLoad": true` (described as "started under load"), the gate's
   `command_finished` and its record in the attempt get `startedUnderLoad`
   with the reason, and `gates/<name>.load.txt` is written beside its streams.

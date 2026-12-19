@@ -846,7 +846,7 @@ func TestMachineGateSlotsConfig(t *testing.T) {
 	}
 }
 
-// policy.gate_load_wait_max_ms (ADR 0333): optional, default 30 minutes, 0
+// policy.gate_load_wait_max_ms (ADR 0333): optional, default 5 minutes, 0
 // allowed, and a config without it parses and serialises as before.
 func TestGateLoadWaitMaxConfig(t *testing.T) {
 	base := func(policy map[string]any) map[string]any {
@@ -861,7 +861,7 @@ func TestGateLoadWaitMaxConfig(t *testing.T) {
 		}
 	}
 	c := mustParse(t, base(nil))
-	if c.Policy.GateLoadWaitMaxMs != nil || c.Policy.GateLoadWaitMax() != 30*time.Minute {
+	if c.Policy.GateLoadWaitMaxMs != nil || c.Policy.GateLoadWaitMax() != 5*time.Minute {
 		t.Fatalf("absent key parsed to %v, wait %v", c.Policy.GateLoadWaitMaxMs, c.Policy.GateLoadWaitMax())
 	}
 	if text := marshal(t, c); strings.Contains(text, "gate_load_wait_max_ms") {

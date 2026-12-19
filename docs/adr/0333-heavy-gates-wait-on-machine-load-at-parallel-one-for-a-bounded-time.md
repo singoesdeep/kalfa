@@ -14,7 +14,7 @@ load wait at parallel 1, bounded because a single run cannot free memory
 other programs hold.
 
 The task fixed the thresholds (the existing `min_free_memory_mb` and
-`max_cpu_busy`), the new setting's name and default (30 minutes), and that a
+`max_cpu_busy`), the new setting's name and default (5 minutes), and that a
 gate starts after the bound with the journal and its artifacts saying so.
 Left open:
 
@@ -76,11 +76,15 @@ outer acceptance gate sets the variable. The TestMains of `cli`, `auto`,
 runs never wait on the real probe.
 
 ## Consequences
-- At parallel 1 a heavy gate on a loaded machine now costs up to 30 minutes
-  of waiting before it runs, every attempt. That is the point, but a machine
-  that is permanently above 75% memory use will see every gate start under
-  load after the full bound; such a user should lower
-  `min_free_memory_mb` or `gate_load_wait_max_ms`.
+- At parallel 1 a heavy gate on a loaded machine now costs up to 5 minutes
+  of waiting before it runs (amended: the first draft said 30, and waited
+  the full bound before every gate). A machine that sits above the limit
+  all the time, as a desktop with a browser, a game launcher and chat apps
+  can, would otherwise pay the bound on every gate of every attempt. So once
+  a wait runs out the run treats the load as the machine's baseline: later
+  heavy gates start under load at once, until a reading under every limit
+  ends that and the wait applies again. The machine-wide slot (ADR 0331),
+  not this wait, is what keeps two Kalfa runs' heavy gates apart.
 - The gate's own load is not in the reading (it has not started), but a
   previous gate of the same attempt that just ended may still be releasing
   memory; the 5 s recheck absorbs that.

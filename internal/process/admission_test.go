@@ -293,6 +293,40 @@ func TestAdmissionSoloGateBounded(t *testing.T) {
 	}
 }
 
+// ADR 0333: once a solo wait ran out, the load is the machine's baseline:
+// the next solo gate starts under load at once instead of waiting the bound
+// again, and a reading under every limit ends that.
+func TestAdmissionSoloGateSpentWaitIsNotRepeated(t *testing.T) {
+	t.Parallel()
+	probe := &fakeProbe{load: low}
+	a := NewAdmission(probe, Limits{MaxCPUBusy: 0.9}, 5*time.Millisecond)
+	a.SetSoloGateWait(80 * time.Millisecond)
+	if ok, under := a.Gate(context.Background(), Waiter{}); !ok || under == "" {
+		t.Fatalf("first gate: ok %v, under %q", ok, under)
+	}
+	started := time.Now()
+	var last Check
+	ok, under := a.Gate(context.Background(), Waiter{OnDone: func(c Check, _ time.Duration, _ bool) { last = c }})
+	if !ok || under == "" || !last.UnderLoad {
+		t.Fatalf("second gate: ok %v, under %q, last %+v", ok, under, last)
+	}
+	if waited := time.Since(started); waited >= 80*time.Millisecond {
+		t.Fatalf("second gate waited %v, the whole bound again", waited)
+	}
+	probe.set(plenty)
+	if ok, under := a.Gate(context.Background(), Waiter{}); !ok || under != "" {
+		t.Fatalf("gate on a recovered machine: ok %v, under %q", ok, under)
+	}
+	probe.set(low)
+	started = time.Now()
+	if ok, under := a.Gate(context.Background(), Waiter{}); !ok || under == "" {
+		t.Fatalf("gate after recovery: ok %v, under %q", ok, under)
+	}
+	if waited := time.Since(started); waited < 80*time.Millisecond {
+		t.Fatalf("after a recovery the wait should apply again, waited %v", waited)
+	}
+}
+
 // A cancelled solo wait admits nothing.
 func TestAdmissionSoloGateCancelled(t *testing.T) {
 	t.Parallel()

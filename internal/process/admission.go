@@ -103,6 +103,11 @@ type Admission struct {
 	// soloMax bounds a gate's wait with no lane running; 0 or less admits
 	// such a gate at once without reading the machine.
 	soloMax time.Duration
+	// soloSpent is set once a solo gate's wait ran out with the machine
+	// still over a limit: the load is the machine's baseline, not a burst,
+	// so later solo gates start under load without waiting again, until a
+	// reading under every limit clears it (ADR 0333).
+	soloSpent bool
 
 	mu sync.Mutex
 	// lanes is how many lanes are admitted and not yet released.
@@ -217,8 +222,29 @@ func (a *Admission) soloGate(ctx context.Context, w Waiter) (bool, string) {
 		}
 		last = a.limits.Check(a.probe.Sample(ctx))
 		if last.Reason == "" {
+			a.mu.Lock()
+			a.soloSpent = false
+			a.mu.Unlock()
 			done(true)
 			return true, ""
+		}
+		a.mu.Lock()
+		spent := a.soloSpent
+		a.mu.Unlock()
+		if spent {
+			// An earlier wait already ran out on this load: waiting
+			// again would only stall every gate of the run by soloMax.
+			// Announced as a wait of no length, so the journal still
+			// says this gate started under load.
+			if !waiting {
+				waiting, started = true, time.Now()
+				if w.OnWait != nil {
+					w.OnWait(last)
+				}
+			}
+			last.UnderLoad = true
+			done(true)
+			return true, last.Reason
 		}
 		if !waiting {
 			waiting, started = true, time.Now()
@@ -228,6 +254,9 @@ func (a *Admission) soloGate(ctx context.Context, w Waiter) (bool, string) {
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
+			a.mu.Lock()
+			a.soloSpent = true
+			a.mu.Unlock()
 			last.UnderLoad = true
 			done(true)
 			return true, last.Reason
