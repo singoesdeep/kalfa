@@ -154,6 +154,9 @@ type GateResult struct {
 	// Worktree-relative paths of declared outputs that were not kept because
 	// of the gate's file or size cap.
 	SkippedOutputs []string `json:"skippedOutputs,omitempty"`
+	// Path of the kept output of the server the gate ran against, both streams
+	// merged.
+	ServeLogPath *string `json:"serveLogPath,omitempty"`
 }
 
 // ReviewClaim is what kind of claim a finding is making, as the reviewer

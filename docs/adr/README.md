@@ -342,6 +342,7 @@ this index before starting work; open only the records that bear on it.
 | [0334](./0334-auto-queue-new-abandons-the-unfinished-queue.md) | `kalfa auto --queue --new` ends the unfinished queue abandoned and starts a new one | accepted | none (found while starting a new queue on 2026-12-20) |
 | [0335](./0335-a-gates-empty-outputs-list-marshals-as-absent.md) | A gate's empty `outputs` list marshals as absent, and its globs are checked with the cross-field checks | accepted | T1 |
 | [0336](./0336-a-gates-outputs-are-what-it-changed-and-only-head-protects-a-file.md) | A gate's outputs are what it changed, and only being in HEAD keeps a matching file in the worktree | accepted | T2 |
+| [0337](./0337-a-gates-server-has-its-own-group-and-clock-and-its-early-exit-fails-the-gate.md) | A gate's server runs in a process group of its own, its start is not on the gate's clock, and its exit before it is ready fails the gate at once | accepted | T6 |
 
 ## Superseding a decision
 

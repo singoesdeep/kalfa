@@ -73,6 +73,10 @@ func TestGateResultJSON(t *testing.T) {
 		}, `{"name":"test","ok":false,"exitCode":-1,"output":"tail","durationMs":1500,"skipped":false,`+
 			`"command":"npm test","stdoutPath":"a/out","stderrPath":"a/err","truncated":true}`)
 	})
+	t.Run("the kept server output", func(t *testing.T) {
+		roundTrip(t, GateResult{Name: "e2e", Ok: true, ServeLogPath: ptr("a/serve.log")},
+			`{"name":"e2e","ok":true,"exitCode":0,"output":"","durationMs":0,"serveLogPath":"a/serve.log"}`)
+	})
 }
 
 func TestAgentRunJSON(t *testing.T) {

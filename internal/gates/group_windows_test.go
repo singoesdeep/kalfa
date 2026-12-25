@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/process"
 )
 
 // docs/HANDOFF.md H3c 'A kill can miss a process that is being created'
@@ -52,4 +53,15 @@ func TestRunGateCancelledWhileTheShellCreatesItsChild(t *testing.T) {
 	if !settleDeath(pid) {
 		t.Errorf("child %d of the cancelled shell survived the gate", pid)
 	}
+}
+
+// Without a job object only the tree kill reaches the server (ADR 0337).
+func TestServerIsGoneWithoutAJobObject(t *testing.T) {
+	process.JobObjects = false
+	t.Cleanup(func() { process.JobObjects = true })
+	w := &serveWatch{}
+	if result := RunGate(context.Background(), serveGate(t, "listen {port}", ""), cwd(t), w.observer()); !result.Ok {
+		t.Errorf("result = %+v", result)
+	}
+	w.serverGone(t)
 }

@@ -175,6 +175,8 @@ func runHelper(mode string) int {
 		return 0
 	case "write":
 		return writeOutputs(os.Args[1:])
+	case "serve":
+		return serveHelper(os.Args[1:])
 	case "zombieharness":
 		return zombieHarness()
 	case "subreaper":
