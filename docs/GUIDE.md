@@ -187,6 +187,10 @@ the last attempt failed on, and the stash its abandoned work is parked in.
 
 `kalfa status` prints the same information to the terminal, and `--json` gives
 you the raw record. Either works from a second terminal while a run is going.
+When gates left declared `outputs`, such as screenshots, it lists their paths
+under `gate outputs:` for every attempt, along with the files skipped for being
+over a cap. `--json` has them as `outputs` and `skippedOutputs` in each gate's
+result.
 
 ```
 run 20260816-054955  branch kalfa/20260816-054955  finished
@@ -749,7 +753,8 @@ start outside a git repository.
   as it runs. `spec` and `plan` still ask their questions there, and you answer
   them one line per question.
 - **History** — every run, its tasks and attempts, and the artifacts each
-  attempt left.
+  attempt left. An attempt's `gates/` entry lists the paths of each gate's
+  declared `outputs`; the panel does not open those files.
 - **Plan** — the plan as `validate` sees it: order, dependencies, parallel
   waves and blast radius.
 - **Findings** — the review findings ledger and how it changed round to round.

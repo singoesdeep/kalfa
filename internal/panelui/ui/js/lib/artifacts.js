@@ -79,18 +79,23 @@ export function attemptEntries(files, results = {}) {
   return entries.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.label.localeCompare(b.label));
 }
 
+/** The strings of a list; empty when it is absent or not a list. */
+const strings = (list) => (Array.isArray(list) ? list.filter((s) => typeof s === 'string') : []);
+
 /**
  * Each gate in a folder, joined with what the attempt record says about it:
- * `{ name, ok, exitCode, durationMs, skipped, stdout, stderr }` — `ok` is
- * null when no result is known for that gate, and `stdout` /
- * `stderr` are file entries or null.
+ * `{ name, ok, exitCode, durationMs, skipped, outputs, skippedOutputs,
+ * stdout, stderr }` — `ok` is null when no result is known for that gate,
+ * `outputs` / `skippedOutputs` are the paths of the declared outputs that were
+ * kept and that a cap kept out, and `stdout` / `stderr` are file entries or
+ * null.
  */
 export function gateRows(files, recordGates) {
   const rows = new Map();
   const results = new Map((recordGates ?? []).map((g) => [safeName(g.name), g]));
   // A gate that printed nothing (or never ran) has no files: the record still lists it.
   for (const [safe, r] of results) {
-    rows.set(safe, { name: r.name, ok: typeof r.ok === 'boolean' ? r.ok : null, exitCode: typeof r.exitCode === 'number' ? r.exitCode : null, durationMs: typeof r.durationMs === 'number' ? r.durationMs : null, skipped: r.skipped === true, stdout: null, stderr: null });
+    rows.set(safe, { name: r.name, ok: typeof r.ok === 'boolean' ? r.ok : null, exitCode: typeof r.exitCode === 'number' ? r.exitCode : null, durationMs: typeof r.durationMs === 'number' ? r.durationMs : null, skipped: r.skipped === true, outputs: strings(r.outputs), skippedOutputs: strings(r.skippedOutputs), stdout: null, stderr: null });
   }
   for (const f of files ?? []) {
     const g = gateFile(f.path);
@@ -104,6 +109,8 @@ export function gateRows(files, recordGates) {
         exitCode: typeof r?.exitCode === 'number' ? r.exitCode : null,
         durationMs: typeof r?.durationMs === 'number' ? r.durationMs : null,
         skipped: r?.skipped === true,
+        outputs: strings(r?.outputs),
+        skippedOutputs: strings(r?.skippedOutputs),
         stdout: null,
         stderr: null,
       };

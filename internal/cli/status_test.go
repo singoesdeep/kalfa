@@ -891,6 +891,78 @@ func TestStatusShowsLoadWaits(t *testing.T) {
 	mustNotContain(t, out, "waiting for the machine")
 }
 
+// recordOutputs gives the fixture's R2 a second attempt, and gate outputs in
+// both.
+func recordOutputs(t *testing.T, dir string) {
+	t.Helper()
+	data, err := os.ReadFile(statePathOf(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := parseJSONObject(t, string(data))
+	record["runDir"] = ".kalfa/runs/" + statusRunID
+	r2 := record["tasks"].(map[string]any)["R2"].(map[string]any)
+	attempt := func(n int, gates ...any) map[string]any {
+		out := map[string]any{}
+		for k, v := range r2["attempts"].([]any)[0].(map[string]any) {
+			out[k] = v
+		}
+		out["attempt"], out["gates"] = n, gates
+		return out
+	}
+	gate := func(name string, outputs, skipped []string) map[string]any {
+		g := map[string]any{"name": name, "ok": true, "exitCode": 0, "output": "", "durationMs": 1}
+		if outputs != nil {
+			g["outputs"] = outputs
+		}
+		if skipped != nil {
+			g["skippedOutputs"] = skipped
+		}
+		return g
+	}
+	r2["attempts"] = []any{
+		attempt(1, gate("build", nil, nil), gate("screens", []string{"art/R2/1/a.png", "art/R2/1/b.png"}, nil)),
+		attempt(2, gate("screens", []string{"art/R2/2/a.png"}, []string{".kalfa-shots/x.png", ".kalfa-shots/y.png"}),
+			gate("video", nil, []string{"v.mp4"})),
+	}
+	text, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, statePathOf(dir), string(text))
+}
+
+// docs/VISUAL.md V1: every attempt's gate outputs are listed, and the ones
+// over a cap; a run without any prints no such section.
+func TestStatusListsGateOutputs(t *testing.T) {
+	t.Parallel()
+	dead := func(int) bool { return false }
+	dir := statusRepo(t)
+	_, out := runStatus(t, dir, dead, false)
+	mustNotContain(t, out, "gate outputs")
+
+	recordOutputs(t, dir)
+	_, out = runStatus(t, dir, dead, false)
+	mustContain(t, out, "\n\ngate outputs:\n"+
+		"  R2/1  screens  art/R2/1/a.png\n"+
+		"  R2/1  screens  art/R2/1/b.png\n"+
+		"  R2/2  screens  art/R2/2/a.png\n"+
+		"  R2/2  screens  2 over the cap, not kept: .kalfa-shots/x.png, .kalfa-shots/y.png\n"+
+		"  R2/2  video  1 over the cap, not kept: v.mp4\n"+
+		"\nfull evidence per attempt in ")
+
+	_, text := runStatus(t, dir, dead, true)
+	tasks := parseJSONObject(t, text)["tasks"].(map[string]any)
+	attempts := tasks["R2"].(map[string]any)["attempts"].([]any)
+	gate := attempts[1].(map[string]any)["gates"].([]any)[0].(map[string]any)
+	if want := []any{"art/R2/2/a.png"}; !reflect.DeepEqual(gate["outputs"], want) {
+		t.Errorf("outputs = %v, want %v", gate["outputs"], want)
+	}
+	if want := []any{".kalfa-shots/x.png", ".kalfa-shots/y.png"}; !reflect.DeepEqual(gate["skippedOutputs"], want) {
+		t.Errorf("skippedOutputs = %v, want %v", gate["skippedOutputs"], want)
+	}
+}
+
 // A live parallel run, from its state file and journal: kalfa status lists
 // every lane with its worktree, the lanes waiting for a gate slot and for
 // the machine, and none of it once the run is no longer live.

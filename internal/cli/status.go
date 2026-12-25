@@ -467,6 +467,35 @@ func renderLoadWaits(waits []journal.LoadWait) string {
 	return out.String()
 }
 
+// renderGateOutputs lists the files each attempt's gates left in the
+// artifacts and the ones a cap kept out, for the tasks in shown, or nothing
+// when no attempt has any.
+func renderGateOutputs(shown []plan.Task, run *state.RunRecord) string {
+	var out strings.Builder
+	for _, task := range shown {
+		record, ok := run.Tasks.Get(task.ID)
+		if !ok || record == nil {
+			continue
+		}
+		for _, attempt := range record.Attempts {
+			for _, gate := range attempt.Gates {
+				prefix := "  " + task.ID + "/" + strconv.Itoa(int(attempt.Attempt)) + "  " + gate.Name + "  "
+				for _, path := range gate.Outputs {
+					out.WriteString(prefix + path + "\n")
+				}
+				if n := len(gate.SkippedOutputs); n > 0 {
+					out.WriteString(prefix + strconv.Itoa(n) + " over the cap, not kept: " +
+						strings.Join(gate.SkippedOutputs, ", ") + "\n")
+				}
+			}
+		}
+	}
+	if out.Len() == 0 {
+		return ""
+	}
+	return "\ngate outputs:\n" + out.String()
+}
+
 // renderStatus is the human-readable report, for a run whose liveness is
 // already known. ancestors is nil for no chain, and an empty resume is the
 // TypeScript's default, `kalfa run --run-id <id>`.
@@ -573,6 +602,7 @@ func renderStatus(p plan.Plan, run *state.RunRecord, live bool, ancestors *state
 	if hints := runner.ReviewHints(run, runner.ReviewHintsOptions{}); len(hints) > 0 {
 		write("\n" + strings.Join(hints, "\n") + "\n")
 	}
+	write(renderGateOutputs(shown, run))
 	if truthy(run.RunDir) {
 		write("\nfull evidence per attempt in " + *run.RunDir + "/artifacts/\n")
 	}

@@ -332,8 +332,28 @@ export function gatesView(files, recordGates, load, opts = {}) {
         stream('stdout', g.stdout),
         stream('stderr', g.stderr),
         !g.stdout && !g.stderr ? h('p', { class: 'muted' }, g.skipped ? 'It did not run.' : 'It printed nothing.') : null,
+        gateOutputs(g),
       );
     }),
+  );
+}
+
+/**
+ * The files a gate declared as its outputs, as paths only: the panel does not
+ * serve them. Null when the gate has none.
+ */
+function gateOutputs(g) {
+  if (g.outputs.length === 0 && g.skippedOutputs.length === 0) return null;
+  return h(
+    'div',
+    null,
+    h('span', { class: 'muted' }, 'Outputs'),
+    h(
+      'ul',
+      { class: 'evidence-list' },
+      g.outputs.map((p) => h('li', null, h('span', { class: 'mono' }, p))),
+      g.skippedOutputs.map((p) => h('li', null, h('span', { class: 'mono' }, p), ' ', h('span', { class: 'muted' }, 'over the cap, not kept'))),
+    ),
   );
 }
 
