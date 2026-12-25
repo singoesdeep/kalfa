@@ -17,15 +17,21 @@
       "id": "G2",
       "goal": "Work checked without tests, the foundation, docs/BEYOND-TESTS.md B1, B2, B3 and B5: task kinds with their output paths, agent capabilities (see, web, image_gen) probed and shown by kalfa doctor, the command provider, kalfa validate rejecting a task whose capability no agent has, criteria required on non-build tasks, per-criterion review that fails closed, and reports that say reviewed, not tested. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
       "spec": "docs/BEYOND-TESTS.md",
-      "status": "running",
-      "costUsd": 8.497334400000002,
-      "startedAt": "2026-12-25T13:09:52.704Z"
+      "status": "done",
+      "chainId": "20261225-162010",
+      "finalBranch": "kalfa/20261225-162010",
+      "endReason": "converged",
+      "costUsd": 80.69243328499999,
+      "startedAt": "2026-12-25T13:09:52.704Z",
+      "finishedAt": "2026-12-25T22:57:32.042Z"
     },
     {
       "id": "G3",
       "goal": "kalfa audit, docs/AUDIT.md A1, A2, A4 and the command: detection from project files and CI, running each candidate check in a worktree with time, memory and flakiness, docs/AUDIT.md, kalfa.audit.yaml whose gates passed, findings merged into kalfa.findings.json, nothing tracked changed without --write. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
       "spec": "docs/AUDIT.md",
-      "status": "pending"
+      "status": "running",
+      "costUsd": 5.375745800000001,
+      "startedAt": "2026-12-25T22:57:32.360Z"
     },
     {
       "id": "G4",
