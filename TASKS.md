@@ -1,0 +1,25 @@
+# Tasks
+
+Written by Kalfa. Regenerated on every status change — edits here are lost.
+
+**Goal:** UI work part A (docs/VISUAL.md V1 and V4 only): gates declare outputs that are copied into the attempt's artifacts with caps, a missing-output failure and worktree cleanup, and gates can run against a live server started by serve on a per-gate {port} and killed with the gate.
+
+**Run:** `20261225-135017` · branch `kalfa/20261225-135017` · started 2026-12-25T10:50:18.253Z
+**Status:** in progress
+
+0/7 done · 7 pending · $0.0000
+
+| # | Task | Status | Attempts | Commit | Cost |
+|---|---|---|---|---|---|
+| 1 | `[ ]` T1: Config: a gate accepts outputs, max_output_files and max_output_mb | pending | 0 | — | — |
+| 2 | `[ ]` T2: Gates: collect declared outputs, fail when missing, clean the worktree | pending | 0 | — | — |
+| 3 | `[ ]` T3: Runner: save gate outputs in the attempt's artifacts, record and journal them | pending | 0 | — | — |
+| 4 | `[ ]` T4: kalfa status and the panel list each attempt's outputs | pending | 0 | — | — |
+| 5 | `[ ]` T5: Config: a gate accepts serve | pending | 0 | — | — |
+| 6 | `[ ]` T6: Gates: start the server, wait until it is ready, kill it with the gate | pending | 0 | — | — |
+| 7 | `[ ]` T7: Runner and panel: keep serve.log in the artifacts and document serve | pending | 0 | — | — |
+
+## Next
+
+- `kalfa run --run-id 20261225-135017` — retry what is unfinished; done tasks are skipped
+- Fix the plan first if a task blocked because it was wrong, not because it was hard
