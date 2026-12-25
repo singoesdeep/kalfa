@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,12 @@ func findCheck(report DoctorReport, id string) (Check, bool) {
 
 func notFoundProbe(context.Context, string) (ProbeResult, error) {
 	return ProbeResult{Found: false}, nil
+}
+
+// noCapabilityProbe stands in for the CLIs in tests that are not about
+// capabilities.
+func noCapabilityProbe(context.Context, string, ...string) (string, error) {
+	return "", errors.New("stubbed")
 }
 
 // Ports describe('runDoctor git-clean check and .kalfa/ state') of
@@ -156,7 +163,9 @@ func TestKalfaDoctorAndThePlanner(t *testing.T) {
 			}
 			return ProbeResult{Found: false}, nil
 		}
-		report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: probe})
+		report, err := RunDoctor(context.Background(), DoctorOptions{
+			Cwd: repo, Probe: probe, CapabilityProbe: noCapabilityProbe,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,4 +285,97 @@ func TestRunDoctorParallelNeedsWorktrees(t *testing.T) {
 	if !strings.Contains(string(checks), "needs isolation.mode: worktree") {
 		t.Errorf("checks = %s, want one that says the config needs isolation.mode: worktree", checks)
 	}
+}
+
+func TestRunDoctorCapabilities(t *testing.T) {
+	const yaml = "agents:\n" +
+		"  builder:\n    provider: claude\n" +
+		"  reviewer:\n    provider: codex\n    sandbox: read-only\n    capabilities: [see, image_gen]\n" +
+		"  artist:\n    provider: command\n    command: gen {prompt_file} {output_dir}\n    capabilities: [image_gen]\n" +
+		"gates:\n  - name: vcs\n    run: git --version\n" +
+		"isolation:\n  mode: none\n"
+	const plan = `{"version":1,"goal":"g","tasks":[{"id":"T1","title":"t","acceptance":["a"]}]}`
+
+	run := func(t *testing.T, yaml string, probe func(context.Context, string) (ProbeResult, error)) (DoctorReport, []string) {
+		t.Helper()
+		repo := t.TempDir()
+		runGit(t, repo, "init", "-q")
+		runGit(t, repo, "config", "user.email", "test@example.com")
+		runGit(t, repo, "config", "user.name", "Test")
+		runGit(t, repo, "config", "commit.gpgsign", "false")
+		writeTestFile(t, filepath.Join(repo, "kalfa.yaml"), yaml)
+		writeTestFile(t, filepath.Join(repo, "kalfa.plan.json"), plan)
+		runGit(t, repo, "add", ".")
+		runGit(t, repo, "commit", "-q", "-m", "start")
+		var asked []string
+		report, err := RunDoctor(context.Background(), DoctorOptions{
+			Cwd: repo, Probe: probe,
+			CapabilityProbe: func(_ context.Context, binary string, args ...string) (string, error) {
+				command := binary + " " + strings.Join(args, " ")
+				asked = append(asked, command)
+				switch command {
+				case "codex exec --help":
+					return "  -i, --image <FILE>...\n", nil
+				case "codex features list":
+					return "image_generation  stable  true\n", nil
+				}
+				return "", errors.New("unexpected command")
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report, asked
+	}
+	found := func(context.Context, string) (ProbeResult, error) {
+		return ProbeResult{Found: true, Version: "1.0.0"}, nil
+	}
+
+	t.Run("prints one line per configured agent and stays ok", func(t *testing.T) {
+		report, asked := run(t, yaml, found)
+		check, _ := findCheck(report, "capabilities")
+		want := []string{
+			"builder (claude): see probed, web probed, image_gen not available",
+			"reviewer (codex): see probed, web not available, image_gen not available",
+			"artist (command): see not available, web not available, image_gen declared",
+		}
+		if check.Status != StatusOK || !slices.Equal(check.Lines, want) {
+			t.Errorf("check = %+v, want ok with lines %q", check, want)
+		}
+		if !strings.Contains(check.Detail, "reviewer image_gen: codex has image_generation enabled, but") {
+			t.Errorf("detail = %q, want why the reviewer has no image_gen", check.Detail)
+		}
+		if !report.OK {
+			t.Errorf("report.OK = false, want true: %+v", report.Checks)
+		}
+		// The versions come from Probe, not from a second run.
+		if want := []string{"codex exec --help", "codex features list"}; !slices.Equal(asked, want) {
+			t.Errorf("capability probe ran %q, want %q", asked, want)
+		}
+		if i := slices.IndexFunc(report.Checks, func(c Check) bool { return c.ID == "capabilities" }); report.Checks[i-1].ID != "config" {
+			t.Errorf("capabilities comes after %q, want config", report.Checks[i-1].ID)
+		}
+	})
+
+	t.Run("an agent whose CLI is broken has nothing, and nothing more is run", func(t *testing.T) {
+		report, asked := run(t, yaml, func(context.Context, string) (ProbeResult, error) {
+			return ProbeResult{Found: true, Error: "timed out after 10000ms"}, nil
+		})
+		check, _ := findCheck(report, "capabilities")
+		if check.Status != StatusOK || len(check.Lines) != 3 ||
+			check.Lines[0] != "builder (claude): see not available, web not available, image_gen not available" {
+			t.Errorf("check = %+v", check)
+		}
+		if len(asked) != 0 {
+			t.Errorf("capability probe ran %q, want nothing", asked)
+		}
+	})
+
+	t.Run("is skipped when the config does not load", func(t *testing.T) {
+		report, asked := run(t, "agents: 1\n", found)
+		check, _ := findCheck(report, "capabilities")
+		if check.Status != StatusSkip || len(asked) != 0 {
+			t.Errorf("check = %+v after %q, want a skip and no probe", check, asked)
+		}
+	})
 }

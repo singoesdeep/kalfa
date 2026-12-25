@@ -130,7 +130,7 @@ as a 500.
 | `GET /api/overview` | the current run record, whether it is live, the lock, the plan joined to task states, counts, cost and its estimated flag, chain cost, worktree path and branch, repo name, current git branch and HEAD |
 | `GET /api/plan` | the plan, execution order, per-task blast radius, dependency warnings, parallel waves; or the validation error |
 | `GET /api/config` | the parsed config, its path, and the raw `kalfa.yaml` text |
-| `GET /api/doctor` | the `DoctorReport` (this one spawns the version probes `runDoctor` already does; nothing else) |
+| `GET /api/doctor` | the `DoctorReport` (this one spawns the CLI probes `kalfa doctor` runs: versions and, for a codex agent, its help and feature list; nothing else) |
 | `GET /api/contract` | the autonomy contract text |
 | `GET /api/runs` | every directory under `.kalfa/runs/`, newest first, each with what its own state file says: goal, counts, cost, started/finished, branch, parent run |
 | `GET /api/runs/:runId` | that run's tasks and, per task, its attempts with the list of artifact files (relative path, size, kind) |

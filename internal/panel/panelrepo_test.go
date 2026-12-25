@@ -217,6 +217,11 @@ func startPanel(t *testing.T, cwd string, deps DataDeps) *testPanel {
 			return doctor.ProbeResult{Found: false, Error: "stubbed"}, nil
 		}
 	}
+	if deps.CapabilityProbe == nil {
+		deps.CapabilityProbe = func(context.Context, string, ...string) (string, error) {
+			return "", errors.New("stubbed")
+		}
+	}
 	s, port := startServer(t, ServerOptions{
 		Cwd:     cwd,
 		Version: testVersion,

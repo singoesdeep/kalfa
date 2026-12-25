@@ -885,25 +885,28 @@ yours — no gates are executed, no prompts are sent, no money is spent — and
 every check in it exists because something actually went wrong here first:
 
 ```
-  ok    git repo    /home/you/project
-  ok    commits     ed16ea7d on main
-  ok    clean tree  clean
-  ok    claude CLI  2.1.227 (Claude Code)
-  ok    codex CLI   codex-cli 0.146.0
-  ok    config      /home/you/project/kalfa.yaml
-                    builder   claude (sonnet)
-                    reviewer  codex
-                    gates     typecheck, test
-  ok    agents      no advisory warnings
-  ok    plan        4 tasks
-  ok    plan gates  all task gate references resolve
-  ok    gate check  npm  /usr/local/bin/npm
-  ok    isolation   worktree · your checkout is never touched
-                    worktrees /home/you/.kalfa-worktrees/project/<run-id>
-                    setup     npm ci
-                    keep      yes
+  ok    git repo      /home/you/project
+  ok    commits       ed16ea7d on main
+  ok    clean tree    clean
+  ok    claude CLI    2.1.227 (Claude Code)
+  ok    codex CLI     codex-cli 0.146.0
+  ok    config        /home/you/project/kalfa.yaml
+                      builder   claude (sonnet)
+                      reviewer  codex
+                      gates     typecheck, test
+  ok    capabilities  what each configured agent can do
+                      builder (claude): see probed, web probed, image_gen not available
+                      reviewer (codex): see probed, web not available, image_gen not available
+  ok    agents        no advisory warnings
+  ok    plan          4 tasks
+  ok    plan gates    all task gate references resolve
+  ok    gate check    npm  /usr/local/bin/npm
+  ok    isolation     worktree · your checkout is never touched
+                      worktrees /home/you/.kalfa-worktrees/project/<run-id>
+                      setup     npm ci
+                      keep      yes
 
-11 ok
+12 ok
 
 ready — nothing here would stop `kalfa run`.
 ```
@@ -1790,8 +1793,31 @@ agents:
 Leaving the key out means whatever Kalfa detects. An empty list, `[]`, means
 none of them.
 
-**For now Kalfa only checks and keeps `capabilities`, `agents.artist` and
-`agents.researcher`: no run gives work to these two agents yet.**
+Kalfa asks the installed CLIs what they can do:
+
+| | `see` | `web` | `image_gen` |
+|---|---|---|---|
+| claude | has the tool `Read` | has the tools `WebSearch` and `WebFetch` | never |
+| codex | `codex exec` takes `--image`, or the feature `view_image` is on | not yet (see *Known limitations*) | the feature `image_generation` is on, and `sandbox` is not `read-only` |
+| command | declared | declared | declared |
+
+- A claude agent has a tool when `tools` lists it (or is not set) and
+  `disallowed_tools` does not name it. A rule for some of a tool's uses, such as
+  `WebFetch(domain:example.com)`, does not count as taking it away.
+- `codex features list` shows which codex features are on.
+- A CLI that is missing, fails, takes more than 10 seconds or prints something
+  Kalfa cannot read can do nothing.
+- `capabilities` can only take away. Naming one that was not detected does not
+  make it available. Only a `command` agent is taken at its word, because
+  nothing can be detected about it.
+
+`kalfa doctor` prints one line per agent under `capabilities`, each capability
+with how it was established: `probed`, `declared` or `not available`. A missing
+one is information, not a failure; when `capabilities` asks for it by name,
+doctor also says why it is missing.
+
+**For now this is only shown: no run gives work to `agents.artist` or
+`agents.researcher` yet.**
 
 ### The artist: `agents.artist`
 
@@ -2320,6 +2346,12 @@ collected unless you ask.
 
 ## Known limitations
 
+- **Codex web search is not used.** The codex CLI can search the web, but Kalfa
+  does not drive that yet, so a codex agent never has the capability `web`. Use
+  a claude researcher.
+- **Capabilities are read from the tool lists, not from permissions.** A claude
+  agent under `permission_mode: dontAsk` that has `WebFetch` in `tools` but not
+  in `allowed_tools` is shown with `web`, and is refused when it uses it.
 - **Codex cost is an estimate.** `codex exec` reports tokens, not dollars, so
   its share of every total is tokens times a price table — marked `~$x`
   everywhere it appears. The built-in prices will drift from the real ones and

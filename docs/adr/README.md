@@ -348,6 +348,8 @@ this index before starting work; open only the records that bear on it.
 | [0340](./0340-output-rules-are-the-same-on-every-os-and-a-trailing-slash-marks-a-directory.md) | A task's `output` follows the same rules on every OS, and a trailing slash marks a directory | accepted | T1 |
 | [0341](./0341-a-command-agent-gets-its-prompt-in-a-file-and-kalfa-quotes-the-paths-in-its-template.md) | A command agent gets its prompt in a file, and Kalfa quotes the paths in its template | accepted | T2 |
 | [0342](./0342-only-the-artist-may-be-a-command-and-a-researcher-keeps-each-default-the-user-did-not-set.md) | Only the artist may be a command, and a researcher keeps each default the user did not set | accepted | T2 |
+| [0343](./0343-doctor-hands-its-version-probes-to-the-capability-check-which-only-informs.md) | Doctor hands its version probes to the capability check, which only informs | accepted | T3 |
+| [0344](./0344-capabilities-come-from-an-agents-tool-lists-and-the-features-codex-lists-as-true.md) | Capabilities come from an agent's tool lists and the features codex lists as true | accepted | T3 |
 
 ## Superseding a decision
 

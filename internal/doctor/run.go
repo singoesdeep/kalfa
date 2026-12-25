@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
@@ -110,6 +111,56 @@ func classifyProbe(id, label, n string, result ProbeResult, requiredSet map[stri
 	}
 	check.Status, check.Detail, check.Remedy = StatusWarn, detail, remedy
 	return check
+}
+
+// versionAnswer is a version probe's outcome as capability.Detect reads one.
+func versionAnswer(p probeOutcome) (string, error) {
+	switch {
+	case p.err != nil:
+		return "", p.err
+	case !p.result.Found:
+		return "", errors.New("the CLI was not found")
+	case p.result.Error != "":
+		return "", errors.New(p.result.Error)
+	}
+	return p.result.Version, nil
+}
+
+// buildCapabilitiesCheck is what each configured agent can do. It is always
+// ok: nothing here stops a run by itself, so a missing capability is only
+// information. One the config asks for by name is explained in the detail.
+// versions are the outcomes of the version probes, by CLI; they are not run
+// again (ADR 0343).
+func buildCapabilitiesCheck(ctx context.Context, cfg config.Config, versions map[string]probeOutcome, probe capability.Probe) Check {
+	if probe == nil {
+		probe = capability.ProbeCLI
+	}
+	all := capability.Detect(ctx, cfg, func(ctx context.Context, binary string, args ...string) (string, error) {
+		if len(args) == 1 && args[0] == "--version" {
+			if known, ok := versions[binary]; ok {
+				return versionAnswer(known)
+			}
+		}
+		return probe(ctx, binary, args...)
+	})
+
+	lines := []string{}
+	missing := []string{}
+	for _, agent := range all {
+		parts := make([]string, len(agent.Results))
+		for i, r := range agent.Results {
+			parts[i] = r.Capability + " " + string(r.How)
+			if !r.Available && contains(agent.Agent.Capabilities, r.Capability) {
+				missing = append(missing, agent.Role+" "+r.Capability+": "+r.Detail)
+			}
+		}
+		lines = append(lines, agent.Role+" ("+agent.Agent.Provider+"): "+strings.Join(parts, ", "))
+	}
+	detail := "what each configured agent can do"
+	if len(missing) > 0 {
+		detail = "the config asks for some that are not available\n" + strings.Join(missing, "\n")
+	}
+	return Check{ID: "capabilities", Label: "capabilities", Status: StatusOK, Detail: detail, Lines: lines}
 }
 
 func hasPrefixAny(list []string, prefix string) bool {
@@ -695,6 +746,12 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) (DoctorReport, error) {
 		return classifyProbe("cli-codex", "codex CLI", "codex", codexProbe.result, requiredSet), nil
 	})
 
+	capabilitiesCheck := Check{ID: "capabilities", Label: "capabilities", Status: StatusSkip, Detail: "config could not be loaded"}
+	if configOK {
+		capabilitiesCheck = buildCapabilitiesCheck(ctx, configValue,
+			map[string]probeOutcome{"claude": claudeProbe, "codex": codexProbe}, opts.CapabilityProbe)
+	}
+
 	var configAgentsChecks []Check
 	if !configOK {
 		configAgentsChecks = []Check{{ID: "config-agents", Label: "agents", Status: StatusSkip, Detail: "config could not be loaded"}}
@@ -796,7 +853,7 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) (DoctorReport, error) {
 		})
 	}
 
-	checks := []Check{gitRepoCheck, gitCommitsCheck, gitCleanCheck, cliClaudeCheck, cliCodexCheck, configCheck}
+	checks := []Check{gitRepoCheck, gitCommitsCheck, gitCleanCheck, cliClaudeCheck, cliCodexCheck, configCheck, capabilitiesCheck}
 	checks = append(checks, configAgentsChecks...)
 	checks = append(checks, planCheck)
 	checks = append(checks, planGatesChecks...)
