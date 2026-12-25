@@ -352,6 +352,8 @@ this index before starting work; open only the records that bear on it.
 | [0344](./0344-capabilities-come-from-an-agents-tool-lists-and-the-features-codex-lists-as-true.md) | Capabilities come from an agent's tool lists and the features codex lists as true | accepted | T3 |
 | [0345](./0345-a-product-goes-to-the-first-able-agent-and-a-reviewer-that-can-look-at-it.md) | A product goes to the first able agent, and to a reviewer that can look at it before one of another model | accepted | T4 |
 | [0346](./0346-a-plan-nobody-can-carry-out-is-refused-before-anything-is-saved.md) | A plan nobody can carry out is refused before anything is saved, and fails only its goal in a queue | accepted | T4 |
+| [0347](./0347-a-criteria-review-counts-only-verdicts-it-can-hold-the-reviewer-to-and-blocks-otherwise.md) | A criteria review counts only verdicts it can hold the reviewer to, and blocks otherwise | accepted | T5 |
+| [0348](./0348-claude-reaches-given-files-through-add-dir-and-codex-gets-only-its-images.md) | Claude reaches given files through `--add-dir`, and codex gets only its images | accepted | T5 |
 
 ## Superseding a decision
 

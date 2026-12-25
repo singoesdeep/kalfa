@@ -55,6 +55,17 @@ type InvokeOptions struct {
 	// Width and Height are the size in pixels a `command` agent is asked for;
 	// the command gets them as they are. Other providers ignore them.
 	Width, Height int
+	// Images are the absolute paths of the images the prompt is about. claude
+	// is allowed into the directories of those outside Cwd; codex gets them
+	// attached when ImageFlag is set. The prompt has to name them too.
+	Images []string
+	// ImageFlag is whether the installed codex CLI takes images as arguments
+	// (capability.AgentCaps.ImageFlag). Without it codex learns of the images
+	// only from the prompt.
+	ImageFlag bool
+	// ReadDirs are more directories the agent has to read. claude only: codex
+	// can read outside Cwd already, and its --add-dir would make them writable.
+	ReadDirs []string
 }
 
 // Invoker is the seam between Kalfa and an agent CLI. The runner, the

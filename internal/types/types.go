@@ -194,6 +194,26 @@ type ReviewFinding struct {
 	Check *ClaimCheck `json:"check,omitempty"`
 }
 
+// The verdicts a reviewer gives on one criterion.
+const (
+	VerdictMet        = "met"
+	VerdictNotMet     = "not met"
+	VerdictCannotTell = "cannot tell"
+)
+
+// CriterionVerdict is what a reviewer decided about one criterion of a task
+// that is checked against criteria instead of tests.
+type CriterionVerdict struct {
+	// Criterion is the criterion's text.
+	Criterion string `json:"criterion"`
+	// Verdict is one of the Verdict constants.
+	Verdict string `json:"verdict"`
+	// Saw is what the reviewer saw, or why there is no verdict of its own.
+	Saw string `json:"saw"`
+	// Files are the files the verdict is about, as the reviewer named them.
+	Files []string `json:"files"`
+}
+
 // ReviewResult is the outcome of one review. Its three finding lists are
 // always written, as [] when empty.
 type ReviewResult struct {

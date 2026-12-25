@@ -7,12 +7,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
 
@@ -400,4 +403,91 @@ func TestAgentInvokerClaudeEnv(t *testing.T) {
 	if want := "KALFA_LANES=2 GOFLAGS=-mod=mod -p=3"; run.Text != want {
 		t.Fatalf("text = %q, want %q (error %v)", run.Text, want, deref(run.Error))
 	}
+}
+
+// agentArgv runs the agent against a fake CLI that prints its arguments.
+func agentArgv(t *testing.T, provider string, opts func(cwd string) InvokeOptions) []string {
+	t.Helper()
+	cwd := fakeCli(t, "kalfa-fake-"+provider+"-", provider, "argv")
+	agent := NewAgentInvoker(mustAgent(t, map[string]any{"provider": provider, "timeout_ms": 30_000}), nil)
+	o := opts(cwd)
+	o.Cwd = cwd
+	run, err := agent.Invoke(context.Background(), "look at this", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var argv []string
+	if err := json.Unmarshal([]byte(run.Text), &argv); err != nil {
+		t.Fatalf("text %q: %v", run.Text, err)
+	}
+	return argv
+}
+
+func TestAgentInvokerImages(t *testing.T) {
+	outside := tempDir(t, "kalfa shots-")
+	image := filepath.Join(outside, "a b.png")
+	noImages := func(string) InvokeOptions { return InvokeOptions{ImageFlag: true} }
+
+	t.Run("claude is let into the directory of an image outside its own", func(t *testing.T) {
+		argv := agentArgv(t, "claude", func(cwd string) InvokeOptions {
+			return InvokeOptions{
+				Images: []string{filepath.Join(cwd, "in.png"), image}, ImageFlag: true,
+				ReadDirs: []string{filepath.Join(outside, "docs")},
+				// Its verdicts hold spaces, which must survive cmd.exe.
+				OutputSchema: prompts.CriteriaReviewOutputSchema,
+			}
+		})
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		want := ClaudeArgs(agent, ClaudeArgExtras{
+			JSONSchema: prompts.CriteriaReviewOutputSchema, AddDirs: []string{outside, filepath.Join(outside, "docs")},
+		})
+		if !reflect.DeepEqual(argv, want) {
+			t.Errorf("\n got %q\nwant %q", argv, want)
+		}
+		if i := slices.Index(argv, "--add-dir"); i < 0 || argv[i+1] != outside {
+			t.Errorf("no --add-dir for the image: %q", argv)
+		}
+	})
+
+	t.Run("claude without images has the same arguments as before", func(t *testing.T) {
+		agent := mustAgent(t, map[string]any{"provider": "claude", "timeout_ms": 30_000})
+		if argv := agentArgv(t, "claude", noImages); !reflect.DeepEqual(argv, ClaudeArgs(agent, ClaudeArgExtras{})) {
+			t.Errorf("got %q", argv)
+		}
+	})
+
+	t.Run("codex gets each image by a flag that cannot take the prompt's -", func(t *testing.T) {
+		inside := ""
+		argv := agentArgv(t, "codex", func(cwd string) InvokeOptions {
+			inside = filepath.Join(cwd, "in.png")
+			return InvokeOptions{Images: []string{inside, image}, ImageFlag: true, ReadDirs: []string{outside}}
+		})
+		first := slices.Index(argv, "--image")
+		if first < 0 || len(argv) < first+5 || !reflect.DeepEqual(argv[first:first+4], []string{"--image", inside, "--image", image}) {
+			t.Fatalf("got %q", argv)
+		}
+		if dash := slices.Index(argv, "-"); dash != 1 || dash > first {
+			t.Errorf("`-` is at %d and the first image at %d", dash, first)
+		}
+		if next := argv[first+4]; !strings.HasPrefix(next, "--") {
+			t.Errorf("the last image is followed by %q, not a flag", next)
+		}
+		if slices.Contains(argv, "--add-dir") {
+			t.Errorf("codex was given a writable directory: %q", argv)
+		}
+	})
+
+	t.Run("codex without the flag, or without images, has the same arguments as before", func(t *testing.T) {
+		agent := mustAgent(t, map[string]any{"provider": "codex", "timeout_ms": 30_000})
+		want := append(CodexArgs(agent, ""), "--output-last-message")
+		for name, opts := range map[string]func(string) InvokeOptions{
+			"no flag":   func(string) InvokeOptions { return InvokeOptions{Images: []string{image}} },
+			"no images": noImages,
+		} {
+			argv := agentArgv(t, "codex", opts)
+			if len(argv) != len(want)+1 || !reflect.DeepEqual(argv[:len(want)], want) {
+				t.Errorf("%s: got %q", name, argv)
+			}
+		}
+	})
 }

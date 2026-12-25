@@ -2,6 +2,8 @@ package agents
 
 import (
 	"math"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -115,6 +117,8 @@ type ClaudeArgExtras struct {
 	SettingsFile string
 	// Hard spend limit for this one invocation.
 	MaxBudgetUsd *float64
+	// More directories the agent may read, after the agent's own add_dirs.
+	AddDirs []string
 }
 
 // stringifyJSON is JSON.stringify for --json-schema: minified, no HTML
@@ -152,7 +156,7 @@ func ClaudeArgs(agent config.Agent, extras ClaudeArgExtras) []string {
 		args = append(args, "--append-system-prompt-file", extras.SystemPromptFile)
 	}
 	// Inline, because --json-schema takes JSON and not a path. Minified, so
-	// it holds no whitespace and no line breaks.
+	// it holds no line breaks, and no whitespace outside its strings.
 	if extras.JSONSchema != nil {
 		args = append(args, "--json-schema", stringifyJSON(extras.JSONSchema))
 	}
@@ -179,6 +183,9 @@ func ClaudeArgs(agent config.Agent, extras ClaudeArgExtras) []string {
 	for _, dir := range agent.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
+	for _, dir := range extras.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
 	if agent.PermissionMode == "bypassPermissions" {
 		args = append(args, "--dangerously-skip-permissions")
 	}
@@ -200,4 +207,51 @@ func CodexArgs(agent config.Agent, schemaPath string) []string {
 		args = append(args, "--add-dir", dir)
 	}
 	return args
+}
+
+// codexImageFlag attaches one image to the prompt of `codex exec`.
+const codexImageFlag = "--image"
+
+// codexImageArgs names each image with a flag of its own. The flag takes any
+// number of values, so it must come after the `-` CodexArgs starts with and
+// be followed by another flag, or codex would read `-` as an image.
+func codexImageArgs(images []string) []string {
+	var args []string
+	for _, image := range images {
+		args = append(args, codexImageFlag, image)
+	}
+	return args
+}
+
+// claudeReadDirs are the directories claude needs --add-dir for: those that
+// hold an image outside cwd, then readDirs, each once.
+func claudeReadDirs(cwd string, images, readDirs []string) []string {
+	var dirs []string
+	add := func(dir string) {
+		// Cleaned: a trailing backslash would escape the quote cmd.exe needs
+		// around a path with a space.
+		if dir = filepath.Clean(dir); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, image := range images {
+		if dir := filepath.Dir(image); !insideDir(cwd, dir) {
+			add(dir)
+		}
+	}
+	for _, dir := range readDirs {
+		add(dir)
+	}
+	return dirs
+}
+
+// insideDir is whether dir is root or below it, by their paths alone. An empty
+// root is the current directory.
+func insideDir(root, dir string) bool {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(abs, dir)
+	return err == nil && filepath.IsLocal(rel)
 }

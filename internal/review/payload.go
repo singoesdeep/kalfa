@@ -26,6 +26,17 @@ const maxExactLine = 1 << 53
 // first fenced block, then the outermost brace pair. It returns false when no
 // candidate is a valid payload, never an empty list.
 func ParseReviewPayload(text string) ([]types.ReviewFinding, bool) {
+	for _, candidate := range payloadCandidates(text) {
+		if findings, ok := parseCandidate(candidate); ok {
+			return findings, true
+		}
+	}
+	return nil, false
+}
+
+// payloadCandidates are the parts of a reviewer's text that may be its JSON,
+// in the order they are tried.
+func payloadCandidates(text string) []string {
 	candidates := []string{jsstr.Trim(text)}
 
 	if m := fencedBlock.FindStringSubmatch(text); m != nil && m[1] != "" {
@@ -37,19 +48,22 @@ func ParseReviewPayload(text string) ([]types.ReviewFinding, bool) {
 	if first != -1 && last > first {
 		candidates = append(candidates, text[first:last+1])
 	}
-
-	for _, candidate := range candidates {
-		if findings, ok := parseCandidate(candidate); ok {
-			return findings, true
-		}
-	}
-	return nil, false
+	return candidates
 }
 
 // parseCandidate is JSON.parse followed by ReviewPayloadSchema.safeParse.
-// Numbers decode as json.Number, so an out-of-range number in a key the
-// schema strips does not fail the parse, as JSON.parse reads it as Infinity.
 func parseCandidate(candidate string) ([]types.ReviewFinding, bool) {
+	obj, ok := decodeObject(candidate)
+	if !ok {
+		return nil, false
+	}
+	return parseFindings(obj)
+}
+
+// decodeObject is JSON.parse of a text that must be one object. Numbers decode
+// as json.Number, so an out-of-range number in a key the schema strips does
+// not fail the parse, as JSON.parse reads it as Infinity.
+func decodeObject(candidate string) (map[string]any, bool) {
 	dec := json.NewDecoder(strings.NewReader(candidate))
 	dec.UseNumber()
 	var root any
@@ -61,9 +75,12 @@ func parseCandidate(candidate string) ([]types.ReviewFinding, bool) {
 		return nil, false
 	}
 	obj, ok := root.(map[string]any)
-	if !ok {
-		return nil, false
-	}
+	return obj, ok
+}
+
+// parseFindings reads the `findings` of a payload. It returns false when they
+// are missing or one of them is malformed.
+func parseFindings(obj map[string]any) ([]types.ReviewFinding, bool) {
 	items, ok := obj["findings"].([]any)
 	if !ok {
 		return nil, false

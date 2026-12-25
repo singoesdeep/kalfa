@@ -173,6 +173,8 @@ func (a *AgentInvoker) invokeClaude(ctx context.Context, prompt string, opts Inv
 		extras.MaxBudgetUsd = opts.MaxBudgetUsd
 	}
 
+	extras.AddDirs = claudeReadDirs(opts.Cwd, opts.Images, opts.ReadDirs)
+
 	args := ClaudeArgs(a.agent, extras)
 	runOpts := RunOptions{
 		Cwd:      opts.Cwd,
@@ -280,6 +282,9 @@ func (a *AgentInvoker) invokeCodex(ctx context.Context, prompt string, opts Invo
 	defer RemoveScratch(dir, os.RemoveAll)
 
 	args := CodexArgs(a.agent, schemaPath)
+	if opts.ImageFlag {
+		args = append(args, codexImageArgs(opts.Images)...)
+	}
 	args = append(args, "--output-last-message", lastMessagePath)
 	// Codex has no --append-system-prompt; the contract rides in the prompt.
 	fullPrompt := prompt

@@ -183,3 +183,13 @@ func TestReviewResultJSONIsNotHTMLEscaped(t *testing.T) {
 		t.Fatalf("\n got: %q\nwant: %q", got, want)
 	}
 }
+
+func TestCriterionVerdictJSON(t *testing.T) {
+	got, err := json.Marshal(CriterionVerdict{Criterion: "reads as a hammer", Verdict: VerdictNotMet, Saw: "a spoon", Files: []string{"a.png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"criterion":"reads as a hammer","verdict":"not met","saw":"a spoon","files":["a.png"]}`; string(got) != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
