@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Add task kinds with output paths, probed agent capabilities, the command provider, criteria required on non-build tasks, a per-criterion review that fails closed, and reports that say reviewed, not tested (docs/BEYOND-TESTS.md B1, B2, B3 and B5; asset pixel checks B4, planner support B6, the citation gate and kalfa snap are left out).
 
 **Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
-**Finished:** 2026-12-25T18:20:40.953Z
+**Status:** in progress
 
 5/8 done · 3 pending · $40.9364
 
