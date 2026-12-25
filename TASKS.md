@@ -7,14 +7,14 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
 **Status:** in progress
 
-2/8 done · 1 running · 5 pending · $14.1500
+3/8 done · 1 running · 4 pending · $21.9912
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: Plan: kind, output, criteria and their validation rules | done | 1 | `1e53184d` | $6.2186 |
 | 2 | `[x]` T2: Config and invoker: provider command, agents.artist, agents.researcher, capabilities | done | 1 | `587d44cc` | $7.9314 |
-| 3 | `[~]` T3: Capability probes and their rows in kalfa doctor | running | 0 | — | $0.0000 |
-| 4 | `[ ]` T4: Routing by kind, and validate and run reject a missing capability | pending | 0 | — | — |
+| 3 | `[x]` T3: Capability probes and their rows in kalfa doctor | done | 1 | `c81ed364` | $7.8411 |
+| 4 | `[~]` T4: Routing by kind, and validate and run reject a missing capability | running | 0 | — | $0.0000 |
 | 5 | `[ ]` T5: Per-criterion review and the prompts for non-build tasks, as pure functions | pending | 0 | — | — |
 | 6 | `[ ]` T6: Runner: carry out non-build tasks, confined to their output and never landed unreviewed | pending | 0 | — | — |
 | 7 | `[ ]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | pending | 0 | — | — |
