@@ -7,7 +7,7 @@
 agents:
   builder:
     provider: claude
-    model: claude-opus-5-6   # Opus 5.6; needs claude CLI 2.1.354 or later
+    model: opus
     # bypassPermissions, not acceptEdits: acceptEdits auto-approves edits but
     # NOT Bash, so an unattended builder stops and asks before it can run your
     # tests — and reports success while leaving the work unverified.
@@ -36,7 +36,7 @@ agents:
   #   reviewer: { provider: codex, sandbox: read-only, timeout_ms: 900000 }
   reviewer:
     provider: claude
-    model: fable              # a different model from the builder (Opus 5.6)
+    model: fable              # a different model from the builder (opus)
     # dontAsk: anything not allowed below is denied rather than prompted for.
     permission_mode: dontAsk
     max_turns: 40
