@@ -7,12 +7,12 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-020506` · branch `kalfa/20261226-020506` · started 2026-12-25T23:05:07.216Z
 **Status:** in progress
 
-0/8 done · 1 running · 7 pending · $0.0000
+1/8 done · 1 running · 6 pending · $4.7271
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` T1: internal/audit: project detection and candidate commands from project files | running | 0 | — | $0.0000 |
-| 2 | `[ ]` T2: internal/audit: candidate commands from CI files, with a strict allowlist | pending | 0 | — | — |
+| 1 | `[x]` T1: internal/audit: project detection and candidate commands from project files | done | 1 | `ef5b3338` | $4.7271 |
+| 2 | `[~]` T2: internal/audit: candidate commands from CI files, with a strict allowlist | running | 0 | — | $0.0000 |
 | 3 | `[ ]` T3: internal/audit: run the checks in a throwaway worktree, with timeouts, missing tools and flakiness | pending | 0 | — | — |
 | 4 | `[ ]` T4: Measure a gate command's peak memory where the OS reports it | pending | 0 | — | — |
 | 5 | `[ ]` T5: internal/audit: render kalfa.audit.yaml from the measured checks | pending | 0 | — | — |
