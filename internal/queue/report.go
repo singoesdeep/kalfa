@@ -21,6 +21,7 @@ var reportReasons = map[string]string{
 	"max_goals":            "goal limit reached",
 	"cost":                 "queue cost limit reached",
 	"blocked":              "a chain left tasks blocked or skipped",
+	"abandoned":            "abandoned for a new queue (kalfa auto --queue --new)",
 	"interrupted":          "interrupted and ready to resume",
 	"provider_unavailable": "provider unavailable, ready to resume",
 }

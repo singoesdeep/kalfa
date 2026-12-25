@@ -54,6 +54,10 @@ type QueueOptions struct {
 	Config     config.Config
 	ConfigPath string
 	Resume     bool
+	// New starts a new queue even though one is unfinished: that queue
+	// ends abandoned, its goals and chains left as they are (ADR 0334). A
+	// queue a live process still runs is never abandoned.
+	New bool
 	// nil is absent.
 	MaxGoals   *int
 	MaxCostUsd *float64
@@ -1289,8 +1293,14 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 		q.st.LastStop = nil
 		runInitialPlan = false
 	} else {
+		if unfinished != nil && !opts.New {
+			return QueueSummary{}, errors.New("queue " + unfinished.QueueID + " is unfinished; continue it with kalfa auto --queue --resume, or start a new queue with kalfa auto --queue --new")
+		}
 		if unfinished != nil {
-			return QueueSummary{}, errors.New("queue " + unfinished.QueueID + " is unfinished; continue it with kalfa auto --queue --resume")
+			if err := abandonQueue(cwd, unfinished); err != nil {
+				return QueueSummary{}, err
+			}
+			q.write("queue " + unfinished.QueueID + " abandoned; its goals and chains are left as they are\n")
 		}
 		file, err := plan.ReadQueue(cwd)
 		if err != nil {
@@ -1371,4 +1381,20 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 		return QueueSummary{}, err
 	}
 	return *result, nil
+}
+
+// abandonQueue ends an unfinished queue as abandoned (ADR 0334), under its
+// owner claim so a live process running it refuses the abandon instead of
+// having its state ended under it. Its goals, chains and branches are left
+// as they are: only its end reason changes.
+func abandonQueue(cwd string, st *state.QueueState) error {
+	owner, err := state.ClaimQueue(cwd, st.QueueID, state.HolderOptions{})
+	if err != nil {
+		return err
+	}
+	defer owner.Release()
+	reason := state.QueueEndAbandoned
+	st.EndReason = &reason
+	st.LastStop = nil
+	return state.SaveQueueState(cwd, *st)
 }

@@ -215,7 +215,7 @@ func TestParseQueueStateMessages(t *testing.T) {
 			"current.planWorktree.token: Required",
 		}},
 		{"endReason and lastStop.reason are enums", `{` + base + `,"endReason":"done","lastStop":{"reason":"crash","detail":"d"}}`, []string{
-			"endReason: Invalid enum value. Expected 'no_pending' | 'max_goals' | 'cost' | 'blocked', received 'done'",
+			"endReason: Invalid enum value. Expected 'no_pending' | 'max_goals' | 'cost' | 'blocked' | 'abandoned', received 'done'",
 			"lastStop.reason: Invalid enum value. Expected 'provider_unavailable' | 'interrupted', received 'crash'",
 		}},
 		{"goals use the goal schema, which is strict", `{` + strings.Replace(base, `"goals":[]`, `"goals":[{"id":"X1","goal":"g","status":"pending","extra":1}]`, 1) + `}`, []string{

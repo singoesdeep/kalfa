@@ -339,6 +339,7 @@ this index before starting work; open only the records that bear on it.
 | [0329](./0329-panel-shows-lane-waits-through-the-described-journal-not-the-overview.md) | The panel shows lane waits through its described journal, not as a new field of `/api/overview` | accepted | L3 |
 | [0331](./0331-heavy-gates-take-a-machine-wide-slot-held-as-an-os-file-lock.md) | Heavy gates take a machine-wide slot, held as an OS file lock in the user cache directory, at any parallel | accepted | M1 |
 | [0333](./0333-heavy-gates-wait-on-machine-load-at-parallel-one-for-a-bounded-time.md) | A heavy gate with no lane running waits on the machine's load for at most `policy.gate_load_wait_max_ms`, then starts under load | accepted | M2 |
+| [0334](./0334-auto-queue-new-abandons-the-unfinished-queue.md) | `kalfa auto --queue --new` ends the unfinished queue abandoned and starts a new one | accepted | — |
 
 ## Superseding a decision
 

@@ -15,6 +15,8 @@ Options:
                                         otherwise say why and exit 0
   --new                                 start a new chain even though the last
                                         run is unfinished, marking that run
+                                        abandoned; with --queue, start a new
+                                        queue and mark the unfinished queue
                                         abandoned
   --max-rounds <n>                      maximum follow-up rounds after the
                                         initial run

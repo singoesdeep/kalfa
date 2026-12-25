@@ -243,7 +243,7 @@ var Catalog = []CatalogCommand{
 			},
 			{
 				ID: "new", Flag: "--new", Kind: KindBoolean, Default: false, Dangerous: true,
-				Help: "start a new chain even though the last run is unfinished, marking that run abandoned",
+				Help: "start a new chain even though the last run is unfinished, marking that run abandoned; with --queue, start a new queue and mark the unfinished queue abandoned",
 			},
 			{
 				ID: "maxRounds", Flag: "--max-rounds", Kind: KindNumber, Min: num(0), Max: num(maxSafeInteger),
@@ -259,7 +259,7 @@ var Catalog = []CatalogCommand{
 			},
 			{
 				ID: "queue", Flag: "--queue", Kind: KindBoolean, Default: false,
-				Conflicts: []string{"plan", "new"},
+				Conflicts: []string{"plan"},
 				Help:      "plan and run each pending goal of kalfa.queue.json, each stacked on the last; --max-cost then caps the whole queue",
 			},
 			{
