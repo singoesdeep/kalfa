@@ -149,6 +149,11 @@ type GateResult struct {
 	// wait for the load to drop ran out (ADR 0333): why the machine still
 	// read too high. Its timing failures may be the load's.
 	StartedUnderLoad *string `json:"startedUnderLoad,omitempty"`
+	// Paths of the kept copies of the gate's declared outputs.
+	Outputs []string `json:"outputs,omitempty"`
+	// Worktree-relative paths of declared outputs that were not kept because
+	// of the gate's file or size cap.
+	SkippedOutputs []string `json:"skippedOutputs,omitempty"`
 }
 
 // ReviewClaim is what kind of claim a finding is making, as the reviewer

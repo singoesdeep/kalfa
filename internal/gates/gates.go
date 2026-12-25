@@ -38,6 +38,12 @@ type GateObserver struct {
 	// Sinks says where to persist the untruncated streams for this gate; nil
 	// for nowhere.
 	Sinks func(gate config.Gate) *GateSinks
+	// SaveOutput copies one of the gate's declared outputs somewhere that
+	// outlives the worktree, and returns the copy's path. rel is the
+	// forward-slash path relative to the worktree, src the absolute file.
+	// Without it nothing is copied, but the outputs are still checked for
+	// and removed from the worktree.
+	SaveOutput func(gate config.Gate, rel, src string) (path string, err error)
 	// OnFinish receives the result, after both sinks are closed.
 	OnFinish func(result types.GateResult)
 }
@@ -387,6 +393,7 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 			Command:  &command,
 		}
 	}
+	outputs := startOutputs(gate, cwd)
 	started := time.Now()
 	var sinks *GateSinks
 	if obs.Sinks != nil {
@@ -470,6 +477,9 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 		truncated := true
 		result.Truncated = &truncated
 	}
+	// The command's processes are gone (runShell), and OnFinish and
+	// RunGatesIn have yet to read the result.
+	outputs.collect(obs.SaveOutput, &result)
 	return finish(result)
 }
 

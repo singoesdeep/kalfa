@@ -303,6 +303,40 @@ func InHead(cwd, path string) bool {
 	return err == nil
 }
 
+// HeadFiles lists the files HEAD has under cwd, relative to cwd. Outside a
+// repository, and before the first commit, there are none. Any other failure
+// is an error, so that a caller never takes a committed file for an
+// uncommitted one because git could not answer.
+func HeadFiles(cwd string) ([]string, error) {
+	out, err := runRaw([]string{"ls-tree", "-r", "-z", "--name-only", "HEAD"}, cwd)
+	if err == nil {
+		return splitNul(out), nil
+	}
+	if !underDotGit(cwd) || IsRepo(cwd) && !HasCommits(cwd) {
+		return nil, nil
+	}
+	return nil, err
+}
+
+// underDotGit reports whether cwd or a directory above it has a .git. git
+// itself fails alike outside a repository and in one it refuses to read.
+func underDotGit(cwd string) bool {
+	dir, err := filepath.Abs(cwd)
+	if err != nil {
+		return true
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
 // RestoreFromHead puts path back as HEAD has it, staged and on disk.
 func RestoreFromHead(cwd, path string) error {
 	_, err := run([]string{"checkout", "HEAD", "--", slashed(path)}, cwd)

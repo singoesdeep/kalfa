@@ -341,6 +341,7 @@ this index before starting work; open only the records that bear on it.
 | [0333](./0333-heavy-gates-wait-on-machine-load-at-parallel-one-for-a-bounded-time.md) | A heavy gate with no lane running waits on the machine's load for at most `policy.gate_load_wait_max_ms`, then starts under load | accepted | M2 |
 | [0334](./0334-auto-queue-new-abandons-the-unfinished-queue.md) | `kalfa auto --queue --new` ends the unfinished queue abandoned and starts a new one | accepted | none (found while starting a new queue on 2026-12-20) |
 | [0335](./0335-a-gates-empty-outputs-list-marshals-as-absent.md) | A gate's empty `outputs` list marshals as absent, and its globs are checked with the cross-field checks | accepted | T1 |
+| [0336](./0336-a-gates-outputs-are-what-it-changed-and-only-head-protects-a-file.md) | A gate's outputs are what it changed, and only being in HEAD keeps a matching file in the worktree | accepted | T2 |
 
 ## Superseding a decision
 
