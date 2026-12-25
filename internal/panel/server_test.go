@@ -862,7 +862,7 @@ func TestPanelSecurityServer(t *testing.T) {
 
 	expectHeaders := func(t *testing.T, h http.Header) {
 		t.Helper()
-		if h.Get("Content-Security-Policy") != "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" {
+		if h.Get("Content-Security-Policy") != "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" {
 			t.Errorf("Content-Security-Policy = %q", h.Get("Content-Security-Policy"))
 		}
 		if h.Get("X-Content-Type-Options") != "nosniff" {

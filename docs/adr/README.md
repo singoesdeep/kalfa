@@ -356,6 +356,8 @@ this index before starting work; open only the records that bear on it.
 | [0348](./0348-claude-reaches-given-files-through-add-dir-and-codex-gets-only-its-images.md) | Claude reaches given files through `--add-dir`, and codex gets only its images | accepted | T5 |
 | [0349](./0349-a-product-attempt-is-checked-by-its-paths-and-lands-only-as-reviewed.md) | A product attempt fails on any path outside its output, and only the tree the reviewer was given lands | accepted | T6 |
 | [0350](./0350-a-round-keeps-its-own-copy-of-what-was-only-reviewed.md) | A round of a chain keeps its own copy of what was only reviewed, and `checked` decides what counts | accepted | T7 |
+| [0351](./0351-the-panel-serves-a-tasks-recorded-products-from-its-commit-and-shows-images-as-blobs.md) | The panel serves a task's recorded products from its commit, and shows images through blob URLs | accepted | T8 |
+| [0352](./0352-the-panels-page-is-tested-by-node-from-a-go-test.md) | The panel's page is tested by node, started from a Go test | accepted | T8 |
 
 ## Superseding a decision
 

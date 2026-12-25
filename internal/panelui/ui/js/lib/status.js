@@ -24,6 +24,10 @@ export const STATUS = {
   problem: { label: 'Unreadable', icon: 'failed', tone: 'blocked' },
   // Gate results.
   passed: { label: 'Passed', icon: 'done', tone: 'done' },
+  // A reviewer's verdict on one criterion (CriterionVerdict in internal/types).
+  met: { label: 'Met', icon: 'done', tone: 'done' },
+  'not met': { label: 'Not met', icon: 'failed', tone: 'blocked' },
+  'cannot tell': { label: 'Cannot tell', icon: 'needs-you', tone: 'warn' },
   // Doctor checks (CheckStatus in src/doctor/doctor.ts).
   ok: { label: 'OK', icon: 'done', tone: 'done' },
   warn: { label: 'Warning', icon: 'needs-you', tone: 'warn' },

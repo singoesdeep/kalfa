@@ -15,20 +15,23 @@ export class ApiError extends Error {
  * `onUnauthorized` is called once per 401 so the shell can show its state.
  */
 export function createApi({ token, header, onUnauthorized }) {
-  const request = async (method, path, body) => {
+  const send = async (method, path, body) => {
     const headers = { [header]: token };
     const init = { method, headers, cache: 'no-store' };
     if (body !== undefined) {
       headers['content-type'] = 'application/json';
       init.body = JSON.stringify(body);
     }
-    let res;
     try {
-      res = await fetch(path, init);
+      return await fetch(path, init);
     } catch (err) {
-      throw new ApiError(0, 'unreachable', `The panel is not answering (${err instanceof Error ? err.message : String(err)}). Is \`kalfa panel\` still running?`);
+      throw unreachable(err);
     }
-    const data = await res.json().catch(() => null);
+  };
+  const unreachable = (err) => new ApiError(0, 'unreachable', `The panel is not answering (${err instanceof Error ? err.message : String(err)}). Is \`kalfa panel\` still running?`);
+
+  /** Throw what a refused request says; `data` is its parsed body, or null. */
+  const refuse = (res, data) => {
     if (res.status === 401) {
       onUnauthorized?.();
       throw new ApiError(401, 'unauthorized', 'The token is missing or stale.');
@@ -37,12 +40,28 @@ export function createApi({ token, header, onUnauthorized }) {
       const error = data && data.error ? data.error : {};
       throw new ApiError(res.status, error.code ?? 'http_error', error.message ?? `The panel answered ${res.status}.`);
     }
+  };
+  const request = async (method, path, body) => {
+    const res = await send(method, path, body);
+    const data = await res.json().catch(() => null);
+    refuse(res, data);
     return data;
   };
 
   return {
     get: (path) => request('GET', path),
     post: (path, body = {}) => request('POST', path, body),
+    /** A file's bytes: `{ type, blob }`, `type` being the server's content type without its parameters. */
+    async file(path) {
+      const res = await send('GET', path);
+      if (!res.ok) refuse(res, await res.json().catch(() => null));
+      const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+      try {
+        return { type, blob: await res.blob() };
+      } catch (err) {
+        throw unreachable(err);
+      }
+    },
     /**
      * An SSE stream. `handlers` maps event names to `(data, messageEvent)`;
      * `onerror` gets connection errors. Returns the EventSource; call close().

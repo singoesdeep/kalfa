@@ -55,6 +55,15 @@ func run(args []string, cwd string) (string, error) {
 // runRaw is gitRaw in git.ts: stdin empty, stdout and stderr captured, and
 // output decoded as UTF-8 with invalid bytes as U+FFFD.
 func runRaw(args []string, cwd string) (string, error) {
+	out, err := runBytes(args, cwd)
+	if err != nil {
+		return "", err
+	}
+	return decode(out), nil
+}
+
+// runBytes is runRaw with stdout as git wrote it, byte for byte.
+func runBytes(args []string, cwd string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = cwd
 	var stdout, stderr bytes.Buffer
@@ -68,9 +77,9 @@ func runRaw(args []string, cwd string) (string, error) {
 			// git ran: its stderr is the detail, even when empty.
 			detail = decode(stderr.Bytes())
 		}
-		return "", &GitError{Message: "git " + strings.Join(args, " ") + " failed: " + jsstr.Trim(detail)}
+		return nil, &GitError{Message: "git " + strings.Join(args, " ") + " failed: " + jsstr.Trim(detail)}
 	}
-	return decode(stdout.Bytes()), nil
+	return stdout.Bytes(), nil
 }
 
 func decode(b []byte) string {

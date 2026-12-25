@@ -87,7 +87,45 @@ function boardTasks(overview, phases, live) {
   return rows;
 }
 
+const strings = (list) => (Array.isArray(list) ? list.filter((s) => typeof s === 'string') : []);
+
+/**
+ * What a finished task that no test stands behind is called, as the runner
+ * recorded it (`reviewed, not tested`); null for any other task. The record's
+ * `checked` decides, not its `kind` (ADR 0350).
+ */
+export function reviewedOnly(record) {
+  return record?.status === 'done' && typeof record.checked === 'string' && record.checked !== '' ? record.checked : null;
+}
+
+/** An attempt's outcome in words. Only an attempt at a product has a `producer`, and passing there is the reviewer's word alone. */
+export function outcomeLabel(attempt, labels) {
+  if (attempt?.outcome === 'passed' && attempt.producer) return labels.reviewed;
+  return labels[attempt?.outcome] ?? attempt?.outcome;
+}
+
+/** The task's kind when it makes a product rather than code, else null. */
+function productKind(task, record) {
+  let kind = task.kind;
+  if (reviewedOnly(record)) kind = record.kind ?? task.kind ?? 'product';
+  // The plan no longer says (a retired task), or never did: the record of a
+  // blocked task still does. A task rewritten as a build one keeps its old kind
+  // in the record, so nothing else goes by that.
+  else if (!kind && (task.retired || record?.status === 'blocked')) kind = record?.kind;
+  return typeof kind === 'string' && kind !== '' && kind !== 'build' ? kind : null;
+}
+
+/** A product's criteria: the last review's verdicts, then the planned ones it did not judge, with `verdict` null. */
+function criteriaOf(task, record) {
+  const judged = (Array.isArray(record?.criteria) ? record.criteria : [])
+    .filter((c) => c && typeof c.criterion === 'string')
+    .map((c) => ({ criterion: c.criterion, verdict: String(c.verdict ?? ''), saw: typeof c.saw === 'string' ? c.saw : '', files: strings(c.files) }));
+  const known = new Set(judged.map((c) => c.criterion));
+  return [...judged, ...strings(task.criteria).filter((c) => !known.has(c)).map((criterion) => ({ criterion, verdict: null, saw: '', files: [] }))];
+}
+
 function row(task, record, phases, live) {
+  const kind = productKind(task, record);
   let status = record?.status ?? 'pending';
   // `running` once the run is no longer live: interrupted, a resume restarts it.
   if (status === 'running' && !live) status = 'interrupted';
@@ -109,6 +147,11 @@ function row(task, record, phases, live) {
     reason: record?.reason ?? null,
     protectedPaths: record?.protectedPaths ?? [],
     modifiedTests: (record?.protectedPaths ?? []).length > 0,
+    // Null and empty for a build task.
+    kind,
+    reviewed: kind ? reviewedOnly(record) : null,
+    criteria: kind ? criteriaOf(task, record) : [],
+    products: kind ? strings(record?.products) : [],
     phase: status === 'running' ? phases.get(task.id) ?? null : null,
   };
 }

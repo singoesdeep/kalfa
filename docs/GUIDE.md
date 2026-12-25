@@ -203,6 +203,7 @@ its `criteria`, and by no test. Every report says so with the words
 | `TASKS.md` | the words in the task's status, and a section with each criterion, its verdict, what the reviewer saw, and links to the products |
 | `kalfa status` | the same under the task's line, with the products as paths |
 | `kalfa status --json` | `kind`, `checked`, `criteria` and `products` on the task |
+| the panel | the words, the criteria with their verdicts, and the products, [images in place](#products-in-the-run-view) |
 | `REPORT.md` of `kalfa auto` | a section over all rounds; the products are paths on the branch it names |
 
 A blocked task lists the verdicts of its last review, if it had one. It is not
@@ -780,6 +781,8 @@ start outside a git repository.
 - **Run** — the first screen: is the current run still going and going well,
   and once it has finished, what needs you. Autopilot runs also show the chain,
   round, latest autopilot event and a link to the report once it is written.
+  A task that makes a product has more: see
+  [Products in the Run view](#products-in-the-run-view).
 - **Commands** — every `kalfa` command as a form, with its output streamed
   as it runs. `spec` and `plan` still ask their questions there, and you answer
   them one line per question.
@@ -803,6 +806,26 @@ The Doctor view checks Git status without refreshing the index on disk.
 A command started from the panel keeps its normal file
 effects, exactly as it would from the terminal — `plan` writes a plan, and
 `init --force` overwrites the configuration and plan files.
+
+### Products in the Run view
+
+A task whose `kind` is not `build` shows its kind in the task list. Once done it
+also reads `reviewed, not tested` there, in its side view and in History.
+Select the task to see:
+
+- **Criteria** — each one with its verdict, `Met`, `Not met` or `Cannot tell`,
+  and what the reviewer saw. Before the first review they read `Not judged yet`.
+  A blocked task shows the verdicts of its last review.
+- **Products** — once the task is done. PNG, JPEG, GIF and WebP images are shown
+  in place, and Markdown and other text (`.txt`, `.csv`, `.tsv`, `.json`,
+  `.yaml`) opens when you click it. Everything else, SVG and HTML included, is
+  only offered as a download, as is a file that does not hold what its name says.
+
+The files are read from the commit the run recorded for the task, not from your
+checkout, so they stay what the reviewer passed after you change or delete them.
+A file over 10 MB is refused. With `policy.commit_per_task: false` there is no
+such commit, and the panel only names the files. Build tasks look as they always
+did.
 
 ### Closing the panel does not stop a run
 
@@ -869,12 +892,14 @@ unless every one of these holds. Each is tested.
   `--new` are refused unless the request says it was confirmed. Only one of
   `run`, `auto`, `spec`, `plan`, `init` and `followup` may be active at a time.
 - **It tells the browser to trust nothing else.** Every response carries a
-  Content-Security-Policy that allows only the panel itself and forbids
+  Content-Security-Policy that allows only the panel itself (and, for images,
+  the bytes the page has already fetched from it) and forbids
   framing, plus `nosniff` and `no-referrer`. The page loads no fonts, scripts
   or anything else from another host.
 
 What it will not do: listen on anything but loopback, serve TLS, have
-accounts, serve files from your repository other than the documents it shows,
+accounts, serve files from your repository other than the documents it shows
+and the products a run recorded,
 edit a file for you, or open a browser.
 
 ## Driving it from Claude Code or Codex
@@ -2492,8 +2517,8 @@ collected unless you ask.
   for or is not blank. Kalfa takes no screenshots itself: a `design` needs them
   from its agent or from a gate with `outputs`, and those of a gate are kept only
   while artifacts are on.
-- **The panel does not show verdicts yet.** A finished product reads as `done`
-  there like any other task. `TASKS.md` and `kalfa status` have the verdicts.
+- **The panel shows verdicts and products for the current run only.** For an
+  older run, History has the words `reviewed, not tested` but not the criteria.
 - **A codex researcher cannot write its document**, because its sandbox is
   read-only. It also lacks `web`, so Kalfa never picks one.
 - **A `command` agent cannot undo a stray file.** One it wrote outside `output`

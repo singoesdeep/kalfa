@@ -281,6 +281,47 @@ tr[aria-selected="true"] .route-stop .badge {
   font-weight: var(--weight-regular);
 }
 
+/* A finished task no test stands behind: said in words beside its badge. */
+.reviewed-note {
+  color: var(--color-warn);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+}
+
+.product-list {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.product {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  min-width: 0;
+}
+
+.product .mono {
+  overflow-wrap: anywhere;
+}
+
+.product .disclosure,
+.product-body {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.product-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: var(--hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+
 .board td.task-title {
   min-width: 14rem;
 }

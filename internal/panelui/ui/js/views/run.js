@@ -3,11 +3,12 @@
 
 import { h, icon, mount, append } from '../dom.js';
 import { badge, button, kv, table, emptyState, errorState, loadingState, notice, confirmAction, stickyPane } from '../components.js';
-import { buildRunModel, routeSegments, isProblem } from '../lib/board.js';
+import { buildRunModel, routeSegments, isProblem, outcomeLabel } from '../lib/board.js';
 import { formatCost, formatDuration, formatElapsed, formatTime, shortSha, plural } from '../lib/format.js';
 import { attemptHash, documentHash, jobHash, routeHash } from '../lib/routes.js';
+import { productList } from '../products.js';
 
-const OUTCOME = { passed: 'passed', gate_failed: 'gates failed', review_failed: 'review failed', agent_failed: 'builder failed' };
+const OUTCOME = { passed: 'passed', reviewed: 'review passed', gate_failed: 'gates failed', review_failed: 'review failed', agent_failed: 'builder failed' };
 const FEED_TONE = { task_blocked: 'blocked', setup_failed: 'blocked', lane_failed: 'blocked', task_done: 'done', task_landed: 'done' };
 
 export function render({ api, store, navigate }) {
@@ -22,6 +23,28 @@ export function render({ api, store, navigate }) {
   let feedSticky = null;
   let elapsedNode = null;
   let model = null;
+  // The selected task's products, kept across redraws so that an image is not
+  // fetched again at every event of a live run.
+  let products = null;
+
+  function closeProducts() {
+    products?.list.close();
+    products = null;
+  }
+
+  function productsOf(m, t) {
+    if (!m.run || !t || t.products.length === 0) {
+      closeProducts();
+      return null;
+    }
+    const of = { runId: m.run.runId, taskId: t.id, commit: t.commit, paths: t.products };
+    const key = JSON.stringify(of);
+    if (products?.key !== key) {
+      closeProducts();
+      products = { key, list: productList(api, of) };
+    }
+    return products.list.el;
+  }
 
   async function startJob(command, values, confirm) {
     mount(actionNote);
@@ -128,7 +151,7 @@ export function render({ api, store, navigate }) {
         'div',
         { class: 'view-title' },
         h('h1', null, m.goal ?? `Run ${run.runId}`),
-        h('div', { class: 'btn-row' }, badge(m.state === 'problem' ? 'problem' : m.state), m.counts ? counts(m.counts) : null),
+        h('div', { class: 'btn-row' }, badge(m.state === 'problem' ? 'problem' : m.state), m.counts ? counts(m.counts) : null, reviewedCount(m)),
         kv(
           [
             ['Run', h('span', { class: 'mono' }, run.runId)],
@@ -149,6 +172,12 @@ export function render({ api, store, navigate }) {
       ),
       actions(m),
     );
+  }
+
+  /** Beside the count of done tasks: how many of them no test stands behind. */
+  function reviewedCount(m) {
+    const reviewed = m.tasks.filter((t) => t.reviewed);
+    return reviewed.length ? h('span', { class: 'reviewed-note' }, `${reviewed.length} ${reviewed[0].reviewed}`) : null;
   }
 
   function counts(c) {
@@ -214,9 +243,10 @@ export function render({ api, store, navigate }) {
           'span',
           { class: 'route-stop' },
           badge(t.status),
+          t.reviewed ? h('span', { class: 'reviewed-note' }, t.reviewed) : null,
           t.phase ? h('span', { class: 'route-phase' }, t.phase.stageLabel, h('span', { class: 'muted' }, ` · ${t.phase.detail ?? t.phase.label}`)) : null,
         ),
-        h('span', null, h('button', { type: 'button', class: 'btn btn--quiet btn--small task-id', 'aria-pressed': String(t.id === selected), onclick: () => select(t.id) }, t.id), ' ', t.title, t.retired ? h('span', { class: 'muted' }, ' (retired)') : null),
+        h('span', null, h('button', { type: 'button', class: 'btn btn--quiet btn--small task-id', 'aria-pressed': String(t.id === selected), onclick: () => select(t.id) }, t.id), ' ', t.title, t.kind ? h('span', { class: 'muted' }, ` · ${t.kind}`) : null, t.retired ? h('span', { class: 'muted' }, ' (retired)') : null),
         t.attemptCount || '—',
         t.costUsd !== null && t.attemptCount ? formatCost(t.costUsd) : '—',
         t.commit ? h('span', { class: 'mono' }, shortSha(t.commit)) : '—',
@@ -235,16 +265,20 @@ export function render({ api, store, navigate }) {
 
   function side(m) {
     const t = m.tasks.find((x) => x.id === selected) ?? m.tasks.find((x) => x.status === 'running') ?? m.tasks.find((x) => x.status === 'blocked') ?? null;
+    const made = productsOf(m, t);
     if (!t) return h('aside', { class: 'run-side' }, h('p', { class: 'muted' }, 'Select a task to see its details, acceptance criteria and attempts.'));
     return h(
       'aside',
       { class: 'run-side', 'aria-label': `Task ${t.id}` },
-      h('div', { class: 'btn-row' }, badge(t.status), t.phase ? h('span', { class: 'route-phase' }, `${t.phase.stageLabel} · ${t.phase.detail ?? t.phase.label}`) : null),
+      h('div', { class: 'btn-row' }, badge(t.status), t.reviewed ? h('span', { class: 'reviewed-note' }, t.reviewed) : null, t.phase ? h('span', { class: 'route-phase' }, `${t.phase.stageLabel} · ${t.phase.detail ?? t.phase.label}`) : null),
       h('h2', null, h('span', { class: 'mono' }, t.id), ` ${t.title}`),
       t.reason ? notice(t.reason, t.status === 'blocked' ? 'error' : 'warn') : null,
       t.details ? h('p', { class: 'task-text' }, t.details) : null,
       t.acceptance.length ? h('div', { class: 'section' }, h('h3', null, 'Acceptance'), h('ul', null, t.acceptance.map((a) => h('li', null, a)))) : null,
+      criteriaSection(t),
+      made ? h('div', { class: 'section' }, h('h3', null, 'Products'), made) : null,
       kv([
+        ['Kind', t.kind],
         ['After', t.deps.length ? h('span', { class: 'mono' }, t.deps.join(', ')) : 'nothing'],
         ['Files', t.files.length ? h('span', { class: 'mono' }, t.files.join(', ')) : null],
         ['Commit', t.commit ? h('span', { class: 'mono' }, t.commit) : null],
@@ -265,12 +299,38 @@ export function render({ api, store, navigate }) {
                   'li',
                   null,
                   m.run ? h('a', { href: attemptHash(m.run.runId, t.id, a.attempt) }, `Attempt ${a.attempt}`) : `Attempt ${a.attempt}`,
-                  h('span', null, OUTCOME[a.outcome] ?? a.outcome),
+                  h('span', null, outcomeLabel(a, OUTCOME)),
                   h('span', { class: 'num muted' }, formatCost((a.agentCostUsd ?? 0) + (a.reviewCostUsd ?? 0))),
                   h('span', { class: 'num muted' }, formatDuration(a.durationMs)),
                 ),
               ),
             ),
+      ),
+    );
+  }
+
+  /** Each criterion with its verdict in words, and what the reviewer saw. */
+  function criteriaSection(t) {
+    if (t.criteria.length === 0) return null;
+    const judged = t.criteria.some((c) => c.verdict !== null);
+    return h(
+      'div',
+      { class: 'section' },
+      h('h3', null, 'Criteria'),
+      judged && !t.reviewed ? h('p', { class: 'muted' }, 'The verdicts are from the last review.') : null,
+      h(
+        'ul',
+        { class: 'finding-list' },
+        t.criteria.map((c) =>
+          h(
+            'li',
+            { class: 'finding' },
+            h('div', { class: 'finding-head' }, c.verdict === null ? badge('pending', { label: 'Not judged yet' }) : badge(c.verdict)),
+            h('p', { class: 'finding-text' }, c.criterion),
+            c.saw ? h('p', { class: 'finding-suggestion' }, h('strong', null, 'Reviewer saw: '), c.saw) : null,
+            c.files.length ? h('p', { class: 'finding-suggestion mono' }, c.files.join(', ')) : null,
+          ),
+        ),
       ),
     );
   }
@@ -321,6 +381,7 @@ export function render({ api, store, navigate }) {
     }
     model = buildRunModel(state.overview, state.events, state.docs);
     if (model.state === 'none' || model.state === 'problem') {
+      closeProducts();
       const key = `none:${model.runProblem}:${model.tasks.length}`;
       if (key === lastKey) return;
       lastKey = key;
@@ -376,6 +437,7 @@ export function render({ api, store, navigate }) {
     destroy() {
       unsubscribe();
       clearInterval(tick);
+      closeProducts();
     },
   };
 }

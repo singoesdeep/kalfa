@@ -129,6 +129,7 @@ var tsRoutes = []string{
 	"GET /api/runs",
 	"GET /api/runs/:runId",
 	"GET /api/runs/:runId/artifact",
+	"GET /api/runs/:runId/product",
 	"GET /api/journal",
 	"GET /api/journal/stream",
 	"GET /api/findings",
@@ -143,8 +144,8 @@ var tsRoutes = []string{
 	"POST /api/jobs/:id/cancel",
 }
 
-// The route table NewServer builds by default is the TypeScript's, route for
-// route, with no duplicates, and the same routes marked as streams.
+// The route table NewServer builds by default is the TypeScript's plus the
+// product route (ADR 0351), route for route, with no duplicates, and the same routes marked as streams.
 func TestBuildRoutesMatchesTypeScript(t *testing.T) {
 	var routes []Route
 	s := NewServer(ServerOptions{

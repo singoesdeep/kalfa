@@ -102,18 +102,22 @@ const (
 	KindJSON ResponseKind = iota
 	KindText
 	KindSSE
+	KindBytes
 )
 
 // DefaultTextContentType is Text's content type when none is given.
 const DefaultTextContentType = "text/plain; charset=utf-8"
 
-// Response is a handler's answer: JSON, Text or SSE.
+// Response is a handler's answer: JSON, Text, SSE or Bytes.
 type Response struct {
 	Kind   ResponseKind
 	Status int
-	// Body is the JSON value (KindJSON) or the string (KindText).
+	// Body is the JSON value (KindJSON), the string (KindText) or the []byte
+	// (KindBytes).
 	Body        any
 	ContentType string
+	// Disposition is the Content-Disposition of KindBytes; none when empty.
+	Disposition string
 	// Start writes the event stream (KindSSE).
 	Start func(*SSEStream) error
 }
@@ -130,6 +134,11 @@ func Text(status int, body, contentType string) Response {
 		contentType = DefaultTextContentType
 	}
 	return Response{Kind: KindText, Status: status, Body: body, ContentType: contentType}
+}
+
+// Bytes answers with a file's bytes, as they are.
+func Bytes(status int, body []byte, contentType, disposition string) Response {
+	return Response{Kind: KindBytes, Status: status, Body: body, ContentType: contentType, Disposition: disposition}
 }
 
 // SSE answers with a server-sent-event stream that start writes to.

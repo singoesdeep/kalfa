@@ -227,6 +227,19 @@ func DataRoutes(ctx *Context, deps DataDeps) []Route {
 		},
 		{
 			Method: GET,
+			Path:   "/api/runs/:runId/product",
+			Handle: func(req Request) (Response, error) {
+				runID, err := requireRunId(cwd, stateDir, req.Params["runId"])
+				if err != nil {
+					return Response{}, err
+				}
+				task, _ := queryParam(req.Query, "task")
+				path, _ := queryParam(req.Query, "path")
+				return readProduct(cwd, stateDir, runID, task, path)
+			},
+		},
+		{
+			Method: GET,
 			Path:   "/api/journal",
 			Handle: func(req Request) (Response, error) {
 				after := 0.0

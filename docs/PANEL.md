@@ -100,7 +100,7 @@ all of these hold. Each is tested.
    gets 403. State-changing requests must be `POST` with `content-type: application/json`.
 5. **No shell, no free-form command.** See P3: the client names a command id and typed
    option values; the server builds argv from an allow-list.
-6. **Headers on every response:** `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+6. **Headers on every response:** `Content-Security-Policy: default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
    `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
    The UI therefore has no inline `<script>`, no inline `style=""` attributes set from
    HTML, and no `eval`.
@@ -135,6 +135,7 @@ as a 500.
 | `GET /api/runs` | every directory under `.kalfa/runs/`, newest first, each with what its own state file says: goal, counts, cost, started/finished, branch, parent run |
 | `GET /api/runs/:runId` | that run's tasks and, per task, its attempts with the list of artifact files (relative path, size, kind) |
 | `GET /api/runs/:runId/artifact?path=<rel>` | one artifact file as text, with `truncated: true` and the total size when it is over 2 MB (send the first 2 MB) |
+| `GET /api/runs/:runId/product?task=<id>&path=<path>` | one file a non-build task made, as bytes from the task's commit; only a path in its recorded `products`, 10 MB at most (ADR 0351) |
 | `GET /api/journal?runId=&after=` | journal events for a run, each with the one-line description `describe` gives it |
 | `GET /api/journal/stream?token=` | SSE: new journal events as they are appended, each with its description; a comment line every 15 s as keep-alive |
 | `GET /api/findings` | the ledger, the round trend, and the list of `docs/review/*.md` |

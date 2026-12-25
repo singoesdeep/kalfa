@@ -20,6 +20,19 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 7 | `[x]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | done | 1 | `40ea91f1` | $5.1098 |
 | 8 | `[~]` T8: Panel: criteria, verdicts and products with inline images | running | 0 | — | $0.0000 |
 
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### T8: Panel: criteria, verdicts and products with inline images
+
+- `internal/panelui/testdata/products.test.mjs`
+
+(not committed — the work is in the stash)
+
+
 ## Next
 
 - Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
