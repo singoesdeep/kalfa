@@ -360,6 +360,7 @@ this index before starting work; open only the records that bear on it.
 | [0352](./0352-the-panels-page-is-tested-by-node-from-a-go-test.md) | The panel's page is tested by node, started from a Go test | accepted | T8 |
 | [0353](./0353-audit-detection-is-scoped-to-the-root-and-inherits-lockfiles-from-above.md) | Audit detection takes tasks and configs from the root only, and a package's manager from the nearest lockfile above it | accepted | T1 |
 | [0354](./0354-audit-types-marshal-with-camelcase-keys-and-never-null-lists.md) | Audit types marshal with camelCase keys, and Detect never returns a nil list | accepted | T1 |
+| [0355](./0355-ci-scripts-are-split-strictly-and-a-skipped-script-is-kept-whole.md) | CI scripts are split strictly, what is unclear is skipped, and a skipped script is kept whole | accepted | T2 |
 
 ## Superseding a decision
 
