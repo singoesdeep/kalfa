@@ -344,6 +344,8 @@ this index before starting work; open only the records that bear on it.
 | [0336](./0336-a-gates-outputs-are-what-it-changed-and-only-head-protects-a-file.md) | A gate's outputs are what it changed, and only being in HEAD keeps a matching file in the worktree | accepted | T2 |
 | [0337](./0337-a-gates-server-has-its-own-group-and-clock-and-its-early-exit-fails-the-gate.md) | A gate's server runs in a process group of its own, its start is not on the gate's clock, and its exit before it is ready fails the gate at once | accepted | T6 |
 | [0338](./0338-a-gates-command-started-vouches-for-its-servers-log-in-history.md) | A gate's `command_started` vouches for its server's log in History | accepted | T7 |
+| [0339](./0339-a-replan-holds-a-tasks-product-fields-as-it-holds-gates.md) | A replan may not change a task's kind, output, criteria, size or headings, and a new task is held to the blocked task's | accepted | T1 |
+| [0340](./0340-output-rules-are-the-same-on-every-os-and-a-trailing-slash-marks-a-directory.md) | A task's `output` follows the same rules on every OS, and a trailing slash marks a directory | accepted | T1 |
 
 ## Superseding a decision
 

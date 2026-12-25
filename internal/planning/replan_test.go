@@ -483,3 +483,112 @@ func TestDescribeChange(t *testing.T) {
 		}
 	}
 }
+
+// with is a copy of a task fixture with some members replaced; a nil value
+// removes the member.
+func with(task, changes obj) obj {
+	out := obj{}
+	for k, v := range task {
+		out[k] = v
+	}
+	for k, v := range changes {
+		if v == nil {
+			delete(out, k)
+		} else {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func TestARevisionKeepsProductFields(t *testing.T) {
+	build := obj{"id": "T1", "title": "blocked"}
+	document := obj{"id": "T2", "title": "handbook", "kind": "document", "output": "docs/ops.md",
+		"criteria": arr("names every key", "is short"), "headings": arr("Keys")}
+	asset := obj{"id": "T3", "title": "icon", "kind": "asset", "criteria": arr("reads as a hammer"), "size": "32x32"}
+	research := obj{"id": "T4", "title": "Which library", "kind": "research", "criteria": arr("names licences")}
+	p := mustPlan(t, obj{"version": 1, "goal": "g", "tasks": arr(build, document, asset, research)})
+
+	// Every change is declared, so only the hard rule can refuse one.
+	declared := arr(
+		obj{"kind": "drop", "task": "T1", "why": "x"},
+		obj{"kind": "edit", "task": "T2", "why": "x"},
+		obj{"kind": "edit", "task": "T3", "why": "x"},
+		obj{"kind": "edit", "task": "T4", "why": "x"},
+	)
+	input := ReplanInput{Plan: p, Trigger: p.Tasks[0], Reason: "blocked", UsedIDs: []string{"T1"}}
+
+	const refused = "changes `kind`, `output`, `criteria`, `size` or `headings`"
+	for _, tc := range []struct {
+		name  string
+		tasks []any
+		// "" means the revision is accepted.
+		want string
+	}{
+		{"unchanged", arr(document, asset, research), ""},
+		{"the work of a product task", arr(with(document, obj{"title": "book", "details": "more"}), asset, research), ""},
+		{"the same output spelled another way", arr(with(document, obj{"output": "./docs/ops.md"}), asset, research), ""},
+		{"a criterion dropped", arr(with(document, obj{"criteria": arr("is short")}), asset, research), `"T2" ` + refused},
+		{"a criterion reworded", arr(with(document, obj{"criteria": arr("names some keys", "is short")}), asset, research), `"T2" ` + refused},
+		{"all criteria dropped", arr(with(document, obj{"criteria": nil}), asset, research), "tasks.0.criteria"},
+		{"the kind changed", arr(with(document, obj{"kind": "design", "headings": nil}), asset, research), `"T2" ` + refused},
+		{"turned into a build task", arr(obj{"id": "T2", "title": "handbook"}, asset, research), `"T2" ` + refused},
+		{"the output moved", arr(with(document, obj{"output": "docs/other.md"}), asset, research), `"T2" ` + refused},
+		{"a default output moved", arr(document, with(asset, obj{"output": "img/"}), research), `"T3" ` + refused},
+		{"the size changed", arr(document, with(asset, obj{"size": "64x64"}), research), `"T3" ` + refused},
+		{"the size dropped", arr(document, with(asset, obj{"size": nil}), research), `"T3" ` + refused},
+		{"a heading dropped", arr(with(document, obj{"headings": nil}), asset, research), `"T2" ` + refused},
+		{"a title that moves the default output", arr(document, asset, with(research, obj{"title": "Other"})), `"output":"docs/research/T4-which-library.md"`},
+		{"a new title with the output pinned",
+			arr(document, asset, with(research, obj{"title": "Other", "output": "docs/research/T4-which-library.md"})), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rev, errs, ok := ValidateRevision(input, obj{"tasks": tc.tasks, "changes": declared})
+			if ok != (tc.want == "") || !strings.Contains(errs, tc.want) {
+				t.Fatalf("ok = %v, want error %q, got:\n%s", ok, tc.want, errs)
+			}
+			if ok {
+				doc := rev.Plan.Tasks[0]
+				if doc.Kind != "document" || doc.ProductPath() != "docs/ops.md" || len(doc.Criteria) != 2 || len(doc.Headings) != 1 ||
+					rev.Plan.Tasks[1].Size != "32x32" {
+					t.Fatalf("revised plan lost product fields: %+v", rev.Plan.Tasks)
+				}
+			}
+		})
+	}
+
+	t.Run("a respelled output must be declared", func(t *testing.T) {
+		_, errs, _ := ValidateRevision(input, obj{
+			"tasks":   arr(with(document, obj{"output": "./docs/ops.md"}), asset, research),
+			"changes": arr(obj{"kind": "drop", "task": "T1", "why": "x"}),
+		})
+		if !strings.Contains(errs, `"T2" was changed but no change says why`) {
+			t.Fatalf("errors = %s", errs)
+		}
+	})
+
+	t.Run("a rewrite of a blocked product task keeps them", func(t *testing.T) {
+		blocked := input
+		blocked.Trigger = p.Tasks[2]
+		blocked.Done = []DoneTask{{ID: "T1", Title: "blocked"}}
+		rewrite := func(task obj) (string, bool) {
+			_, errs, ok := ValidateRevision(blocked, obj{
+				"tasks":   arr(document, research, task),
+				"changes": arr(obj{"kind": "rewrite", "task": "T3", "into": arr("T3b"), "why": "x"}),
+			})
+			return errs, ok
+		}
+		if errs, ok := rewrite(with(asset, obj{"id": "T3b", "details": "smaller"})); !ok {
+			t.Fatalf("refused: %s", errs)
+		}
+		for _, task := range []obj{
+			{"id": "T3b", "title": "icon"},
+			with(asset, obj{"id": "T3b", "criteria": arr("is an image")}),
+			with(asset, obj{"id": "T3b", "output": "elsewhere/"}),
+		} {
+			if errs, ok := rewrite(task); ok || !strings.Contains(errs, `"T3b" `+refused) {
+				t.Errorf("%v: ok = %v, errors = %s", task, ok, errs)
+			}
+		}
+	})
+}

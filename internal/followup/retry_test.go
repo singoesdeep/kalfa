@@ -62,3 +62,22 @@ func TestWithRetries(t *testing.T) {
 		}
 	})
 }
+
+func TestWithRetriesKeepsProductFields(t *testing.T) {
+	t.Parallel()
+	asset := plan.Task{ID: "T1", Title: "Icon", Kind: plan.KindAsset, Output: "img/icon.png",
+		Criteria: []string{"reads as a hammer"}, Size: "32x64"}
+	document := plan.Task{ID: "T2", Title: "Handbook", Deps: []string{"T1"}, Kind: plan.KindDocument, Output: "docs/ops.md",
+		Criteria: []string{"names every key", "is short"}, Headings: []string{"Keys", "Rollback"}}
+	p, ok, err := WithRetries("run-1", 1, plan.Plan{}, false, []RetryTask{{Task: asset}, {Task: document, Skipped: true}})
+	if err != nil || !ok {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+	for i, want := range []plan.Task{asset, document} {
+		got := p.Tasks[i]
+		if got.Kind != want.Kind || got.Output != want.Output || got.Size != want.Size ||
+			!slices.Equal(got.Criteria, want.Criteria) || !slices.Equal(got.Headings, want.Headings) {
+			t.Errorf("retried task = %+v, want the product fields of %+v", got, want)
+		}
+	}
+}

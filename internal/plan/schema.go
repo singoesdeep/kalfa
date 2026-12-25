@@ -35,6 +35,18 @@ type Task struct {
 	// Skip the reviewer for this task (e.g. pure config churn). nil when
 	// absent.
 	Review *bool `json:"review,omitempty"`
+	// What the task makes, one of the Kind constants. Empty means absent,
+	// which KindOrBuild reads as build. The fields below need another kind.
+	Kind string `json:"kind,omitempty"`
+	// The repository path the product goes to. ProductPath gives the default
+	// when it is empty (absent).
+	Output string `json:"output,omitempty"`
+	// Checkable statements about the product, for its review. nil when absent.
+	Criteria []string `json:"criteria,omitzero"`
+	// WIDTHxHEIGHT of an asset. Empty means absent; Dimensions parses it.
+	Size string `json:"size,omitempty"`
+	// Headings a document must contain. nil when absent.
+	Headings []string `json:"headings,omitzero"`
 }
 
 // Plan is a parsed plan. Its JSON keys are in PlanSchema's declaration order.
@@ -48,7 +60,8 @@ type Plan struct {
 	Tasks       []Task `json:"tasks"`
 }
 
-var taskKeys = []string{"id", "title", "details", "deps", "files", "acceptance", "gates", "review"}
+var taskKeys = []string{"id", "title", "details", "deps", "files", "acceptance", "gates", "review",
+	"kind", "output", "criteria", "size", "headings"}
 var planKeys = []string{"version", "goal", "parentRunId", "tasks"}
 
 var taskIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -163,6 +176,11 @@ func (p *parser) task(v any, path []string) (Task, validation.Status) {
 			p.add(validation.InvalidType(validation.Join(path, "review"), "boolean", validation.Kind(review)))
 			status = status.Merge(validation.Aborted)
 		}
+	}
+
+	status = status.Merge(p.productFields(&t, obj, path))
+	if status != validation.Aborted {
+		status = status.Merge(p.productRules(t, obj, path))
 	}
 
 	status = status.Merge(p.unknownKeys(v, taskKeys, path))

@@ -988,6 +988,52 @@ Which is why the plan is worth reading before you run it, even when `kalfa
 plan` wrote it. Reading a generated plan takes five minutes; a bad plan costs
 you a night.
 
+### Tasks whose product is not code
+
+A task may say that it makes something other than code. **For now Kalfa only
+checks and keeps these fields: a run does not act on them yet.**
+
+| Field | Meaning |
+|---|---|
+| `kind` | `build` (the default when absent), `research`, `asset`, `design` or `document` |
+| `output` | the repository path the product goes to |
+| `criteria` | checkable statements about the product, at least one |
+| `size` | `WIDTHxHEIGHT` in pixels, `asset` only; 1024x1024 when absent |
+| `headings` | headings the file must contain, `document` only |
+
+```json
+{
+  "id": "T2",
+  "title": "Write the operator handbook",
+  "details": "For someone on call who has never seen the dispatcher.",
+  "deps": ["T1"],
+  "kind": "document",
+  "output": "docs/operations.md",
+  "headings": ["Rate limits", "Rolling back"],
+  "criteria": [
+    "Every configuration key of the limiter is listed with its default",
+    "The rollback steps can be followed without reading the code"
+  ]
+}
+```
+
+| `kind` | `output` |
+|---|---|
+| `research` | a `.md` file under `docs/research/`; default `docs/research/<id>-<slug of the title>.md` |
+| `asset` | a file or directory; default `assets/generated/<id>/` |
+| `design` | a file or directory, required |
+| `document` | a `.md` file, required |
+
+`kalfa validate` and `kalfa run` reject a plan where:
+
+- a non-build task has no `criteria`, or sets `review: false` (its review is
+  its only check);
+- a build task has `output`, `criteria`, `size` or `headings`;
+- `output` is empty, the repository itself, absolute, has a `..` segment, or is
+  inside `.git` or `.kalfa`. End it in `/` to say it is a directory.
+
+A task of any kind may list `gates`, and a task may depend on any kind.
+
 ### What a wrong dependency costs
 
 `deps` is the cheapest field in the plan to write and the most expensive to be
@@ -1061,7 +1107,9 @@ What it may do, and must give a one-line reason for each:
 
 What it may not do: touch a task that is done, depend on the task that blocked
 or on one it dropped, reuse an id the run has used, or change any task's
-`gates` or `review` — a revision changes the work, not the checks on it.
+`gates` or `review` — a revision changes the work, not the checks on it. The
+same holds for a task's `kind`, `output`, `criteria`, `size` and `headings`. A
+new task is held to the fields of the task that blocked.
 
 **Kalfa checks the revision rather than trusting it.** It diffs the planner's
 tasks against the current plan itself; a change that appears in the diff but
