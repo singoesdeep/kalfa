@@ -337,7 +337,7 @@ func autoAction(ctx context.Context, env *Env, opts autoOptions) error {
 
 	if opts.queue {
 		result, err := queue.RunQueue(chainCtx, queue.QueueOptions{
-			Cwd: cwd, Config: cfg, Settings: settings, Resume: opts.resume, Write: write,
+			Cwd: cwd, Config: cfg, Settings: settings, Resume: opts.resume, New: opts.fresh, Write: write,
 			ConfigPath: opts.config, MaxGoals: opts.maxGoals, MaxCostUsd: opts.maxCost,
 			RunChain: func(runCtx context.Context, chain auto.Options) (auto.AutoSummary, error) {
 				own := chain.OnChainEvent

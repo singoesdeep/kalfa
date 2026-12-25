@@ -24,8 +24,10 @@ import (
 // know are stripped, at every level: QueueState has no Extra, and a key read
 // from disk that it does not know is gone after the next save.
 
-// QueueEndReason is why a queue ended: no_pending, max_goals, cost, or
-// blocked when a chain ended with tasks still blocked or skipped (ADR 0322).
+// QueueEndReason is why a queue ended: no_pending, max_goals, cost,
+// blocked when a chain ended with tasks still blocked or skipped (ADR 0322),
+// or abandoned when `kalfa auto --queue --new` left it unfinished on purpose
+// to start another (ADR 0334).
 type QueueEndReason string
 
 const (
@@ -33,6 +35,7 @@ const (
 	QueueEndMaxGoals  QueueEndReason = "max_goals"
 	QueueEndCost      QueueEndReason = "cost"
 	QueueEndBlocked   QueueEndReason = "blocked"
+	QueueEndAbandoned QueueEndReason = "abandoned"
 )
 
 // QueueStopReason is why a queue stopped short: provider_unavailable or
@@ -45,7 +48,7 @@ const (
 )
 
 var (
-	queueEndReasons  = []string{"no_pending", "max_goals", "cost", "blocked"}
+	queueEndReasons  = []string{"no_pending", "max_goals", "cost", "blocked", "abandoned"}
 	queueStopReasons = []string{"provider_unavailable", "interrupted"}
 	queuePhases      = []string{"planning", "running"}
 )

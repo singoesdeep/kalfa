@@ -1435,7 +1435,11 @@ branch the goal builds on, and a goal whose spec is not there fails.
    Each stops the queue resumably, exiting `130` when interrupted and `1` when
    the provider is unavailable. `kalfa auto --queue --resume` continues it
    where it stopped, with the `--max-goals` and `--max-cost` the queue started
-   with. A new `kalfa auto --queue` is refused while a queue is unfinished.
+   with. A new `kalfa auto --queue` is refused while a queue is unfinished;
+   `kalfa auto --queue --new` starts one anyway and ends the unfinished
+   queue `abandoned` (its goals, chains and branches stay as they are, and
+   nothing is resumed from it again). A queue another process is still
+   running is never abandoned.
 
 `kalfa.yaml` is reloaded before each goal, as before each round. A queue
 needs `isolation.dir` outside your checkout, because the planning worktrees
