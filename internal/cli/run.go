@@ -330,6 +330,9 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		}
 		payload.Set("goal", p.Goal)
 		payload.Set("counts", countsObj)
+		if n := record.ReviewedCount(); n > 0 {
+			payload.Set("reviewedNotTested", n)
+		}
 		payload.Set("costUsd", costUsd)
 		if record.CostIncomplete != nil && *record.CostIncomplete {
 			payload.Set("costIncomplete", true)

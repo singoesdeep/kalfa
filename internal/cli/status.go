@@ -553,6 +553,9 @@ func renderStatus(p plan.Plan, run *state.RunRecord, live bool, ancestors *state
 		}
 	}
 	write(line + "  ·  " + board.CostLabel(cost, run, statusUsd) + "\n")
+	if summary := state.ReviewedSummary(run.ReviewedCount()); summary != "" {
+		write(summary + "\n")
+	}
 	if truthy(run.ParentRunID) && ancestors != nil {
 		chain := "chain total " + statusUsd(cost+ancestors.CostUsd) + " over " + strconv.Itoa(1+len(ancestors.Found)) +
 			" run(s), following up " + *run.ParentRunID

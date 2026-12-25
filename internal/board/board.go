@@ -18,6 +18,7 @@
 package board
 
 import (
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -157,6 +158,12 @@ func lastFailure(rec *state.TaskRecord) string {
 		return "the worker did not complete"
 	}
 	return ""
+}
+
+// productLink links a product from TASKS.md, which is at the root its path is
+// relative to.
+func productLink(path string) string {
+	return "[" + state.CodeSpan(path) + "](" + (&url.URL{Path: path}).String() + ")"
 }
 
 // RetiredWithHistory is retiredWithHistory: tasks a replan took out of the
@@ -306,6 +313,9 @@ func RenderBoard(p plan.Plan, run *state.RunRecord) string {
 		rec := task(run, t.ID)
 		status := statusOf(rec)
 		statusCell := label[status]
+		if rec.ReviewedOnly() {
+			statusCell += ", " + state.CheckedByReview
+		}
 		if rec != nil && rec.LandedOverReview != nil {
 			statusCell += ", landed over review (" + strconv.Itoa(len(rec.LandedOverReview.Findings)) + " blocking)"
 		}
@@ -360,6 +370,31 @@ func RenderBoard(p plan.Plan, run *state.RunRecord) string {
 			}
 			lines = append(lines, "")
 		}
+	}
+
+	if n := run.ReviewedCount(); n > 0 {
+		lines = append(lines,
+			"",
+			"## Reviewed, not tested",
+			"",
+			"A reviewer judged these tasks against their criteria. No test stands behind them.",
+			"",
+		)
+		for _, t := range ordered {
+			rec := task(run, t.ID)
+			if !rec.ReviewedOnly() {
+				continue
+			}
+			lines = append(lines, "### "+t.ID+": "+t.Title, "")
+			for _, line := range state.CriterionLines(rec.Criteria, "**") {
+				lines = append(lines, "- "+line)
+			}
+			for _, path := range rec.Products {
+				lines = append(lines, "- Product: "+productLink(path))
+			}
+			lines = append(lines, "")
+		}
+		lines = append(lines, state.ReviewedSummary(n), "")
 	}
 
 	// The plan the run finished on is not the plan it started with. Said up
@@ -529,6 +564,12 @@ func RenderBoard(p plan.Plan, run *state.RunRecord) string {
 			if failure := lastFailure(rec); failure != "" {
 				lines = append(lines, "- **Last attempt:** "+failure)
 			}
+			if rec.Status == state.TaskBlocked && len(rec.Criteria) > 0 {
+				lines = append(lines, "- **Criteria, at the last review:**")
+				for _, line := range state.CriterionLines(rec.Criteria, "**") {
+					lines = append(lines, "  - "+line)
+				}
+			}
 			// Named here because a blocked task's records are inside the stash, so
 			// the reader who goes looking in docs/adr/ finds nothing and concludes
 			// the worker never reasoned about it. It usually did — at length.
@@ -662,8 +703,22 @@ func RenderBoardPlain(p plan.Plan, run *state.RunRecord, opts PlainOptions) stri
 		if rec != nil && rec.LandedOverReview != nil {
 			churn = "  [landed over review, " + strconv.Itoa(len(rec.LandedOverReview.Findings)) + " blocking]"
 		}
+		reviewed := ""
+		if rec.ReviewedOnly() {
+			reviewed = "  [" + state.CheckedByReview + "]"
+		}
 		lines = append(lines, "  ["+marker[status]+"] "+padEnd(t.ID, width)+"  "+padEnd(statusLabel(status), 8)+
-			commit+attempts+tests+replanned+parked+churn+"  "+t.Title)
+			commit+attempts+tests+replanned+parked+churn+reviewed+"  "+t.Title)
+		if rec.ReviewedOnly() || (status == state.TaskBlocked && len(rec.Criteria) > 0) {
+			for _, line := range state.CriterionLines(rec.Criteria, "") {
+				lines = append(lines, "        "+line)
+			}
+		}
+		if rec.ReviewedOnly() {
+			for _, path := range rec.Products {
+				lines = append(lines, "        product: "+state.OneLine(path))
+			}
+		}
 	}
 	// Every running task, with where it is running: with parallel lanes there
 	// can be several, each in a worktree of its own.

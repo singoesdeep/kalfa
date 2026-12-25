@@ -90,6 +90,28 @@ func WriteReport(cwd string, chain state.ChainState, result AutoSummary) error {
 			strconv.Itoa(run.Fixed)+" | "+strconv.Itoa(run.Rejected)+" | $"+
 			jsstr.ToFixed(run.CostUsd, 4)+" |")
 	}
+	if n := chain.ReviewedCount(); n > 0 {
+		lines = append(lines, "", "## Reviewed, not tested", "")
+		for index, run := range chain.Runs {
+			for _, task := range run.Reviewed {
+				heading := "### Round " + strconv.Itoa(index) + " / " + task.TaskID
+				if task.Title != "" {
+					heading += ": " + inline(task.Title)
+				}
+				// Not links: the products are on the round's branch, and this
+				// file is in the checkout.
+				lines = append(lines, heading, "", inline(task.Kind)+" · "+state.CheckedByReview+" · on branch "+run.Branch, "")
+				for _, line := range state.CriterionLines(task.Criteria, "**") {
+					lines = append(lines, "- "+line)
+				}
+				for _, path := range task.Products {
+					lines = append(lines, "- Product: "+state.CodeSpan(path))
+				}
+				lines = append(lines, "")
+			}
+		}
+		lines = append(lines, state.ReviewedSummary(n))
+	}
 	lines = append(lines, "", "## Blocked tasks", "")
 	var blocked []string
 	for _, run := range chain.Runs {

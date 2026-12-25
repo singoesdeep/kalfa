@@ -192,6 +192,34 @@ under `gate outputs:` for every attempt, along with the files skipped for being
 over a cap. `--json` has them as `outputs` and `skippedOutputs` in each gate's
 result.
 
+### Reviewed, not tested
+
+A finished task of a kind other than `build` was judged by a reviewer against
+its `criteria`, and by no test. Every report says so with the words
+`reviewed, not tested`, also when the task had gates that passed:
+
+| Where | What it shows |
+|---|---|
+| `TASKS.md` | the words in the task's status, and a section with each criterion, its verdict, what the reviewer saw, and links to the products |
+| `kalfa status` | the same under the task's line, with the products as paths |
+| `kalfa status --json` | `kind`, `checked`, `criteria` and `products` on the task |
+| `REPORT.md` of `kalfa auto` | a section over all rounds; the products are paths on the branch it names |
+
+A blocked task lists the verdicts of its last review, if it had one. It is not
+called reviewed.
+
+These reports, the last lines of `kalfa run` and a queue's `REPORT.md` also count
+the finished ones in one sentence:
+
+```text
+3 tasks reviewed against criteria; taste and truth beyond the criteria are not verified.
+```
+
+What that does **not** promise: `met` is one model's reading of one criterion.
+It does not say that the product is good, that what it states is true, or that
+anything you did not write down as a criterion was looked at. Open the products
+yourself before you rely on them. Runs with only build tasks show none of this.
+
 ```
 run 20260816-054955  branch kalfa/20260816-054955  finished
 Fix the order total and cover the zero-quantity case
@@ -567,6 +595,8 @@ SMTP and no toast: one command and a JSON payload is enough to build any of
 them in three lines, and keeps Kalfa out of the business of maintaining them.
 The hook cannot change the run's outcome — it fires after the last commit, a
 failure is reported and never propagated, and it is killed if it hangs.
+When tasks of the run were [reviewed, not tested](#reviewed-not-tested), the JSON
+has their number as `reviewedNotTested`; `counts.done` includes them.
 
 ### Is it still running?
 
@@ -1088,6 +1118,7 @@ A finished task's record in `.kalfa/state.json` has its `kind`, `checked` with
 the text `reviewed, not tested`, the `criteria` with their verdicts, and the
 `products`. Each attempt names its `producer`. A task of any kind that depends on
 it gets the product's files listed in its prompt as required reading.
+[Reviewed, not tested](#reviewed-not-tested) has what the reports say about it.
 
 Kalfa does not check the citations of a `research` task, does not look at the
 pixels of an image, and takes no screenshots of its own.
@@ -1415,8 +1446,9 @@ follow-up round count, total cost and final branch, with `git log`, `git diff`
 and `git merge` commands. Each round lists its run ID, branch, done and blocked
 task counts, findings raised, fixed and rejected, and cost. The report also
 lists blocked tasks with their reasons and any parked work, residual findings
-by severity (including findings below `fix_severity`), and tasks that changed
-tests or other protected paths. If `notify.command` is set, Kalfa sends an
+by severity (including findings below `fix_severity`), tasks that changed
+tests or other protected paths, and, when there are any, tasks that were
+[reviewed, not tested](#reviewed-not-tested). If `notify.command` is set, Kalfa sends an
 `auto_end` summary as JSON on stdin in addition to the individual run
 notifications.
 
@@ -2460,9 +2492,8 @@ collected unless you ask.
   for or is not blank. Kalfa takes no screenshots itself: a `design` needs them
   from its agent or from a gate with `outputs`, and those of a gate are kept only
   while artifacts are on.
-- **The board and `kalfa status` do not show verdicts yet.** A finished product
-  reads as `done` like any other task; `checked`, `criteria` and `products` are
-  only in `.kalfa/state.json`.
+- **The panel does not show verdicts yet.** A finished product reads as `done`
+  there like any other task. `TASKS.md` and `kalfa status` have the verdicts.
 - **A codex researcher cannot write its document**, because its sandbox is
   read-only. It also lacks `web`, so Kalfa never picks one.
 - **A `command` agent cannot undo a stray file.** One it wrote outside `output`

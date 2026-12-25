@@ -88,16 +88,19 @@ type AutoRound struct {
 	// The blocked or skipped tasks a replan took out of the run's plan: their
 	// replacements carry the work, so they are not unfinished. Omitted when
 	// empty.
-	Replaced        []string         `json:"replaced,omitempty"`
-	Protected       []RoundProtected `json:"protected"`
-	Raised          int              `json:"raised"`
-	Fixed           int              `json:"fixed"`
-	Rejected        int              `json:"rejected"`
-	Open            SeverityCounts   `json:"open"`
-	OpenAtThreshold int              `json:"openAtThreshold"`
-	OpenIDs         []string         `json:"openIds"`
-	FollowupBase    *string          `json:"followupBase,omitempty"`
-	FollowupCommit  *string          `json:"followupCommit,omitempty"`
+	Replaced  []string         `json:"replaced,omitempty"`
+	Protected []RoundProtected `json:"protected"`
+	// The done tasks that were reviewed against criteria and by no test.
+	// Omitted when empty.
+	Reviewed        []RoundReviewed `json:"reviewed,omitempty"`
+	Raised          int             `json:"raised"`
+	Fixed           int             `json:"fixed"`
+	Rejected        int             `json:"rejected"`
+	Open            SeverityCounts  `json:"open"`
+	OpenAtThreshold int             `json:"openAtThreshold"`
+	OpenIDs         []string        `json:"openIds"`
+	FollowupBase    *string         `json:"followupBase,omitempty"`
+	FollowupCommit  *string         `json:"followupCommit,omitempty"`
 	// Extra holds the keys read from disk that AutoRound does not know.
 	Extra Extra `json:"-"`
 }
@@ -175,7 +178,7 @@ type ChainState struct {
 var (
 	roundKeys = []string{
 		"runId", "branch", "startPoint", "worktree", "parentRunId", "status", "costUsd", "done",
-		"blocked", "skipped", "replaced", "protected", "raised", "fixed", "rejected", "open", "openAtThreshold", "openIds",
+		"blocked", "skipped", "replaced", "protected", "reviewed", "raised", "fixed", "rejected", "open", "openAtThreshold", "openIds",
 		"followupBase", "followupCommit",
 	}
 	chainKeys = []string{

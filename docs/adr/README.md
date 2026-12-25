@@ -355,6 +355,7 @@ this index before starting work; open only the records that bear on it.
 | [0347](./0347-a-criteria-review-counts-only-verdicts-it-can-hold-the-reviewer-to-and-blocks-otherwise.md) | A criteria review counts only verdicts it can hold the reviewer to, and blocks otherwise | accepted | T5 |
 | [0348](./0348-claude-reaches-given-files-through-add-dir-and-codex-gets-only-its-images.md) | Claude reaches given files through `--add-dir`, and codex gets only its images | accepted | T5 |
 | [0349](./0349-a-product-attempt-is-checked-by-its-paths-and-lands-only-as-reviewed.md) | A product attempt fails on any path outside its output, and only the tree the reviewer was given lands | accepted | T6 |
+| [0350](./0350-a-round-keeps-its-own-copy-of-what-was-only-reviewed.md) | A round of a chain keeps its own copy of what was only reviewed, and `checked` decides what counts | accepted | T7 |
 
 ## Superseding a decision
 

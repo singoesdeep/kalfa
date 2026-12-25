@@ -46,6 +46,9 @@ func writeRunTotals(out func(string), summary runner.RunSummary, record *state.R
 	text += "  ·  " + board.CostLabel(summary.CostUsd, record, statusUsd) +
 		"  ·  " + jsstr.ToFixed(elapsedMs/1000, 1) + "s\n"
 	out(text)
+	if reviewed := state.ReviewedSummary(record.ReviewedCount()); reviewed != "" {
+		out(reviewed + "\n")
+	}
 	if caveat, ok := board.CostCaveat(record); ok {
 		out(caveat + "\n")
 	}

@@ -1018,3 +1018,64 @@ func TestStatusShowsTheLanesOfARunningParallelRun(t *testing.T) {
 	mustContain(t, out, "2 interrupted (a resume restarts them)")
 	mustNotContain(t, out, "running now")
 }
+
+// A real run of a document task: its last lines, its notification and both
+// forms of `kalfa status` say it was reviewed, not tested. The one fake claude
+// is builder and reviewer: it writes the document and answers with a verdict.
+func TestRunAndStatusOfAReviewedTask(t *testing.T) {
+	const sentence = "1 task reviewed against criteria; taste and truth beyond the criteria are not verified.\n"
+	base := realTempDir(t)
+	hook, payloadPath := notifyHook(t)
+	repo := runRepo(t, base, "agents:\n  builder: { provider: claude }\n  reviewer: { provider: claude }\n"+
+		"isolation:\n  dir: "+yamlString(filepath.Join(base, "worktrees"))+"\n"+
+		"notify:\n  command: "+yamlString(hook)+"\n",
+		`{"version":1,"goal":"a handbook","tasks":[{"id":"T1","title":"handbook","kind":"document",`+
+			`"output":"docs/ops.md","criteria":["a newcomer can follow it"]}]}`)
+	answer, err := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": false, "total_cost_usd": 0,
+		"result": `{"criteria":[{"criterion":1,"verdict":"met","saw":"clear steps","files":["docs/ops.md"]}],"findings":[]}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeClaude(t, fakeClaudeScript{stdout: string(answer) + "\n", file: "docs/ops.md", text: "# Ops\n"})
+
+	stdout, stderr, code := runProbed(repo, &stubProbe{}, "run")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s\n%s", code, stdout, stderr)
+	}
+	mustContain(t, stdout, "s\n"+sentence)
+	if payload := readPayload(t, payloadPath); payload["reviewedNotTested"] != 1.0 {
+		t.Errorf("payload: %v", payload)
+	}
+
+	stdout, stderr, code = runIn(t, repo, "status", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, stderr)
+	}
+	task := parseJSONObject(t, stdout)["tasks"].(map[string]any)["T1"].(map[string]any)
+	criteria := []any{map[string]any{"criterion": "a newcomer can follow it", "verdict": "met",
+		"saw": "clear steps", "files": []any{"docs/ops.md"}}}
+	if task["checked"] != "reviewed, not tested" || !reflect.DeepEqual(task["criteria"], criteria) ||
+		!reflect.DeepEqual(task["products"], []any{"docs/ops.md"}) || task["kind"] != "document" {
+		t.Errorf("task: %v", task)
+	}
+
+	stdout, _, _ = runIn(t, repo, "status")
+	mustContain(t, stdout, "[reviewed, not tested]  handbook\n        met: a newcomer can follow it — clear steps\n        product: docs/ops.md\n")
+	mustContain(t, stdout, sentence)
+}
+
+// Without such a task nothing is added, and the payload keeps its fields.
+func TestRunOfABuildTaskClaimsNoReview(t *testing.T) {
+	base := realTempDir(t)
+	hook, payloadPath := notifyHook(t)
+	repo := runRepo(t, base, worktreeConfig(base, "")+"notify:\n  command: "+yamlString(hook)+"\n", onePlan)
+	builtFile(t)
+	stdout, stderr, code := runIn(t, repo, "run")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s\n%s", code, stdout, stderr)
+	}
+	mustNotContain(t, stdout, "reviewed against")
+	if _, has := readPayload(t, payloadPath)["reviewedNotTested"]; has {
+		t.Error("the payload counts reviewed tasks")
+	}
+}
