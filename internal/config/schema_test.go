@@ -695,6 +695,85 @@ func TestGateSlotsConfig(t *testing.T) {
 	})
 }
 
+// A gate's outputs, max_output_files and max_output_mb: optional, and a gate
+// without them parses to exactly what it did before they existed.
+func TestGateOutputsConfig(t *testing.T) {
+	base := func(gate map[string]any) map[string]any {
+		g := map[string]any{"name": "shots", "run": "npm run shots"}
+		for k, v := range gate {
+			g[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{g},
+			"policy": map[string]any{"review": false},
+		}
+	}
+	const plain = `{"name":"shots","run":"npm run shots","required":true,"timeout_ms":600000,"max_output_chars":6000}`
+
+	t.Run("absent keys keep the old JSON and default to 50 files and 20 MB", func(t *testing.T) {
+		g := mustParse(t, base(nil)).Gates[0]
+		if g.Outputs != nil || g.MaxOutputFiles != nil || g.MaxOutputMB != nil {
+			t.Fatalf("absent keys parsed to %+v", g)
+		}
+		if got := marshal(t, g); got != plain {
+			t.Fatalf("got %s", got)
+		}
+		if g.OutputFileCap() != 50 || g.OutputByteCap() != 20971520 {
+			t.Fatalf("caps %d files, %d bytes", g.OutputFileCap(), g.OutputByteCap())
+		}
+	})
+
+	t.Run("parses all three keys", func(t *testing.T) {
+		g := mustParse(t, base(map[string]any{
+			"outputs": []any{".kalfa-shots/**/*.png"}, "max_output_files": 3, "max_output_mb": 1,
+		})).Gates[0]
+		if !reflect.DeepEqual(g.Outputs, []string{".kalfa-shots/**/*.png"}) || g.OutputFileCap() != 3 || g.OutputByteCap() != 1048576 {
+			t.Fatalf("outputs %v, caps %d files, %d bytes", g.Outputs, g.OutputFileCap(), g.OutputByteCap())
+		}
+		want := strings.TrimSuffix(plain, "}") + `,"outputs":[".kalfa-shots/**/*.png"],"max_output_files":3,"max_output_mb":1}`
+		if got := marshal(t, g); got != want {
+			t.Fatalf("got %s", got)
+		}
+	})
+
+	t.Run("an empty list means no outputs", func(t *testing.T) {
+		g := mustParse(t, base(map[string]any{"outputs": []any{}})).Gates[0]
+		if len(g.Outputs) != 0 || marshal(t, g) != plain {
+			t.Fatalf("got %s", marshal(t, g))
+		}
+	})
+
+	t.Run("accepts relative globs with wildcards anywhere", func(t *testing.T) {
+		globs := []any{"**/*.png", "*", "a/b.png", "./out/*", "a..b/*.png", ".../x", "shots/c:1.png"}
+		if g := mustParse(t, base(map[string]any{"outputs": globs})).Gates[0]; len(g.Outputs) != len(globs) {
+			t.Fatalf("outputs = %v", g.Outputs)
+		}
+	})
+
+	t.Run("rejects a glob that leaves the worktree or is not slash-separated", func(t *testing.T) {
+		for _, glob := range []string{"/abs/*.png", "C:/x/*.png", "c:x.png", "a/../b.png", "../b.png", "a/..", "..", `shots\*.png`} {
+			expectIssues(t, base(map[string]any{"outputs": []any{"ok/*.png", glob}}),
+				issue("gate `shots`: outputs glob `"+glob+"` must be relative to the worktree, with forward slashes and no `..`"))
+		}
+	})
+
+	t.Run("rejects bad caps, a non-array outputs and an empty glob", func(t *testing.T) {
+		for _, key := range []string{"max_output_files", "max_output_mb"} {
+			for _, bad := range []any{0, -1, 1.5, "2"} {
+				_, issues := Parse(base(map[string]any{key: bad}))
+				if len(issues) != 1 || !reflect.DeepEqual(issues[0].Path, []string{"gates", "0", key}) {
+					t.Errorf("%s: %v gave %v", key, bad, issues)
+				}
+			}
+		}
+		expectIssues(t, base(map[string]any{"outputs": "*.png"}),
+			issue("Expected array, received string", "gates", "0", "outputs"))
+		expectIssues(t, base(map[string]any{"outputs": []any{""}}),
+			issue("String must contain at least 1 character(s)", "gates", "0", "outputs", "0"))
+	})
+}
+
 // policy.min_free_memory_mb and policy.max_cpu_busy (ADR 0314): optional,
 // and a config without them parses to exactly what it did before.
 func TestMachineLoadConfig(t *testing.T) {

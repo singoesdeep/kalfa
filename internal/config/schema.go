@@ -8,6 +8,8 @@
 package config
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/validation"
@@ -142,12 +144,45 @@ type Gate struct {
 	// A pointer, so a config without the key parses to the same value it
 	// always did (ADR 0312).
 	Heavy *bool `json:"heavy,omitempty"`
+	// Outputs are globs, relative to the task's worktree and with forward
+	// slashes, of the files the gate produces. Absent and empty both mean no
+	// outputs, so an empty list is not marshalled (ADR 0335).
+	Outputs []string `json:"outputs,omitempty"`
+	// MaxOutputFiles caps how many output files are kept. Nil means unset,
+	// which is 50: see OutputFileCap.
+	MaxOutputFiles *int `json:"max_output_files,omitempty"`
+	// MaxOutputMB caps the total size of the kept output files, in MB of
+	// 1024*1024 bytes. Nil means unset, which is 20: see OutputByteCap.
+	MaxOutputMB *int `json:"max_output_mb,omitempty"`
 }
 
 // IsHeavy is whether the gate takes a gate slot: every gate is heavy unless
 // it says heavy: false.
 func (g Gate) IsHeavy() bool {
 	return g.Heavy == nil || *g.Heavy
+}
+
+// DefaultMaxOutputFiles is a gate's max_output_files when it is unset.
+const DefaultMaxOutputFiles = 50
+
+// OutputFileCap is the gate's max_output_files, or its default of 50.
+func (g Gate) OutputFileCap() int {
+	if g.MaxOutputFiles == nil {
+		return DefaultMaxOutputFiles
+	}
+	return *g.MaxOutputFiles
+}
+
+// DefaultMaxOutputMB is a gate's max_output_mb when it is unset.
+const DefaultMaxOutputMB = 20
+
+// OutputByteCap is the gate's max_output_mb, or its default of 20, in bytes.
+func (g Gate) OutputByteCap() int64 {
+	mb := DefaultMaxOutputMB
+	if g.MaxOutputMB != nil {
+		mb = *g.MaxOutputMB
+	}
+	return int64(mb) * 1024 * 1024
 }
 
 // Policy is PolicySchema.
@@ -417,7 +452,7 @@ func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
 	return a, o.close(agentKeys)
 }
 
-var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy"}
+var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy", "outputs", "max_output_files", "max_output_mb"}
 
 func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	o, ok := p.openObject(v, path)
@@ -431,6 +466,9 @@ func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	g.TimeoutMs = o.integer("timeout_ms", positive, 10*60*1000)
 	g.MaxOutputChars = o.integer("max_output_chars", positive, 6000)
 	g.Heavy = o.optBool("heavy")
+	g.Outputs = o.optStrs("outputs", 0, 1)
+	g.MaxOutputFiles = o.optInt("max_output_files", positive)
+	g.MaxOutputMB = o.optInt("max_output_mb", positive)
 	return g, o.close(gateKeys)
 }
 
@@ -712,6 +750,18 @@ func Parse(raw any) (Config, []validation.Issue) {
 	return c, nil
 }
 
+// worktreeGlob is whether a gate's outputs glob stays inside the worktree: a
+// relative path with forward slashes, no drive letter and no `..` segment.
+func worktreeGlob(glob string) bool {
+	if strings.HasPrefix(glob, "/") || strings.Contains(glob, `\`) {
+		return false
+	}
+	if len(glob) >= 2 && glob[1] == ':' && (glob[0] >= 'a' && glob[0] <= 'z' || glob[0] >= 'A' && glob[0] <= 'Z') {
+		return false
+	}
+	return !slices.Contains(strings.Split(glob, "/"), "..")
+}
+
 // refine ports ConfigSchema's superRefine. Its issues have no path.
 func refine(p *parser, c Config, parallel float64) {
 	names := map[string]bool{}
@@ -720,6 +770,12 @@ func refine(p *parser, c Config, parallel float64) {
 			p.add(validation.Custom(nil, `duplicate gate name "`+gate.Name+`"`))
 		}
 		names[gate.Name] = true
+		for _, glob := range gate.Outputs {
+			if !worktreeGlob(glob) {
+				p.add(validation.Custom(nil, "gate `"+gate.Name+"`: outputs glob `"+glob+"` must be relative to the worktree, "+
+					"with forward slashes and no `..`"))
+			}
+		}
 	}
 	if c.Policy.Review && c.Agents.Reviewer == nil {
 		p.add(validation.Custom(nil, "policy.review is true but agents.reviewer is not configured"))
