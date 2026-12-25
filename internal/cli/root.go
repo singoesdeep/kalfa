@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/service"
 )
 
@@ -26,6 +27,9 @@ type Env struct {
 	// Service is the machine `kalfa service` registers its job on. nil means
 	// service.Real(): this machine and the running executable.
 	Service *service.System
+	// CapabilityProbe asks the CLIs what the agents can do, for a plan with
+	// non-build tasks. nil means capability.ProbeCLI.
+	CapabilityProbe capability.Probe
 }
 
 func defaultNotifySignals(c chan<- os.Signal) func() {

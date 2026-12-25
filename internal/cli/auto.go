@@ -304,6 +304,7 @@ func autoAction(ctx context.Context, env *Env, opts autoOptions) error {
 			return nil
 		}
 		o.OnWorktreeSettled = settle
+		o.CapabilityProbe = env.CapabilityProbe
 		o.Run = func(runCtx context.Context, run runner.Options) (runner.RunSummary, error) {
 			startedAt := time.Now()
 			summary, err := runner.New(withTestInvoker(run)).Run(runCtx)
@@ -339,6 +340,7 @@ func autoAction(ctx context.Context, env *Env, opts autoOptions) error {
 		result, err := queue.RunQueue(chainCtx, queue.QueueOptions{
 			Cwd: cwd, Config: cfg, Settings: settings, Resume: opts.resume, New: opts.fresh, Write: write,
 			ConfigPath: opts.config, MaxGoals: opts.maxGoals, MaxCostUsd: opts.maxCost,
+			CapabilityProbe: env.CapabilityProbe,
 			RunChain: func(runCtx context.Context, chain auto.Options) (auto.AutoSummary, error) {
 				own := chain.OnChainEvent
 				ownLine := chain.OnChainLine

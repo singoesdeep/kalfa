@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/followup"
 	"github.com/singoesdeep/kalfa/internal/gc"
@@ -90,6 +91,10 @@ type Options struct {
 	Run func(context.Context, runner.Options) (runner.RunSummary, error)
 	// nil means followup.Followup.
 	Followup func(followup.FollowupOptions) (int, error)
+	// CapabilityProbe asks the CLIs what the agents can do before a chain
+	// starts or resumes a plan with non-build tasks. nil means
+	// capability.ProbeCLI.
+	CapabilityProbe capability.Probe
 	// Test seam: the collection isolation.gc.auto runs when a chain ends. nil
 	// means gc.CollectGarbage.
 	CollectGarbage func(cwd string, isolation config.Isolation, opts gc.Options) (gc.GcTotals, error)
@@ -494,6 +499,29 @@ func initialPlan(cwd string, chain *state.ChainState, round *state.AutoRound) (p
 		return plan.Plan{}, err
 	}
 	return p, nil
+}
+
+// resumedPlan is the plan of the round a resume continues. ok is false when
+// there is none to check yet: the chain stopped before its next follow-up was
+// planned, or was saved before chains kept their plan, when every task was a
+// build task.
+func resumedPlan(cwd string, chain *state.ChainState) (p plan.Plan, ok bool) {
+	if chain.Phase != "run" {
+		return plan.Plan{}, false
+	}
+	if len(chain.Runs) == 1 {
+		if chain.Plan == nil {
+			return plan.Plan{}, false
+		}
+		return *chain.Plan, true
+	}
+	text, err := git.ShowHeadAt(cwd, chain.Runs[len(chain.Runs)-1].StartPoint, followup.PlanFile)
+	if err != nil {
+		// The round itself reports this, and stops resumably.
+		return plan.Plan{}, false
+	}
+	p, err = parsePlanJSON([]byte(text))
+	return p, err == nil
 }
 
 // missingPlanMessage is how to continue a legacy chain whose round zero
@@ -1028,6 +1056,10 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		if err != nil {
 			return AutoSummary{}, err
 		}
+		// Before anything is saved or abandoned (ADR 0346).
+		if _, err := capability.Require(signal, cfg, opts.CapabilityProbe, p); err != nil {
+			return AutoSummary{}, err
+		}
 		settings, err := mergedSettings(cfg.Autopilot, opts.Settings)
 		if err != nil {
 			return AutoSummary{}, err
@@ -1087,6 +1119,13 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 	active := chain.Runs[len(chain.Runs)-1]
 	if unfinished(previous) && previous.RunID != active.RunID {
 		return AutoSummary{}, errors.New("run " + previous.RunID + " is unfinished; resume it before resuming autopilot")
+	}
+	if opts.Resume {
+		if p, ok := resumedPlan(cwd, chain); ok {
+			if _, err := capability.Require(signal, cfg, opts.CapabilityProbe, p); err != nil {
+				return AutoSummary{}, err
+			}
+		}
 	}
 	redactor := state.NewRedactor(cfg.Observability.RedactPatterns, os.Environ())
 	chainJournal, err := journal.New(cwd, chain.ChainID, state.StateDir, redactor, opts.OnChainEvent)

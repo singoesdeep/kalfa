@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/journal"
@@ -174,6 +175,12 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 			return refuseToStart(pre.message)
 		}
 		return err
+	}
+
+	// A task no configured agent can do is refused now, not in the night. A
+	// resumed run is checked the same way: the config may have changed.
+	if _, err := capability.Require(ctx, cfg, env.CapabilityProbe, p); err != nil {
+		return refuseToStart(err.Error())
 	}
 
 	// One run per working tree. Two would interleave commits and clobber

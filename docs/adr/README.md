@@ -350,6 +350,8 @@ this index before starting work; open only the records that bear on it.
 | [0342](./0342-only-the-artist-may-be-a-command-and-a-researcher-keeps-each-default-the-user-did-not-set.md) | Only the artist may be a command, and a researcher keeps each default the user did not set | accepted | T2 |
 | [0343](./0343-doctor-hands-its-version-probes-to-the-capability-check-which-only-informs.md) | Doctor hands its version probes to the capability check, which only informs | accepted | T3 |
 | [0344](./0344-capabilities-come-from-an-agents-tool-lists-and-the-features-codex-lists-as-true.md) | Capabilities come from an agent's tool lists and the features codex lists as true | accepted | T3 |
+| [0345](./0345-a-product-goes-to-the-first-able-agent-and-a-reviewer-that-can-look-at-it.md) | A product goes to the first able agent, and to a reviewer that can look at it before one of another model | accepted | T4 |
+| [0346](./0346-a-plan-nobody-can-carry-out-is-refused-before-anything-is-saved.md) | A plan nobody can carry out is refused before anything is saved, and fails only its goal in a queue | accepted | T4 |
 
 ## Superseding a decision
 

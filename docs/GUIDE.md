@@ -509,7 +509,7 @@ stays).
 | `kalfa status --watch` | Follow a running build until it ends, then exit with what happened |
 | `kalfa plan --no-interview` | Generate straight from the goal, asking nothing |
 | `kalfa plan --print-prompt` | Print the planning prompt and exit. No API call |
-| `kalfa validate` | Check config and plan, print execution order. No API calls |
+| `kalfa validate` | Check config and plan, print execution order. No API calls; for a plan with non-build tasks it asks the installed CLIs what they can do |
 | `kalfa run` | Run the plan unattended |
 | `kalfa run --dry-run` | Print the execution order and exit |
 | `kalfa run --run-id <id>` | Resume a run; tasks already `done` are skipped |
@@ -994,7 +994,8 @@ you a night.
 ### Tasks whose product is not code
 
 A task may say that it makes something other than code. **For now Kalfa only
-checks and keeps these fields: a run does not act on them yet.**
+checks these fields, and that your agents could do the task: a run does not act
+on them yet.**
 
 | Field | Meaning |
 |---|---|
@@ -1036,6 +1037,9 @@ checks and keeps these fields: a run does not act on them yet.**
   inside `.git` or `.kalfa`. End it in `/` to say it is a directory.
 
 A task of any kind may list `gates`, and a task may depend on any kind.
+
+They also reject a plan with a task your agents cannot do; see *Who makes and
+who reviews a product*.
 
 ### What a wrong dependency costs
 
@@ -1478,8 +1482,9 @@ branch the goal builds on, and a goal whose spec is not there fails.
    (exit `1`) instead of planning the next goal on an incomplete branch. The
    same holds for the hand-made plan's chain. Any other end except `interrupted` and
    `provider_unavailable` makes it `failed`, and so does a plan that is still invalid after the repair
-   retries, a planner provider failure that is not fatal, or a planner that
-   moved `HEAD` in its planning worktree. Apart from a chain left blocked,
+   retries, a plan with a task no configured agent can do, a planner provider
+   failure that is not fatal, or a planner that moved `HEAD` in its planning
+   worktree. Apart from a chain left blocked,
    a failed goal does not stop the queue: the next goal runs.
 6. **What stops the queue.** It ends when no goal is pending, after
    `--max-goals <n>` goals have been started, or when the queue's spend has
@@ -1816,8 +1821,59 @@ with how it was established: `probed`, `declared` or `not available`. A missing
 one is information, not a failure; when `capabilities` asks for it by name,
 doctor also says why it is missing.
 
-**For now this is only shown: no run gives work to `agents.artist` or
+### Who makes and who reviews a product
+
+A task whose `kind` is not `build` names no agent. Kalfa picks one to make the
+product and one to review it. **For now it only checks that both exist and
+`kalfa validate` prints them: no run gives work to `agents.artist` or
 `agents.researcher` yet.**
+
+| `kind` | Made by | The reviewer needs |
+|---|---|---|
+| `document` | the builder | |
+| `design` | the builder | `see` |
+| `research` | `agents.researcher`, which needs `web` | |
+| `asset` | the first with `image_gen` of `agents.artist`, the builder and the reviewer's vendor | `see` |
+
+- **An `asset` task always needs `image_gen` in this version**, whatever type of
+  file it asks for, an SVG included.
+- The *reviewer's vendor* is a copy of a codex reviewer that may write
+  (`sandbox: workspace-write`), used when its CLI generates images. Your
+  reviewer itself stays as configured, and its `capabilities` apply to the copy:
+  `[see]` keeps it from making images.
+- **Every such task needs `agents.reviewer`**, even with `policy.review: false`:
+  the review against its criteria is its only check.
+- The review goes to your reviewer, or to the builder in a read-only form when
+  your reviewer is the same provider and model as the maker. For `asset` and
+  `design` an agent that cannot see images is passed over, even if that leaves
+  the maker's own model to review; `kalfa validate` then says it is a weaker
+  review. A `command` agent never reviews.
+
+The CLIs are asked at `kalfa validate` and at the start of `kalfa run`,
+`kalfa auto` and `kalfa auto --queue`, new or resumed, and only when the plan has
+such a task. `kalfa validate` adds a line for each:
+
+```
+  T7 (asset): made by reviewer-vendor (codex), reviewed by builder (claude)
+```
+
+When a task has nobody, `validate` prints every problem and exits `1`, and a run
+is refused before it is created:
+
+```
+kalfa: the configured agents cannot carry out this plan:
+  T3 (asset) needs image_gen, which no configured agent has; run kalfa doctor to see what each agent can do
+```
+
+| The error says | What to do |
+|---|---|
+| `needs web` | configure a claude `agents.researcher` with `WebSearch` and `WebFetch` |
+| `needs image_gen` | configure `agents.artist`, or turn on `image_generation` in codex |
+| `reviewer cannot see images` | give the reviewer or the builder `see` |
+| `no reviewer is configured` | configure `agents.reviewer` |
+
+In a queue, a goal whose generated plan has such a task fails with that reason
+and the next goal runs.
 
 ### The artist: `agents.artist`
 
