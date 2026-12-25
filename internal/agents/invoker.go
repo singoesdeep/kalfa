@@ -48,6 +48,13 @@ type InvokeOptions struct {
 	// KALFA_LANES and CPU share of a run with parallel lanes
 	// (process.LaneEnv, ADR 0312). Nil inherits the environment unchanged.
 	Env []string
+	// OutputDir is where a `command` agent puts its files, relative to Cwd
+	// unless absolute. It is created before the command starts, and a command
+	// agent fails without one. Other providers ignore it.
+	OutputDir string
+	// Width and Height are the size in pixels a `command` agent is asked for;
+	// the command gets them as they are. Other providers ignore them.
+	Width, Height int
 }
 
 // Invoker is the seam between Kalfa and an agent CLI. The runner, the
@@ -59,7 +66,7 @@ type InvokeOptions struct {
 // subprocess-backed invoker is a separate implementation of the same
 // interface.
 type Invoker interface {
-	// Provider is the provider name, "claude" or "codex".
+	// Provider is the provider name, "claude", "codex" or "command".
 	Provider() string
 	// Label names the agent in reports: "provider:model", or the provider
 	// alone when no model is configured.

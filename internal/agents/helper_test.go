@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,6 +69,11 @@ func argAfter(flag string) string {
 		}
 	}
 	return ""
+}
+
+// artistSaw is what the "artist" helper was started with.
+type artistSaw struct {
+	PromptFile, Width, Height, Cwd, Env, Stdin string
 }
 
 func runHelper(mode string) int {
@@ -136,6 +142,32 @@ func runHelper(mode string) int {
 			time.Sleep(30 * time.Second)
 		}
 		return 0
+	case "artist":
+		// A command agent: <prompt file> <output dir> <width> <height>. It
+		// copies the prompt and its arguments into the output directory.
+		if len(os.Args) != 5 {
+			fmt.Fprintf(os.Stderr, "arguments: %q\n", os.Args[1:])
+			return 2
+		}
+		stdin, _ := io.ReadAll(os.Stdin)
+		prompt, err := os.ReadFile(os.Args[1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		cwd, _ := os.Getwd()
+		seen, _ := json.Marshal(artistSaw{PromptFile: os.Args[1], Width: os.Args[3], Height: os.Args[4], Cwd: cwd, Env: os.Getenv("KALFA_LANES"), Stdin: string(stdin)})
+		// Not MkdirAll: Kalfa creates the directory.
+		if os.WriteFile(filepath.Join(os.Args[2], "prompt.txt"), prompt, 0o666) != nil ||
+			os.WriteFile(filepath.Join(os.Args[2], "seen.json"), seen, 0o666) != nil {
+			return 3
+		}
+		fmt.Println("drawn")
+		return 0
+	case "artist-fail":
+		fmt.Println("on stdout")
+		fmt.Fprintln(os.Stderr, strings.Repeat("x", 3000)+" out of memory")
+		return 7
 	case "laneenv":
 		fmt.Print("KALFA_LANES=" + os.Getenv("KALFA_LANES") + " GOMAXPROCS=" + os.Getenv("GOMAXPROCS"))
 		return 0

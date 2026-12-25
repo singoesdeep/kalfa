@@ -62,8 +62,21 @@ var DefaultProtectedPaths = []string{
 // DefaultFollowupMaxFindingsPerTask is DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK.
 const DefaultFollowupMaxFindingsPerTask = 6
 
-// Providers are ProviderSchema's options.
+// Providers are ProviderSchema's options: the providers of every agent but
+// agents.artist.
 var Providers = []string{"claude", "codex"}
+
+// ProviderCommand is the provider of an agent that is a command line of the
+// user's own. Only agents.artist accepts it: the rest of the code treats a
+// provider that is not claude as codex (ADR 0342).
+const ProviderCommand = "command"
+
+// artistProviders are the providers agents.artist accepts.
+var artistProviders = []string{"claude", "codex", ProviderCommand}
+
+// Capabilities are what an agent's `capabilities` may list: it can look at
+// an image file, search and fetch web pages, and write a raster image.
+var Capabilities = []string{"see", "web", "image_gen"}
 
 var (
 	permissionModes = []string{"acceptEdits", "bypassPermissions", "dontAsk", "auto"}
@@ -109,6 +122,27 @@ var ClaudeReviewerDisallowedTools = []string{"Edit", "Write", "MultiEdit", "Note
 // ClaudeReviewerTools is CLAUDE_REVIEWER_TOOLS.
 var ClaudeReviewerTools = []string{"Read", "Grep", "Glob", "Bash"}
 
+// ClaudeResearcherTools are the tools a claude researcher has.
+var ClaudeResearcherTools = []string{"WebSearch", "WebFetch", "Read", "Grep", "Glob", "Write", "Edit"}
+
+// ClaudeResearcherAllowedTools are the tools a claude researcher may use.
+// Under dontAsk nothing else runs, so the path on Write and Edit is what
+// keeps it out of the code. Claude Code matches every file write against the
+// Edit rule; the Write rule states the same limit for a reader.
+var ClaudeResearcherAllowedTools = []string{
+	"WebSearch",
+	"WebFetch",
+	"Read",
+	"Grep",
+	"Glob",
+	"Write(docs/research/**)",
+	"Edit(docs/research/**)",
+}
+
+// ClaudeResearcherDisallowedTools are the tools denied to a claude
+// researcher, which reads pages nobody vouches for.
+var ClaudeResearcherDisallowedTools = []string{"Bash", "PowerShell", "MultiEdit", "NotebookEdit"}
+
 // SeverityRank is SEVERITY_RANK.
 var SeverityRank = map[string]int{
 	"minor":   1,
@@ -130,6 +164,13 @@ type Agent struct {
 	AddDirs            []string `json:"add_dirs"`
 	SystemPromptAppend *string  `json:"system_prompt_append,omitempty"`
 	TimeoutMs          int      `json:"timeout_ms"`
+	// Capabilities narrows what the agent is taken to be able to do. Nil
+	// means unset, whatever is detected; an empty list means nothing. The
+	// two marshal differently, so omitzero and not omitempty (ADR 0342).
+	Capabilities []string `json:"capabilities,omitzero"`
+	// Command is the command template of provider `command`: see
+	// ExpandCommand. Nil for every other provider.
+	Command *string `json:"command,omitempty"`
 }
 
 // Gate is GateSchema.
@@ -354,6 +395,11 @@ type Agents struct {
 	Builder  Agent  `json:"builder"`
 	Planner  *Agent `json:"planner,omitempty"`
 	Reviewer *Agent `json:"reviewer,omitempty"`
+	// Artist makes images; nil when none is configured.
+	Artist *Agent `json:"artist,omitempty"`
+	// Researcher reads the web; nil when none is configured, and never
+	// filled in, so web access stays off until someone asks for it.
+	Researcher *Agent `json:"researcher,omitempty"`
 }
 
 // Config is ConfigSchema: a parsed kalfa.yaml with every default filled in.
@@ -426,6 +472,48 @@ func ApplyBuilderDefaults(raw any) any {
 	return out
 }
 
+// ApplyResearcherDefaults fills in a researcher's defaults on the raw
+// (decoded, unparsed) agent, for the keys the user left out. A claude
+// researcher gets the builder's model when the builder is claude too, and may
+// search, fetch, read and write under docs/research/ only. Each tool list is
+// filled on its own, unlike the reviewer's: setting one must not hand Bash to
+// an agent that reads untrusted pages. A codex researcher gets the read-only
+// sandbox (ADR 0342). Anything else is returned unchanged. The inputs are
+// never modified.
+func ApplyResearcherDefaults(raw, rawBuilder any) any {
+	agent, ok := validation.AsObject(raw)
+	if !ok {
+		return raw
+	}
+	defaults := map[string]any{}
+	switch agent["provider"] {
+	case "claude":
+		defaults["permission_mode"] = "dontAsk"
+		defaults["strict_mcp_config"] = true
+		defaults["tools"] = toAny(ClaudeResearcherTools)
+		defaults["allowed_tools"] = toAny(ClaudeResearcherAllowedTools)
+		defaults["disallowed_tools"] = toAny(ClaudeResearcherDisallowedTools)
+		if builder, ok := validation.AsObject(rawBuilder); ok && builder["provider"] == "claude" {
+			// A model that is not a string is the builder's issue to report.
+			if model, ok := builder["model"].(string); ok {
+				defaults["model"] = model
+			}
+		}
+	case "codex":
+		defaults["sandbox"] = "read-only"
+	default:
+		return raw
+	}
+	out := make(map[string]any, len(agent)+len(defaults))
+	for k, v := range defaults {
+		out[k] = v
+	}
+	for k, v := range agent {
+		out[k] = v
+	}
+	return out
+}
+
 func toAny(values []string) []any {
 	out := make([]any, len(values))
 	for i, v := range values {
@@ -434,16 +522,21 @@ func toAny(values []string) []any {
 	return out
 }
 
-var agentKeys = []string{"provider", "model", "permission_mode", "sandbox", "max_turns", "allowed_tools", "disallowed_tools", "tools", "strict_mcp_config", "add_dirs", "system_prompt_append", "timeout_ms"}
+var agentKeys = []string{"provider", "model", "permission_mode", "sandbox", "max_turns", "allowed_tools", "disallowed_tools", "tools", "strict_mcp_config", "add_dirs", "system_prompt_append", "timeout_ms", "capabilities", "command"}
 
 func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
+	return p.agentOf(v, path, Providers)
+}
+
+// agentOf parses an agent whose provider is one of providers.
+func (p *parser) agentOf(v any, path []string, providers []string) (Agent, validation.Status) {
 	o, ok := p.openObject(v, path)
 	if !ok {
 		return Agent{}, validation.Aborted
 	}
 	var a Agent
 	if raw, at, present := o.get("provider"); present {
-		s, st := p.enum(raw, at, Providers)
+		s, st := p.enum(raw, at, providers)
 		o.merge(st)
 		a.Provider = s
 	} else {
@@ -460,7 +553,42 @@ func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
 	a.AddDirs = o.strs("add_dirs", 0, 0, nil)
 	a.SystemPromptAppend = o.optStr("system_prompt_append", 0)
 	a.TimeoutMs = o.integer("timeout_ms", positive, 30*60*1000)
+	if raw, at, present := o.get("capabilities"); present {
+		list, st := array(p, raw, at, 0, func(item any, itemPath []string) (string, validation.Status) {
+			return p.enum(item, itemPath, Capabilities)
+		})
+		o.merge(st)
+		a.Capabilities = list
+	}
+	a.Command = o.optStr("command", 0)
+	// A provider that is missing or unknown already has its own issue.
+	if a.Provider != "" {
+		o.commandRules(a)
+	}
 	return a, o.close(agentKeys)
+}
+
+// commandRules checks what provider `command` requires, and that no other
+// provider has a command.
+func (o *object) commandRules(a Agent) {
+	raw, at, given := o.get("command")
+	if a.Provider != ProviderCommand {
+		if given {
+			o.fail(validation.Custom(at, "only provider `command` takes a command, not `"+a.Provider+"`"))
+		}
+		return
+	}
+	if !given {
+		o.fail(validation.Required(at))
+	} else if text, ok := raw.(string); ok {
+		for _, problem := range commandProblems(text) {
+			o.fail(validation.Custom(at, problem))
+		}
+	}
+	// Nothing can be detected about a command, so it has to say.
+	if _, at, given := o.get("capabilities"); !given {
+		o.fail(validation.Required(at))
+	}
 }
 
 var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy", "outputs", "max_output_files", "max_output_mb", "serve"}
@@ -680,7 +808,7 @@ func (p *parser) autopilot(v any, path []string) (Autopilot, validation.Status) 
 	return c, o.close(autopilotKeys)
 }
 
-var agentsKeys = []string{"builder", "planner", "reviewer"}
+var agentsKeys = []string{"builder", "planner", "reviewer", "artist", "researcher"}
 
 func (p *parser) agents(v any, path []string) (Agents, validation.Status) {
 	o, ok := p.openObject(v, path)
@@ -705,6 +833,17 @@ func (p *parser) agents(v any, path []string) (Agents, validation.Status) {
 		a, st := p.agent(ApplyReviewerDefaults(raw), at)
 		o.merge(st)
 		c.Reviewer = &a
+	}
+	if raw, at, present := o.get("artist"); present {
+		a, st := p.agentOf(ApplyBuilderDefaults(raw), at, artistProviders)
+		o.merge(st)
+		c.Artist = &a
+	}
+	if raw, at, present := o.get("researcher"); present {
+		builder, _, _ := o.get("builder")
+		a, st := p.agent(ApplyResearcherDefaults(raw, builder), at)
+		o.merge(st)
+		c.Researcher = &a
 	}
 	return c, o.close(agentsKeys)
 }
@@ -856,8 +995,9 @@ func parseWith[T any](raw any, parse func(*parser, any, []string) (T, validation
 	return v, nil
 }
 
-// ParseAgent is AgentSchema.safeParse. It does not apply the reviewer
-// defaults: ConfigSchema does that for agents.reviewer only.
+// ParseAgent is AgentSchema.safeParse. It does not apply any role's
+// defaults, which only ConfigSchema does, and it refuses provider `command`,
+// which only agents.artist accepts.
 func ParseAgent(raw any) (Agent, []validation.Issue) { return parseWith(raw, (*parser).agent) }
 
 // ParseGate is GateSchema.safeParse.

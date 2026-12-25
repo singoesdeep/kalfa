@@ -346,6 +346,8 @@ this index before starting work; open only the records that bear on it.
 | [0338](./0338-a-gates-command-started-vouches-for-its-servers-log-in-history.md) | A gate's `command_started` vouches for its server's log in History | accepted | T7 |
 | [0339](./0339-a-replan-holds-a-tasks-product-fields-as-it-holds-gates.md) | A replan may not change a task's kind, output, criteria, size or headings, and a new task is held to the blocked task's | accepted | T1 |
 | [0340](./0340-output-rules-are-the-same-on-every-os-and-a-trailing-slash-marks-a-directory.md) | A task's `output` follows the same rules on every OS, and a trailing slash marks a directory | accepted | T1 |
+| [0341](./0341-a-command-agent-gets-its-prompt-in-a-file-and-kalfa-quotes-the-paths-in-its-template.md) | A command agent gets its prompt in a file, and Kalfa quotes the paths in its template | accepted | T2 |
+| [0342](./0342-only-the-artist-may-be-a-command-and-a-researcher-keeps-each-default-the-user-did-not-set.md) | Only the artist may be a command, and a researcher keeps each default the user did not set | accepted | T2 |
 
 ## Superseding a decision
 

@@ -1729,6 +1729,8 @@ agents:
   #   provider: claude        # default: read-only claude, 40 turns, 15 minutes
   #   model: opus             # always read-only: write tools denied and acceptEdits
   #                           # (claude), sandbox read-only (codex)
+  # artist: ...               # optional; claude, codex or your own command
+  # researcher: ...           # optional; the only agent meant to read the web
 ```
 
 `policy.on_review_churn` defaults to `block`, which parks the work when
@@ -1774,6 +1776,80 @@ missing CLI) is reported as `planner unavailable: <provider>: <message>`, not as
 plan that failed validation, and is not retried as one. `kalfa doctor` prints
 a `planner` line with the provider and model, and checks that the planner's
 CLI is on `PATH`, which is claude when `agents.planner` is not set.
+
+### What an agent can do: `capabilities`
+
+Any agent may list what it can do, from `see` (look at an image file), `web`
+(search and fetch pages) and `image_gen` (write an image file):
+
+```yaml
+agents:
+  reviewer: { provider: codex, capabilities: [see] }
+```
+
+Leaving the key out means whatever Kalfa detects. An empty list, `[]`, means
+none of them.
+
+**For now Kalfa only checks and keeps `capabilities`, `agents.artist` and
+`agents.researcher`: no run gives work to these two agents yet.**
+
+### The artist: `agents.artist`
+
+The optional `agents.artist` makes images. With provider `claude` or `codex`
+it takes the same keys as the builder, with the same defaults. With provider
+`command` it is any program of your own, such as a local image generator:
+
+```yaml
+agents:
+  artist:
+    provider: command
+    model: sdxl               # optional; only names the agent, as command:sdxl
+    command: python tools/generate.py --prompt-file {prompt_file} --out {output_dir} --width {width} --height {height}
+    capabilities: [image_gen] # required: Kalfa cannot detect it
+    timeout_ms: 600000        # default: 30 minutes
+```
+
+| Placeholder | Becomes |
+|---|---|
+| `{prompt_file}` | the path of a UTF-8 text file with the prompt; required |
+| `{output_dir}` | the directory to write the files to, which exists; required |
+| `{width}`, `{height}` | the size asked for, in pixels |
+
+- **Do not put quotes around the placeholders.** Kalfa quotes the paths itself
+  for the shell in use, spaces included; quotes of your own would undo that.
+  `{output_dir}/icon.png` works as it stands.
+- `command` is a single line. Any other `{name}` is an error, but `${NAME}` is
+  left to the shell.
+- The command runs like a gate: under `cmd.exe` on Windows and `/bin/sh`
+  elsewhere, in the task's directory, with nothing on its standard input. The
+  prompt is only ever in the file, which is deleted when the command ends.
+- Exit code 0 is success. Anything else fails with the exit code and the end of
+  the command's stderr. Past `timeout_ms`, or on Ctrl-C, it is killed with
+  every process it started.
+- It runs with your user's rights. `sandbox`, `permission_mode`, the tool lists
+  and `policy.deny_commands` do not apply to it.
+- **Cost ceilings cannot count what a command agent spends.** Its cost is
+  always reported as unknown (`+`), so if it calls a paid service, set a limit
+  there.
+
+Only `agents.artist` accepts provider `command`.
+
+### The researcher: `agents.researcher`
+
+The optional `agents.researcher` is the agent for reading the web, provider
+`claude` or `codex`. Kalfa never adds one by itself. Web pages are untrusted
+input, so its defaults keep it away from your code and your shell:
+
+- **claude**: the builder's `model` when the builder is claude too,
+  `permission_mode: dontAsk`, `strict_mcp_config: true`, and the tools
+  `WebSearch`, `WebFetch`, `Read`, `Grep`, `Glob`, `Write` and `Edit`, the last
+  two only under `docs/research/`. `Bash` and `PowerShell` are denied.
+- **codex**: `sandbox: read-only`.
+
+A key you set replaces that default only. Under `dontAsk` a tool runs only when
+`allowed_tools` lists it, so a tool you add to `tools` has to be added there
+too. To limit where it writes, use an `Edit(<path>/**)` rule: Claude Code applies
+it to every tool that writes files, and ignores a path on `Write`.
 
 ### Provider failures
 
