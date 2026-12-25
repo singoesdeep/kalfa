@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "goals": [
+    {
+      "id": "G1",
+      "goal": "UI work part A, docs/VISUAL.md V1 and V4 only: gates declare outputs that are copied into the attempt's artifacts (caps, missing outputs fail a passing gate, the worktree is cleaned), and gates can run against a live server started by serve with a per-gate {port}, killed with the gate. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/VISUAL.md",
+      "status": "running",
+      "costUsd": 5.3806094,
+      "startedAt": "2026-12-25T10:41:30.792Z"
+    },
+    {
+      "id": "G2",
+      "goal": "Work checked without tests, the foundation, docs/BEYOND-TESTS.md B1, B2, B3 and B5: task kinds with their output paths, agent capabilities (see, web, image_gen) probed and shown by kalfa doctor, the command provider, kalfa validate rejecting a task whose capability no agent has, criteria required on non-build tasks, per-criterion review that fails closed, and reports that say reviewed, not tested. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/BEYOND-TESTS.md",
+      "status": "pending"
+    },
+    {
+      "id": "G3",
+      "goal": "kalfa audit, docs/AUDIT.md A1, A2, A4 and the command: detection from project files and CI, running each candidate check in a worktree with time, memory and flakiness, docs/AUDIT.md, kalfa.audit.yaml whose gates passed, findings merged into kalfa.findings.json, nothing tracked changed without --write. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/AUDIT.md",
+      "status": "pending"
+    },
+    {
+      "id": "G4",
+      "goal": "UI work part B, docs/VISUAL.md V2, V3 and V5 as the design kind of docs/BEYOND-TESTS.md: the reviewer opens screenshot outputs and judges the task's criteria (claude --add-dir, codex --image when supported), the builder screenshots its own work, kalfa snap with a headless Chromium-family browser, kalfa doctor reports the browser, planning and kalfa init know about screenshot gates. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/VISUAL.md",
+      "status": "pending"
+    },
+    {
+      "id": "G5",
+      "goal": "Web research part A, docs/RESEARCH.md R1 to R4 as the research kind of docs/BEYOND-TESTS.md: research tasks and their output, policy.web off by default, the researcher agent with web tools and no shell, Kalfa-made snapshots of every cited source with limits and host rules, and the deterministic citations gate. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/RESEARCH.md",
+      "status": "pending"
+    },
+    {
+      "id": "G6",
+      "goal": "Generated assets, docs/BEYOND-TESTS.md B4 and the asset kind end to end: routing an asset task to an agent with image_gen (agents.artist, the builder, or the reviewer's vendor; codex with image_generation), the command provider running a generator with the prompt in a file, the deterministic asset checks (decodes, size, not blank, cap), and the reviewer judging the images against the criteria. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/BEYOND-TESTS.md",
+      "status": "pending"
+    },
+    {
+      "id": "G7",
+      "goal": "Web research part B and planning, docs/RESEARCH.md R5 and R6 and docs/BEYOND-TESTS.md B6: reviewing research against the snapshots, build tasks reading their dependencies' products, kalfa spec --research, and kalfa plan emitting research, asset, design and document tasks with criteria only when the configured agents have the capability. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/RESEARCH.md",
+      "status": "pending"
+    },
+    {
+      "id": "G8",
+      "goal": "kalfa audit part B, docs/AUDIT.md A3 and A5: the read-only deep read with verified file:line findings and a cost cap, the builder prompt listing AUDIT.md conventions as required reading, re-running against an existing kalfa.yaml, and kalfa doctor suggesting kalfa audit for an untouched starter config. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
+      "spec": "docs/AUDIT.md",
+      "status": "pending"
+    }
+  ]
+}
