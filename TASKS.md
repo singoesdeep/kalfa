@@ -7,13 +7,13 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261225-135017` · branch `kalfa/20261225-135017` · started 2026-12-25T10:50:18.253Z
 **Status:** in progress
 
-1/7 done · 1 running · 5 pending · $2.1229
+2/7 done · 1 running · 4 pending · $8.1538
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: Config: a gate accepts outputs, max_output_files and max_output_mb | done | 1 | `4acc3c66` | $2.1229 |
-| 2 | `[~]` T2: Gates: collect declared outputs, fail when missing, clean the worktree | running | 0 | — | $0.0000 |
-| 3 | `[ ]` T3: Runner: save gate outputs in the attempt's artifacts, record and journal them | pending | 0 | — | — |
+| 2 | `[x]` T2: Gates: collect declared outputs, fail when missing, clean the worktree | done | 1 | `294c864e` | $6.0309 |
+| 3 | `[~]` T3: Runner: save gate outputs in the attempt's artifacts, record and journal them | running | 0 | — | $0.0000 |
 | 4 | `[ ]` T4: kalfa status and the panel list each attempt's outputs | pending | 0 | — | — |
 | 5 | `[ ]` T5: Config: a gate accepts serve | pending | 0 | — | — |
 | 6 | `[ ]` T6: Gates: start the server, wait until it is ready, kill it with the gate | pending | 0 | — | — |
