@@ -256,6 +256,36 @@ func createRenderer(opts renderOptions) func(runner.Event) {
 				write(text + "\n")
 			}
 
+		// A held gate or lane used to be silent here: the wait was only in
+		// the journal, and a run waiting on another Kalfa process's gate
+		// looked like a hang.
+		case "gate_slot_wait":
+			write("  · waiting for a gate slot for " + e.text("name") + " — " + e.text("inUse") + " of " + e.text("slots") + " in use\n")
+
+		case "machine_slot_wait":
+			held := "an unknown holder"
+			if e.truthy("heldBy") {
+				held = e.text("heldBy")
+			}
+			write("  · waiting for the machine-wide gate slot for " + e.text("name") + " — held by " + held + "\n")
+
+		case "machine_slot_acquired":
+			if e.truthy("acquired") {
+				write("  · got the machine-wide gate slot for " + e.text("name") + " after " + renderSeconds(e.num("waitedMs")) + "\n")
+			}
+
+		case "load_wait":
+			subject := "lane"
+			if e.str("kind") == "gate" {
+				subject = "gate " + e.text("name")
+			}
+			write("  · " + subject + " waits for the machine: " + e.text("reason") + "\n")
+
+		case "load_admitted":
+			if e.truthy("underLoad") {
+				write("  · gate " + e.text("name") + " started under load after " + renderSeconds(e.num("waitedMs")) + ": " + e.text("reason") + "\n")
+			}
+
 		case "worker_committed":
 			write("  ! the worker committed its own work — undone so the gates and reviewer can see it\n")
 
