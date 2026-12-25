@@ -358,6 +358,8 @@ this index before starting work; open only the records that bear on it.
 | [0350](./0350-a-round-keeps-its-own-copy-of-what-was-only-reviewed.md) | A round of a chain keeps its own copy of what was only reviewed, and `checked` decides what counts | accepted | T7 |
 | [0351](./0351-the-panel-serves-a-tasks-recorded-products-from-its-commit-and-shows-images-as-blobs.md) | The panel serves a task's recorded products from its commit, and shows images through blob URLs | accepted | T8 |
 | [0352](./0352-the-panels-page-is-tested-by-node-from-a-go-test.md) | The panel's page is tested by node, started from a Go test | accepted | T8 |
+| [0353](./0353-audit-detection-is-scoped-to-the-root-and-inherits-lockfiles-from-above.md) | Audit detection takes tasks and configs from the root only, and a package's manager from the nearest lockfile above it | accepted | T1 |
+| [0354](./0354-audit-types-marshal-with-camelcase-keys-and-never-null-lists.md) | Audit types marshal with camelCase keys, and Detect never returns a nil list | accepted | T1 |
 
 ## Superseding a decision
 
