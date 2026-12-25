@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Add task kinds with output paths, probed agent capabilities, the command provider, criteria required on non-build tasks, a per-criterion review that fails closed, and reports that say reviewed, not tested (docs/BEYOND-TESTS.md B1, B2, B3 and B5; asset pixel checks B4, planner support B6, the citation gate and kalfa snap are left out).
 
 **Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
-**Status:** in progress
+**Finished:** 2026-12-25T22:57:31.096Z
 
-7/8 done · 1 running · $61.2945
+8/8 done · $72.1951
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 5 | `[x]` T5: Per-criterion review and the prompts for non-build tasks, as pure functions | done | 1 | `e5d8e7e6` | $7.9126 |
 | 6 | `[x]` T6: Runner: carry out non-build tasks, confined to their output and never landed unreviewed | done | 1 | `63d0d73f` | $18.0195 |
 | 7 | `[x]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | done | 1 | `40ea91f1` | $5.1098 |
-| 8 | `[~]` T8: Panel: criteria, verdicts and products with inline images | running | 0 | — | $0.0000 |
+| 8 | `[x]` T8: Panel: criteria, verdicts and products with inline images | done | 1 | `d436cc9b` | $10.9006 |
 
 ## Tests and checks were modified
 
@@ -30,7 +30,7 @@ Read these diffs first.
 
 - `internal/panelui/testdata/products.test.mjs`
 
-(not committed — the work is in the stash)
+`git show d436cc9b`
 
 
 ## Next
