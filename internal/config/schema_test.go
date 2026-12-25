@@ -774,6 +774,93 @@ func TestGateOutputsConfig(t *testing.T) {
 	})
 }
 
+// A gate's serve block: optional, and a gate without it parses to exactly
+// what it did before it existed.
+func TestGateServeConfig(t *testing.T) {
+	const run, readyURL = "npm run dev -- --port {port}", "http://127.0.0.1:{port}/"
+	base := func(gate map[string]any) map[string]any {
+		g := map[string]any{"name": "shots", "run": "npm run shots"}
+		for k, v := range gate {
+			g[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{g},
+			"policy": map[string]any{"review": false},
+		}
+	}
+	// serve is a gate with a valid serve block, changed by over; a nil value
+	// removes the key.
+	serve := func(over map[string]any) map[string]any {
+		s := map[string]any{"run": run, "ready_url": readyURL}
+		for k, v := range over {
+			if v == nil {
+				delete(s, k)
+			} else {
+				s[k] = v
+			}
+		}
+		return base(map[string]any{"serve": s})
+	}
+	const plain = `{"name":"shots","run":"npm run shots","required":true,"timeout_ms":600000,"max_output_chars":6000}`
+
+	t.Run("an absent serve is nil and keeps the old JSON", func(t *testing.T) {
+		g := mustParse(t, base(nil)).Gates[0]
+		if g.Serve != nil || marshal(t, g) != plain {
+			t.Fatalf("got %s", marshal(t, g))
+		}
+	})
+
+	t.Run("parses with a default ready_timeout_ms, and is heavy", func(t *testing.T) {
+		g := mustParse(t, serve(nil)).Gates[0]
+		if g.Serve == nil || *g.Serve != (GateServe{Run: run, ReadyURL: readyURL, ReadyTimeoutMs: 120000}) {
+			t.Fatalf("serve = %+v", g.Serve)
+		}
+		if !g.IsHeavy() {
+			t.Fatal("a gate with serve is not heavy")
+		}
+		want := strings.TrimSuffix(plain, "}") + `,"serve":{"run":"` + run + `","ready_url":"` + readyURL + `","ready_timeout_ms":120000}}`
+		if got := marshal(t, g); got != want {
+			t.Fatalf("got %s", got)
+		}
+	})
+
+	t.Run("keeps an explicit ready_timeout_ms, https and values without {port}", func(t *testing.T) {
+		g := mustParse(t, serve(map[string]any{"run": "npm start", "ready_url": "https://localhost/", "ready_timeout_ms": 5000})).Gates[0]
+		if *g.Serve != (GateServe{Run: "npm start", ReadyURL: "https://localhost/", ReadyTimeoutMs: 5000}) {
+			t.Fatalf("serve = %+v", g.Serve)
+		}
+	})
+
+	t.Run("rejects a ready_timeout_ms that is not a positive integer", func(t *testing.T) {
+		for _, bad := range []any{0, -1, 1.5, "2"} {
+			_, issues := Parse(serve(map[string]any{"ready_timeout_ms": bad}))
+			if len(issues) != 1 || !reflect.DeepEqual(issues[0].Path, []string{"gates", "0", "serve", "ready_timeout_ms"}) {
+				t.Errorf("%v gave %v", bad, issues)
+			}
+		}
+	})
+
+	t.Run("rejects a missing or empty key, an unknown key and a non-object", func(t *testing.T) {
+		for _, key := range []string{"run", "ready_url"} {
+			expectIssues(t, serve(map[string]any{key: nil}), issue("Required", "gates", "0", "serve", key))
+			expectIssues(t, serve(map[string]any{key: ""}),
+				issue("String must contain at least 1 character(s)", "gates", "0", "serve", key))
+		}
+		expectIssues(t, serve(map[string]any{"port": 3000}),
+			issue("Unrecognized key(s) in object: 'port'", "gates", "0", "serve"))
+		expectIssues(t, base(map[string]any{"serve": "npm run dev"}),
+			issue("Expected object, received string", "gates", "0", "serve"))
+	})
+
+	t.Run("rejects a ready_url that is not http or https", func(t *testing.T) {
+		for _, bad := range []string{"127.0.0.1:{port}/", "ftp://127.0.0.1/", "http:/127.0.0.1"} {
+			expectIssues(t, serve(map[string]any{"ready_url": bad}),
+				issue("gate `shots`: serve.ready_url `"+bad+"` must start with http:// or https://"))
+		}
+	})
+}
+
 // policy.min_free_memory_mb and policy.max_cpu_busy (ADR 0314): optional,
 // and a config without them parses to exactly what it did before.
 func TestMachineLoadConfig(t *testing.T) {

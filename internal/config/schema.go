@@ -154,6 +154,17 @@ type Gate struct {
 	// MaxOutputMB caps the total size of the kept output files, in MB of
 	// 1024*1024 bytes. Nil means unset, which is 20: see OutputByteCap.
 	MaxOutputMB *int `json:"max_output_mb,omitempty"`
+	// Serve is the server the gate runs against. Nil means the gate has none.
+	Serve *GateServe `json:"serve,omitempty"`
+}
+
+// GateServe is a gate's serve block: a command that starts the app, and how
+// to tell that it is ready. Run and ReadyURL may contain the literal text
+// {port}, which stands for the port the server is given.
+type GateServe struct {
+	Run            string `json:"run"`
+	ReadyURL       string `json:"ready_url"`
+	ReadyTimeoutMs int    `json:"ready_timeout_ms"`
 }
 
 // IsHeavy is whether the gate takes a gate slot: every gate is heavy unless
@@ -452,7 +463,7 @@ func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
 	return a, o.close(agentKeys)
 }
 
-var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy", "outputs", "max_output_files", "max_output_mb"}
+var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy", "outputs", "max_output_files", "max_output_mb", "serve"}
 
 func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	o, ok := p.openObject(v, path)
@@ -469,7 +480,26 @@ func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	g.Outputs = o.optStrs("outputs", 0, 1)
 	g.MaxOutputFiles = o.optInt("max_output_files", positive)
 	g.MaxOutputMB = o.optInt("max_output_mb", positive)
+	if raw, at, present := o.get("serve"); present {
+		serve, st := p.gateServe(raw, at)
+		o.merge(st)
+		g.Serve = &serve
+	}
 	return g, o.close(gateKeys)
+}
+
+var gateServeKeys = []string{"run", "ready_url", "ready_timeout_ms"}
+
+func (p *parser) gateServe(v any, path []string) (GateServe, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return GateServe{}, validation.Aborted
+	}
+	var c GateServe
+	c.Run = o.requiredStr("run", 1)
+	c.ReadyURL = o.requiredStr("ready_url", 1)
+	c.ReadyTimeoutMs = o.integer("ready_timeout_ms", positive, 2*60*1000)
+	return c, o.close(gateServeKeys)
 }
 
 // requiredStr is a z.string() field with no default.
@@ -762,6 +792,13 @@ func worktreeGlob(glob string) bool {
 	return !slices.Contains(strings.Split(glob, "/"), "..")
 }
 
+// httpURL is whether a serve block's ready_url starts as an HTTP URL does.
+// Only the prefix is checked: the value normally contains {port}, which
+// url.Parse rejects as a port.
+func httpURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
 // refine ports ConfigSchema's superRefine. Its issues have no path.
 func refine(p *parser, c Config, parallel float64) {
 	names := map[string]bool{}
@@ -775,6 +812,10 @@ func refine(p *parser, c Config, parallel float64) {
 				p.add(validation.Custom(nil, "gate `"+gate.Name+"`: outputs glob `"+glob+"` must be relative to the worktree, "+
 					"with forward slashes and no `..`"))
 			}
+		}
+		// An empty ready_url already has its own issue.
+		if s := gate.Serve; s != nil && s.ReadyURL != "" && !httpURL(s.ReadyURL) {
+			p.add(validation.Custom(nil, "gate `"+gate.Name+"`: serve.ready_url `"+s.ReadyURL+"` must start with http:// or https://"))
 		}
 	}
 	if c.Policy.Review && c.Agents.Reviewer == nil {
