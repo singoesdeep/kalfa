@@ -700,6 +700,25 @@ func TestGateOutputsFields(t *testing.T) {
 		}
 	})
 
+	t.Run("serveLogPath is typed when it is a string and written back", func(t *testing.T) {
+		fields := `"stderrPath":"x/g.stderr.log","serveLogPath":"x/g/serve.log","outputs":["x/a.png"]`
+		g, got := gateFrom(t, fields)
+		if g.ServeLogPath == nil || *g.ServeLogPath != "x/g/serve.log" || len(g.Extra.Keys()) != 0 {
+			t.Errorf("gate = %+v", g)
+		}
+		if want := head + fields + "}"; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+
+		g, got = gateFrom(t, `"serveLogPath":1`)
+		if g.ServeLogPath != nil {
+			t.Errorf("a number was typed: %+v", g)
+		}
+		if want := head + `"serveLogPath":1}`; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	})
+
 	t.Run("any other shape stays in Extra", func(t *testing.T) {
 		for _, value := range []string{`"a.png"`, `["a.png",1]`, `[null]`, `{"a":"b"}`, `null`, `[]`} {
 			fields := `"outputs":` + value + `,"skippedOutputs":` + value

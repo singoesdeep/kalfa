@@ -640,6 +640,7 @@ Every line a run prints is short, and each one names the file behind it. Under
 | `builder.tools.jsonl` | every tool call it made — which file, which command |
 | `builder.report.md` | its final message |
 | `gates/<name>.stdout.log`, `.stderr.log` | each gate's full output, per stream, untrimmed |
+| `gates/<name>/serve.log` | everything the server of a gate with `serve` printed, both streams together |
 | `gates/<name>/outputs/` | the files the gate declared as its `outputs`, such as screenshots, with their relative path |
 | `diff.patch`, `diff.stat.txt` | the diff the reviewer was actually shown |
 | `review.stdout.log`, `.stderr.log` | everything the reviewer's CLI printed, written as it arrived |
@@ -1830,6 +1831,41 @@ gates:
 - **A gate that passes but produced nothing fails** with
   `declared outputs missing: <globs>`, which goes back to the builder. A file
   the gate did not write or change does not count as produced.
+
+A gate that needs the app running can say how to start it in `serve`. Kalfa
+starts the server, waits until it answers, runs the gate's `run`, and stops the
+server:
+
+```yaml
+gates:
+  - name: smoke
+    serve:
+      run: npm run dev -- --host 127.0.0.1 --port {port}
+      ready_url: http://127.0.0.1:{port}/
+      ready_timeout_ms: 120000            # the default
+    run: npm run check:site -- http://127.0.0.1:{port}/   # your own check command
+```
+
+- **`run`** starts the server and must stay in the foreground: a command that
+  exits before the server answered fails the gate.
+- **`ready_url`** is requested until it answers with a status below 500, for at
+  most `ready_timeout_ms`.
+- **`{port}` is a free port Kalfa picks for each run of the gate**, so parallel
+  tasks do not collide. It is replaced in `serve.run`, `serve.ready_url` and the
+  gate's own `run`, and only for a gate with `serve`; elsewhere `{port}` stays as
+  written. `PORT` and `KALFA_PORT` hold the same number in the environment of
+  both processes.
+- **Waiting for the server does not count against the gate's `timeout_ms`**,
+  which starts with the gate's own command.
+- **The server is killed with the gate**, however the gate ends, along with
+  every process it started.
+- **A server that never answers fails the gate** with `server never became
+  ready` and the last 50 lines of its output, which goes back to the builder.
+  All of its output is kept as `gates/<name>/serve.log` in the attempt's
+  artifacts.
+
+Bind the server to `127.0.0.1`, as above: many dev servers can listen on every
+interface, which would open the unfinished app to your network.
 
 ```yaml
 observability:

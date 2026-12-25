@@ -343,6 +343,7 @@ this index before starting work; open only the records that bear on it.
 | [0335](./0335-a-gates-empty-outputs-list-marshals-as-absent.md) | A gate's empty `outputs` list marshals as absent, and its globs are checked with the cross-field checks | accepted | T1 |
 | [0336](./0336-a-gates-outputs-are-what-it-changed-and-only-head-protects-a-file.md) | A gate's outputs are what it changed, and only being in HEAD keeps a matching file in the worktree | accepted | T2 |
 | [0337](./0337-a-gates-server-has-its-own-group-and-clock-and-its-early-exit-fails-the-gate.md) | A gate's server runs in a process group of its own, its start is not on the gate's clock, and its exit before it is ready fails the gate at once | accepted | T6 |
+| [0338](./0338-a-gates-command-started-vouches-for-its-servers-log-in-history.md) | A gate's `command_started` vouches for its server's log in History | accepted | T7 |
 
 ## Superseding a decision
 

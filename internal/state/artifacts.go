@@ -21,6 +21,7 @@ import (
 //	  builder.tools.jsonl     tool/command activity, when the vendor reports it
 //	  gates/<name>.stdout.log
 //	  gates/<name>.stderr.log
+//	  gates/<name>/serve.log  what the server of a gate with serve printed
 //	  gates/<name>/outputs/   the files the gate declared as its outputs
 //	  review.raw.txt          the reviewer's untruncated response
 //	  review.findings.json    the parsed findings, all severities

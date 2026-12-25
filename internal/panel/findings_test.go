@@ -179,6 +179,52 @@ func TestPanelReadFindingsArtifacts(t *testing.T) {
 		wantStatus(t, p.get(artifactURL("artifacts/R2/1/landing-gates/build.stderr.log")), 200, "landing gate log")
 	})
 
+	t.Run("lists and serves the log of a gate's server, and never a declared output of that name", func(t *testing.T) {
+		t.Parallel()
+		f := fabricate(t)
+		store := artifactStore(t, f.cwd)
+		allowed := []string{"gates/screens/serve.log", "gates/web/shots/serve.log", "landing-gates/screens/serve.log"}
+		refused := []string{
+			"gates/serve.log",
+			"landing-gates/serve.log",
+			"serve.log",
+			"setup/screens/serve.log",
+			"gates/screens/notserve.log",
+			"gates/.hidden/serve.log",
+			"gates/screens/outputs/serve.log",
+			"gates/screens/outputs/sub/serve.log",
+			"landing-gates/web/shots/outputs/serve.log",
+		}
+		for _, name := range allowed {
+			sinkWrite(t, store, "R2", name, name+"\n")
+		}
+		for _, name := range refused {
+			put(t, f.cwd, ".kalfa/runs/"+repoRunID+"/artifacts/R2/1/"+name, "SECRET=stray\n")
+		}
+		p := startPanel(t, f.cwd, DataDeps{})
+
+		detail := p.get("/api/runs/" + repoRunID)
+		wantStatus(t, detail, 200, "run detail")
+		files := []string{}
+		for _, path := range attemptFiles(findTask(t, detail.body, "R2")) {
+			if strings.HasSuffix(path, "serve.log") {
+				files = append(files, strings.TrimPrefix(path, "artifacts/R2/1/"))
+			}
+		}
+		sort.Strings(files)
+		wantEqual(t, files, allowed, "listed server logs")
+		for _, name := range allowed {
+			res := p.get(artifactURL("artifacts/R2/1/" + name))
+			wantStatus(t, res, 200, name)
+			wantEqual(t, at(res.body, "text"), name+"\n", name)
+		}
+		for _, name := range append(refused, "gates/screens/OUTPUTS/serve.log") {
+			res := p.get(artifactURL("artifacts/R2/1/" + name))
+			wantStatus(t, res, 404, name)
+			wantNoText(t, res, "SECRET", name)
+		}
+	})
+
 	t.Run("applies the writer layout to the canonical path too: a writer-named path that resolves to a stray file is 404", func(t *testing.T) {
 		t.Parallel()
 		f := fabricate(t)

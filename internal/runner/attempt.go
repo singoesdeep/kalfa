@@ -76,6 +76,8 @@ type gateJournal struct {
 	Skipped    *bool   `json:"skipped,omitempty"`
 	StdoutPath *string `json:"stdoutPath,omitempty"`
 	StderrPath *string `json:"stderrPath,omitempty"`
+	// Set only for a gate with serve.
+	ServeLogPath *string `json:"serveLogPath,omitempty"`
 	// Set only for a gate that declares outputs.
 	Outputs        []string `json:"outputs,omitempty"`
 	SkippedOutputs []string `json:"skippedOutputs,omitempty"`
@@ -451,7 +453,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			results[i] = gateJournal{
 				Name: g.Name, Ok: g.Ok, ExitCode: g.ExitCode, Command: g.Command, DurationMs: g.DurationMs,
 				Skipped: g.Skipped, StdoutPath: g.StdoutPath, StderrPath: g.StderrPath,
-				Outputs: g.Outputs, SkippedOutputs: g.SkippedOutputs,
+				ServeLogPath: g.ServeLogPath, Outputs: g.Outputs, SkippedOutputs: g.SkippedOutputs,
 			}
 		}
 		if err := r.event("gates_done", field("taskId", task.ID), field("attempt", attempt),

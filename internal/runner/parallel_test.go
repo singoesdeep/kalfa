@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,6 +48,10 @@ const helperArg = "kalfa-runner-helper"
 // helperOutput is not valid UTF-8, as an image is not.
 const helperOutput = "\x89PNG\r\n\x1a\n\xff\xfe\x00"
 
+// serveSecret is what the stub server prints for the redactor to mask, in two
+// parts so that no scanner takes this file for a leak.
+const serveSecret = "ghp_" + "abcdefghijklmnopqrstuvwxyz"
+
 // runHelper is the test binary as a gate, in the gate's working directory:
 //
 //	absent <file>     exit 1 when file exists
@@ -55,6 +61,9 @@ const helperOutput = "\x89PNG\r\n\x1a\n\xff\xfe\x00"
 //	linkadr <target>  replace docs/adr with a junction (a symbolic link off
 //	                  Windows) to target
 //	emit <file>...    write helperOutput to each file
+//	serve <port>      print serveSecret and PORT, then answer on 127.0.0.1
+//	crash             print 60 numbered lines and exit 3
+//	get <url>         exit 0 when url answers 200
 //	pass              exit 0
 func runHelper(args []string) int {
 	if len(args) == 0 {
@@ -91,6 +100,32 @@ func runHelper(args []string) int {
 			}
 		}
 		return 0
+	case "serve":
+		l, err := net.Listen("tcp", "127.0.0.1:"+args[1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println("token " + serveSecret)
+		fmt.Fprintln(os.Stderr, "serving PORT="+os.Getenv("PORT"))
+		_ = http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+		return 1
+	case "crash":
+		for i := 1; i <= 60; i++ {
+			fmt.Printf("server-line-%02d\n", i)
+		}
+		return 3
+	case "get":
+		res, err := http.Get(args[1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return 1
+		}
+		return 0
 	case "pass":
 		return 0
 	case "linkadr":
@@ -114,11 +149,24 @@ func runHelper(args []string) int {
 
 // helperGate is a gate running runHelper with args.
 func helperGate(name string, args ...string) map[string]any {
+	return gate(name, helperCommand(args...))
+}
+
+// helperCommand is the shell command that runs runHelper with args.
+func helperCommand(args ...string) string {
 	quoted := []string{`"` + testBinary + `"`, helperArg}
 	for _, a := range args {
 		quoted = append(quoted, `"`+a+`"`)
 	}
-	return gate(name, strings.Join(quoted, " "))
+	return strings.Join(quoted, " ")
+}
+
+// serveGate is a gate that requests the server started by serverArgs.
+func serveGate(name string, serverArgs ...string) map[string]any {
+	const url = "http://127.0.0.1:{port}/"
+	g := helperGate(name, "get", url)
+	g["serve"] = map[string]any{"run": helperCommand(serverArgs...), "ready_url": url, "ready_timeout_ms": 60000}
+	return g
 }
 
 // outputsGate is helperGate declaring outputs.
@@ -842,6 +890,43 @@ func TestParallelLandingGateOutputs(t *testing.T) {
 		t.Fatalf("history holds an output: %q", files)
 	}
 	expectFile(t, filepath.Join(p.ws.WorkDir, ".kalfa-shots"), false)
+}
+
+// The gates rerun at a landing keep their server's log apart from the
+// attempt's.
+func TestParallelLandingServeLog(t *testing.T) {
+	t.Parallel()
+	events := &laneEvents{}
+	t1Done := events.doneSignal("T1")
+	t2Started := newSignal()
+	b := newParBuilder(t, map[string][]parStep{
+		"T1": {func(ctx context.Context, call parCall) types.AgentRun {
+			t2Started.wait()
+			return writeStep(t, "a.txt", "")(ctx, call)
+		}},
+		"T2": {func(ctx context.Context, call parCall) types.AgentRun {
+			t2Started.fire()
+			t1Done.wait()
+			return writeStep(t, "b.txt", "")(ctx, call)
+		}},
+	})
+	p := parSetup(t, newWorktreeFixture(t), parOptions{tasks: laneTasks(), builder: b, events: events,
+		config: map[string]any{"gates": []any{serveGate("web/smoke", "serve", "{port}")}}})
+	if s := p.run(t, nil); s.Counts[state.TaskDone] != 2 {
+		t.Fatalf("counts = %v", s.Counts)
+	}
+
+	dir := ".kalfa/runs/run1/artifacts/T2/1"
+	evidence := readDecision(t, p.f.repo, dir).Evidence
+	for _, folder := range []string{"gates", "landing-gates"} {
+		path := dir + "/" + folder + "/web/smoke/serve.log"
+		if n := strings.Count(readText(t, filepath.Join(p.f.repo, filepath.FromSlash(path))), "serving PORT="); n != 1 {
+			t.Errorf("%s holds %d server starts, want 1", path, n)
+		}
+		if !slices.Contains(evidence, path) {
+			t.Errorf("evidence = %q, want %s in it", evidence, path)
+		}
+	}
 }
 
 // describe('parallel: blocked work and bookkeeping').

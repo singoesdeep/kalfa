@@ -637,3 +637,112 @@ func TestArtifactsGateOutputs(t *testing.T) {
 		}
 	})
 }
+
+// The log of the server a gate runs against (docs/VISUAL.md V4) is kept with
+// the attempt.
+func TestArtifactsServeLog(t *testing.T) {
+	t.Parallel()
+	const dir = ".kalfa/runs/testrun/artifacts/T1/1"
+	const log = dir + "/gates/smoke/serve.log"
+
+	t.Run("keeps it redacted, and records, journals and cites it", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		h := newArtifactsHarness(t, repo, map[string]any{"gates": []any{
+			serveGate("smoke", "serve", "{port}"),
+			helperGate("plain", "pass"),
+		}}, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
+		h.run(t)
+
+		text := readText(t, filepath.Join(repo, log))
+		if !strings.Contains(text, "token ") || !strings.Contains(text, "serving PORT=") {
+			t.Errorf("serve.log = %q", text)
+		}
+		if strings.Contains(text, serveSecret) {
+			t.Errorf("serve.log is not redacted: %q", text)
+		}
+
+		plainKeys := []string{"command", "durationMs", "exitCode", "name", "ok", "stderrPath", "stdoutPath"}
+		results := gatesDone(h.journal)[0]
+		smoke, plain := results[0].(map[string]any), results[1].(map[string]any)
+		if smoke["ok"] != true || smoke["serveLogPath"] != log {
+			t.Errorf("journalled = %v", smoke)
+		}
+		if keys := sortedKeys(plain); !slices.Equal(keys, plainKeys) {
+			t.Errorf("a gate without serve journals %v, want %v", keys, plainKeys)
+		}
+		for name, want := range map[string]any{"smoke": log, "plain": nil} {
+			end, ok := h.events.find("command_end", func(e Event) bool { n, _ := e.Get("name"); return n == name })
+			if !ok {
+				t.Fatalf("no command_end for %s", name)
+			}
+			var got any
+			for _, f := range end.Fields {
+				if f.Key == "serveLogPath" {
+					got = f.Value
+				}
+			}
+			if got != want {
+				t.Errorf("%s: command_end serveLogPath = %v, want %v", name, got, want)
+			}
+		}
+
+		evidence := readDecision(t, repo, dir).Evidence
+		at := slices.Index(evidence, dir+"/gates/smoke.stderr.log")
+		if at < 0 || at+1 >= len(evidence) || evidence[at+1] != log {
+			t.Errorf("evidence = %q", evidence)
+		}
+		loaded, err := state.ReadStateFile(filepath.Join(repo, ".kalfa", "state.json"))
+		if err != nil || loaded == nil {
+			t.Fatalf("state: %v, %v", loaded, err)
+		}
+		rec, ok := loaded.Record.Tasks.Get("T1")
+		if !ok {
+			t.Fatal("no T1 in state.json")
+		}
+		recorded := rec.Attempts[0].Gates
+		if got := recorded[0].ServeLogPath; got == nil || *got != log {
+			t.Errorf("serveLogPath in state.json = %v", got)
+		}
+		raw, err := json.Marshal(recorded[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys map[string]any
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := sortedKeys(keys), []string{"command", "durationMs", "exitCode", "name", "ok", "output", "stderrPath", "stdoutPath"}; !slices.Equal(got, want) {
+			t.Errorf("a gate without serve records %v, want %v", got, want)
+		}
+	})
+
+	t.Run("a server that never becomes ready fails the attempt and its output reaches the builder", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		var retryPrompt string
+		h := newArtifactsHarness(t, repo, map[string]any{
+			"gates":  []any{serveGate("smoke", "crash")},
+			"policy": policy("max_attempts", 2),
+		}, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n"), func(prompt string) types.AgentRun {
+			retryPrompt = prompt
+			return okRun()
+		}))
+		h.run(t)
+
+		if got := outcomes(h.store.Task("T1")); !slices.Equal(got, []state.AttemptOutcome{state.OutcomeGateFailed, state.OutcomeGateFailed}) {
+			t.Fatalf("outcomes = %v", got)
+		}
+		for _, want := range []string{"server never became ready", "server-line-11", "server-line-60"} {
+			if !strings.Contains(retryPrompt, want) {
+				t.Errorf("no %q in the retry prompt:\n%s", want, retryPrompt)
+			}
+		}
+		if strings.Contains(retryPrompt, "server-line-10") {
+			t.Errorf("the retry prompt holds more than the last 50 lines:\n%s", retryPrompt)
+		}
+		if text := readText(t, filepath.Join(repo, log)); !strings.Contains(text, "server-line-01") {
+			t.Errorf("serve.log = %q", text)
+		}
+	})
+}

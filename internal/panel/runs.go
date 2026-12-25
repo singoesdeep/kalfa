@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -282,6 +283,8 @@ var (
 //	  review[.second].{stdout.log,stderr.log,raw.txt,findings.json,request.json}
 //	  diff.patch  diff.stat.txt  decision.json  landing.conflict.txt
 //	  {gates,landing-gates}/.../<name>.{stdout,stderr}.log
+//	  {gates,landing-gates}/.../<name>/serve.log, but not below an outputs
+//	  directory, which holds a gate's declared outputs
 //	  setup/setup-<positive integer>.{stdout,stderr}.log
 //	setup/<name>.log                    ArtifactStore.RunSink, redacted the same way
 //	plan.rev-<n>.json / plan.rev-<n>.md plan revisions and their rationale
@@ -355,7 +358,20 @@ func isAttemptFile(file []string) bool {
 	}
 	// gates/<name>.stdout.log; a gate name with a / in it nests, as the
 	// store writes it.
-	return (folder == "gates" || folder == "landing-gates") && gateLogName.MatchString(rest[len(rest)-1])
+	if folder != "gates" && folder != "landing-gates" {
+		return false
+	}
+	dirs, name := rest[:len(rest)-1], rest[len(rest)-1]
+	return gateLogName.MatchString(name) || name == "serve.log" && isServeLogDir(dirs)
+}
+
+// isServeLogDir reports whether dirs, the path below gates/ or
+// landing-gates/, can be the directory of a gate with its server's log. A
+// declared output may be called serve.log too, so nothing below an outputs
+// directory counts, in any case: a filesystem that ignores case would open
+// OUTPUTS/serve.log as the output.
+func isServeLogDir(dirs []string) bool {
+	return len(dirs) > 0 && !slices.ContainsFunc(dirs, func(s string) bool { return strings.EqualFold(s, "outputs") })
 }
 
 // walk lists the regular files under dir, recursively and sorted. Links
