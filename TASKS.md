@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
 **Status:** in progress
 
-5/8 done · 1 running · 2 pending · $40.9364
+6/8 done · 1 running · 1 pending · $56.1847
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -16,8 +16,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 3 | `[x]` T3: Capability probes and their rows in kalfa doctor | done | 1 | `c81ed364` | $7.8411 |
 | 4 | `[x]` T4: Routing by kind, and validate and run reject a missing capability | done | 1 | `b45c195a` | $8.2615 |
 | 5 | `[x]` T5: Per-criterion review and the prompts for non-build tasks, as pure functions | done | 1 | `e5d8e7e6` | $7.9126 |
-| 6 | `[~]` T6: Runner: carry out non-build tasks, confined to their output and never landed unreviewed | running | 0 | — | $2.7711 |
-| 7 | `[ ]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | pending | 0 | — | $0.0000 |
+| 6 | `[x]` T6: Runner: carry out non-build tasks, confined to their output and never landed unreviewed | done | 1 | `63d0d73f` | $18.0195 |
+| 7 | `[~]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | running | 0 | — | $0.0000 |
 | 8 | `[ ]` T8: Panel: criteria, verdicts and products with inline images | pending | 0 | — | $0.0000 |
 
 ## Next
