@@ -29,6 +29,7 @@ whenever they are unsure. Kalfa is made for the hours you are away.
 **Nobody has to approve anything.**
 - **Your tests are the gate.** Formatting, vet, type checks, the test suite:
   any red result goes back to the builder verbatim and it tries again.
+- **Gates keep what they produce.** Declared outputs, such as screenshots, are saved per attempt.
 - **A different model reviews every change**, ideally from another vendor
   (codex reviewing claude), so a shared misunderstanding is not waved through.
 - **Reviews are checked against git.** A finding that claims something the diff

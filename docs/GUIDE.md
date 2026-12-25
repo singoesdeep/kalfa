@@ -636,6 +636,7 @@ Every line a run prints is short, and each one names the file behind it. Under
 | `builder.tools.jsonl` | every tool call it made — which file, which command |
 | `builder.report.md` | its final message |
 | `gates/<name>.stdout.log`, `.stderr.log` | each gate's full output, per stream, untrimmed |
+| `gates/<name>/outputs/` | the files the gate declared as its `outputs`, such as screenshots, with their relative path |
 | `diff.patch`, `diff.stat.txt` | the diff the reviewer was actually shown |
 | `review.stdout.log`, `.stderr.log` | everything the reviewer's CLI printed, written as it arrived |
 | `review.findings.json` | its complete findings, every severity, each with git's verdict on its claim |
@@ -661,6 +662,10 @@ first: the values of this process's secret-looking environment variables
 (`*_TOKEN`, `*_KEY`, `*_SECRET`, …), the well-known credential shapes, and
 whatever you add to `observability.redact_patterns`. It is a safety net rather
 than a guarantee, and it is biased towards over-redacting.
+
+A gate's declared `outputs` are filtered only when they are text (UTF-8). Binary
+outputs, such as screenshots, are copied as they are: a secret visible in one
+stays visible.
 
 Prompts are **not** captured by default. They embed task details and whatever
 the planner learned about your repository, and artifacts are meant to be
@@ -1792,6 +1797,34 @@ A gate is **heavy** unless it says `heavy: false`. In a run with
 (see [Gate slots and CPU share](#gate-slots-and-cpu-share)); mark a check that
 is quick and light, such as a linter on the changed files, `heavy: false` to let
 it run whenever its lane is ready.
+
+A gate that produces files, such as screenshots, can name them in `outputs`, a
+list of globs relative to the worktree. Kalfa copies the matching files into the
+attempt's artifacts, under `gates/<name>/outputs/` with their relative path,
+whether the gate passed or failed:
+
+```yaml
+gates:
+  - name: screens
+    run: node scripts/screenshots.mjs     # your own script, for example with Playwright
+    outputs: [".kalfa-shots/**/*.png"]
+    max_output_files: 50                  # the default
+    max_output_mb: 20                     # the default, for all the gate's files together
+```
+
+- **Matching files are deleted from the worktree after the copy**, unless they
+  are committed in `HEAD`, so that they are not committed with the task. This
+  includes files that were there before the gate ran, and happens with
+  artifacts turned off too, when nothing is copied. A glob must therefore name
+  only build products, best in a directory of their own. A committed file that
+  matches is left in place, and is copied only when the gate changed it.
+- **Matching ignores case**, on every platform.
+- **Files over a cap are skipped**, not copied, and listed as `skippedOutputs`
+  in the gate's result in `state.json` and the journal. They are deleted from
+  the worktree like the others.
+- **A gate that passes but produced nothing fails** with
+  `declared outputs missing: <globs>`, which goes back to the builder. A file
+  the gate did not write or change does not count as produced.
 
 ```yaml
 observability:

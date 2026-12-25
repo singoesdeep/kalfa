@@ -99,6 +99,75 @@ func TestArtifactStore(t *testing.T) {
 	})
 }
 
+func TestSaveOutput(t *testing.T) {
+	const secret = "abcdefgh12345678"
+	dir := t.TempDir()
+	store, err := NewArtifactStore(dir, "r1", NewRedactor(nil, []string{"NPM_TOKEN=" + secret}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "src")
+	save := func(t *testing.T, gate, rel, content string) (ArtifactRef, string) {
+		t.Helper()
+		writeFile(t, src, content)
+		ref, err := store.SaveOutput("T1", 1, "gates", gate, rel, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(ref.Path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref, string(got)
+	}
+	const base = ".kalfa/runs/r1/artifacts/T1/1/gates/"
+
+	t.Run("masks text", func(t *testing.T) {
+		ref, got := save(t, "shots", "out/log.txt", "é using "+secret+"\r\n")
+		if ref.Path != base+"shots/outputs/out/log.txt" || !ref.Redacted {
+			t.Fatalf("ref = %+v", ref)
+		}
+		if got != "é using [redacted:NPM_TOKEN]\r\n" {
+			t.Fatalf("content = %q", got)
+		}
+	})
+
+	t.Run("copies anything else byte for byte", func(t *testing.T) {
+		for _, content := range []string{"\x89PNG\r\n\xff\xfe " + secret, "nul \x00 " + secret} {
+			ref, got := save(t, "shots", "a.png", content)
+			if got != content || ref.Redacted {
+				t.Fatalf("content = %q, ref = %+v, want %q", got, ref, content)
+			}
+		}
+	})
+
+	t.Run("replaces an existing file", func(t *testing.T) {
+		save(t, "shots", "again.txt", "a longer first version")
+		if _, got := save(t, "shots", "again.txt", "second"); got != "second" {
+			t.Fatalf("content = %q", got)
+		}
+	})
+
+	t.Run("makes the gate name safe and keeps the relative path", func(t *testing.T) {
+		one, first := save(t, "web/../my shots", "a b/ü.txt", "one")
+		if want := base + "web/_/my_shots/outputs/a b/ü.txt"; one.Path != want {
+			t.Fatalf("path = %q, want %q", one.Path, want)
+		}
+		two, second := save(t, "web/../my shots", "a_b/_.txt", "two")
+		if one.Path == two.Path || first != "one" || second != "two" {
+			t.Fatalf("%q = %q, %q = %q", one.Path, first, two.Path, second)
+		}
+	})
+
+	t.Run("refuses a path that is not local", func(t *testing.T) {
+		for _, rel := range []string{"../x.png", "a/../../x.png", "/x.png", "", "."} {
+			if ref, err := store.SaveOutput("T1", 1, "gates", "shots", rel, src); err == nil {
+				t.Errorf("%q was saved at %s", rel, ref.Path)
+			}
+		}
+	})
+}
+
 func TestSafe(t *testing.T) {
 	cases := map[string]string{
 		"T1":           "T1",

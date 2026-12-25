@@ -2,9 +2,11 @@ package runner
 
 import (
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/adr"
+	"github.com/singoesdeep/kalfa/internal/agents"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/gates"
 	"github.com/singoesdeep/kalfa/internal/git"
@@ -48,7 +50,7 @@ func (r *Runner) gateObserver(ctx *taskContext, taskID string, attempt int, fold
 			*errp = err
 		}
 	}
-	return &gates.GateObserver{
+	obs := &gates.GateObserver{
 		OnStart: func(gate config.Gate) {
 			started[gate.Name] = time.Now()
 			fs := fields{}.add("taskId", taskID).add("attempt", attempt).add("phase", string(state.PhaseGate)).
@@ -100,6 +102,39 @@ func (r *Runner) gateObserver(ctx *taskContext, taskID string, attempt int, fold
 			}
 		},
 	}
+	if artifacts != nil {
+		// An error here fails the gate, so it is not kept for the caller.
+		obs.SaveOutput = func(gate config.Gate, rel, src string) (string, error) {
+			ref, err := artifacts.SaveOutput(taskID, attempt, folder, gate.Name, rel, src)
+			return ref.Path, err
+		}
+	}
+	return obs
+}
+
+// gateEvidence is the paths of what a gate left in the artifacts: its
+// streams, then its declared outputs.
+func gateEvidence(g types.GateResult) []string {
+	var paths []string
+	if g.StdoutPath != nil {
+		paths = append(paths, *g.StdoutPath)
+	}
+	if g.StderrPath != nil {
+		paths = append(paths, *g.StderrPath)
+	}
+	return append(paths, g.Outputs...)
+}
+
+// gateFailure is why a gate failed, for a decision's reason. A gate can fail
+// although its command exited 0, when its declared outputs are missing or
+// could not be kept; its output then starts with the reason.
+func gateFailure(g types.GateResult) string {
+	if g.ExitCode == 0 {
+		if line := agents.FirstLine(g.Output); line != "" {
+			return g.Name + ": " + line
+		}
+	}
+	return g.Name + " exited " + strconv.Itoa(g.ExitCode)
 }
 
 // decisionGate is one failed gate as decision.json cites it, in the

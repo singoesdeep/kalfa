@@ -201,8 +201,8 @@ func (e *Extra) note(key string) {
 // GateRecord is a types.GateResult as the state file holds it: the shared
 // shape plus the keys GateResultSchema passes through without knowing them
 // (ADR 0162). Only name, ok, exitCode, output and durationMs are in the
-// schema; Skipped, Command, StdoutPath, StderrPath and Truncated pass through
-// and are typed when they have the type the TypeScript writes.
+// schema; the other fields of GateResult pass through and are typed when they
+// have the type Kalfa writes.
 type GateRecord struct {
 	types.GateResult
 	Extra Extra `json:"-"`

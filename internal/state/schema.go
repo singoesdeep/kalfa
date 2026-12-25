@@ -610,12 +610,34 @@ func (p *stateParser) gate(v any, path []string) GateRecord {
 			g.StderrPath = &s
 		case k == "startedUnderLoad" && isStr:
 			g.StartedUnderLoad = &s
+		case k == "outputs":
+			g.Outputs = stringList(v)
+			return g.Outputs != nil
+		case k == "skippedOutputs":
+			g.SkippedOutputs = stringList(v)
+			return g.SkippedOutputs != nil
 		default:
 			return false
 		}
 		return true
 	})
 	return g
+}
+
+// stringList is v as a list when it is an array of strings only, and nil
+// otherwise. An empty array is nil too: the typed field would leave it out
+// when the record is written back, and Extra keeps it.
+func stringList(v any) []string {
+	items, _ := v.([]any)
+	var out []string
+	for _, item := range items {
+		s, isStr := item.(string)
+		if !isStr {
+			return nil
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 var attemptOutcomes = []string{"passed", "gate_failed", "review_failed", "agent_failed"}

@@ -76,6 +76,9 @@ type gateJournal struct {
 	Skipped    *bool   `json:"skipped,omitempty"`
 	StdoutPath *string `json:"stdoutPath,omitempty"`
 	StderrPath *string `json:"stderrPath,omitempty"`
+	// Set only for a gate that declares outputs.
+	Outputs        []string `json:"outputs,omitempty"`
+	SkippedOutputs []string `json:"skippedOutputs,omitempty"`
 }
 
 // builderPrompt is the builder's prompt for an attempt: the task prompt for
@@ -439,12 +442,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		}
 		ctx.lastGateResults = gateResults
 		for _, g := range gateResults {
-			if g.StdoutPath != nil {
-				evidence = append(evidence, *g.StdoutPath)
-			}
-			if g.StderrPath != nil {
-				evidence = append(evidence, *g.StderrPath)
-			}
+			evidence = append(evidence, gateEvidence(g)...)
 		}
 		ctx.lastEvidence = evidence
 		r.emit(Event{Type: "gates_done", Fields: fields{}.add("taskId", task.ID).add("attempt", attempt).add("results", gateResults)})
@@ -453,6 +451,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			results[i] = gateJournal{
 				Name: g.Name, Ok: g.Ok, ExitCode: g.ExitCode, Command: g.Command, DurationMs: g.DurationMs,
 				Skipped: g.Skipped, StdoutPath: g.StdoutPath, StderrPath: g.StderrPath,
+				Outputs: g.Outputs, SkippedOutputs: g.SkippedOutputs,
 			}
 		}
 		if err := r.event("gates_done", field("taskId", task.ID), field("attempt", attempt),
@@ -482,7 +481,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			reasons := make([]string, len(failed))
 			cited := make([]decisionGate, len(failed))
 			for i, g := range failed {
-				reasons[i] = g.Name + " exited " + strconv.Itoa(g.ExitCode)
+				reasons[i] = gateFailure(g)
 				cited[i] = decisionGate{Name: g.Name, Command: g.Command, ExitCode: g.ExitCode,
 					StdoutPath: g.StdoutPath, StderrPath: g.StderrPath}
 			}

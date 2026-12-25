@@ -453,6 +453,9 @@ type landingGate struct {
 	Ok       bool    `json:"ok"`
 	ExitCode int     `json:"exitCode"`
 	Command  *string `json:"command,omitempty"`
+	// Set only for a gate that declares outputs.
+	Outputs        []string `json:"outputs,omitempty"`
+	SkippedOutputs []string `json:"skippedOutputs,omitempty"`
 }
 
 // laneLand lands a passed attempt on the run branch, one landing at a time.
@@ -580,17 +583,13 @@ func (r *Runner) laneLand(l laneLanding) (bool, []types.Feedback, error) {
 					return observerErr
 				}
 				for _, g := range results {
-					if g.StdoutPath != nil {
-						*l.evidence = append(*l.evidence, *g.StdoutPath)
-					}
-					if g.StderrPath != nil {
-						*l.evidence = append(*l.evidence, *g.StderrPath)
-					}
+					*l.evidence = append(*l.evidence, gateEvidence(g)...)
 				}
 				r.emit(Event{Type: "gates_done", Fields: fields{}.add("taskId", task.ID).add("attempt", attempt).add("results", results)})
 				journalled := make([]landingGate, len(results))
 				for i, g := range results {
-					journalled[i] = landingGate{Name: g.Name, Ok: g.Ok, ExitCode: g.ExitCode, Command: g.Command}
+					journalled[i] = landingGate{Name: g.Name, Ok: g.Ok, ExitCode: g.ExitCode, Command: g.Command,
+						Outputs: g.Outputs, SkippedOutputs: g.SkippedOutputs}
 				}
 				if err := r.event("landing_gates", field("taskId", task.ID), field("attempt", attempt), field("over", over),
 					field("commit", commit), field("results", journalled)); err != nil {

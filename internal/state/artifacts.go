@@ -1,6 +1,8 @@
 package state
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +21,7 @@ import (
 //	  builder.tools.jsonl     tool/command activity, when the vendor reports it
 //	  gates/<name>.stdout.log
 //	  gates/<name>.stderr.log
+//	  gates/<name>/outputs/   the files the gate declared as its outputs
 //	  review.raw.txt          the reviewer's untruncated response
 //	  review.findings.json    the parsed findings, all severities
 //	  diff.patch / diff.stat.txt
@@ -28,7 +31,8 @@ import (
 // evidence?" — one that a terminal line, a journal event and a bug report can
 // all cite. Everything Kalfa's own summaries truncate is written here in full.
 //
-// Everything passes through the redactor on the way to disk.
+// Everything passes through the redactor on the way to disk, except a gate
+// output that is not text (see SaveOutput).
 type ArtifactStore struct {
 	// Dir is the run directory, `<cwd>/<stateDir>/runs/<runID>`.
 	Dir      string
@@ -101,6 +105,46 @@ func (s *ArtifactStore) Write(taskID string, attempt int, name, content string) 
 		return ArtifactRef{}, err
 	}
 	return ArtifactRef{Path: s.Rel(full), Redacted: result.Redacted}, nil
+}
+
+// SaveOutput copies src, a file a gate declared as its output, to
+// <folder>/<gate>/outputs/<rel> in the attempt's artifacts, replacing what is
+// there. The gate name becomes path parts as it does for Sink. rel is the
+// file's forward-slash path in the worktree and is kept as it is: Safe would
+// make one name of two. A rel that leads outside the outputs directory is
+// refused instead.
+//
+// Text, meaning valid UTF-8 without a NUL byte, goes through the redactor
+// like every other artifact. Anything else is copied byte for byte: the
+// redactor works on text, and Write would corrupt a screenshot. A secret
+// inside such a file is therefore not masked.
+func (s *ArtifactStore) SaveOutput(taskID string, attempt int, folder, gate, rel, src string) (ArtifactRef, error) {
+	local := filepath.FromSlash(rel)
+	if !filepath.IsLocal(local) || filepath.Clean(local) == "." {
+		return ArtifactRef{}, fmt.Errorf("output path %q is not inside the worktree", rel)
+	}
+	parts := append([]string{folder}, strings.Split(gate, "/")...)
+	outputs, err := s.Path(taskID, attempt, append(parts, "outputs")...)
+	if err != nil {
+		return ArtifactRef{}, err
+	}
+	content, err := os.ReadFile(src)
+	if err != nil {
+		return ArtifactRef{}, err
+	}
+	redacted := false
+	if utf8.Valid(content) && bytes.IndexByte(content, 0) < 0 {
+		result := s.redactor.Redact(string(content))
+		content, redacted = []byte(result.Text), result.Redacted
+	}
+	full := filepath.Join(outputs, local)
+	if err := os.MkdirAll(filepath.Dir(full), 0o777); err != nil {
+		return ArtifactRef{}, err
+	}
+	if err := os.WriteFile(full, content, 0o666); err != nil {
+		return ArtifactRef{}, err
+	}
+	return ArtifactRef{Path: s.Rel(full), Redacted: redacted}, nil
 }
 
 // ArtifactSink is an append-only sink for output that arrives in chunks.

@@ -43,6 +43,9 @@ import (
 // across sh and cmd.exe, unlike the TypeScript's `node -e`.
 const helperArg = "kalfa-runner-helper"
 
+// helperOutput is not valid UTF-8, as an image is not.
+const helperOutput = "\x89PNG\r\n\x1a\n\xff\xfe\x00"
+
 // runHelper is the test binary as a gate, in the gate's working directory:
 //
 //	absent <file>     exit 1 when file exists
@@ -51,6 +54,8 @@ const helperArg = "kalfa-runner-helper"
 //	                  an overlap-* file in dir
 //	linkadr <target>  replace docs/adr with a junction (a symbolic link off
 //	                  Windows) to target
+//	emit <file>...    write helperOutput to each file
+//	pass              exit 0
 func runHelper(args []string) int {
 	if len(args) == 0 {
 		return 2
@@ -79,6 +84,15 @@ func runHelper(args []string) int {
 		time.Sleep(300 * time.Millisecond)
 		_ = os.Remove(lock)
 		return 0
+	case "emit":
+		for _, file := range args[1:] {
+			if os.MkdirAll(filepath.Dir(file), 0o777) != nil || os.WriteFile(file, []byte(helperOutput), 0o666) != nil {
+				return 1
+			}
+		}
+		return 0
+	case "pass":
+		return 0
 	case "linkadr":
 		link := filepath.Join("docs", "adr")
 		if err := os.RemoveAll(link); err != nil {
@@ -105,6 +119,13 @@ func helperGate(name string, args ...string) map[string]any {
 		quoted = append(quoted, `"`+a+`"`)
 	}
 	return gate(name, strings.Join(quoted, " "))
+}
+
+// outputsGate is helperGate declaring outputs.
+func outputsGate(name string, outputs []any, args ...string) map[string]any {
+	g := helperGate(name, args...)
+	g["outputs"] = outputs
+	return g
 }
 
 // parCall is one builder invocation.
@@ -773,6 +794,54 @@ func TestParallelLanding(t *testing.T) {
 			t.Fatal("landing_gates is not journalled once")
 		}
 	})
+}
+
+// The gates rerun at a landing keep their outputs apart from the attempt's.
+func TestParallelLandingGateOutputs(t *testing.T) {
+	t.Parallel()
+	events := &laneEvents{}
+	t1Done := events.doneSignal("T1")
+	t2Started := newSignal()
+	b := newParBuilder(t, map[string][]parStep{
+		"T1": {func(ctx context.Context, call parCall) types.AgentRun {
+			t2Started.wait()
+			return writeStep(t, "a.txt", "")(ctx, call)
+		}},
+		"T2": {func(ctx context.Context, call parCall) types.AgentRun {
+			t2Started.fire()
+			t1Done.wait()
+			return writeStep(t, "b.txt", "")(ctx, call)
+		}},
+	})
+	shots := outputsGate("web/shots", []any{".kalfa-shots/*.png"}, "emit", ".kalfa-shots/a.png", ".kalfa-shots/b.png")
+	shots["max_output_files"] = 1
+	p := parSetup(t, newWorktreeFixture(t), parOptions{tasks: laneTasks(), builder: b, events: events,
+		config: map[string]any{"gates": []any{shots}}})
+	if s := p.run(t, nil); s.Counts[state.TaskDone] != 2 {
+		t.Fatalf("counts = %v", s.Counts)
+	}
+
+	dir := ".kalfa/runs/run1/artifacts/T2/1"
+	landed := dir + "/landing-gates/web/shots/outputs/.kalfa-shots/a.png"
+	for _, path := range []string{dir + "/gates/web/shots/outputs/.kalfa-shots/a.png", landed} {
+		expectText(t, filepath.Join(p.f.repo, filepath.FromSlash(path)), helperOutput)
+	}
+	journalled := p.journalOf(t, "landing_gates")
+	if len(journalled) != 1 {
+		t.Fatalf("landing_gates = %v", journalled)
+	}
+	result := journalled[0]["results"].([]any)[0].(map[string]any)
+	if !reflect.DeepEqual(result["outputs"], []any{landed}) ||
+		!reflect.DeepEqual(result["skippedOutputs"], []any{".kalfa-shots/b.png"}) {
+		t.Fatalf("result = %v", result)
+	}
+	if evidence := readDecision(t, p.f.repo, dir).Evidence; !slices.Contains(evidence, landed) {
+		t.Fatalf("evidence = %q", evidence)
+	}
+	if files := gitIn(t, p.ws.WorkDir, "log", "--name-only", "--format="); strings.Contains(files, ".png") {
+		t.Fatalf("history holds an output: %q", files)
+	}
+	expectFile(t, filepath.Join(p.ws.WorkDir, ".kalfa-shots"), false)
 }
 
 // describe('parallel: blocked work and bookkeeping').

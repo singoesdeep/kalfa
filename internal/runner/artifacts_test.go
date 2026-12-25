@@ -477,3 +477,163 @@ func TestArtifactsBuilderStreams(t *testing.T) {
 		t.Fatal("no agent_done in the journal")
 	}
 }
+
+type decisionText struct {
+	Reason   string   `json:"reason"`
+	Evidence []string `json:"evidence"`
+}
+
+// readDecision reads the decision.json of the attempt whose artifacts are in
+// dir.
+func readDecision(t *testing.T, repo, dir string) decisionText {
+	t.Helper()
+	var d decisionText
+	if err := json.Unmarshal([]byte(readText(t, filepath.Join(repo, dir, "decision.json"))), &d); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// gatesDone is the gate results of each gates_done event in the journal.
+func gatesDone(j *journal.Journal) [][]any {
+	var out [][]any
+	for _, e := range j.Read() {
+		if e["type"] == "gates_done" {
+			out = append(out, e["results"].([]any))
+		}
+	}
+	return out
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := []string{}
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// A gate's declared outputs (docs/VISUAL.md V1) are kept with the attempt.
+func TestArtifactsGateOutputs(t *testing.T) {
+	t.Parallel()
+	const dir = ".kalfa/runs/testrun/artifacts/T1/1"
+	globs := []any{".kalfa-shots/**/*.png"}
+
+	t.Run("saves, cites and journals them, and commits none", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		h := newArtifactsHarness(t, repo, map[string]any{"gates": []any{
+			outputsGate("shots", globs, "emit", ".kalfa-shots/sub/a.png"),
+			helperGate("plain", "pass"),
+		}}, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
+		h.run(t)
+
+		saved := dir + "/gates/shots/outputs/.kalfa-shots/sub/a.png"
+		if got := readText(t, filepath.Join(repo, saved)); got != helperOutput {
+			t.Fatalf("saved = %q", got)
+		}
+		if existsIn(repo, ".kalfa-shots") {
+			t.Fatal("the output is still in the worktree")
+		}
+		commit := h.store.Task("T1").Commit
+		if commit == nil {
+			t.Fatal("T1 has no commit")
+		}
+		if files := gitIn(t, repo, "show", "--name-only", "--format=", *commit); files != "a.txt" {
+			t.Fatalf("commit holds %q", files)
+		}
+		if s := gitIn(t, repo, "status", "--porcelain"); s != "" {
+			t.Fatalf("status = %q", s)
+		}
+
+		results := gatesDone(h.journal)[0]
+		shots, plain := results[0].(map[string]any), results[1].(map[string]any)
+		if outputs, _ := shots["outputs"].([]any); !slices.Equal(outputs, []any{saved}) {
+			t.Fatalf("journalled outputs = %v", shots["outputs"])
+		}
+		want := []string{"command", "durationMs", "exitCode", "name", "ok", "stderrPath", "stdoutPath"}
+		if keys := sortedKeys(plain); !slices.Equal(keys, want) {
+			t.Fatalf("a gate without outputs journals %v, want %v", keys, want)
+		}
+
+		evidence := readDecision(t, repo, dir).Evidence
+		at := slices.Index(evidence, dir+"/gates/shots.stderr.log")
+		if at < 0 || at+1 >= len(evidence) || evidence[at+1] != saved {
+			t.Fatalf("evidence = %q", evidence)
+		}
+		loaded, err := state.ReadStateFile(filepath.Join(repo, ".kalfa", "state.json"))
+		if err != nil || loaded == nil {
+			t.Fatalf("state: %v, %v", loaded, err)
+		}
+		rec, ok := loaded.Record.Tasks.Get("T1")
+		if !ok {
+			t.Fatal("no T1 in state.json")
+		}
+		if got := rec.Attempts[0].Gates[0].Outputs; !slices.Equal(got, []string{saved}) {
+			t.Fatalf("outputs in state.json = %q", got)
+		}
+	})
+
+	t.Run("a gate that produced none fails the attempt and says why", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		var retryPrompt string
+		h := newArtifactsHarness(t, repo, map[string]any{
+			"gates":  []any{outputsGate("shots", globs, "pass")},
+			"policy": policy("max_attempts", 2),
+		}, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n"), func(prompt string) types.AgentRun {
+			retryPrompt = prompt
+			return okRun()
+		}))
+		h.run(t)
+
+		if got := outcomes(h.store.Task("T1")); !slices.Equal(got, []state.AttemptOutcome{state.OutcomeGateFailed, state.OutcomeGateFailed}) {
+			t.Fatalf("outcomes = %v", got)
+		}
+		if !strings.Contains(retryPrompt, "declared outputs missing") {
+			t.Fatalf("retry prompt:\n%s", retryPrompt)
+		}
+		if got, want := readDecision(t, repo, dir).Reason, "shots: declared outputs missing: .kalfa-shots/**/*.png"; got != want {
+			t.Fatalf("reason = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("an output that cannot be saved fails the gate, not the run", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		// A file where the gate's artifact directory has to go.
+		writeFile(t, filepath.Join(repo, dir, "gates", "shots"), "in the way")
+		h := newArtifactsHarness(t, repo, map[string]any{
+			"gates":  []any{outputsGate("shots", globs, "emit", ".kalfa-shots/a.png")},
+			"policy": policy("max_attempts", 1),
+		}, []any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
+		h.run(t)
+
+		if got := readDecision(t, repo, dir).Reason; !strings.HasPrefix(got, "shots: could not save declared output .kalfa-shots/a.png: ") {
+			t.Fatalf("reason = %q", got)
+		}
+	})
+
+	t.Run("without artifacts they are removed and not recorded", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		h := harness(t, repo, map[string]any{"gates": []any{outputsGate("shots", globs, "emit", ".kalfa-shots/a.png")}},
+			[]any{task("T1", "first")}, newStub(writes(t, repo, "a.txt", "x\n")))
+		h.run(t)
+
+		if existsIn(repo, ".kalfa-shots") {
+			t.Fatal("the output is still in the worktree")
+		}
+		if files := gitIn(t, repo, "log", "--name-only", "--format="); strings.Contains(files, ".png") {
+			t.Fatalf("history holds an output: %q", files)
+		}
+		g := h.store.Task("T1").Attempts[0].Gates[0]
+		if !g.Ok || g.Outputs != nil || g.SkippedOutputs != nil {
+			t.Fatalf("gate = %+v", g)
+		}
+		if raw := readText(t, filepath.Join(repo, ".kalfa", "journal.jsonl")); strings.Contains(raw, `"outputs"`) {
+			t.Fatalf("journal names outputs:\n%s", raw)
+		}
+	})
+}
