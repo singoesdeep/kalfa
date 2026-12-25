@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
 **Status:** in progress
 
-6/8 done · 1 running · 1 pending · $56.1847
+7/8 done · 1 running · $61.2945
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -17,10 +17,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 4 | `[x]` T4: Routing by kind, and validate and run reject a missing capability | done | 1 | `b45c195a` | $8.2615 |
 | 5 | `[x]` T5: Per-criterion review and the prompts for non-build tasks, as pure functions | done | 1 | `e5d8e7e6` | $7.9126 |
 | 6 | `[x]` T6: Runner: carry out non-build tasks, confined to their output and never landed unreviewed | done | 1 | `63d0d73f` | $18.0195 |
-| 7 | `[~]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | running | 0 | — | $0.0000 |
-| 8 | `[ ]` T8: Panel: criteria, verdicts and products with inline images | pending | 0 | — | $0.0000 |
+| 7 | `[x]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | done | 1 | `40ea91f1` | $5.1098 |
+| 8 | `[~]` T8: Panel: criteria, verdicts and products with inline images | running | 0 | — | $0.0000 |
 
 ## Next
 
-- `kalfa run --run-id 20261225-162010` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
