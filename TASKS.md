@@ -2,23 +2,25 @@
 
 Written by Kalfa. Regenerated on every status change — edits here are lost.
 
-**Goal:** UI work part A (docs/VISUAL.md V1 and V4 only): gates declare outputs that are copied into the attempt's artifacts with caps, a missing-output failure and worktree cleanup, and gates can run against a live server started by serve on a per-gate {port} and killed with the gate.
+**Goal:** Add task kinds with output paths, probed agent capabilities, the command provider, criteria required on non-build tasks, a per-criterion review that fails closed, and reports that say reviewed, not tested (docs/BEYOND-TESTS.md B1, B2, B3 and B5; asset pixel checks B4, planner support B6, the citation gate and kalfa snap are left out).
 
-**Run:** `20261225-135017` · branch `kalfa/20261225-135017` · started 2026-12-25T10:50:18.253Z
-**Finished:** 2026-12-25T13:09:51.511Z
+**Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
+**Status:** in progress
 
-7/7 done · $30.7499
+0/8 done · 8 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[x]` T1: Config: a gate accepts outputs, max_output_files and max_output_mb | done | 1 | `4acc3c66` | $2.1229 |
-| 2 | `[x]` T2: Gates: collect declared outputs, fail when missing, clean the worktree | done | 1 | `294c864e` | $6.0309 |
-| 3 | `[x]` T3: Runner: save gate outputs in the attempt's artifacts, record and journal them | done | 1 | `0a4e0a8e` | $6.9819 |
-| 4 | `[x]` T4: kalfa status and the panel list each attempt's outputs | done | 1 | `fb8bed9d` | $3.8724 |
-| 5 | `[x]` T5: Config: a gate accepts serve | done | 1 | `f74b1bc1` | $0.6946 |
-| 6 | `[x]` T6: Gates: start the server, wait until it is ready, kill it with the gate | done | 1 | `b6cbb320` | $6.3796 |
-| 7 | `[x]` T7: Runner and panel: keep serve.log in the artifacts and document serve | done | 1 | `85549cc6` | $4.6676 |
+| 1 | `[ ]` T1: Plan: kind, output, criteria and their validation rules | pending | 0 | — | — |
+| 2 | `[ ]` T2: Config and invoker: provider command, agents.artist, agents.researcher, capabilities | pending | 0 | — | — |
+| 3 | `[ ]` T3: Capability probes and their rows in kalfa doctor | pending | 0 | — | — |
+| 4 | `[ ]` T4: Routing by kind, and validate and run reject a missing capability | pending | 0 | — | — |
+| 5 | `[ ]` T5: Per-criterion review and the prompts for non-build tasks, as pure functions | pending | 0 | — | — |
+| 6 | `[ ]` T6: Runner: carry out non-build tasks, confined to their output and never landed unreviewed | pending | 0 | — | — |
+| 7 | `[ ]` T7: Reports: reviewed, not tested in the board, status, REPORT.md and the run summary | pending | 0 | — | — |
+| 8 | `[ ]` T8: Panel: criteria, verdicts and products with inline images | pending | 0 | — | — |
 
 ## Next
 
-- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
+- `kalfa run --run-id 20261225-162010` — retry what is unfinished; done tasks are skipped
+- Fix the plan first if a task blocked because it was wrong, not because it was hard
