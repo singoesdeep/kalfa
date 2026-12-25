@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
 **Status:** in progress
 
-0/8 done · 8 pending · $0.0000
+0/8 done · 1 running · 7 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: Plan: kind, output, criteria and their validation rules | pending | 0 | — | — |
+| 1 | `[~]` T1: Plan: kind, output, criteria and their validation rules | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: Config and invoker: provider command, agents.artist, agents.researcher, capabilities | pending | 0 | — | — |
 | 3 | `[ ]` T3: Capability probes and their rows in kalfa doctor | pending | 0 | — | — |
 | 4 | `[ ]` T4: Routing by kind, and validate and run reject a missing capability | pending | 0 | — | — |
