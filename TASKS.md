@@ -7,13 +7,13 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261225-162010` · branch `kalfa/20261225-162010` · started 2026-12-25T13:20:10.850Z
 **Status:** in progress
 
-1/8 done · 1 running · 6 pending · $6.2186
+2/8 done · 1 running · 5 pending · $14.1500
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
 | 1 | `[x]` T1: Plan: kind, output, criteria and their validation rules | done | 1 | `1e53184d` | $6.2186 |
-| 2 | `[~]` T2: Config and invoker: provider command, agents.artist, agents.researcher, capabilities | running | 0 | — | $0.0000 |
-| 3 | `[ ]` T3: Capability probes and their rows in kalfa doctor | pending | 0 | — | — |
+| 2 | `[x]` T2: Config and invoker: provider command, agents.artist, agents.researcher, capabilities | done | 1 | `587d44cc` | $7.9314 |
+| 3 | `[~]` T3: Capability probes and their rows in kalfa doctor | running | 0 | — | $0.0000 |
 | 4 | `[ ]` T4: Routing by kind, and validate and run reject a missing capability | pending | 0 | — | — |
 | 5 | `[ ]` T5: Per-criterion review and the prompts for non-build tasks, as pure functions | pending | 0 | — | — |
 | 6 | `[ ]` T6: Runner: carry out non-build tasks, confined to their output and never landed unreviewed | pending | 0 | — | — |
