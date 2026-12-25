@@ -665,7 +665,7 @@ func (r *Runner) laneLand(l laneLanding) (bool, []types.Feedback, error) {
 		if _, err := adr.RefreshAdrIndex(r.workDir); err != nil {
 			return err
 		}
-		if err := r.markTaskDone(task.ID, func(t *state.TaskRecord) {
+		if err := r.markTaskDone(l.ctx, task.ID, func(t *state.TaskRecord) {
 			t.AdrsWritten = &adrsWritten
 			if commit != "" {
 				c := commit

@@ -113,7 +113,9 @@ func (r *Runner) blockTaskNow(task plan.Task, reason string, adrsBefore int, ctx
 		if blockedBranch != "" {
 			ctx.lane.parkedBranch = blockedBranch
 		}
-	} else if r.opts.Config.Policy.StashFailedWork {
+	} else if policy := r.opts.Config.Policy; policy.StashFailedWork || task.IsProduct() && policy.CommitPerTask {
+		// Left in the tree, the work would ride into the bookkeeping commit
+		// below. A product without a passed review must be in no commit.
 		clean, err := git.IsClean(cwd)
 		if err != nil {
 			return "", err

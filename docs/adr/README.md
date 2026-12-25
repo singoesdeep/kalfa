@@ -354,6 +354,7 @@ this index before starting work; open only the records that bear on it.
 | [0346](./0346-a-plan-nobody-can-carry-out-is-refused-before-anything-is-saved.md) | A plan nobody can carry out is refused before anything is saved, and fails only its goal in a queue | accepted | T4 |
 | [0347](./0347-a-criteria-review-counts-only-verdicts-it-can-hold-the-reviewer-to-and-blocks-otherwise.md) | A criteria review counts only verdicts it can hold the reviewer to, and blocks otherwise | accepted | T5 |
 | [0348](./0348-claude-reaches-given-files-through-add-dir-and-codex-gets-only-its-images.md) | Claude reaches given files through `--add-dir`, and codex gets only its images | accepted | T5 |
+| [0349](./0349-a-product-attempt-is-checked-by-its-paths-and-lands-only-as-reviewed.md) | A product attempt fails on any path outside its output, and only the tree the reviewer was given lands | accepted | T6 |
 
 ## Superseding a decision
 

@@ -666,6 +666,7 @@ func (p *stateParser) attempt(v any, path []string) AttemptRecord {
 	a.Outcome = AttemptOutcome(p.enum(obj, "outcome", path, attemptOutcomes))
 	a.ArtifactsDir = p.optStr(obj, "artifactsDir", path, 0)
 	a.Landing = p.optEnum(obj, "landing", path, []string{"conflict", "reverted"})
+	a.Producer = p.optStr(obj, "producer", path, 0)
 	a.Extra = extra(obj, attemptKeys, func(k string, v any) bool {
 		if k != "stoppedBy" {
 			return false
@@ -707,10 +708,35 @@ func (p *stateParser) task(v any, path []string) *TaskRecord {
 		t.LandedOverReview = p.landedOverReview(lv, validation.Join(path, "landedOverReview"))
 	}
 	t.AdrsWritten = p.optNum(obj, "adrsWritten", path)
+	t.Kind = p.optStr(obj, "kind", path, 0)
+	t.Checked = p.optStr(obj, "checked", path, 0)
+	if items, ok := p.array(obj, "criteria", path); ok {
+		t.Criteria = []CriterionRecord{}
+		for i, item := range items {
+			t.Criteria = append(t.Criteria, p.criterion(item, validation.Join(path, "criteria", validation.Index(i))))
+		}
+	}
+	t.Products = p.strings(obj, "products", path, false)
 	t.CostUsd = p.num(obj, "costUsd", path, zero)
 	t.DurationMs = p.num(obj, "durationMs", path, zero)
 	t.Extra = extra(obj, taskKeys, nil)
 	return t
+}
+
+// criterion does not hold the verdict to the ones this build knows: a newer
+// one is no reason to refuse to resume.
+func (p *stateParser) criterion(v any, path []string) CriterionRecord {
+	obj, ok := p.object(v, path)
+	if !ok {
+		return CriterionRecord{}
+	}
+	var c CriterionRecord
+	c.Criterion = p.str(obj, "criterion", path, 0)
+	c.Verdict = p.str(obj, "verdict", path, 0)
+	c.Saw = p.strDefault(obj, "saw", path, "")
+	c.Files = p.strings(obj, "files", path, false)
+	c.Extra = extra(obj, criterionKeys, nil)
+	return c
 }
 
 // landedOverReview is the one object in RunRecordSchema that is not

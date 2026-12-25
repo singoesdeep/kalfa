@@ -95,10 +95,14 @@ func (r *Runner) completedSoFar() []prompts.TaskRef {
 
 // markTaskDone sets the task done with extra applied to its record. A task
 // landed over a review that did not converge records it and says so in the
-// journal.
-func (r *Runner) markTaskDone(taskID string, extra func(*state.TaskRecord), landedOverReview *state.LandedOverReview) error {
+// journal, and one that made a product records it as reviewed only.
+func (r *Runner) markTaskDone(ctx *taskContext, taskID string, extra func(*state.TaskRecord), landedOverReview *state.LandedOverReview) error {
 	if err := r.opts.Store.SetStatus(taskID, state.TaskDone, func(t *state.TaskRecord) {
 		extra(t)
+		if ctx.products != nil {
+			checked := state.CheckedByReview
+			t.Checked, t.Products = &checked, ctx.products
+		}
 		if landedOverReview != nil {
 			t.LandedOverReview = landedOverReview
 		}
@@ -143,7 +147,7 @@ func (r *Runner) completeTask(task plan.Task, attempt, adrsBefore int, ctx *task
 	}
 
 	if !r.opts.Config.Policy.CommitPerTask {
-		if err := r.markTaskDone(task.ID, func(t *state.TaskRecord) { t.AdrsWritten = &adrsWritten }, landedOverReview); err != nil {
+		if err := r.markTaskDone(ctx, task.ID, func(t *state.TaskRecord) { t.AdrsWritten = &adrsWritten }, landedOverReview); err != nil {
 			return "", err
 		}
 		if err := r.refreshBoard(false); err != nil {
@@ -165,7 +169,7 @@ func (r *Runner) completeTask(task plan.Task, attempt, adrsBefore int, ctx *task
 	if err != nil {
 		return "", err
 	}
-	if err := r.markTaskDone(task.ID, func(t *state.TaskRecord) {
+	if err := r.markTaskDone(ctx, task.ID, func(t *state.TaskRecord) {
 		t.AdrsWritten = &adrsWritten
 		if commit != "" {
 			t.Commit = &commit

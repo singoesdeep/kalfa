@@ -282,6 +282,7 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		MachineProbe:     process.SystemProbe{},
 		MachineGateSlots: process.NewMachineGateSlots(cfg.Policy.MachineSlots()),
 		InsideGate:       process.InsideGate(),
+		CapabilityProbe:  env.CapabilityProbe,
 	}
 	if len(setup) > 0 {
 		options.Setup = setup

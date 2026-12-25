@@ -237,6 +237,48 @@ func FilesChangedSince(cwd, sinceSha string) ([]string, error) {
 	return files, nil
 }
 
+// ChangedPaths lists every path the working tree adds, changes or deletes
+// relative to since, a commit or a tree, untracked files included. A moved
+// file is listed under both of its names. An untracked repository inside this
+// one is listed as its directory, with a trailing slash.
+//
+// It makes the index match since, as a side effect. An agent may have staged
+// anything, and a file taken out of the index and then put back on disk would
+// otherwise be listed although nothing about it changed.
+func ChangedPaths(cwd, since string) ([]string, error) {
+	if _, err := run([]string{"read-tree", "--reset", since}, cwd); err != nil {
+		return nil, err
+	}
+	tracked, err := runRaw([]string{"diff", "--no-renames", "--name-only", "-z", since, "--"}, cwd)
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := runRaw([]string{"ls-files", "--others", "--exclude-standard", "-z"}, cwd)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	paths := []string{}
+	for _, p := range append(splitNul(tracked), splitNul(untracked)...) {
+		if !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
+
+// IgnoredFiles lists the untracked files at or under path that git ignores.
+// path is matched without regard to case.
+func IgnoredFiles(cwd, path string) ([]string, error) {
+	out, err := runRaw([]string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--",
+		":(literal,icase)" + slashed(path)}, cwd)
+	if err != nil {
+		return nil, err
+	}
+	return splitNul(out), nil
+}
+
 // DefaultPendingDiffMaxChars is pendingDiff's default maxChars.
 const DefaultPendingDiffMaxChars = 2000000
 

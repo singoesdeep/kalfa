@@ -44,6 +44,9 @@ type taskContext struct {
 	reviewRounds [][]types.ReviewFinding
 	// Set by the block when the review did not converge.
 	nonConvergence *review.NonConvergence
+	// The files of a product that passed its review, for the record once the
+	// task lands. Nil for a build task.
+	products []string
 	// Parallel lanes only: the task's own worktree and landing state.
 	lane *laneState
 }

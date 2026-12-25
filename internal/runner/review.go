@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
@@ -17,12 +18,11 @@ import (
 	"github.com/singoesdeep/kalfa/internal/types"
 )
 
-// reviewerSystemPrompt is the reviewer's own system prompt: only what the
-// project added. The autonomy contract is the builder's; the reviewer's
+// reviewerSystemPrompt is a reviewer's own system prompt: only what the
+// project added to that agent. The autonomy contract is the builder's; the reviewer's
 // instructions are its review prompt, so with nothing configured there is
 // nothing to send, and "" is returned.
-func (r *Runner) reviewerSystemPrompt() string {
-	reviewer := r.opts.Config.Agents.Reviewer
+func reviewerSystemPrompt(reviewer *config.Agent) string {
 	if reviewer == nil || reviewer.SystemPromptAppend == nil || *reviewer.SystemPromptAppend == "" {
 		return ""
 	}
@@ -31,6 +31,10 @@ func (r *Runner) reviewerSystemPrompt() string {
 
 // reviewCall is the options object of invokeReview.
 type reviewCall struct {
+	reviewer agents.Invoker
+	// Set when a product is judged against its task's criteria instead of a
+	// diff; the verdicts are left on it.
+	product      *productRun
 	ctx          *taskContext
 	task         plan.Task
 	attempt      int
@@ -58,7 +62,7 @@ type reviewCall struct {
 // review.ReviewTask. The first error either meets is kept and returned once
 // the review has finished, which ends the run. See ADR 0216.
 func (r *Runner) invokeReview(c reviewCall) (types.ReviewResult, error) {
-	reviewer := r.reviewer
+	reviewer := c.reviewer
 	taskID, attempt := c.task.ID, c.attempt
 	prefix, phase := "review", state.PhaseReview
 	if c.second {
@@ -115,7 +119,7 @@ func (r *Runner) invokeReview(c reviewCall) (types.ReviewResult, error) {
 		Cwd:              c.ctx.dir,
 		GateCommands:     c.gateCommands,
 		Policy:           policy,
-		SystemPrompt:     r.reviewerSystemPrompt(),
+		SystemPrompt:     reviewerSystemPrompt(r.opts.Config.Agents.Reviewer),
 		ProtectedCallout: c.callout,
 		Upcoming:         r.remainingAfter(c.task),
 		MaxBudgetUsd:     c.maxBudgetUsd,
@@ -160,7 +164,13 @@ func (r *Runner) invokeReview(c reviewCall) (types.ReviewResult, error) {
 		}
 	}
 
-	result, err := review.ReviewTask(r.ctx, opts)
+	var result types.ReviewResult
+	var err error
+	if c.product != nil {
+		result, err = r.reviewProduct(c.product, opts)
+	} else {
+		result, err = review.ReviewTask(r.ctx, opts)
+	}
 	if err != nil {
 		closeSinks()
 		var paused *agents.ProviderPaused

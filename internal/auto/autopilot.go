@@ -718,6 +718,7 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 		OnEvent: rc.opts.OnEvent, MachineProbe: process.SystemProbe{},
 		MachineGateSlots: process.NewMachineGateSlots(cfg.Policy.MachineSlots()),
 		InsideGate:       process.InsideGate(),
+		CapabilityProbe:  rc.opts.CapabilityProbe,
 	}
 	if len(setup) > 0 {
 		options.Setup = setup

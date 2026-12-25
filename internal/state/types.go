@@ -226,7 +226,21 @@ type AttemptRecord struct {
 	// "cost_ceiling" when a cost ceiling ended the attempt before its review
 	// ran. Not in the schema: passed through.
 	StoppedBy *string `json:"stoppedBy,omitempty"`
-	Extra     Extra   `json:"-"`
+	// Who made a non-build task's product, e.g. "codex:gpt-5". Absent on a
+	// build task.
+	Producer *string `json:"producer,omitempty"`
+	Extra    Extra   `json:"-"`
+}
+
+// CheckedByReview is TaskRecord.Checked of a product that landed: no test
+// stands behind it.
+const CheckedByReview = "reviewed, not tested"
+
+// CriterionRecord is a types.CriterionVerdict as the state file holds it,
+// with the keys passed through without knowing them.
+type CriterionRecord struct {
+	types.CriterionVerdict
+	Extra Extra `json:"-"`
 }
 
 // LandedOverReview records a task that landed although review still had
@@ -260,9 +274,17 @@ type TaskRecord struct {
 	LandedOverReview  *LandedOverReview `json:"landedOverReview,omitempty"`
 	// Decision records this task produced.
 	AdrsWritten *float64 `json:"adrsWritten,omitempty"`
-	CostUsd     float64  `json:"costUsd"`
-	DurationMs  float64  `json:"durationMs"`
-	Extra       Extra    `json:"-"`
+	// The next four are only on a non-build task. Its plan kind.
+	Kind *string `json:"kind,omitempty"`
+	// CheckedByReview once the task is done.
+	Checked *string `json:"checked,omitempty"`
+	// What the latest review decided about each criterion.
+	Criteria []CriterionRecord `json:"criteria,omitzero"`
+	// The repository paths of the product's files, once the task is done.
+	Products   []string `json:"products,omitzero"`
+	CostUsd    float64  `json:"costUsd"`
+	DurationMs float64  `json:"durationMs"`
+	Extra      Extra    `json:"-"`
 }
 
 // ActivePlan is the plan revision a run is executing after a replan.
@@ -621,8 +643,9 @@ func contains(list []string, s string) bool {
 // The keys each schema object declares, in declaration order.
 var (
 	gateKeys       = []string{"name", "ok", "exitCode", "output", "durationMs"}
-	attemptKeys    = []string{"attempt", "agentCostUsd", "reviewCostUsd", "durationMs", "gates", "reviewFindings", "blockingFindings", "outcome", "artifactsDir", "landing"}
-	taskKeys       = []string{"id", "status", "attempts", "commit", "reason", "stashRef", "blockedBranch", "worktree", "protectedPaths", "discardedFindings", "landedOverReview", "adrsWritten", "costUsd", "durationMs"}
+	attemptKeys    = []string{"attempt", "agentCostUsd", "reviewCostUsd", "durationMs", "gates", "reviewFindings", "blockingFindings", "outcome", "artifactsDir", "landing", "producer"}
+	taskKeys       = []string{"id", "status", "attempts", "commit", "reason", "stashRef", "blockedBranch", "worktree", "protectedPaths", "discardedFindings", "landedOverReview", "adrsWritten", "kind", "checked", "criteria", "products", "costUsd", "durationMs"}
+	criterionKeys  = []string{"criterion", "verdict", "saw", "files"}
 	activePlanKeys = []string{"path", "revision"}
 	triggerKeys    = []string{"id", "title", "reason"}
 	changeKeys     = []string{"kind", "task", "into", "dep", "why"}
@@ -634,6 +657,15 @@ var (
 // MarshalJSON writes the gate result with its passed-through keys.
 func (g GateRecord) MarshalJSON() ([]byte, error) {
 	return marshalObject(g.GateResult, gateKeys, g.Extra)
+}
+
+// MarshalJSON writes the verdict with its passed-through keys. nil Files is
+// written as [].
+func (c CriterionRecord) MarshalJSON() ([]byte, error) {
+	if c.Files == nil {
+		c.Files = []string{}
+	}
+	return marshalObject(c.CriterionVerdict, criterionKeys, c.Extra)
 }
 
 // MarshalJSON writes the attempt with its passed-through keys. nil Gates is

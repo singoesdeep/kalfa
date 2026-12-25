@@ -993,9 +993,8 @@ you a night.
 
 ### Tasks whose product is not code
 
-A task may say that it makes something other than code. **For now Kalfa only
-checks these fields, and that your agents could do the task: a run does not act
-on them yet.**
+A task may say that it makes something other than code. No test can say whether
+such a product is right, so a reviewer judges it against the task's criteria.
 
 | Field | Meaning |
 |---|---|
@@ -1040,6 +1039,58 @@ A task of any kind may list `gates`, and a task may depend on any kind.
 
 They also reject a plan with a task your agents cannot do; see *Who makes and
 who reviews a product*.
+
+### How a non-build task runs
+
+It goes through the same attempts as any task, with these differences:
+
+1. Kalfa picks who makes and who reviews the product (see *Who makes and who
+   reviews a product*). When nobody can, the task is blocked before any agent
+   runs, and the run goes on. The choice is on the attempt's `attempt_start`
+   event in the journal.
+2. The agent is told to write only under `output`, and not to write a decision
+   record.
+3. Kalfa checks what it left behind, then runs the task's gates, then checks
+   again.
+4. The review always runs, whatever `policy.review` says. The reviewer gets the
+   files under `output`, and for a `design` also the images the task's gates
+   declared as outputs. It gives each criterion a verdict: `met`, `not met` or
+   `cannot tell`.
+5. The product is committed when every criterion is met and no finding blocks.
+
+**An attempt fails, and is retried with the reason, when:**
+
+- any path outside `output` was created, changed or deleted, by the agent or by
+  a gate. That includes `docs/adr/`, but not `TASKS.md`, `BLOCKED.md` and the
+  decision index, which are Kalfa's own;
+- there is no file with content under `output`, or nothing there changed;
+- git ignores a file under `output`, or one is a link;
+- a `document` lacks one of its `headings`, as a markdown heading at any level;
+- a `design` has no image at all to look at;
+- a gate fails, a criterion is `not met`, or a finding blocks;
+- files changed while the reviewer ran.
+
+**The task is blocked at once, without another attempt, when:**
+
+- the reviewer answers `cannot tell` for any criterion, or gives no usable
+  verdict for one. Another attempt would not make it able to tell; reword the
+  criterion or give it something it can open;
+- the product has images and the reviewer cannot see them;
+- the review cannot run, fails, or stops at its budget;
+- `output` is reached through a symbolic link.
+
+A build task may land without a passing review in a few cases: over budget with
+green gates, `on_review_churn: land`, a second opinion, `review: false`. **None
+of them applies here.** Blocked work is stashed even with
+`stash_failed_work: false`, so that it is in no commit.
+
+A finished task's record in `.kalfa/state.json` has its `kind`, `checked` with
+the text `reviewed, not tested`, the `criteria` with their verdicts, and the
+`products`. Each attempt names its `producer`. A task of any kind that depends on
+it gets the product's files listed in its prompt as required reading.
+
+Kalfa does not check the citations of a `research` task, does not look at the
+pixels of an image, and takes no screenshots of its own.
 
 ### What a wrong dependency costs
 
@@ -1824,9 +1875,7 @@ doctor also says why it is missing.
 ### Who makes and who reviews a product
 
 A task whose `kind` is not `build` names no agent. Kalfa picks one to make the
-product and one to review it. **For now it only checks that both exist and
-`kalfa validate` prints them: no run gives work to `agents.artist` or
-`agents.researcher` yet.**
+product and one to review it, and `kalfa validate` prints both.
 
 | `kind` | Made by | The reviewer needs |
 |---|---|---|
@@ -1897,6 +1946,9 @@ agents:
 | `{output_dir}` | the directory to write the files to, which exists; required |
 | `{width}`, `{height}` | the size asked for, in pixels |
 
+- For an `output` that is a file, `{output_dir}` is the directory it is in, and
+  the command has to give the file its name. An `output` without an extension is
+  taken for a directory; end it in `/` to be clear.
 - **Do not put quotes around the placeholders.** Kalfa quotes the paths itself
   for the shell in use, spaces included; quotes of your own would undo that.
   `{output_dir}/icon.png` works as it stands.
@@ -2402,6 +2454,19 @@ collected unless you ask.
 
 ## Known limitations
 
+- **A product is reviewed, not tested.** For a non-build task the reviewer's
+  verdicts are the only judgement. Nothing checks yet that a `research` task's
+  citations support what it says, or that an image opens, has the `size` asked
+  for or is not blank. Kalfa takes no screenshots itself: a `design` needs them
+  from its agent or from a gate with `outputs`, and those of a gate are kept only
+  while artifacts are on.
+- **The board and `kalfa status` do not show verdicts yet.** A finished product
+  reads as `done` like any other task; `checked`, `criteria` and `products` are
+  only in `.kalfa/state.json`.
+- **A codex researcher cannot write its document**, because its sandbox is
+  read-only. It also lacks `web`, so Kalfa never picks one.
+- **A `command` agent cannot undo a stray file.** One it wrote outside `output`
+  stays for its next attempts, which then fail as well.
 - **Codex web search is not used.** The codex CLI can search the web, but Kalfa
   does not drive that yet, so a codex agent never has the capability `web`. Use
   a claude researcher.

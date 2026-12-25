@@ -85,14 +85,22 @@ type gateJournal struct {
 
 // builderPrompt is the builder's prompt for an attempt: the task prompt for
 // the first, the retry prompt after, and in a run with parallel above 1 the
-// targeted-tests instruction appended to either (ADR 0315).
+// targeted-tests instruction appended to either (ADR 0315). A task that makes
+// a product has prompts of its own, without adrInstructions, and every kind is
+// told what the product tasks it depends on made.
 func (r *Runner) builderPrompt(task plan.Task, attempt int, feedback []types.Feedback, prior []prompts.PriorAttempt, gateCommands []string, adrInstructions string) string {
 	var prompt string
-	if attempt == 1 {
+	switch {
+	case task.IsProduct() && attempt == 1:
+		prompt = prompts.ProductTaskPrompt(task, gateCommands, r.completedSoFar())
+	case task.IsProduct():
+		prompt = prompts.ProductRetryPrompt(task, attempt, feedback, prior, gateCommands)
+	case attempt == 1:
 		prompt = prompts.TaskPrompt(task, gateCommands, r.completedSoFar(), adrInstructions)
-	} else {
+	default:
 		prompt = prompts.RetryPrompt(task, attempt, feedback, prior, gateCommands, adrInstructions)
 	}
+	prompt = prompts.WithDependencyProducts(prompt, r.dependencyProducts(task))
 	return prompts.WithParallelTesting(prompt, r.parallel)
 }
 
@@ -109,8 +117,6 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 	if task.Review != nil {
 		wantsReview = *task.Review
 	}
-	// Kept of the task ceiling for the review before the builder starts.
-	reserve := r.reviewReserve(wantsReview && r.reviewer != nil)
 
 	var adrsBefore int
 	if r.lanes != nil {
@@ -146,6 +152,22 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			return "", err
 		}
 	}
+
+	by, reviewer := r.taskBuilder(), r.reviewer
+	// Nil for a build task. Nothing below that lets work through without a
+	// review that passed may apply when it is set.
+	product, refusal, err := r.startProduct(task, ctx)
+	if err != nil {
+		return "", err
+	}
+	if refusal != "" {
+		return r.blockTask(task, refusal, adrsBefore, ctx)
+	}
+	if product != nil {
+		by, reviewer, wantsReview = product.by, product.reviewer, true
+	}
+	// Kept of the task ceiling for the review before the builder starts.
+	reserve := r.reviewReserve(wantsReview && reviewer != nil)
 
 	feedback := []types.Feedback{}
 	// Every attempt's failure, not just the last, so a worker can recognise
@@ -192,6 +214,9 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			break
 		}
 		cwd := ctx.dir
+		if refusal := product.refusesOutput(cwd, attempt); refusal != "" {
+			return r.blockTask(task, refusal, adrsBefore, ctx)
+		}
 
 		attemptStart := time.Now()
 		headBefore, err := git.HeadSha(cwd)
@@ -217,7 +242,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		// Journalled on entry, not on completion, so a run killed mid-builder
 		// still leaves a trace of the attempt.
 		if err := r.event("attempt_start", fields{}.add("taskId", task.ID).add("attempt", attempt).
-			add("headBefore", headBefore).str("artifactsDir", artifactsDir)...); err != nil {
+			add("headBefore", headBefore).str("artifactsDir", artifactsDir).with(product.route())...); err != nil {
 			return "", err
 		}
 
@@ -253,11 +278,15 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		if err := r.phase(task.ID, attempt, state.PhasePreparing, ""); err != nil {
 			return "", err
 		}
-		next, err := adr.NextAdrNumber(cwd)
-		if err != nil {
-			return "", err
+		adrInstructions := ""
+		if product == nil {
+			next, err := adr.NextAdrNumber(cwd)
+			if err != nil {
+				return "", err
+			}
+			adrInstructions = adr.AdrInstructions(next, task.ID)
 		}
-		prompt := r.builderPrompt(task, attempt, feedback, prior, gateCommands, adr.AdrInstructions(next, task.ID))
+		prompt := r.builderPrompt(task, attempt, feedback, prior, gateCommands, adrInstructions)
 		if cfg.Observability.CapturePrompts && r.opts.Artifacts != nil {
 			ref, err := r.opts.Artifacts.Write(task.ID, attempt, "builder.prompt.md", prompt)
 			if err != nil {
@@ -267,11 +296,11 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			ctx.lastEvidence = evidence
 		}
 
-		if err := r.phase(task.ID, attempt, state.PhaseBuilder, r.builder.Label()); err != nil {
+		if err := r.phase(task.ID, attempt, state.PhaseBuilder, by.invoker.Label()); err != nil {
 			return "", err
 		}
 		r.grant(task.ID, 0, allow.remaining)
-		run, err := r.invokeBuilder(ctx, task.ID, attempt, prompt, &evidence, allow.remaining)
+		run, err := r.invokeBuilder(ctx, by, task.ID, attempt, prompt, &evidence, allow.remaining)
 		if err != nil {
 			return "", err
 		}
@@ -330,6 +359,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			if artifactsDir != "" {
 				a.ArtifactsDir = &artifactsDir
 			}
+			if product != nil {
+				producer := by.invoker.Label()
+				a.Producer = &producer
+			}
 			if extra.stoppedBy != "" {
 				a.StoppedBy = &extra.stoppedBy
 			}
@@ -352,7 +385,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			if run.Error != nil {
 				detail = *run.Error
 			}
-			feedback = []types.Feedback{{Kind: "agent", Source: r.builder.Label(), Detail: detail}}
+			feedback = []types.Feedback{{Kind: "agent", Source: by.invoker.Label(), Detail: detail}}
 			ctx.lastFeedback = feedback
 			next := "block"
 			if attempt < maxAttempts && ctx.costStop == nil {
@@ -384,6 +417,22 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			r.emit(Event{Type: "worker_committed", Fields: fields{}.add("taskId", task.ID)})
 		}
 
+		// Before anything looks at the tree as a whole: an output git ignores
+		// leaves it unchanged, and deserves its real reason.
+		if product != nil {
+			problem, err := r.checkProduct(ctx, product, false, nil)
+			if err != nil {
+				return "", err
+			}
+			if problem != "" {
+				feedback, err = r.productFailed(ctx, task, attempt, problem, nil, record)
+				if err != nil {
+					return "", err
+				}
+				continue
+			}
+		}
+
 		// "Has this task produced any work at all?" — measured against the
 		// last commit, NOT against the start of this attempt: a retry that
 		// rightly left an earlier attempt's work alone has produced work.
@@ -401,7 +450,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 			feedback = []types.Feedback{{
 				Kind:   "agent",
-				Source: r.builder.Label(),
+				Source: by.invoker.Label(),
 				Detail: "Your previous attempt left the working tree unchanged. No files were " +
 					"created or modified. Implement the task by editing files on disk.",
 			}}
@@ -417,8 +466,11 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 
 		// The worker may have written decision records. Re-index before the
 		// gates run, so a stale index never reaches the next task.
-		if _, err := adr.RefreshAdrIndex(cwd); err != nil {
-			return "", err
+		// A task that makes a product writes none.
+		if product == nil {
+			if _, err := adr.RefreshAdrIndex(cwd); err != nil {
+				return "", err
+			}
 		}
 
 		if err := r.phase(task.ID, attempt, state.PhaseCollectingDiff, ""); err != nil {
@@ -461,6 +513,15 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			return "", err
 		}
 
+		// Again, and for the last time before the review: a gate may write
+		// files, or remove them.
+		problem := ""
+		if product != nil {
+			if problem, err = r.checkProduct(ctx, product, true, gateResults); err != nil {
+				return "", err
+			}
+		}
+
 		failed := gates.BlockingFailures(gateResults, taskGates)
 		for _, g := range gateResults {
 			if !g.Ok && (g.Skipped == nil || !*g.Skipped) {
@@ -479,6 +540,9 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				}
 				feedback[i] = types.Feedback{Kind: "gate", Source: g.Name, Detail: detail, LoadNote: gateLoad.note(g.Name)}
 			}
+			if problem != "" {
+				feedback = append(feedback, productFeedback(problem))
+			}
 			ctx.lastFeedback = feedback
 			reasons := make([]string, len(failed))
 			cited := make([]decisionGate, len(failed))
@@ -492,6 +556,14 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				Outcome: state.OutcomeGateFailed, Next: retryOrBlock(attempt, maxAttempts), Reason: &reason,
 				Gates: cited, Evidence: evidence,
 			}); err != nil {
+				return "", err
+			}
+			continue
+		}
+
+		if problem != "" {
+			feedback, err = r.productFailed(ctx, task, attempt, problem, gateResults, record)
+			if err != nil {
 				return "", err
 			}
 			continue
@@ -529,12 +601,12 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 
 		var passed attemptExtra
 		var landedOverReview *state.LandedOverReview
-		if wantsReview && r.reviewer != nil {
-			label := r.reviewer.Label()
+		if wantsReview && reviewer != nil {
+			label := reviewer.Label()
 			// The builder's spend this attempt is real but not yet in the store.
 			// It gets at least the reserve of the task ceiling (ADR 0323).
 			reviewAllowance := r.budgetAtLeast(task.ID, run.CostUsd, reserve)
-			if reviewAllowance.hit != nil && gatesProved(gateResults) {
+			if reviewAllowance.hit != nil && gatesProved(gateResults) && product == nil {
 				// The review cannot run for budget, but the gates passed: the
 				// work lands, reported as unreviewed, instead of being lost.
 				if ctx.lane != nil {
@@ -581,6 +653,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			r.grant(task.ID, run.CostUsd, reviewAllowance.remaining)
 			rv, err := r.invokeReview(reviewCall{
 				ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
+				reviewer: reviewer, product: product,
 				evidence: &evidence, changedFiles: pendingFiles, spentUsd: run.CostUsd,
 				maxBudgetUsd: reviewAllowance.remaining,
 			})
@@ -608,12 +681,13 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 			if err := r.event("review_done", fields{}.add("taskId", task.ID).add("attempt", attempt).
 				add("phase", string(state.PhaseReview)).add("findings", rv.Findings).add("blocking", len(rv.Blocking)).
-				ptr("error", rv.Error).ptr("findingsPath", rv.FindingsPath).ptr("rawPath", rv.RawPath)...); err != nil {
+				ptr("error", rv.Error).ptr("findingsPath", rv.FindingsPath).ptr("rawPath", rv.RawPath).
+				with(product.verdicts())...); err != nil {
 				return "", err
 			}
 
 			if hasText(rv.Error) && rv.BudgetExceeded != nil && *rv.BudgetExceeded && r.providerWait.Reason() == "" &&
-				gatesProved(gateResults) {
+				gatesProved(gateResults) && product == nil {
 				// Stopped at its own budget before it could answer: the gates
 				// passed, so the work lands, reported as unreviewed. The
 				// review's own budget stop is not the run's: a ceiling that
@@ -668,6 +742,20 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				return r.blockTask(task, reason, adrsBefore, ctx)
 			}
 
+			if product != nil {
+				fb, reason, err := r.judgeProduct(ctx, task, attempt, product, rv, gateResults, record)
+				if err != nil {
+					return "", err
+				}
+				if reason != "" {
+					return r.blockTask(task, reason, adrsBefore, ctx)
+				}
+				if fb != nil {
+					feedback = fb
+					continue
+				}
+			}
+
 			blocking := rv.Blocking
 			reviewCostUsd := rv.CostUsd
 
@@ -678,7 +766,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			// alternative is throwing the work away, is worth one extra
 			// review call. ADR 0182: the runner orchestrates it.
 			lastChance := attempt == maxAttempts
-			wantsSecond := len(blocking) > 0 && lastChance && cfg.Policy.ReviewSecondOpinion
+			wantsSecond := len(blocking) > 0 && lastChance && cfg.Policy.ReviewSecondOpinion && product == nil
 			// A second opinion is a review like any other and gets the same
 			// check. Without the budget for it the first finding stands.
 			secondAllowance := r.budget(task.ID, run.CostUsd+reviewCostUsd)
@@ -699,7 +787,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				r.grant(task.ID, run.CostUsd+reviewCostUsd, secondAllowance.remaining)
 				second, err := r.invokeReview(reviewCall{
 					ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
-					evidence: &evidence, changedFiles: pendingFiles, second: true,
+					reviewer: reviewer, evidence: &evidence, changedFiles: pendingFiles, second: true,
 					spentUsd: run.CostUsd + reviewCostUsd, maxBudgetUsd: secondAllowance.remaining,
 				})
 				ctx.lastEvidence = evidence
@@ -741,7 +829,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 			if len(blocking) > 0 {
 				ctx.reviewRounds = append(ctx.reviewRounds, blocking)
-				if cfg.Policy.OnReviewChurn == "land" {
+				if cfg.Policy.OnReviewChurn == "land" && product == nil {
 					if !hasText(rv.FindingsPath) {
 						reviewsWithout = append(reviewsWithout, reviewWithoutArtifacts{attempt: attempt, findings: rv.Findings})
 					}
@@ -777,6 +865,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 					continue
 				}
 			}
+		} else if product != nil {
+			// startProduct blocks a task without a reviewer; were that ever to
+			// change, the work must still not land.
+			return r.blockTask(task, "there is no reviewer for a task that only a review can check", adrsBefore, ctx)
 		} else {
 			passed = attemptExtra{gates: gateResults}
 		}
@@ -931,7 +1023,7 @@ func nonEmpty(p *string) *string {
 // persisted while they arrive, and its tool calls as individual events. A
 // builder that could not be started is a failed attempt, not the end of the
 // run; only a provider stop is returned as an error.
-func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, prompt string, evidence *[]string, maxBudgetUsd *float64) (builderRun, error) {
+func (r *Runner) invokeBuilder(ctx *taskContext, by maker, taskID string, attempt int, prompt string, evidence *[]string, maxBudgetUsd *float64) (builderRun, error) {
 	var stdout, stderr, tools *state.ArtifactSink
 	if artifacts := r.opts.Artifacts; artifacts != nil {
 		var err error
@@ -964,12 +1056,15 @@ func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, pro
 	}
 	started := time.Now()
 	toolCalls := 0
-	label := r.builder.Label()
+	label := by.invoker.Label()
 	var spawnErr error
 
 	opts := agents.InvokeOptions{
 		Cwd:          ctx.dir,
-		SystemPrompt: r.systemPrompt(),
+		SystemPrompt: by.systemPrompt,
+		OutputDir:    by.outputDir(ctx.dir),
+		Width:        by.width,
+		Height:       by.height,
 		// Mechanical, not a request: these hold even under bypassPermissions.
 		DenyCommands: r.opts.Config.Policy.DenyCommands,
 		MaxBudgetUsd: maxBudgetUsd,
@@ -1010,7 +1105,7 @@ func (r *Runner) invokeBuilder(ctx *taskContext, taskID string, attempt int, pro
 		},
 	}
 
-	run, err := r.providerInvoker(r.builder, taskID).Invoke(r.ctx, prompt, opts)
+	run, err := r.providerInvoker(by.invoker, taskID).Invoke(r.ctx, prompt, opts)
 	end := fields{}.add("taskId", taskID).add("attempt", attempt).add("phase", string(state.PhaseBuilder)).add("name", label)
 	if err != nil {
 		// A builder that could not be spawned at all still leaves a trace,
