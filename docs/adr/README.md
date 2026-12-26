@@ -362,6 +362,7 @@ this index before starting work; open only the records that bear on it.
 | [0354](./0354-audit-types-marshal-with-camelcase-keys-and-never-null-lists.md) | Audit types marshal with camelCase keys, and Detect never returns a nil list | accepted | T1 |
 | [0355](./0355-ci-scripts-are-split-strictly-and-a-skipped-script-is-kept-whole.md) | CI scripts are split strictly, what is unclear is skipped, and a skipped script is kept whole | accepted | T2 |
 | [0356](./0356-an-audit-result-says-what-a-check-shows-about-the-project.md) | An audit result separates what a check shows about the project from what the machine lacks, and a flaky check reports its failing run | accepted | T3 |
+| [0357](./0357-the-audit-config-is-the-init-starter-with-its-parts-replaced.md) | The audit config is the init starter with its parts replaced, and an unmeasured test keeps it at parallel 1 | accepted | T5 |
 
 ## Superseding a decision
 

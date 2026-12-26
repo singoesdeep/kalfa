@@ -1,5 +1,14 @@
 package config
 
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/singoesdeep/kalfa/internal/jsstr"
+)
+
 // Starter files written by `kalfa init` (templates.ts). The text is
 // byte-identical to the TypeScript's; testdata/parity/init holds the goldens
 // and parity_test.go compares them. A backtick cannot appear in a Go raw
@@ -73,14 +82,19 @@ const claudeReviewer = `
     disallowed_tools: [Edit, Write, MultiEdit, NotebookEdit]
 `
 
-// configRest is CONFIG_REST.
-const configRest = `
+// configRest is CONFIG_REST. It is in parts so that StarterConfigWith can
+// replace the gate list.
+const configRest = gatesIntro + "gates:\n" + starterGates + configTail
+
+const gatesIntro = `
 # Gates are what replaces your approval. They must be deterministic and
 # non-interactive — anything that opens a pager or reads stdin will hang.
 # Order matters: the first required failure stops the rest, so put the fastest
 # and most fundamental check first.
-gates:
-  - name: typecheck
+`
+
+// starterGates is the starter's gate list.
+const starterGates = `  - name: typecheck
     run: npm run typecheck
   - name: test
     run: npm test
@@ -88,7 +102,10 @@ gates:
   #   run: npm run lint
   #   required: false         # reported and fed back, but does not force a retry
   #   heavy: false            # a light check: takes no gate slot (policy.gate_slots)
+`
 
+// configTail is everything after the gate list.
+const configTail = `
 policy:
   max_attempts: 3             # attempts per task, including the first
   review: true
@@ -240,10 +257,15 @@ pricing: {}
 // ExampleConfigFor is exampleConfig: the starter kalfa.yaml, with a codex
 // reviewer or, without codex, a claude one.
 func ExampleConfigFor(codexAvailable bool) string {
+	return starterAgents(codexAvailable) + configRest
+}
+
+// starterAgents is the starter config up to the end of its agents.
+func starterAgents(codexAvailable bool) string {
 	if codexAvailable {
-		return configHeader + codexReviewer + configRest
+		return configHeader + codexReviewer
 	}
-	return configHeader + claudeReviewer + configRest
+	return configHeader + claudeReviewer
 }
 
 // ExampleConfig is EXAMPLE_CONFIG: the codex-reviewer starter config.
@@ -585,3 +607,66 @@ In ` + "`" + `kalfa.yaml` + "`" + `, before the first run in a repository:
 ` + "`" + `kalfa contract` + "`" + ` prints the autonomy contract every agent is handed, if you
 need to explain to the user why kalfa did something instead of asking.
 `
+
+// parallelPlaceholder is the line StarterConfigWith replaces with
+// policy.parallel.
+const parallelPlaceholder = "  # parallel: 2\n"
+
+// StarterConfigWith is ExampleConfigFor with its gates, policy.parallel and
+// isolation.setup replaced. gates is the YAML text of the list's items,
+// indented by two spaces; without an item the list is empty and the comments
+// in the text are kept. An empty setup leaves the starter's.
+func StarterConfigWith(codexAvailable bool, gates string, parallel int, setup []string) string {
+	key := "gates:\n"
+	if !hasYAMLContent(gates) {
+		key = "gates: []\n"
+	}
+	if gates != "" && !strings.HasSuffix(gates, "\n") {
+		gates += "\n"
+	}
+	// Only the tail is searched: a gate's text may hold the same lines.
+	tail := strings.Replace(configTail, parallelPlaceholder, "  parallel: "+strconv.Itoa(parallel)+"\n", 1)
+	if len(setup) > 0 {
+		quoted := make([]string, len(setup))
+		for i, command := range setup {
+			quoted[i] = YAMLString(command)
+		}
+		tail = strings.Replace(tail, SetupPlaceholder, "  setup: ["+strings.Join(quoted, ", ")+"]\n", 1)
+	}
+	return starterAgents(codexAvailable) + gatesIntro + key + gates + tail
+}
+
+// hasYAMLContent is whether text has a line that is not blank or a comment.
+func hasYAMLContent(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" && line[0] != '#' {
+			return true
+		}
+	}
+	return false
+}
+
+// YAMLString is s as a double-quoted YAML string: jsstr.Encode's, with the
+// characters JSON allows raw but YAML refuses or reads as a line break
+// escaped too.
+func YAMLString(s string) string {
+	var b strings.Builder
+	for _, r := range jsstr.Encode(s) {
+		if YAMLUnsafe(r) {
+			fmt.Fprintf(&b, `\u%04x`, r)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// YAMLUnsafe is whether r cannot stand as itself on a line of YAML: it is a
+// control character, ends the line, or is not allowed in a document.
+func YAMLUnsafe(r rune) bool {
+	switch r {
+	case '\u2028', '\u2029', '\ufeff', '\ufffe', '\uffff':
+		return true
+	}
+	return unicode.IsControl(r)
+}
