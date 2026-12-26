@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-020506` · branch `kalfa/20261226-020506` · started 2026-12-25T23:05:07.216Z
 **Status:** in progress
 
-6/8 done · 1 running · 1 pending · $30.9214
+7/8 done · 1 running · $36.8002
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -17,10 +17,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 4 | `[x]` T4: Measure a gate command's peak memory where the OS reports it | done | 1 | `a784ef75` | $3.3340 |
 | 5 | `[x]` T5: internal/audit: render kalfa.audit.yaml from the measured checks | done | 1 | `4a192fbb` | $3.9192 |
 | 6 | `[x]` T6: internal/audit: the AUDIT.md report and the ledger findings | done | 1 | `297cbde7` | $5.3253 |
-| 7 | `[~]` T7: internal/audit: the whole audit, from repository to output files | running | 0 | — | $0.0000 |
-| 8 | `[ ]` T8: The `kalfa audit` command, its help goldens and the guide | pending | 0 | — | — |
+| 7 | `[x]` T7: internal/audit: the whole audit, from repository to output files | done | 1 | `2c1d6e06` | $5.8787 |
+| 8 | `[~]` T8: The `kalfa audit` command, its help goldens and the guide | running | 0 | — | $0.0000 |
 
 ## Next
 
-- `kalfa run --run-id 20261226-020506` — retry what is unfinished; done tasks are skipped
-- Fix the plan first if a task blocked because it was wrong, not because it was hard
+- Nothing outstanding. Review the diff: `git log --oneline`, `docs/adr/`.
