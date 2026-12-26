@@ -426,6 +426,8 @@ finding stand:
 - only `file_changed` is checkable at all, because "you forgot to update
   `src/other.ts`" necessarily names a file outside the diff and must survive;
 - an unlabelled finding is never discarded;
+- a finding about a screenshot the reviewer was given stands although no
+  screenshot is in the diff, as long as the image is still on disk;
 - path matching is lenient — absolute paths, `a/`/`b/` prefixes, `:42` line
   references, a bare filename and a directory all match. Only a name that
   matches nothing is treated as evidence of anything;
@@ -2248,6 +2250,18 @@ gates:
 - **A gate that passes but produced nothing fails** with
   `declared outputs missing: <globs>`, which goes back to the builder. A file
   the gate did not write or change does not count as produced.
+
+**The reviewer looks at the images among them.** When the gates of a `build` task
+leave png, jpg, jpeg, gif or webp files, the reviewer (and the second opinion)
+gets that attempt's images along with the diff, each named with its gate and its
+page (the file name without its extension). It is told to check the task's
+`acceptance` against what is on screen, and to report what is visibly broken even
+when no criterion names it. A codex reviewer gets at most the first 10 attached.
+This needs observability artifacts on, and a reviewer that can open images
+(`kalfa doctor` says whether it can). With one that cannot, the work is still
+reviewed from the diff, and the attempt says so in the run log and the journal
+(`agent_note`): `the reviewer could not see the screenshots: <why>`. A finding
+about a screenshot cites its path under `.kalfa/runs/`.
 
 A gate that needs the app running can say how to start it in `serve`. Kalfa
 starts the server, waits until it answers, runs the gate's `run`, and stops the

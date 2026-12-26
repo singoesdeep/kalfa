@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/review"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
@@ -46,12 +48,54 @@ type reviewCall struct {
 	evidence *[]string
 	// What the diff actually touches, for checking findings against.
 	changedFiles []string
-	second       bool
+	// The attempt's gate results, for the screenshots among their outputs.
+	gateResults []types.GateResult
+	second      bool
 	// What this review may spend; nil when no ceiling is set.
 	maxBudgetUsd *float64
 	// What the attempt has spent so far, charged to the task when the
 	// provider pauses the run during this review.
 	spentUsd float64
+}
+
+// gateScreenshots is the image outputs of a build task's gates that are on
+// disk, by absolute path.
+func (r *Runner) gateScreenshots(results []types.GateResult) []prompts.Screenshot {
+	var shots []prompts.Screenshot
+	for _, g := range results {
+		for _, output := range g.Outputs {
+			if !prompts.IsImagePath(output) {
+				continue
+			}
+			// Artifacts are under the user's checkout, not the worktree.
+			full, err := filepath.Abs(filepath.Join(r.opts.Cwd, filepath.FromSlash(output)))
+			if err != nil || !exists(full) {
+				continue
+			}
+			shot := prompts.NewScreenshot(g.Name, full)
+			shot.Artifact = output
+			shots = append(shots, shot)
+		}
+	}
+	return shots
+}
+
+// reviewerSight is whether the configured reviewer can open an image, and if
+// not why, and whether its CLI takes images as arguments.
+func (r *Runner) reviewerSight() (canSee, imageFlag bool, why string) {
+	why = "no reviewer is configured"
+	for _, caps := range r.capabilities() {
+		if caps.Role != "reviewer" {
+			continue
+		}
+		for _, result := range caps.Results {
+			if result.Capability == capability.See {
+				why = result.Detail
+			}
+		}
+		return caps.Has(capability.See), caps.ImageFlag, why
+	}
+	return false, false, why
 }
 
 // invokeReview runs the reviewer, keeping its complete response on disk:
@@ -145,6 +189,18 @@ func (r *Runner) invokeReview(c reviewCall) (types.ReviewResult, error) {
 		// Non-nil even when empty: nil tells ReviewTask not to check at all.
 		opts.ChangedFiles = append([]string{}, c.changedFiles...)
 	}
+	blind := ""
+	if c.product == nil {
+		// Without screenshots nothing is probed.
+		if opts.Screenshots = r.gateScreenshots(c.gateResults); len(opts.Screenshots) > 0 {
+			var why string
+			opts.CanSee, opts.ImageFlag, why = r.reviewerSight()
+			// An interrupted detection found out nothing worth recording.
+			if !opts.CanSee && !r.aborted() {
+				blind = "the reviewer could not see the screenshots: " + why
+			}
+		}
+	}
 	if artifacts != nil {
 		opts.Capture = func(kind, content string) string {
 			name := prefix + ".request.json"
@@ -180,6 +236,12 @@ func (r *Runner) invokeReview(c reviewCall) (types.ReviewResult, error) {
 			}
 		}
 		return types.ReviewResult{}, err
+	}
+	if blind != "" {
+		if hasText(result.Note) {
+			blind = *result.Note + "; " + blind
+		}
+		result.Note = &blind
 	}
 	*c.evidence = append(*c.evidence, closeSinks()...)
 	if held != nil {

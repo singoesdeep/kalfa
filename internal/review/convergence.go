@@ -36,6 +36,10 @@ func words(text string) map[string]struct{} {
 
 var leadingDotSlash = regexp.MustCompile(`^\./`)
 
+// attemptOutput is the attempt in the path of a gate's output. Each attempt
+// has its own copy of what is the same screenshot.
+var attemptOutput = regexp.MustCompile(`(/artifacts/[^/]+)/[0-9]+(/gates/)`)
+
 // normFile returns the normalised file and whether it is truthy in
 // JavaScript: an absent file and one that normalises to "" are both falsy.
 func normFile(file *string) (string, bool) {
@@ -43,6 +47,7 @@ func normFile(file *string) (string, bool) {
 		return "", false
 	}
 	n := strings.ToLower(leadingDotSlash.ReplaceAllLiteralString(strings.ReplaceAll(*file, `\`, "/"), ""))
+	n = attemptOutput.ReplaceAllString(n, "$1$2")
 	return n, n != ""
 }
 

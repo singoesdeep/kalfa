@@ -654,7 +654,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			rv, err := r.invokeReview(reviewCall{
 				ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
 				reviewer: reviewer, product: product,
-				evidence: &evidence, changedFiles: pendingFiles, spentUsd: run.CostUsd,
+				evidence: &evidence, changedFiles: pendingFiles, gateResults: gateResults, spentUsd: run.CostUsd,
 				maxBudgetUsd: reviewAllowance.remaining,
 			})
 			ctx.lastEvidence = evidence
@@ -787,7 +787,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 				r.grant(task.ID, run.CostUsd+reviewCostUsd, secondAllowance.remaining)
 				second, err := r.invokeReview(reviewCall{
 					ctx: ctx, task: task, attempt: attempt, gateCommands: gateCommands, callout: callout,
-					reviewer: reviewer, evidence: &evidence, changedFiles: pendingFiles, second: true,
+					reviewer: reviewer, evidence: &evidence, changedFiles: pendingFiles, gateResults: gateResults, second: true,
 					spentUsd: run.CostUsd + reviewCostUsd, maxBudgetUsd: secondAllowance.remaining,
 				})
 				ctx.lastEvidence = evidence
