@@ -9,6 +9,7 @@ import (
 
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/validation"
 )
 
@@ -214,10 +215,12 @@ const codexImageFlag = "--image"
 
 // codexImageArgs names each image with a flag of its own. The flag takes any
 // number of values, so it must come after the `-` CodexArgs starts with and
-// be followed by another flag, or codex would read `-` as an image.
+// be followed by another flag, or codex would read `-` as an image. Only the
+// first prompts.MaxAttachedImages are attached; the prompt has to name the
+// rest by path.
 func codexImageArgs(images []string) []string {
 	var args []string
-	for _, image := range images {
+	for _, image := range images[:min(len(images), prompts.MaxAttachedImages)] {
 		args = append(args, codexImageFlag, image)
 	}
 	return args

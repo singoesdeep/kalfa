@@ -74,6 +74,8 @@ type productRun struct {
 	// Set by the check after the gates: the product's files, relative to the
 	// working tree, and everything the reviewer is given.
 	files, reviewed []string
+	// Which of reviewed a gate made.
+	screenshots []prompts.Screenshot
 	// The working tree as the reviewer was given it.
 	tree string
 	// Set by the review; nil when this attempt has not had one.
@@ -214,7 +216,7 @@ func isBookkeeping(file string) bool {
 // the reviewer is given.
 func (r *Runner) checkProduct(ctx *taskContext, p *productRun, afterGates bool, gateResults []types.GateResult) (string, error) {
 	dir, root := ctx.dir, outputRoot(p.task)
-	p.files, p.reviewed, p.tree, p.result = nil, nil, "", nil
+	p.files, p.reviewed, p.screenshots, p.tree, p.result = nil, nil, nil, "", nil
 
 	changed, err := git.ChangedPaths(dir, p.base)
 	if err != nil {
@@ -267,16 +269,21 @@ func (r *Runner) checkProduct(ctx *taskContext, p *productRun, afterGates bool, 
 	}
 
 	p.files = files
-	p.reviewed = slices.Clone(files)
 	if p.task.KindOrBuild() == plan.KindDesign {
 		for _, g := range gateResults {
 			for _, output := range g.Outputs {
-				if prompts.IsImagePath(output) {
-					// Artifacts are under the user's checkout, not the worktree.
-					p.reviewed = append(p.reviewed, filepath.Join(r.opts.Cwd, filepath.FromSlash(output)))
+				// Artifacts are under the user's checkout, not the worktree.
+				full := filepath.Join(r.opts.Cwd, filepath.FromSlash(output))
+				if prompts.IsImagePath(output) && exists(full) {
+					p.reviewed = append(p.reviewed, full)
+					p.screenshots = append(p.screenshots, prompts.NewScreenshot(g.Name, full))
 				}
 			}
 		}
+	}
+	// After the screenshots: only the first images are attached for codex.
+	p.reviewed = append(p.reviewed, files...)
+	if p.task.KindOrBuild() == plan.KindDesign {
 		if !slices.ContainsFunc(p.reviewed, prompts.IsImagePath) {
 			return "There is no screenshot to look at. Save one under `" + p.task.ProductPath() +
 				"`, or have a gate declare one among its outputs.", nil
@@ -447,7 +454,7 @@ func (r *Runner) productRetry(ctx *taskContext, task plan.Task, attempt int, out
 // invokeReview set up for any review, and keeps the verdicts.
 func (r *Runner) reviewProduct(p *productRun, opts review.ReviewOptions) (types.ReviewResult, error) {
 	result, err := review.ReviewCriteria(r.ctx, review.CriteriaOptions{
-		Reviewer: opts.Reviewer, Task: p.task, Cwd: opts.Cwd, Files: p.reviewed,
+		Reviewer: opts.Reviewer, Task: p.task, Cwd: opts.Cwd, Files: p.reviewed, Screenshots: p.screenshots,
 		CanSee: p.choice.ReviewerSees, ImageFlag: p.choice.ReviewerImageFlag, Policy: opts.Policy,
 		SystemPrompt: reviewerSystemPrompt(&p.choice.Reviewer),
 		Capture:      opts.Capture, OnSpawn: opts.OnSpawn, OnOutput: opts.OnOutput, MaxBudgetUsd: opts.MaxBudgetUsd,

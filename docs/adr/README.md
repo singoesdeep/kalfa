@@ -368,6 +368,7 @@ this index before starting work; open only the records that bear on it.
 | [0360](./0360-root-help-copies-in-the-parse-error-goldens-are-read-as-the-current-help-page.md) | The root help page inside the parse-error goldens is read as the current help golden, and is no longer edited for a new command | accepted | T8 |
 | [0361](./0361-the-panel-lists-audit-as-an-exclusion.md) | The panel lists `kalfa audit` as an exclusion | accepted | T8 |
 | [0362](./0362-a-backslash-in-a-ci-command-is-shell-syntax.md) | A backslash in a CI command is shell syntax, so the command is skipped | accepted | F1.1 |
+| [0363](./0363-codex-gets-the-first-ten-images-and-gate-screenshots-come-first.md) | Codex gets the first ten images, and gate screenshots come first | accepted | T1 |
 
 ## Superseding a decision
 

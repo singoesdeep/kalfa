@@ -476,6 +476,67 @@ func TestProductImages(t *testing.T) {
 			t.Errorf("products = %v", rec.Products)
 		}
 	})
+
+	t.Run("gate screenshots are named and come before the product's own files", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		reviewer := &productAgent{label: "r", step: says("met", "three panes", "web/logo.png")}
+		h := newProductHarness(t, repo, productSetup{
+			tasks: []any{task("T1", "page", "kind", "design", "output", "web/", "criteria", []any{"three panes"})},
+			gates: []any{outputsGate("screens", []any{"shots/*"}, "emit", "shots/review.png", "shots/log.txt")},
+			stubs: map[string]*productAgent{
+				"builder":  {label: "b", step: puts(t, "web/index.html", "<p>\n", "web/logo.png", helperOutput)},
+				"reviewer": reviewer,
+			},
+		})
+		h.run(t)
+		rec := h.expect(t, "T1", state.TaskDone, 1)
+		if !reflect.DeepEqual(rec.Products, []string{"web/index.html", "web/logo.png"}) {
+			t.Errorf("products = %v", rec.Products)
+		}
+		images := reviewer.opts[0].Images
+		if len(images) != 2 || filepath.Base(images[0]) != "review.png" || filepath.Base(images[1]) != "logo.png" {
+			t.Fatalf("images = %v", images)
+		}
+		shot := filepath.ToSlash(images[0])
+		expectContains(t, "the review prompt", reviewer.prompts[0],
+			"- `"+shot+"` (image; screenshot of page \"review\", from gate \"screens\")\n- `web/index.html`\n- `web/logo.png` (image)\n")
+		if n := strings.Count(reviewer.prompts[0], shot); n != 1 {
+			t.Errorf("the screenshot is listed %d times", n)
+		}
+		if strings.Contains(reviewer.prompts[0], "log.txt") {
+			t.Error("the reviewer was given an output that is no image")
+		}
+	})
+
+	t.Run("a gate output that is gone is not given, and without an image the attempt fails", func(t *testing.T) {
+		t.Parallel()
+		repo := newRunnerRepo(t)
+		h := newProductHarness(t, repo, productSetup{
+			tasks: []any{task("T1", "page", "kind", "design", "output", "web/", "criteria", []any{"three panes"})}})
+		h.runner.ctx = context.Background()
+		ctx := newTaskContext(repo)
+		p, refusal, err := h.runner.startProduct(h.runner.plan.Tasks[0], ctx)
+		if err != nil || refusal != "" {
+			t.Fatalf("%q, %v", refusal, err)
+		}
+		writeFile(t, filepath.Join(repo, "web", "index.html"), "<p>\n")
+		writeFile(t, filepath.Join(repo, ".kalfa", "shots", "here.png"), helperOutput)
+		results := []types.GateResult{{Name: "screens", Outputs: []string{".kalfa/shots/gone.png", ".kalfa/shots/here.png"}}}
+		if problem, err := h.runner.checkProduct(ctx, p, true, results); err != nil || problem != "" {
+			t.Fatalf("%q, %v", problem, err)
+		}
+		here := filepath.Join(repo, ".kalfa", "shots", "here.png")
+		if !reflect.DeepEqual(p.reviewed, []string{here, "web/index.html"}) ||
+			!reflect.DeepEqual(p.screenshots, []prompts.Screenshot{{Gate: "screens", Page: "here", Path: filepath.ToSlash(here)}}) {
+			t.Errorf("reviewed %q, screenshots %+v", p.reviewed, p.screenshots)
+		}
+		results[0].Outputs = results[0].Outputs[:1]
+		problem, err := h.runner.checkProduct(ctx, p, true, results)
+		if err != nil || !strings.Contains(problem, "There is no screenshot to look at") {
+			t.Errorf("%q, %v", problem, err)
+		}
+	})
 }
 
 func TestProductVerdicts(t *testing.T) {

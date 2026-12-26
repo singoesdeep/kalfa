@@ -270,6 +270,44 @@ func TestReviewCriteriaRetry(t *testing.T) {
 	})
 }
 
+func TestReviewCriteriaScreenshots(t *testing.T) {
+	shot := filepath.Join(t.TempDir(), "review.png")
+	named := filepath.ToSlash(shot)
+	other := filepath.ToSlash(filepath.Join(filepath.Dir(shot), "settings.png"))
+	ask := func(t *testing.T, file string) (CriteriaResult, *stubReviewer) {
+		t.Helper()
+		stub := &stubReviewer{label: "codex", run: okRun(answerJSON([]string{met1, met2}, findingJSON("major", file, "file_changed")))}
+		opts := criteriaOptions(t, stub, &recorder{})
+		opts.Files = append([]string{shot}, opts.Files...)
+		opts.Screenshots = []prompts.Screenshot{prompts.NewScreenshot("screens", shot)}
+		r, err := ReviewCriteria(context.Background(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, stub
+	}
+
+	t.Run("a finding about a given screenshot stands and blocks", func(t *testing.T) {
+		r, stub := ask(t, named)
+		if r.Outcome != OutcomeRetry || len(r.Review.Blocking) != 1 || len(r.Review.Discarded) != 0 {
+			t.Errorf("result %+v", r)
+		}
+		line := "- `" + named + "` (image; screenshot of page \"review\", from gate \"screens\")\n"
+		if strings.Count(stub.prompt, named) != 1 || !strings.Contains(stub.prompt, line) {
+			t.Errorf("the prompt does not list the screenshot once:\n%s", stub.prompt)
+		}
+		if len(stub.opts.Images) != 2 || stub.opts.Images[0] != shot {
+			t.Errorf("images %q", stub.opts.Images)
+		}
+	})
+	t.Run("a finding about an image that was not given is discarded", func(t *testing.T) {
+		r, _ := ask(t, other)
+		if r.Outcome != OutcomePass || len(r.Review.Blocking) != 0 || len(r.Review.Discarded) != 1 {
+			t.Errorf("result %+v", r)
+		}
+	})
+}
+
 func TestReviewCriteriaErrors(t *testing.T) {
 	good := answerJSON([]string{met1, met2})
 	message, yes, note := "codex exited 1", true, "its written answer used"

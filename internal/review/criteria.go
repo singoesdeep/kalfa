@@ -44,6 +44,8 @@ type CriteriaOptions struct {
 	// Files are what the reviewer is given to judge: relative to Cwd, or
 	// absolute for files outside it.
 	Files []string
+	// Screenshots says which of Files a gate made, by the same path.
+	Screenshots []prompts.Screenshot
 	// CanSee is whether the reviewer can open an image.
 	CanSee bool
 	// ImageFlag is agents.InvokeOptions.ImageFlag.
@@ -122,7 +124,7 @@ func ReviewCriteria(ctx context.Context, opts CriteriaOptions) (CriteriaResult, 
 		}
 	}
 
-	prompt := prompts.CriteriaReviewPrompt(opts.Task, files)
+	prompt := prompts.CriteriaReviewPrompt(opts.Task, files, opts.Screenshots)
 	capture := func(kind, content string) *string {
 		if opts.Capture == nil {
 			return nil

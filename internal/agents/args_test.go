@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -449,6 +450,23 @@ func TestCodexImageArgs(t *testing.T) {
 	}
 	if got := codexImageArgs(nil); len(got) != 0 {
 		t.Errorf("no images: %q", got)
+	}
+
+	var images, flags, dirs []string
+	for i := range 11 {
+		dir := filepath.Join(t.TempDir(), strconv.Itoa(i))
+		images = append(images, filepath.Join(dir, "a.png"))
+		flags = append(flags, "--image", images[i])
+		dirs = append(dirs, dir)
+	}
+	for _, n := range []int{10, 11} {
+		if got := codexImageArgs(images[:n]); !reflect.DeepEqual(got, flags[:20]) {
+			t.Errorf("%d images: %q", n, got)
+		}
+	}
+	// claude opens images by path, so none is left out.
+	if got := claudeReadDirs(t.TempDir(), images, nil); !reflect.DeepEqual(got, dirs) {
+		t.Errorf("claude gets %q", got)
 	}
 }
 

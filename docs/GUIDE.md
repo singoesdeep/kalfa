@@ -1207,8 +1207,12 @@ It goes through the same attempts as any task, with these differences:
    again.
 4. The review always runs, whatever `policy.review` says. The reviewer gets the
    files under `output`, and for a `design` also the images the task's gates
-   declared as outputs. It gives each criterion a verdict: `met`, `not met` or
-   `cannot tell`.
+   declared as outputs. Those screenshots come first, each listed with its gate
+   and its page (the file name without its extension: `review.png` is `review`),
+   and the reviewer also reports what is visibly broken in them when no
+   criterion names it. A codex reviewer gets at most the first 10 images
+   attached and has to open the others by their path. The reviewer gives each
+   criterion a verdict: `met`, `not met` or `cannot tell`.
 5. The product is committed when every criterion is met and no finding blocks.
 
 **An attempt fails, and is retried with the reason, when:**
