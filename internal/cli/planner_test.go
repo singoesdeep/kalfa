@@ -553,3 +553,51 @@ func TestUsd(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanScreens(t *testing.T) {
+	const (
+		goal   = "Add a greeting"
+		shots  = "gates:\n  - { name: screens, run: snap, outputs: [\".shots/*.png\"] }\n"
+		noShot = "gates:\n  - { name: unit, run: go test }\n"
+	)
+	for _, tc := range []struct {
+		name, config string
+		screens      planning.Screens
+		broken       bool
+	}{
+		{name: "no config"},
+		{name: "a gate without images", config: claudeCodex + noShot},
+		{name: "a design can be reviewed", config: claudeCodex + shots, screens: planning.Screens{Gates: []string{"screens"}, Design: true}},
+		{name: "no design can be reviewed", config: noneSees + shots, screens: planning.Screens{Gates: []string{"screens"}}},
+		{name: "a config that does not load", config: "agents: 3\n" + shots, broken: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd := plannerRepo(t)
+			if tc.config != "" {
+				writeFile(t, filepath.Join(cwd, "kalfa.yaml"), tc.config)
+			}
+			want := planning.PlanPromptWithScreens(goal, nil, "", "", tc.screens)
+			hasGate := len(tc.screens.Gates) > 0
+			if strings.Contains(want, "`screens`") != hasGate {
+				t.Fatalf("the prompt names the gate: %v", !hasGate)
+			}
+			stub := stubPlanner(t, always(planReply))
+			probe := &stubProbe{}
+			stdout, stderr, code := runProbed(cwd, probe, "plan", "--print-prompt", goal)
+			if stdout != want+"\n" || stderr != "" || code != 0 {
+				t.Errorf("--print-prompt: exit %d, stderr %q, stdout:\n%s", code, stderr, stdout)
+			}
+			_, stderr, code = runProbed(cwd, probe, "plan", "--no-interview", goal)
+			if tc.broken {
+				if code != 1 || stderr == "" || len(stub.prompts) != 0 {
+					t.Errorf("plan with a broken config: exit %d, stderr %q, %d prompts", code, stderr, len(stub.prompts))
+				}
+			} else if code != 0 || len(stub.prompts) != 1 || stub.prompts[0] != want {
+				t.Errorf("plan: exit %d, stderr %q, prompts %q", code, stderr, stub.prompts)
+			}
+			if probed := probe.calls.Load() > 0; probed != hasGate {
+				t.Errorf("probed = %v, want %v", probed, hasGate)
+			}
+		})
+	}
+}

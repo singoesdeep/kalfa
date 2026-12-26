@@ -1120,6 +1120,20 @@ loop: schema errors (unknown dependency, cycle, duplicate id) are fed back
 verbatim and it tries again, up to three times, then fails loudly. An invalid
 plan discovered at 3am costs you the whole night.
 
+**With a screenshot gate, the plan covers what is on screen.** When a gate in
+`kalfa.yaml` declares image files as its `outputs` (see
+[Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap)), the planner is
+told its name and asked for two things: that every UI task leaves a page that
+renders, because the gate runs after each task that does not list other `gates`,
+and that every task that changes what a user sees has checkable statements about
+the screen. UI work inside one directory then becomes a task of kind `design`,
+with the statements as its `criteria`; other UI work stays an ordinary task, with
+them in `acceptance`. Before planning Kalfa asks your agents' CLIs whether one of
+them can review a design, and when none can the planner is told not to use that
+kind. `kalfa auto --queue` plans the same way, and `kalfa plan --print-prompt`
+shows the prompt with this part. It leaves the part out when `kalfa.yaml` does
+not load.
+
 ## The plan format
 
 The plan is the contract between the one interactive session you sit through
@@ -1202,6 +1216,10 @@ A task of any kind may list `gates`, and a task may depend on any kind.
 
 They also reject a plan with a task your agents cannot do; see *Who makes and
 who reviews a product*.
+
+`kalfa validate` only warns, and still exits 0, about a `design` task when none
+of the gates that run for it declares image `outputs`: its screenshots then have
+to come from the builder itself, saved under `output`.
 
 ### How a non-build task runs
 

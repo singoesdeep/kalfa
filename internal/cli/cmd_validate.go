@@ -7,6 +7,7 @@ import (
 
 	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/gates"
 	"github.com/singoesdeep/kalfa/internal/plan"
 )
 
@@ -54,7 +55,7 @@ func validate(ctx context.Context, env *Env, configPath, planPath string) error 
 	}
 	const ok = "\nok\n"
 	report := strings.TrimSuffix(config.RenderValidate(cfg, cfgPath, p, resolvedPlan), ok)
-	writeString(env.Stdout, report+routes+ok)
+	writeString(env.Stdout, report+routes+renderDesignWarnings(cfg, p)+ok)
 	return nil
 }
 
@@ -81,6 +82,24 @@ func renderRoutes(cfg config.Config, caps []capability.AgentCaps, p plan.Plan) (
 		b.WriteString("\n")
 	}
 	return b.String(), nil
+}
+
+// renderDesignWarnings is a warning per design task none of whose own gates
+// declares image outputs; "" when there is none. It follows the routes, which
+// have a line for each of these tasks.
+func renderDesignWarnings(cfg config.Config, p plan.Plan) string {
+	var b strings.Builder
+	for _, task := range p.Tasks {
+		if task.KindOrBuild() != plan.KindDesign ||
+			len(gates.DeclaringImages(gates.GatesForTask(cfg.Gates, task.Gates))) > 0 {
+			continue
+		}
+		b.WriteString("  warning:  " + task.ID + " (design): none of its gates declares image outputs, so its\n" +
+			"            screenshots have to come from the builder itself, saved under\n" +
+			"            its `output`, " + task.ProductPath() + ". Give it a gate with `outputs`,\n" +
+			"            for example one that uses `kalfa snap`.\n")
+	}
+	return b.String()
 }
 
 // agentName is a role with its provider and model: "artist (command:sdxl)".

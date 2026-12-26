@@ -65,7 +65,8 @@ func TestValidateRouting(t *testing.T) {
 		{name: "a plan that can be carried out", config: claudeCodex, plan: assetPlan, ok: true,
 			want: []string{"\n\n  T7 (asset): made by reviewer-vendor (codex), reviewed by builder (claude)\n\nok\n"}},
 		{name: "a product its own model reviews", config: claudeCodex, plan: designPlan, ok: true,
-			want: []string{"  T4 (design): made by builder (claude), reviewed by builder (claude) (the same model: a weaker review)\n"}},
+			want: []string{"  T4 (design): made by builder (claude), reviewed by builder (claude) (the same model: a weaker review)\n",
+				"  warning:  T4 (design): none of its gates declares image outputs", "saved under", "web/", "`outputs`", "`kalfa snap`"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -83,6 +84,37 @@ func TestValidateRouting(t *testing.T) {
 				if !strings.Contains(got, want) {
 					t.Errorf("no %q in:\n%s", want, got)
 				}
+			}
+		})
+	}
+}
+
+func TestValidateDesignScreenshotWarning(t *testing.T) {
+	const shots = "gates:\n  - { name: unit, run: go test }\n  - { name: screens, run: snap, outputs: [\".shots/*.png\"] }\n"
+	withGates := func(names string) string {
+		return strings.Replace(designPlan, `"kind":"design"`, `"kind":"design","gates":`+names, 1)
+	}
+	for _, tc := range []struct {
+		name, config, plan string
+		warns              bool
+	}{
+		{"no gate has outputs", claudeOnly + "gates:\n  - { name: unit, run: go test }\n", designPlan, true},
+		{"the outputs are not images", claudeOnly + "gates:\n  - { name: unit, run: x, outputs: [\"cover/*.html\"] }\n", designPlan, true},
+		{"a gate declares images", claudeOnly + shots, designPlan, false},
+		{"the task lists that gate", claudeOnly + shots, withGates(`["screens"]`), false},
+		{"the task lists only another gate", claudeOnly + shots, withGates(`["unit"]`), true},
+		{"a build task", claudeOnly, onePlan, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "kalfa.yaml"), tc.config)
+			writeFile(t, filepath.Join(dir, "kalfa.plan.json"), tc.plan)
+			stdout, stderr, code := runProbed(dir, &stubProbe{}, "validate")
+			if code != 0 || stderr != "" || !strings.HasSuffix(stdout, "\nok\n") {
+				t.Fatalf("exit %d\nstdout %q\nstderr %q", code, stdout, stderr)
+			}
+			if got := strings.Contains(stdout, "declares image outputs"); got != tc.warns {
+				t.Errorf("warns = %v, want %v:\n%s", got, tc.warns, stdout)
 			}
 		})
 	}

@@ -75,7 +75,7 @@ type QueueOptions struct {
 	// Test seam. nil means PlanGoal.
 	PlanGoal func(ctx context.Context, opts PlanGoalOptions) (GoalPlanOutcome, error)
 	// CapabilityProbe asks the CLIs what the agents can do, for a plan with
-	// non-build tasks. nil means capability.ProbeCLI.
+	// non-build tasks and for planning with a screenshot gate. nil means capability.ProbeCLI.
 	CapabilityProbe capability.Probe
 	// Test seam: the queue-end collection of `isolation.gc.auto`. nil means
 	// gc.CollectGarbage.
@@ -877,7 +877,9 @@ func (q *queueRun) planAndRun(goal *plan.Goal) (*QueueSummary, error) {
 		return q.stopResumable(state.QueueStopInterrupted, "planning goal "+goal.ID+" was interrupted")
 	}
 	cfg := q.cfg
-	outcome, err := q.plan(q.ctx, PlanGoalOptions{Goal: *goal, Cwd: worktree, Config: &cfg})
+	outcome, err := q.plan(q.ctx, PlanGoalOptions{
+		Goal: *goal, Cwd: worktree, Config: &cfg, CapabilityProbe: q.opts.CapabilityProbe,
+	})
 	if err != nil {
 		if q.aborted() {
 			return interrupted()

@@ -20,24 +20,38 @@ var newPlannerInvoker = func(agent config.Agent, pricing map[string]config.Price
 	return agents.NewAgentInvoker(agent, pricing)
 }
 
+// plannerConfigFor is the repository's kalfa.yaml, nil when there is none.
+func plannerConfigFor(cwd string) (*config.Config, error) {
+	if !pathExists(config.FindConfigPath(cwd, "")) {
+		return nil, nil
+	}
+	cfg, _, err := config.LoadConfig(cwd, "")
+	if err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
 // plannerInvoker is plannerInvoker (program.ts): `agents.planner` when the
 // repository's kalfa.yaml sets it, the default read-only claude planner when
 // there is no kalfa.yaml. A kalfa.yaml that is there but does not load fails
 // the command rather than quietly planning with an agent nobody chose.
-// model nil is an omitted --model flag.
-func plannerInvoker(env *Env, cwd string, model *string) (agents.Invoker, error) {
-	if !pathExists(config.FindConfigPath(cwd, "")) {
-		return newPlannerInvoker(planning.ConfiguredPlannerAgent(nil, model), nil), nil
-	}
-	cfg, _, err := config.LoadConfig(cwd, "")
+// model nil is an omitted --model flag. The config is returned as well, nil
+// when there is no kalfa.yaml.
+func plannerInvoker(env *Env, cwd string, model *string) (agents.Invoker, *config.Config, error) {
+	cfg, err := plannerConfigFor(cwd)
 	if err != nil {
 		var configErr *config.ConfigError
 		if errors.As(err, &configErr) {
-			return nil, fail(env, configErr.Message)
+			return nil, nil, fail(env, configErr.Message)
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	return newPlannerInvoker(planning.ConfiguredPlannerAgent(&cfg, model), cfg.Pricing), nil
+	var pricing map[string]config.Price
+	if cfg != nil {
+		pricing = cfg.Pricing
+	}
+	return newPlannerInvoker(planning.ConfiguredPlannerAgent(cfg, model), pricing), cfg, nil
 }
 
 // pathExists is existsSync.

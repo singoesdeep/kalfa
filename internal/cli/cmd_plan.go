@@ -86,7 +86,14 @@ func planAction(ctx context.Context, env *Env, goalArg *string, opts planOptions
 	}
 
 	if opts.printPrompt {
-		writeString(env.Stdout, planning.PlanPrompt(goal, []planning.Answer{}, "", specText)+"\n")
+		// Printing needs no config: one that does not load only means that the
+		// prompt says nothing about screenshots.
+		cfg, err := plannerConfigFor(cwd)
+		if err != nil {
+			cfg = nil
+		}
+		screens := planning.DetectScreens(ctx, cfg, env.CapabilityProbe)
+		writeString(env.Stdout, planning.PlanPromptWithScreens(goal, []planning.Answer{}, "", specText, screens)+"\n")
 		return nil
 	}
 	if pathExists(outPath) && !opts.force {
@@ -96,7 +103,7 @@ func planAction(ctx context.Context, env *Env, goalArg *string, opts planOptions
 		return fail(env, "not a git repository — plan from inside the repo you want built")
 	}
 
-	planner, err := plannerInvoker(env, cwd, opts.modelFlag())
+	planner, cfg, err := plannerInvoker(env, cwd, opts.modelFlag())
 	if err != nil {
 		return err
 	}
@@ -117,7 +124,8 @@ func planAction(ctx context.Context, env *Env, goalArg *string, opts planOptions
 	}
 
 	writeString(env.Stdout, "writing the plan...\n")
-	err = writePlan(ctx, env, planner, goal, cwd, outPath, answers, specText, opts.out, &costUsd)
+	screens := planning.DetectScreens(ctx, cfg, env.CapabilityProbe)
+	err = writePlan(ctx, env, planner, goal, cwd, outPath, answers, specText, screens, opts.out, &costUsd)
 	if err == nil {
 		return nil
 	}
@@ -141,12 +149,13 @@ func planAction(ctx context.Context, env *Env, goalArg *string, opts planOptions
 
 // writePlan is the try block of the plan action: generate, write, report.
 func writePlan(ctx context.Context, env *Env, planner agents.Invoker, goal, cwd, outPath string,
-	answers []planning.Answer, specText, out string, costUsd *float64) error {
+	answers []planning.Answer, specText string, screens planning.Screens, out string, costUsd *float64) error {
 	result, err := planning.GeneratePlan(ctx, planner, planning.GenerateOptions{
 		Goal:    goal,
 		Cwd:     cwd,
 		Answers: answers,
 		Spec:    specText,
+		Screens: screens,
 		OnAttempt: func(attempt int, errs string) {
 			if attempt > 1 {
 				writeString(env.Stdout, "  attempt "+strconv.Itoa(attempt)+" — previous plan failed validation:\n")

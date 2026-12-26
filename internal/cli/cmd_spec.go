@@ -66,7 +66,7 @@ func specAction(ctx context.Context, env *Env, goal string, opts plannerOptions)
 		}
 	}
 
-	planner, err := plannerInvoker(env, cwd, opts.modelFlag())
+	planner, _, err := plannerInvoker(env, cwd, opts.modelFlag())
 	if err != nil {
 		return err
 	}

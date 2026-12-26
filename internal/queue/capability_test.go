@@ -55,6 +55,9 @@ func TestAGoalWhosePlanNobodyCanCarryOutFailsAndTheNextRuns(t *testing.T) {
 		o.CapabilityProbe = noImages
 		o.PlanGoal = f.planner(map[string]func(PlanGoalOptions) GoalPlanOutcome{
 			"G1": func(opts PlanGoalOptions) GoalPlanOutcome {
+				if opts.CapabilityProbe == nil {
+					t.Error("the planner was not given the probe")
+				}
 				out := planned(t, opts)
 				out.Plan.Tasks[0].Kind = plan.KindAsset
 				out.Plan.Tasks[0].Criteria = []string{"it reads as a hammer"}

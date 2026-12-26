@@ -29,7 +29,7 @@ type Env struct {
 	// service.Real(): this machine and the running executable.
 	Service *service.System
 	// CapabilityProbe asks the CLIs what the agents can do, for a plan with
-	// non-build tasks. nil means capability.ProbeCLI.
+	// non-build tasks and for planning with a screenshot gate. nil means capability.ProbeCLI.
 	CapabilityProbe capability.Probe
 	// FindBrowser finds the browser `kalfa snap` takes its picture with and
 	// `kalfa doctor` reports. nil means browser.Finder{}.Find: KALFA_BROWSER,
