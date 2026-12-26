@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-044105` · branch `kalfa/20261226-044105` · started 2026-12-26T01:41:06.550Z
 **Status:** in progress
 
-4/8 done · 1 running · 3 pending · $21.3755
+5/8 done · 1 running · 2 pending · $26.8884
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -15,8 +15,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` T2: Diff review: a build task's reviewer opens the screenshots its gates produced | done | 1 | `986a9f5e` | $7.3490 |
 | 3 | `[x]` T3: The builder is told how to take and look at its own screenshots | done | 1 | `3b90c3e3` | $5.8640 |
 | 4 | `[x]` T4: internal/browser: find a Chromium-family browser and take a headless screenshot | done | 1 | `8fb940d5` | $4.9357 |
-| 5 | `[~]` T5: The `kalfa snap` command, its goldens and the guide | running | 0 | — | $0.0000 |
-| 6 | `[ ]` T6: `kalfa doctor` reports the browser `kalfa snap` would use | pending | 0 | — | — |
+| 5 | `[x]` T5: The `kalfa snap` command, its goldens and the guide | done | 1 | `29ae9af1` | $5.5129 |
+| 6 | `[~]` T6: `kalfa doctor` reports the browser `kalfa snap` would use | running | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: Planning asks for tasks judged on screen, and `kalfa validate` warns about a design without a screenshot gate | pending | 0 | — | — |
 | 8 | `[ ]` T8: `kalfa init` detects a frontend and writes a commented screenshot gate | pending | 0 | — | — |
 
