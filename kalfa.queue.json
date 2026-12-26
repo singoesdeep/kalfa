@@ -41,15 +41,21 @@
       "id": "G4",
       "goal": "UI work part B, docs/VISUAL.md V2, V3 and V5 as the design kind of docs/BEYOND-TESTS.md: the reviewer opens screenshot outputs and judges the task's criteria (claude --add-dir, codex --image when supported), the builder screenshots its own work, kalfa snap with a headless Chromium-family browser, kalfa doctor reports the browser, planning and kalfa init know about screenshot gates. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
       "spec": "docs/VISUAL.md",
-      "status": "running",
-      "costUsd": 7.0076848,
-      "startedAt": "2026-12-26T01:32:50.059Z"
+      "status": "done",
+      "chainId": "20261226-044105",
+      "finalBranch": "kalfa/20261226-044105",
+      "endReason": "converged",
+      "costUsd": 45.0705734,
+      "startedAt": "2026-12-26T01:32:50.059Z",
+      "finishedAt": "2026-12-26T04:16:07.310Z"
     },
     {
       "id": "G5",
       "goal": "Web research part A, docs/RESEARCH.md R1 to R4 as the research kind of docs/BEYOND-TESTS.md: research tasks and their output, policy.web off by default, the researcher agent with web tools and no shell, Kalfa-made snapshots of every cited source with limits and host rules, and the deterministic citations gate. Plan at most 8 tasks, each one builder attempt of at most 45 minutes, and in every task's details say: run only the tests of the packages you change, never the whole suite and never in the background; document new settings and commands in docs/GUIDE.md and add at most one line to README.md; never start, stop or install kalfa itself; goldens under testdata/parity change only when the task deliberately changes that output; tests never reach a network, a browser or an image model, stub scripts stand in for every CLI.",
       "spec": "docs/RESEARCH.md",
-      "status": "pending"
+      "status": "running",
+      "costUsd": 2.9603282,
+      "startedAt": "2026-12-26T04:16:07.604Z"
     },
     {
       "id": "G6",
