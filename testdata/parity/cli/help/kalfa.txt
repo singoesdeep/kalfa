@@ -15,6 +15,8 @@ Commands:
   contract               Print the autonomy contract handed to every agent
   doctor [options]       Check that this repository and machine are ready for a
                          run
+  snap [options] <url>   Take a screenshot of a page with a browser found on
+                         this machine
   status [options]       Where the current run got to
   followup [options]     Carry a run's review findings forward: the
                          kalfa.findings.json ledger, a findings list and a

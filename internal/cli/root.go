@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/singoesdeep/kalfa/internal/browser"
 	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/service"
 )
@@ -30,6 +31,9 @@ type Env struct {
 	// CapabilityProbe asks the CLIs what the agents can do, for a plan with
 	// non-build tasks. nil means capability.ProbeCLI.
 	CapabilityProbe capability.Probe
+	// FindBrowser finds the browser `kalfa snap` takes its picture with. nil
+	// means browser.Finder{}.Find: KALFA_BROWSER, or one on this machine.
+	FindBrowser func() (browser.Browser, error)
 }
 
 func defaultNotifySignals(c chan<- os.Signal) func() {
@@ -78,6 +82,7 @@ func newProgram(env *Env) *command {
 		newValidateCmd(env),
 		newContractCmd(env),
 		newDoctorCmd(env),
+		newSnapCmd(env),
 		newStatusCmd(env),
 		newFollowupCmd(env),
 		newStopCmd(env),

@@ -59,6 +59,8 @@ func TestMain(m *testing.M) {
 		os.Exit(runNotifyBlock())
 	case "notify-dirty":
 		os.Exit(runNotifyDirty())
+	case "snap-browser":
+		os.Exit(runSnapBrowser())
 	}
 	code := m.Run()
 	removeTestTemplates()

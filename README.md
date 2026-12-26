@@ -142,6 +142,7 @@ decision it made) and `BLOCKED.md` (what it would not do, and why).
 | Command | What it does |
 |---|---|
 | `kalfa doctor` | Check the repo, the machine and the agent CLIs. Spends nothing |
+| `kalfa snap <url>` | Take a screenshot of a page with a browser on this machine, for example in a gate |
 | `kalfa init` | Write a starter `kalfa.yaml`, plan and agent skill |
 | `kalfa audit [--write]` | Run an existing project's own checks, write a report and a config with those that pass |
 | `kalfa spec "<goal>"` | Ask its questions once, write `docs/PRD.md` and `docs/SPEC.md` |

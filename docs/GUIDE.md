@@ -533,6 +533,7 @@ stays).
 | Command | What it does |
 |---|---|
 | `kalfa doctor` | Check this repo and machine are ready. Runs nothing, spends nothing |
+| `kalfa snap <url> [--out <file>] [--size <WxH>] [--wait-ms <n>]` | Take a screenshot of a page with a browser found on this machine. Calls no agents, needs no repository. See [Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap) |
 | `kalfa init [--force]` | Write starter `kalfa.yaml`, `kalfa.plan.json`, and the agent skill |
 | `kalfa audit [--write] [--setup] [--timeout <min>] [--no-flaky] [--json]` | Find this project's own checks, run them in a throwaway worktree, and write a report, a config with the checks that pass, and findings. Calls no agents. See [Auditing an existing project](#auditing-an-existing-project) |
 | `kalfa spec "<goal>"` | Inspect the repo, ask its questions once, write `docs/PRD.md` + `docs/SPEC.md` |
@@ -1250,7 +1251,8 @@ it gets the product's files listed in its prompt as required reading.
 [Reviewed, not tested](#reviewed-not-tested) has what the reports say about it.
 
 Kalfa does not check the citations of a `research` task, does not look at the
-pixels of an image, and takes no screenshots of its own.
+pixels of an image, and takes no screenshots by itself. A gate can take them
+with [`kalfa snap`](#screenshots-with-kalfa-snap).
 
 ### What a wrong dependency costs
 
@@ -2306,6 +2308,9 @@ gates:
 Bind the server to `127.0.0.1`, as above: many dev servers can listen on every
 interface, which would open the unfinished app to your network.
 
+[Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap) has a screenshot gate
+built this way.
+
 ```yaml
 observability:
   artifacts: true             # per-attempt transcripts, gate output, diffs, findings
@@ -2342,6 +2347,66 @@ doctor` and `kalfa run` both warn when a lockfile has no setup to go with it.
 Setup runs again on resume only if the worktree had to be recreated, or the
 last setup never finished. Its output is kept under
 `.kalfa/runs/<run-id>/setup/`.
+
+### Screenshots with `kalfa snap`
+
+`kalfa snap <url>` takes a screenshot of a page with a browser that is already
+on the machine, so a project without Playwright can still have a screenshot
+gate:
+
+```yaml
+gates:
+  - name: screens
+    serve:
+      run: npm run dev -- --host 127.0.0.1 --port {port}
+      ready_url: http://127.0.0.1:{port}/
+    run: >-
+      kalfa snap http://127.0.0.1:{port}/review --out .kalfa-shots/review.png &&
+      kalfa snap http://127.0.0.1:{port}/graph --out .kalfa-shots/graph.png
+    outputs: [".kalfa-shots/*.png"]
+```
+
+It needs no git repository and no `kalfa.yaml`. The URL is an `http`, `https` or
+`file` URL. On success it prints `wrote <file>` and exits 0; on any failure it
+prints the reason to stderr and exits 1. An image already at that path is
+removed before the page is requested, so a page that fails leaves none there.
+
+| Option | What it does |
+|---|---|
+| `--out <file>` | The file to write, relative to the working directory. It must end in `.png`, and one that exists is replaced. Default `.kalfa-shots/<name>.png`, where the name is the URL's path with everything but ASCII letters, digits, `.`, `_` and `-` turned into `-`: `/docs/intro` gives `docs-intro.png`, and `/` gives `index.png`. The query is not part of it, so give pages that differ only there an `--out` each |
+| `--size <WxH>` | The window's size in pixels, each side from 1 to 10000. Default `1280x800`. The picture is of the window, not of the whole length of the page |
+| `--wait-ms <n>` | How much time the page's timers get before the picture, from 0 to 600000. Default 0: as soon as the page has loaded. Raise it for a page that draws itself after loading |
+
+**The browser** is the first of Chrome, Edge, Chromium and Brave that is found,
+each on `PATH` first and then in its usual install place on Windows and macOS.
+It runs headless with an empty profile of its own, so it has none of your
+logins and does not touch a browser you have open.
+
+**`KALFA_BROWSER`** names another one, as a path or a command on `PATH`. One that
+does not exist is an error, not a reason to look further. It can also be a
+wrapper script that adds flags. A Chromium browser refuses to run as root with
+its sandbox on, for example, which is the usual case in a container:
+
+```sh
+#!/bin/sh
+exec chromium --no-sandbox "$@"
+```
+
+On Windows a `.cmd` or `.bat` wrapper works only while the URL and the paths have
+none of `" % ^ & | < >` in them; the shot is refused otherwise.
+
+**A page counts as not loaded**, and no browser is started, when:
+
+- its server cannot be reached, or does not answer within 30 seconds;
+- it answers with a status of 400 or above, after redirects;
+- its certificate is not valid, such as a self-signed one;
+- a `file` URL names no file, or a directory.
+
+The page is requested once for this check, without a proxy, and then again by
+the browser. An error in the page's own scripts is not noticed: that is what
+looking at the picture is for. A browser that exits with an error, writes no
+image, or takes longer than 60 seconds plus `--wait-ms` fails the command too,
+with what the browser printed to stderr.
 
 ## Running tasks in parallel
 
@@ -2638,9 +2703,9 @@ collected unless you ask.
 - **A product is reviewed, not tested.** For a non-build task the reviewer's
   verdicts are the only judgement. Nothing checks yet that a `research` task's
   citations support what it says, or that an image opens, has the `size` asked
-  for or is not blank. Kalfa takes no screenshots itself: a `design` needs them
-  from its agent or from a gate with `outputs`, and those of a gate are kept only
-  while artifacts are on.
+  for or is not blank. Kalfa takes no screenshots by itself: a `design` needs
+  them from its agent or from a gate with `outputs`, which can take them with
+  `kalfa snap`, and those of a gate are kept only while artifacts are on.
 - **The panel shows verdicts and products for the current run only.** For an
   older run, History has the words `reviewed, not tested` but not the criteria.
 - **A codex researcher cannot write its document**, because its sandbox is

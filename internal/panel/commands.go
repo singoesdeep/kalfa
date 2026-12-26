@@ -328,6 +328,7 @@ var Excluded = []Exclusion{
 	{Command: "queue remove", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
 	{Command: "queue skip", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
 	{Command: "audit", Reason: "it runs the project's own commands on this machine for up to hours; starting that stays with the CLI"},
+	{Command: "snap", Reason: "it is a tool for gates and agents; the panel has no page to photograph"},
 	{Command: "gc", Reason: "removing worktrees and artifacts is a deliberate cleanup that stays with the CLI"},
 	{Command: "service install", Reason: serviceReason},
 	{Command: "service uninstall", Reason: serviceReason},
