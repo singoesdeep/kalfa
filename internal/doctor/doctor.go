@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/browser"
 	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
@@ -124,6 +125,9 @@ type DoctorOptions struct {
 	// check asks beyond `--version`, which Probe has already answered
 	// (ADR 0343); nil means capability.ProbeCLI.
 	CapabilityProbe capability.Probe
+	// FindBrowser finds the browser `kalfa snap` would use, without starting
+	// it; nil means browser.Finder{}.Find.
+	FindBrowser func() (browser.Browser, error)
 }
 
 // ProbeResult is what a `<binary> --version` probe found. Version and Error

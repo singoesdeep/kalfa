@@ -956,6 +956,7 @@ every check in it exists because something actually went wrong here first:
   ok    capabilities  what each configured agent can do
                       builder (claude): see probed, web probed, image_gen not available
                       reviewer (codex): see probed, web not available, image_gen not available
+  ok    browser       Chrome  /usr/bin/google-chrome
   ok    agents        no advisory warnings
   ok    plan          4 tasks
   ok    plan gates    all task gate references resolve
@@ -965,13 +966,19 @@ every check in it exists because something actually went wrong here first:
                       setup     npm ci
                       keep      yes
 
-12 ok
+13 ok
 
 ready — nothing here would stop `kalfa run`.
 ```
 
 A failure carries its remedy on the next line rather than at the end of the
 report, and the command exits non-zero so it can gate a script.
+
+The `browser` line is the browser [`kalfa snap`](#screenshots-with-kalfa-snap)
+would use; it is looked up, not started. Finding none, or a `KALFA_BROWSER` that
+does not resolve, is a warning, but a failure that names the gates when the `run`
+of a configured gate calls `kalfa snap`, even one with `required: false`. A call
+inside a `package.json` script is not seen.
 
 Most of `doctor` was written by Kalfa itself, unattended, from a spec that
 `kalfa spec` generated — including the Windows PATHEXT handling in its

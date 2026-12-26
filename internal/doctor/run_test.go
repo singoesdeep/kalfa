@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/singoesdeep/kalfa/internal/browser"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -51,6 +53,12 @@ func noCapabilityProbe(context.Context, string, ...string) (string, error) {
 	return "", errors.New("stubbed")
 }
 
+// stubBrowser stands in for the machine's browsers in tests that are not
+// about them.
+func stubBrowser() (browser.Browser, error) {
+	return browser.Browser{Name: "Stub", Path: "/stub/browser"}, nil
+}
+
 // Ports describe('runDoctor git-clean check and .kalfa/ state') of
 // tests/doctor.test.ts.
 func TestRunDoctorGitCleanCheckAndKalfaState(t *testing.T) {
@@ -71,7 +79,7 @@ func TestRunDoctorGitCleanCheckAndKalfaState(t *testing.T) {
 
 	gitClean := func(t *testing.T, repo string) Check {
 		t.Helper()
-		report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: notFoundProbe})
+		report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: notFoundProbe, FindBrowser: stubBrowser})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +172,7 @@ func TestKalfaDoctorAndThePlanner(t *testing.T) {
 			return ProbeResult{Found: false}, nil
 		}
 		report, err := RunDoctor(context.Background(), DoctorOptions{
-			Cwd: repo, Probe: probe, CapabilityProbe: noCapabilityProbe,
+			Cwd: repo, Probe: probe, CapabilityProbe: noCapabilityProbe, FindBrowser: stubBrowser,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -237,7 +245,7 @@ func TestRunDoctorUnresolvableGate(t *testing.T) {
 				"gates:\n  - name: lint\n    run: kalfa-doctor-no-such-tool --check\n"+
 				"policy:\n  review: false\n")
 
-		report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: notFoundProbe})
+		report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: notFoundProbe, FindBrowser: stubBrowser})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,7 +279,7 @@ func TestRunDoctorParallelNeedsWorktrees(t *testing.T) {
 	writeTestFile(t, filepath.Join(repo, "kalfa.yaml"),
 		"agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\n  parallel: 2\nisolation:\n  mode: none\n")
 
-	report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: notFoundProbe})
+	report, err := RunDoctor(context.Background(), DoctorOptions{Cwd: repo, Probe: notFoundProbe, FindBrowser: stubBrowser})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +317,7 @@ func TestRunDoctorCapabilities(t *testing.T) {
 		runGit(t, repo, "commit", "-q", "-m", "start")
 		var asked []string
 		report, err := RunDoctor(context.Background(), DoctorOptions{
-			Cwd: repo, Probe: probe,
+			Cwd: repo, Probe: probe, FindBrowser: stubBrowser,
 			CapabilityProbe: func(_ context.Context, binary string, args ...string) (string, error) {
 				command := binary + " " + strings.Join(args, " ")
 				asked = append(asked, command)
@@ -378,4 +386,118 @@ func TestRunDoctorCapabilities(t *testing.T) {
 			t.Errorf("check = %+v after %q, want a skip and no probe", check, asked)
 		}
 	})
+}
+
+func TestRunDoctorBrowser(t *testing.T) {
+	const base = "agents:\n  builder:\n    provider: claude\npolicy:\n  review: false\nisolation:\n  mode: none\n"
+	const plan = `{"version":1,"goal":"g","tasks":[{"id":"T1","title":"t","acceptance":["a"]}]}`
+	// The first word of every gate resolves, so that only the browser can
+	// fail the report.
+	const plainGate = "gates:\n  - name: vcs\n    run: git --version\n"
+	const snapGates = plainGate +
+		"  - name: screens\n    run: git --version && kalfa snap http://127.0.0.1:1/\n" +
+		"  - name: extra\n    required: false\n    run: git --version && kalfa snap http://127.0.0.1:1/x\n"
+	const optionalGate = "gates:\n  - name: extra\n    required: false\n    run: git --version && kalfa snap http://127.0.0.1:1/x\n"
+	const remedy = "install Chrome, Edge, Chromium or Brave, or set KALFA_BROWSER to the path of one"
+
+	unresolved := errors.New(`KALFA_BROWSER is "nope", which is neither a file nor a command on PATH`)
+	finds := func(b browser.Browser, err error) func() (browser.Browser, error) {
+		return func() (browser.Browser, error) { return b, err }
+	}
+
+	cases := []struct {
+		name   string
+		yaml   string
+		find   func() (browser.Browser, error)
+		status CheckStatus
+		detail string
+		lines  []string
+		remedy string
+		ok     bool
+	}{
+		{"found", base + snapGates, finds(browser.Browser{Name: "Edge", Path: "/opt/edge"}, nil),
+			StatusOK, "Edge  /opt/edge", nil, "", true},
+		{"none, and no gate needs one", base + plainGate, finds(browser.Browser{}, browser.ErrNotFound),
+			StatusWarn, browser.ErrNotFound.Error(), nil, remedy + " — only screenshots with `kalfa snap` need it", true},
+		{"KALFA_BROWSER does not resolve, and no gate needs one", base + plainGate, finds(browser.Browser{}, unresolved),
+			StatusWarn, unresolved.Error(), nil, remedy + " — only screenshots with `kalfa snap` need it", true},
+		{"none, and gates need one", base + snapGates, finds(browser.Browser{}, browser.ErrNotFound),
+			StatusFail, browser.ErrNotFound.Error(), []string{"gates that use `kalfa snap`: screens, extra"},
+			remedy + " — these gates cannot take their screenshots without it", false},
+		{"KALFA_BROWSER does not resolve, and an optional gate needs one", base + optionalGate, finds(browser.Browser{}, unresolved),
+			StatusFail, unresolved.Error(), []string{"gates that use `kalfa snap`: extra"},
+			remedy + " — these gates cannot take their screenshots without it", false},
+		{"none, and the config does not load", "agents: 1\n" + snapGates, finds(browser.Browser{}, browser.ErrNotFound),
+			StatusWarn, browser.ErrNotFound.Error(), nil, remedy + " — only screenshots with `kalfa snap` need it", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := t.TempDir()
+			runGit(t, repo, "init", "-q")
+			runGit(t, repo, "config", "user.email", "test@example.com")
+			runGit(t, repo, "config", "user.name", "Test")
+			runGit(t, repo, "config", "commit.gpgsign", "false")
+			writeTestFile(t, filepath.Join(repo, "kalfa.yaml"), c.yaml)
+			writeTestFile(t, filepath.Join(repo, "kalfa.plan.json"), plan)
+			runGit(t, repo, "add", ".")
+			runGit(t, repo, "commit", "-q", "-m", "start")
+
+			report, err := RunDoctor(context.Background(), DoctorOptions{
+				Cwd: repo,
+				Probe: func(context.Context, string) (ProbeResult, error) {
+					return ProbeResult{Found: true, Version: "1.0.0"}, nil
+				},
+				CapabilityProbe: noCapabilityProbe,
+				FindBrowser:     c.find,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(report.Checks, func(c Check) bool { return c.ID == "browser" })
+			if i < 1 || report.Checks[i-1].ID != "capabilities" {
+				t.Fatalf("no browser check directly after capabilities: %+v", report.Checks)
+			}
+			check := report.Checks[i]
+			if check.Label != "browser" || check.Status != c.status || check.Detail != c.detail ||
+				!slices.Equal(check.Lines, c.lines) || check.Remedy != c.remedy {
+				t.Errorf("check = %+v, want %s %q %q %q", check, c.status, c.detail, c.lines, c.remedy)
+			}
+			if report.OK != c.ok {
+				t.Errorf("report.OK = %v, want %v: %+v", report.OK, c.ok, report.Checks)
+			}
+		})
+	}
+}
+
+func TestUsesSnap(t *testing.T) {
+	for run, want := range map[string]bool{
+		"kalfa snap http://127.0.0.1:1/":            true,
+		"kalfa.exe snap http://127.0.0.1:1/":        true,
+		"kalfa  \tsnap x":                           true,
+		"kalfa snap":                                true,
+		"npm run build && kalfa snap x":             true,
+		"npm run build&&kalfa snap x":               true,
+		"true;kalfa snap x":                         true,
+		"true|kalfa snap x":                         true,
+		"(kalfa snap x)":                            true,
+		"npm run build\nkalfa snap x":               true,
+		"./bin/kalfa snap x":                        true,
+		`C:\bin\kalfa.exe snap x`:                   true,
+		`"C:\Program Files\kalfa\kalfa.exe" snap x`: true,
+		`sh -c "kalfa snap x"`:                      true,
+		"sh -c 'kalfa snap'":                        true,
+		"":                                          false,
+		"mykalfa snap x":                            false,
+		"my-kalfa snap x":                           false,
+		"kalfa snapshot x":                          false,
+		"kalfa snap-all x":                          false,
+		"kalfa.cmd snap x":                          false,
+		"kalfasnap x":                               false,
+		"kalfa validate && snap x":                  false,
+		"npm run screens":                           false,
+	} {
+		if got := usesSnap(run); got != want {
+			t.Errorf("usesSnap(%q) = %v, want %v", run, got, want)
+		}
+	}
 }

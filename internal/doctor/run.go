@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/singoesdeep/kalfa/internal/browser"
 	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
@@ -554,6 +555,55 @@ func agentLine(prefix string, agent config.Agent) string {
 	return line
 }
 
+// snapCommand matches the command `kalfa snap` in a gate's `run`. The quote
+// after kalfa closes that of a quoted path: "C:\Program Files\kalfa.exe" snap.
+var snapCommand = regexp.MustCompile("(?:^|[\\s\"'`/\\\\;&|(])kalfa(?:\\.exe)?[\"']?\\s+snap(?:$|[\\s\"'`;&|()<>])")
+
+// usesSnap reports whether a gate's command calls `kalfa snap` itself. A
+// package.json script it runs is not looked into.
+func usesSnap(run string) bool {
+	return snapCommand.MatchString(run)
+}
+
+// buildBrowserCheck says which browser `kalfa snap` would use. Having none is
+// a failure only when one of gates calls `kalfa snap`, required or not. The
+// browser is looked up, never started.
+func buildBrowserCheck(gates []config.Gate, find func() (browser.Browser, error)) Check {
+	const id, label = "browser", "browser"
+	if find == nil {
+		find = browser.Finder{}.Find
+	}
+	found, err := find()
+	if err == nil {
+		return Check{ID: id, Label: label, Status: StatusOK, Detail: found.Name + "  " + found.Path}
+	}
+
+	const install = "install Chrome, Edge, Chromium or Brave, or set " + browser.EnvVar + " to the path of one"
+	var names []string
+	for _, gate := range gates {
+		if usesSnap(gate.Run) {
+			names = append(names, gate.Name)
+		}
+	}
+	if len(names) == 0 {
+		return Check{
+			ID:     id,
+			Label:  label,
+			Status: StatusWarn,
+			Detail: err.Error(),
+			Remedy: install + " — only screenshots with `kalfa snap` need it",
+		}
+	}
+	return Check{
+		ID:     id,
+		Label:  label,
+		Status: StatusFail,
+		Detail: err.Error(),
+		Lines:  []string{"gates that use `kalfa snap`: " + strings.Join(names, ", ")},
+		Remedy: install + " — these gates cannot take their screenshots without it",
+	}
+}
+
 // RunDoctor is runDoctor: the full doctor report, an ordered list of checks
 // a human or a first run would want answered before trusting the repository
 // to `kalfa run` unattended. A check that fails unexpectedly becomes a `fail`
@@ -752,6 +802,11 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) (DoctorReport, error) {
 			map[string]probeOutcome{"claude": claudeProbe, "codex": codexProbe}, opts.CapabilityProbe)
 	}
 
+	// Without a config there are no gates to need the browser.
+	browserCheck := guard("browser", "browser", func() (Check, error) {
+		return buildBrowserCheck(configValue.Gates, opts.FindBrowser), nil
+	})
+
 	var configAgentsChecks []Check
 	if !configOK {
 		configAgentsChecks = []Check{{ID: "config-agents", Label: "agents", Status: StatusSkip, Detail: "config could not be loaded"}}
@@ -853,7 +908,7 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) (DoctorReport, error) {
 		})
 	}
 
-	checks := []Check{gitRepoCheck, gitCommitsCheck, gitCleanCheck, cliClaudeCheck, cliCodexCheck, configCheck, capabilitiesCheck}
+	checks := []Check{gitRepoCheck, gitCommitsCheck, gitCleanCheck, cliClaudeCheck, cliCodexCheck, configCheck, capabilitiesCheck, browserCheck}
 	checks = append(checks, configAgentsChecks...)
 	checks = append(checks, planCheck)
 	checks = append(checks, planGatesChecks...)

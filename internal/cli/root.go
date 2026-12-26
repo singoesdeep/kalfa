@@ -31,8 +31,9 @@ type Env struct {
 	// CapabilityProbe asks the CLIs what the agents can do, for a plan with
 	// non-build tasks. nil means capability.ProbeCLI.
 	CapabilityProbe capability.Probe
-	// FindBrowser finds the browser `kalfa snap` takes its picture with. nil
-	// means browser.Finder{}.Find: KALFA_BROWSER, or one on this machine.
+	// FindBrowser finds the browser `kalfa snap` takes its picture with and
+	// `kalfa doctor` reports. nil means browser.Finder{}.Find: KALFA_BROWSER,
+	// or one on this machine.
 	FindBrowser func() (browser.Browser, error)
 }
 

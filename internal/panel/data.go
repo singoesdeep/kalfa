@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/browser"
 	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/doctor"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
@@ -32,6 +33,9 @@ type DataDeps struct {
 	// CapabilityProbe is the doctor's capability probe; the real one, which
 	// spawns codex, when nil.
 	CapabilityProbe capability.Probe
+	// FindBrowser is the doctor's browser lookup, which starts nothing; the
+	// real one when nil.
+	FindBrowser func() (browser.Browser, error)
 	// IsAlive reports whether a pid is running; the real check when nil.
 	// The overview route reads it.
 	IsAlive func(pid int) bool
@@ -171,6 +175,7 @@ func DataRoutes(ctx *Context, deps DataDeps) []Route {
 				}
 				report, err := doctor.RunDoctor(ctx, doctor.DoctorOptions{
 					Cwd: cwd, Probe: deps.Probe, CapabilityProbe: deps.CapabilityProbe,
+					FindBrowser: deps.FindBrowser,
 				})
 				if err != nil {
 					return Response{}, err
