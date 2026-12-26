@@ -374,10 +374,13 @@ func TestFailedTests(t *testing.T) {
 func TestCheckResultJSON(t *testing.T) {
 	r, _ := check(t, Candidate{Kind: KindTest, Run: stubCommand(t), Sources: []Source{}}, RunOptions{})
 	r.Candidate.Run, r.DurationMs = "x", 7
-	data, err := json.Marshal(r)
-	if err != nil {
-		t.Fatal(err)
+	for peak, field := range map[uint64]string{0: "", 9: `"peakMemoryBytes":9,`} {
+		r.PeakMemoryBytes = peak
+		data, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "json", string(data), `{"candidate":{"kind":"test","run":"x","sources":[]},"outcome":"passed",`+
+			`"exitCode":0,"durationMs":7,`+field+`"tail":"","flakyTests":[],"logPaths":[]}`)
 	}
-	equal(t, "json", string(data), `{"candidate":{"kind":"test","run":"x","sources":[]},"outcome":"passed",`+
-		`"exitCode":0,"durationMs":7,"tail":"","flakyTests":[],"logPaths":[]}`)
 }

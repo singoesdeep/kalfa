@@ -70,6 +70,14 @@ func TestMain(m *testing.M) {
 		// Hold a machine-wide gate slot in the directory gateSlotDirTestEnv
 		// names, report it, then wait to be killed (ADR 0331).
 		os.Exit(holdGateSlot())
+	case "allocate":
+		// Touch every page, or the memory is never resident.
+		data := make([]byte, 64<<20)
+		for i := 0; i < len(data); i += 4096 {
+			data[i] = 1
+		}
+		runtime.KeepAlive(data)
+		os.Exit(0)
 	case "exit3":
 		fmt.Fprint(os.Stderr, "  bad option \n\n")
 		os.Exit(3)
@@ -350,5 +358,40 @@ func TestGroup(t *testing.T) {
 	t.Run("Kill on a nil group is a no-op", func(t *testing.T) {
 		var g *Group
 		g.Kill()
+	})
+}
+
+func TestPeakMemory(t *testing.T) {
+	t.Run("counts what a command under the shell used, until Kill", func(t *testing.T) {
+		switch runtime.GOOS {
+		case "windows", "linux", "darwin":
+		default:
+			t.Skipf("peak memory is unknown on %s", runtime.GOOS)
+		}
+		cmd := ShellCommand(`"` + testBinary + `"`)
+		cmd.Env = helperEnviron("allocate")
+		g, err := Start(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer g.Kill()
+		if err := cmd.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		peak, ok := g.PeakMemory()
+		if !ok || peak < 48<<20 || peak >= 4<<30 {
+			t.Fatalf("PeakMemory = %d, %v; want 48 MiB to 4 GiB", peak, ok)
+		}
+		g.Kill()
+		if peak, ok := g.PeakMemory(); ok || peak != 0 {
+			t.Fatalf("after Kill: PeakMemory = %d, %v", peak, ok)
+		}
+	})
+
+	t.Run("is unknown for a nil group", func(t *testing.T) {
+		var g *Group
+		if peak, ok := g.PeakMemory(); ok || peak != 0 {
+			t.Fatalf("PeakMemory = %d, %v", peak, ok)
+		}
 	})
 }

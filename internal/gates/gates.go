@@ -95,6 +95,8 @@ type shellResult struct {
 	output    string
 	timedOut  bool
 	cancelled bool
+	// peakMemory is in bytes, 0 when unknown.
+	peakMemory uint64
 }
 
 // shellRun is one runShell call's shared state. mu guards everything below
@@ -340,6 +342,8 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, extraEnv 
 	// after it, and what each decoder holds back is flushed, as Node's
 	// decoder does at a stream's end (ADR 0167).
 	_ = cmd.Wait()
+	// Before Kill, which releases what it is read from.
+	peakMemory, _ := group.PeakMemory()
 	group.Kill()
 	stdout.flush()
 	stderr.flush()
@@ -357,7 +361,7 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, extraEnv 
 	if ctx.Err() != nil {
 		run.cancelled = true
 	}
-	res := shellResult{output: run.output.String(), timedOut: run.timedOut, cancelled: run.cancelled}
+	res := shellResult{output: run.output.String(), timedOut: run.timedOut, cancelled: run.cancelled, peakMemory: peakMemory}
 	// A shell the Windows fallback killed has exit code 1 in Go; Node's
 	// child.kill('SIGKILL') settles with a null code (ADR 0287).
 	if cmd.ProcessState != nil && !run.signalled {
@@ -533,7 +537,7 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 	}
 
 	if obs.OnExit != nil {
-		obs.OnExit(gate, GateExit{TimedOut: res.timedOut})
+		obs.OnExit(gate, GateExit{TimedOut: res.timedOut, PeakMemoryBytes: res.peakMemory})
 	}
 
 	output := res.output

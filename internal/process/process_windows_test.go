@@ -177,3 +177,21 @@ func TestGroupWithoutAJobObject(t *testing.T) {
 		t.Fatal("Kill ended a command that runs in no job")
 	}
 }
+
+func TestPeakMemoryWithoutAJobObject(t *testing.T) {
+	JobObjects = false
+	t.Cleanup(func() { JobObjects = true })
+	cmd := exec.Command(testBinary)
+	cmd.Env = helperEnviron("allocate")
+	g, err := Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Kill()
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if peak, ok := g.PeakMemory(); ok || peak != 0 {
+		t.Fatalf("PeakMemory = %d, %v", peak, ok)
+	}
+}

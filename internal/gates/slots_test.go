@@ -362,7 +362,8 @@ func TestOnExit(t *testing.T) {
 		return events, exit
 	}
 	want := "exit g,finish"
-	if events, exit := run("env", 60_000); strings.Join(events, ",") != want || exit != (GateExit{}) {
+	measured := runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+	if events, exit := run("env", 60_000); strings.Join(events, ",") != want || exit.TimedOut || (exit.PeakMemoryBytes > 0) != measured {
 		t.Errorf("finished: %v %+v", events, exit)
 	}
 	if events, exit := run("hang", 1_000); strings.Join(events, ",") != want || !exit.TimedOut {
