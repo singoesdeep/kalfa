@@ -524,3 +524,37 @@ func TestServeOutputTailIsBounded(t *testing.T) {
 		t.Errorf("tail ends %q", got[len(got)-20:])
 	}
 }
+
+func TestWithPortAndHoldPort(t *testing.T) {
+	served := gate(func(g *config.Gate) {
+		g.Run = "snap {port} {port}"
+		g.Serve = &config.GateServe{Run: "dev {port}", ReadyURL: pageURL}
+	})
+	got := WithPort(served, 4123)
+	if got.Run != "snap 4123 4123" || got.Serve.Run != "dev 4123" || got.Serve.ReadyURL != "http://127.0.0.1:4123/" {
+		t.Errorf("gate = %+v, serve = %+v", got, got.Serve)
+	}
+	if served.Serve.Run != "dev {port}" {
+		t.Error("the caller's gate was changed")
+	}
+	if plain := WithPort(gate(func(g *config.Gate) { g.Run = "echo {port}" }), 1); plain.Run != "echo {port}" {
+		t.Errorf("run = %q", plain.Run)
+	}
+
+	port, release, err := HoldPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := func() bool {
+		servePorts.mu.Lock()
+		defer servePorts.mu.Unlock()
+		return servePorts.held[port]
+	}
+	if !held() {
+		t.Error("the port is not held")
+	}
+	release()
+	if held() {
+		t.Error("the port is still held")
+	}
+}

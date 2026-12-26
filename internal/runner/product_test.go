@@ -782,3 +782,212 @@ func TestProductWithoutACommitPerTask(t *testing.T) {
 		t.Errorf("record = %+v", rec)
 	}
 }
+
+func designTask(kv ...any) map[string]any {
+	return task("T1", "page", append([]any{"kind", "design", "output", "web/", "criteria", []any{"three panes"}}, kv...)...)
+}
+
+// The builder is asked to run the screenshot gate itself, so what that leaves
+// is not a stray file (docs/VISUAL.md V3, ADR 0365).
+func TestProductBuilderScreenshotsAreNotStray(t *testing.T) {
+	t.Parallel()
+	for name, commits := range map[string]bool{"left in the tree": false, "committed by the builder": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo := newRunnerRepo(t)
+			writeFile(t, filepath.Join(repo, "shots", "base.png"), "baseline")
+			gitIn(t, repo, "add", ".")
+			gitIn(t, repo, "commit", "-q", "-m", "baseline")
+			builder := &productAgent{label: "b", step: func(n int, prompt string, opts agents.InvokeOptions) types.AgentRun {
+				puts(t, "web/index.html", "<p>\n", "web/own.png", helperOutput, "shots/a.png", "mine")(n, prompt, opts)
+				if commits {
+					gitIn(t, opts.Cwd, "add", ".")
+					gitIn(t, opts.Cwd, "commit", "-q", "-m", "mine")
+				}
+				return okRun()
+			}}
+			h := newProductHarness(t, repo, productSetup{
+				tasks: []any{designTask()},
+				// The second glob covers the product itself.
+				gates: []any{outputsGate("shot", []any{"shots/*.png"}, "emit", "shots/b.png"),
+					map[string]any{"name": "own", "run": "exit 0", "outputs": []any{"web/*.png"}, "required": false}},
+				stubs: map[string]*productAgent{"builder": builder,
+					"reviewer": {label: "r", step: says("met", "three panes", "web/index.html")}},
+			})
+			checked := false
+			h.runner.opts.OnEvent = func(e Event) {
+				// The first phase after the builder, before any gate.
+				if phase, _ := e.Get("phase"); e.Type == "phase" && phase == string(state.PhaseCollectingDiff) {
+					checked = true
+					if existsIn(repo, "shots/a.png") || !existsIn(repo, "web/own.png") {
+						t.Error("before the gates: want shots/a.png gone and web/own.png kept")
+					}
+				}
+			}
+			h.run(t)
+			h.expect(t, "T1", state.TaskDone, 1)
+			if !checked {
+				t.Error("the tree was never looked at before the gates")
+			}
+			expectContains(t, "the prompt", builder.prompts[0], "## Look at your own work", "Gate `shot`:")
+			if !existsIn(repo, "shots/base.png") {
+				t.Error("the committed image was deleted")
+			}
+			if slices.Contains(committed(t, repo), "shots/a.png") {
+				t.Error("the builder's screenshot was committed")
+			}
+		})
+	}
+}
+
+// liveGate is a gate whose server must not be started by these tests: their
+// builders fail, so no gate runs.
+func liveGate(name string, outputs ...any) map[string]any {
+	return map[string]any{"name": name, "run": "snap-" + name + " {port}", "outputs": outputs,
+		"serve": map[string]any{"run": "dev-" + name + " {port}", "ready_url": "http://127.0.0.1:{port}/" + name}}
+}
+
+// portBook hands out ports from 4001 and keeps count of the held ones. After
+// limit ports it has none.
+type portBook struct {
+	mu          sync.Mutex
+	taken, held int
+	limit       int
+}
+
+func (b *portBook) hold() (int, func(), error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.taken == b.limit {
+		return 0, nil, errors.New("no port")
+	}
+	b.taken++
+	b.held++
+	return 4000 + b.taken, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.held--
+	}, nil
+}
+
+func (b *portBook) expect(t *testing.T, when string, held int) {
+	t.Helper()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.held != held {
+		t.Errorf("%s: %d port(s) held, want %d", when, b.held, held)
+	}
+}
+
+func TestBuilderPromptSaysHowToTakeScreenshots(t *testing.T) {
+	t.Parallel()
+	gates := []any{liveGate("one", "shots/*.png"), liveGate("two", "dist/**", "shots/**/*.webp"), liveGate("dist", "dist/**")}
+	// prompts runs a task whose builder fails twice and returns both prompts.
+	prompts := func(t *testing.T, book *portBook, during int, tk map[string]any) []string {
+		t.Helper()
+		builder := &productAgent{label: "b", step: func(int, string, agents.InvokeOptions) types.AgentRun {
+			book.expect(t, "while the builder runs", during)
+			return failedRun("gave up")("")
+		}}
+		h := newProductHarness(t, newRunnerRepo(t), productSetup{tasks: []any{tk}, gates: gates,
+			policy: []any{"max_attempts", 2},
+			stubs:  map[string]*productAgent{"builder": builder}})
+		h.runner.holdPort = book.hold
+		h.runner.opts.OnEvent = func(e Event) {
+			if e.Type == "agent_done" {
+				book.expect(t, "after the builder", 0)
+			}
+		}
+		h.run(t)
+		h.expect(t, "T1", state.TaskBlocked, 2)
+		return builder.prompts
+	}
+
+	for name, tk := range map[string]map[string]any{
+		"build":  task("T1", "code", "gates", []any{"one", "two"}),
+		"design": designTask("gates", []any{"one", "two"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := prompts(t, &portBook{limit: 4}, 2, tk)
+			for i, ports := range [][2]string{{"4001", "4002"}, {"4003", "4004"}} {
+				expectContains(t, "the prompt", got[i], "## Look at your own work",
+					"`dev-one "+ports[0]+"`", "`snap-one "+ports[0]+"`", "`http://127.0.0.1:"+ports[0]+"/one`",
+					"`dev-two "+ports[1]+"`", "`snap-two "+ports[1]+"`", "PORT and KALFA_PORT to "+ports[1],
+					"Open the images", "Fix what looks wrong")
+				if strings.Contains(got[i], "{port}") {
+					t.Errorf("attempt %d: {port} is left in the prompt:\n%s", i+1, got[i])
+				}
+			}
+		})
+	}
+
+	t.Run("no section for a task without the gate", func(t *testing.T) {
+		t.Parallel()
+		for i, p := range prompts(t, &portBook{limit: 4}, 0, task("T1", "code", "gates", []any{"dist"})) {
+			if strings.Contains(p, "Look at your own work") || !strings.Contains(p, "`snap-dist {port}`") {
+				t.Errorf("attempt %d:\n%s", i+1, p)
+			}
+		}
+	})
+
+	t.Run("no section when a port cannot be had", func(t *testing.T) {
+		t.Parallel()
+		book := &portBook{limit: 1}
+		for i, p := range prompts(t, book, 0, task("T1", "code", "gates", []any{"one", "two"})) {
+			if strings.Contains(p, "Look at your own work") || !strings.Contains(p, "`snap-one {port}`") {
+				t.Errorf("attempt %d:\n%s", i+1, p)
+			}
+		}
+	})
+}
+
+// commandAgent is a productAgent whose provider is a command.
+type commandAgent struct{ *productAgent }
+
+func (commandAgent) Provider() string { return "command" }
+
+func TestBuilderScreenshotsAreNotForACommand(t *testing.T) {
+	t.Parallel()
+	h := newProductHarness(t, newRunnerRepo(t), productSetup{tasks: []any{task("T1", "code")},
+		gates: []any{liveGate("one", "shots/*.png")},
+		stubs: map[string]*productAgent{"builder": {label: "b"}, "reviewer": {label: "r"}}})
+	book := &portBook{limit: 1}
+	h.runner.holdPort = book.hold
+	commands, shots, release := h.runner.builderScreenshots(maker{invoker: commandAgent{&productAgent{}}},
+		h.runner.opts.Config.Gates, []string{"snap-one {port}"})
+	release()
+	if len(shots) != 0 || !reflect.DeepEqual(commands, []string{"snap-one {port}"}) || book.taken != 0 {
+		t.Errorf("commands %v, shots %v, ports taken %d", commands, shots, book.taken)
+	}
+}
+
+// pausingAgent is a builder whose provider has stopped.
+type pausingAgent struct {
+	*productAgent
+	during func()
+}
+
+func (a pausingAgent) Invoke(context.Context, string, agents.InvokeOptions) (types.AgentRun, error) {
+	a.during()
+	return types.AgentRun{}, &agents.ProviderPaused{Message: "usage limit"}
+}
+
+func TestBuilderPortIsReleasedOnAnError(t *testing.T) {
+	t.Parallel()
+	h := newProductHarness(t, newRunnerRepo(t), productSetup{tasks: []any{task("T1", "code")},
+		gates: []any{liveGate("one", "shots/*.png")},
+		stubs: map[string]*productAgent{"builder": {label: "b"}, "reviewer": {label: "r"}}})
+	book, invoked := &portBook{limit: 1}, false
+	h.runner.holdPort = book.hold
+	h.runner.builder = pausingAgent{&productAgent{label: "b"}, func() {
+		invoked = true
+		book.expect(t, "while the builder runs", 1)
+	}}
+	h.run(t)
+	h.expect(t, "T1", state.TaskPending, 0)
+	if !invoked {
+		t.Error("the builder was never invoked")
+	}
+	book.expect(t, "after the pause", 0)
+}

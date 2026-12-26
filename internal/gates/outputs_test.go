@@ -481,3 +481,64 @@ func TestOnlyAGateWithOutputsStartsGit(t *testing.T) {
 		t.Errorf("the trace does not see git: %v", err)
 	}
 }
+
+func TestDeclaringImages(t *testing.T) {
+	named := func(name string, globs ...string) config.Gate {
+		return gate(func(g *config.Gate) { g.Name, g.Outputs = name, globs })
+	}
+	var got []string
+	for _, g := range DeclaringImages([]config.Gate{
+		named("none"), named("dist", "dist/**"), named("shots", shots), named("mixed", "dist/**", "out/*.WEBP"), named("text", "out/*.txt"),
+	}) {
+		got = append(got, g.Name)
+	}
+	wantStrings(t, "gates", got, "shots", "mixed")
+}
+
+func TestRemoveLeftOutputs(t *testing.T) {
+	list := []config.Gate{
+		gate(func(g *config.Gate) { g.Outputs = []string{"shots/**/*.png"} }),
+		gate(func(g *config.Gate) { g.Outputs = []string{"web/*.png", ".kalfa/*.png"} }),
+	}
+	tree := func(t *testing.T) string {
+		dir := tempDir(t, "kalfa-outputs-")
+		put(t, dir, "shots/base/committed.png", "x")
+		commitTree(t, dir)
+		for _, rel := range []string{"shots/a.png", "shots/new/deep/b.png", "shots/new/note.txt", "shots/only/c.png",
+			"web/own.png", ".kalfa/state.png", "other.png"} {
+			put(t, dir, rel, "x")
+		}
+		return dir
+	}
+
+	t.Run("keeps HEAD's files and the excluded path", func(t *testing.T) {
+		dir := tree(t)
+		put(t, dir, "shots/base/committed.png", "changed")
+		// Kalfa stages everything at times; the index protects nothing.
+		testGit(t, dir, "add", "--all", "--force")
+		RemoveLeftOutputs(dir, list, func(rel string) bool { return strings.HasPrefix(rel, "web/") })
+		wantGone(t, dir, "shots/a.png", "shots/new/deep", "shots/only")
+		wantKept(t, dir, "shots/base/committed.png", "shots/new/note.txt", "web/own.png", ".kalfa/state.png", "other.png")
+	})
+	t.Run("without an excluded path", func(t *testing.T) {
+		dir := tree(t)
+		RemoveLeftOutputs(dir, list, nil)
+		wantGone(t, dir, "shots/a.png", "web")
+		wantKept(t, dir, "shots/base/committed.png")
+	})
+	t.Run("deletes nothing when HEAD cannot be read", func(t *testing.T) {
+		dir := tree(t)
+		if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("garbage"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		RemoveLeftOutputs(dir, list, nil)
+		wantKept(t, dir, "shots/a.png", "web/own.png")
+	})
+	t.Run("does not follow a link", func(t *testing.T) {
+		dir, outside := tree(t), tempDir(t, "kalfa-outside-")
+		put(t, outside, "theirs.png", "x")
+		linkDir(t, outside, filepath.Join(dir, "shots", "link"))
+		RemoveLeftOutputs(dir, list, nil)
+		wantKept(t, outside, "theirs.png")
+	})
+}

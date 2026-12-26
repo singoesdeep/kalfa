@@ -2250,6 +2250,14 @@ gates:
 - **A gate that passes but produced nothing fails** with
   `declared outputs missing: <globs>`, which goes back to the builder. A file
   the gate did not write or change does not count as produced.
+- **The builder is asked to look at the images itself.** When a glob of one of
+  the task's gates ends in an image extension (png, jpg, jpeg, gif or webp), the
+  builder's prompt says how to run that gate's command, and its `serve` command
+  on a port that is free for the attempt, and asks it to open the images and fix
+  what looks wrong before it finishes. What it leaves that matches any of such a
+  gate's `outputs` is deleted before its work is checked, except files committed
+  in `HEAD` and files under the `output` of a task that makes a product. An
+  agent with provider `command` is not asked.
 
 **The reviewer looks at the images among them.** When the gates of a `build` task
 leave png, jpg, jpeg, gif or webp files, the reviewer (and the second opinion)

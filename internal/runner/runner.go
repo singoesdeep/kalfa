@@ -148,13 +148,17 @@ type Runner struct {
 	caps   []capability.AgentCaps
 	capsMu sync.Mutex
 
+	// holdPort is gates.HoldPort; a test may replace it.
+	holdPort func() (port int, release func(), err error)
+
 	// ctx is the context Run was called with: the TypeScript AbortSignal.
 	ctx context.Context
 }
 
 // New builds a Runner.
 func New(opts Options) *Runner {
-	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir, gateSlots: gates.NewSlots(opts.Config.Policy.Slots())}
+	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir, gateSlots: gates.NewSlots(opts.Config.Policy.Slots()),
+		holdPort: gates.HoldPort}
 	if r.workDir == "" {
 		r.workDir = opts.Cwd
 	}

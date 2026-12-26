@@ -286,21 +286,28 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 			adrInstructions = adr.AdrInstructions(next, task.ID)
 		}
-		prompt := r.builderPrompt(task, attempt, feedback, prior, gateCommands, adrInstructions)
-		if cfg.Observability.CapturePrompts && r.opts.Artifacts != nil {
-			ref, err := r.opts.Artifacts.Write(task.ID, attempt, "builder.prompt.md", prompt)
-			if err != nil {
-				return "", err
+		// A function of its own, so that the ports named in the prompt are
+		// let go on every way out, and before the gates run.
+		run, err := func() (builderRun, error) {
+			commands, shots, release := r.builderScreenshots(by, taskGates, gateCommands)
+			defer release()
+			prompt := prompts.WithBuilderScreenshots(
+				r.builderPrompt(task, attempt, feedback, prior, commands, adrInstructions), shots)
+			if cfg.Observability.CapturePrompts && r.opts.Artifacts != nil {
+				ref, err := r.opts.Artifacts.Write(task.ID, attempt, "builder.prompt.md", prompt)
+				if err != nil {
+					return builderRun{}, err
+				}
+				evidence = append(evidence, ref.Path)
+				ctx.lastEvidence = evidence
 			}
-			evidence = append(evidence, ref.Path)
-			ctx.lastEvidence = evidence
-		}
 
-		if err := r.phase(task.ID, attempt, state.PhaseBuilder, by.invoker.Label()); err != nil {
-			return "", err
-		}
-		r.grant(task.ID, 0, allow.remaining)
-		run, err := r.invokeBuilder(ctx, by, task.ID, attempt, prompt, &evidence, allow.remaining)
+			if err := r.phase(task.ID, attempt, state.PhaseBuilder, by.invoker.Label()); err != nil {
+				return builderRun{}, err
+			}
+			r.grant(task.ID, 0, allow.remaining)
+			return r.invokeBuilder(ctx, by, task.ID, attempt, prompt, &evidence, allow.remaining)
+		}()
 		if err != nil {
 			return "", err
 		}
@@ -416,6 +423,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 			r.emit(Event{Type: "worker_committed", Fields: fields{}.add("taskId", task.ID)})
 		}
+
+		// After the reset, which takes a screenshot the worker committed out of
+		// HEAD again.
+		removeLeftScreenshots(cwd, task, taskGates)
 
 		// Before anything looks at the tree as a whole: an output git ignores
 		// leaves it unchanged, and deserves its real reason.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
+	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
@@ -168,6 +169,51 @@ func (o *outputRun) remove(rels []string) []string {
 		}
 	}
 	return problems
+}
+
+// DeclaringImages is the gates of list with at least one output glob that ends
+// in an image extension.
+func DeclaringImages(list []config.Gate) []config.Gate {
+	var out []config.Gate
+	for _, gate := range list {
+		if slices.ContainsFunc(gate.Outputs, prompts.IsImagePath) {
+			out = append(out, gate)
+		}
+	}
+	return out
+}
+
+// RemoveLeftOutputs deletes from the worktree at cwd what matches the outputs
+// of list's gates although no gate has run: what a builder that ran their
+// commands itself left behind (ADR 0365). Files in HEAD stay, and those keep
+// reports true for, by their forward-slash path; keep may be nil. When HEAD's
+// files cannot be read nothing is deleted, and a file that cannot be deleted
+// is left for later checks to find.
+func RemoveLeftOutputs(cwd string, list []config.Gate, keep func(rel string) bool) {
+	var globs []string
+	for _, gate := range list {
+		globs = append(globs, gate.Outputs...)
+	}
+	root, err := filepath.Abs(cwd)
+	if err != nil {
+		return
+	}
+	found := matchOutputs(root, globs)
+	if len(found) == 0 {
+		return
+	}
+	headFiles, err := git.HeadFiles(root)
+	if err != nil {
+		return
+	}
+	head := newCommitted(root, headFiles)
+	var left []string
+	for rel, file := range found {
+		if !head.has(rel, file.abs) && (keep == nil || !keep(rel)) {
+			left = append(left, rel)
+		}
+	}
+	(&outputRun{root: root}).remove(left)
 }
 
 func (o *outputRun) abs(rel string) string {

@@ -35,3 +35,34 @@ func TestWithScreenshots(t *testing.T) {
 		t.Error("a reviewer that cannot see is given a path")
 	}
 }
+
+func TestWithBuilderScreenshots(t *testing.T) {
+	prompt := TaskPrompt(testTask, []string{"npm run shots"}, nil, "")
+	for _, none := range [][]ScreenshotGate{nil, {}} {
+		if got := WithBuilderScreenshots(prompt, none); got != prompt {
+			t.Error("the prompt changed without gates")
+		}
+	}
+
+	plain := ScreenshotGate{Name: "screens", Command: "npm run shots", Outputs: []string{"shots/*.png", "shots/**/*.webp"}}
+	got := WithBuilderScreenshots(prompt, []ScreenshotGate{plain})
+	if !strings.HasPrefix(got, prompt+"\n\n## Look at your own work\n") {
+		t.Fatalf("not appended:\n%s", got)
+	}
+	mustContain(t, got, "Gate `screens`:\n- Take the screenshots: `npm run shots`\n- The images land in: `shots/*.png`, `shots/**/*.webp`\n",
+		"yourself before\nfinishing", "Read tool", "overlap", "clipping", "unreadable contrast", "error\n  overlay", "an empty view",
+		"Do not commit the images. Kalfa removes them")
+	for _, word := range []string{"server", "PORT", "port "} {
+		if strings.Contains(strings.TrimPrefix(got, prompt), word) {
+			t.Errorf("a gate without serve is told about %q", word)
+		}
+	}
+
+	served := ScreenshotGate{Name: "live", Command: "snap a\nsnap b\n", Outputs: []string{"s/*.png"},
+		ServeCommand: "npm run dev -- --port 4123", ReadyURL: "http://127.0.0.1:4123/", Port: 4123}
+	got = WithBuilderScreenshots(prompt, []ScreenshotGate{plain, served})
+	mustContain(t, got, "Gate `screens`:", "Gate `live`:\n- Set PORT and KALFA_PORT to 4123 for both commands",
+		"wait until `http://127.0.0.1:4123/` answers: `npm run dev -- --port 4123`\n",
+		"- Take the screenshots: \n```\nsnap a\nsnap b\n```\n", "Stop the server you started",
+		"free for this attempt", "uses another one, so do not write a port into the code")
+}

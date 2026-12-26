@@ -84,6 +84,20 @@ func withPort(gate config.Gate, port int) config.Gate {
 	return gate
 }
 
+// HoldPort picks a free port that no serve gate of this process is given until
+// release, which is to be called once.
+func HoldPort() (port int, release func(), err error) { return servePorts.take() }
+
+// WithPort is gate as it runs on port: {port} replaced in its commands and
+// ready URL. A gate without serve is returned as it is, for there {port} is
+// ordinary text.
+func WithPort(gate config.Gate, port int) config.Gate {
+	if gate.Serve == nil {
+		return gate
+	}
+	return withPort(gate, port)
+}
+
 // serveOutput is where the server's output goes: the sink, and a bounded
 // tail for a failure's report.
 type serveOutput struct {

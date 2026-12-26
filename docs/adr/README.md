@@ -370,6 +370,7 @@ this index before starting work; open only the records that bear on it.
 | [0362](./0362-a-backslash-in-a-ci-command-is-shell-syntax.md) | A backslash in a CI command is shell syntax, so the command is skipped | accepted | F1.1 |
 | [0363](./0363-codex-gets-the-first-ten-images-and-gate-screenshots-come-first.md) | Codex gets the first ten images, and gate screenshots come first | accepted | T1 |
 | [0364](./0364-a-finding-about-a-screenshot-cites-its-artifact-and-a-blind-reviewer-reviews-the-diff.md) | A finding about a screenshot cites its artifact, and a blind reviewer still reviews the diff | accepted | T2 |
+| [0365](./0365-the-builder-runs-the-screenshot-gates-itself-and-what-it-leaves-is-deleted.md) | The builder runs the screenshot gates itself on a port of its own, and what it leaves is deleted before its work is checked | accepted | T3 |
 
 ## Superseding a decision
 
