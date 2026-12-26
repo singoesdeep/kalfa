@@ -371,6 +371,8 @@ this index before starting work; open only the records that bear on it.
 | [0363](./0363-codex-gets-the-first-ten-images-and-gate-screenshots-come-first.md) | Codex gets the first ten images, and gate screenshots come first | accepted | T1 |
 | [0364](./0364-a-finding-about-a-screenshot-cites-its-artifact-and-a-blind-reviewer-reviews-the-diff.md) | A finding about a screenshot cites its artifact, and a blind reviewer still reviews the diff | accepted | T2 |
 | [0365](./0365-the-builder-runs-the-screenshot-gates-itself-and-what-it-leaves-is-deleted.md) | The builder runs the screenshot gates itself on a port of its own, and what it leaves is deleted before its work is checked | accepted | T3 |
+| [0366](./0366-a-batch-file-browser-is-refused-arguments-cmd-exe-would-interpret.md) | A batch-file browser is refused arguments cmd.exe would interpret | accepted | T4 |
+| [0367](./0367-the-page-check-asks-as-a-browser-does.md) | The page check asks for HTML and keeps cookies, as a browser does | accepted | T4 |
 
 ## Superseding a decision
 
