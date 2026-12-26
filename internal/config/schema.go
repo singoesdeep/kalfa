@@ -8,6 +8,8 @@
 package config
 
 import (
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -287,6 +289,34 @@ type Policy struct {
 	// for a reviewed task's review: the builder may not spend into it. Nil
 	// means unset, which is 0.2: see ReviewReserveShare (ADR 0323).
 	ReviewBudgetShare *float64 `json:"review_budget_share,omitempty"`
+	// Web allows research tasks, whose researcher reads the web. Nil means
+	// unset, which is false: see WebOn.
+	Web *bool `json:"web,omitempty"`
+	// WebAllow and WebDeny are host globs, checked by hostGlob. Absent and
+	// empty both mean no entries, so an empty list is not marshalled (ADR
+	// 0371).
+	WebAllow []string `json:"web_allow,omitempty"`
+	WebDeny  []string `json:"web_deny,omitempty"`
+	// WebSnapshotMaxMB caps the source snapshots committed for one research
+	// task, in MB of 1024*1024 bytes. Nil means unset, which is 10: see
+	// SnapshotByteCap.
+	WebSnapshotMaxMB *int `json:"web_snapshot_max_mb,omitempty"`
+}
+
+// WebOn is policy.web, or its default of false.
+func (p Policy) WebOn() bool { return p.Web != nil && *p.Web }
+
+// DefaultWebSnapshotMaxMB is policy.web_snapshot_max_mb when it is unset.
+const DefaultWebSnapshotMaxMB = 10
+
+// SnapshotByteCap is policy.web_snapshot_max_mb, or its default of 10, in
+// bytes.
+func (p Policy) SnapshotByteCap() int64 {
+	mb := DefaultWebSnapshotMaxMB
+	if p.WebSnapshotMaxMB != nil {
+		mb = *p.WebSnapshotMaxMB
+	}
+	return int64(mb) * 1024 * 1024
 }
 
 // DefaultReviewBudgetShare is policy.review_budget_share when it is unset.
@@ -654,7 +684,7 @@ func (o *object) requiredNum(key string, c numberChecks) float64 {
 	return f
 }
 
-var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "machine_gate_slots", "min_free_memory_mb", "max_cpu_busy", "gate_load_wait_max_ms", "review_budget_share"}
+var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "machine_gate_slots", "min_free_memory_mb", "max_cpu_busy", "gate_load_wait_max_ms", "review_budget_share", "web", "web_allow", "web_deny", "web_snapshot_max_mb"}
 
 // policy also returns parallel as zod parsed it: the superRefine runs on a
 // value that only failed int(), and prints it as JavaScript would (1.5).
@@ -696,7 +726,35 @@ func (p *parser) policy(v any, path []string) (Policy, float64, validation.Statu
 	c.GateLoadWaitMaxMs = o.optInt("gate_load_wait_max_ms", atLeast(0).int())
 	c.ReviewBudgetShare = o.optNum("review_budget_share",
 		numberChecks{hasMin: true, min: 0, inclusive: true, hasMax: true, max: 0.9, maxInclusive: true})
+	c.Web = o.optBool("web")
+	c.WebAllow = o.hostGlobs("web_allow")
+	c.WebDeny = o.hostGlobs("web_deny")
+	c.WebSnapshotMaxMB = o.optInt("web_snapshot_max_mb", positive)
 	return c, parallel, o.close(policyKeys)
+}
+
+// hostGlob matches a host name that may contain `*`. The entries become
+// command line permission rules, so nothing that could end or extend a rule
+// is let through.
+var hostGlob = regexp.MustCompile(`^[A-Za-z0-9._*-]+$`)
+
+// hostGlobs is an optional policy list of host globs: nil when absent.
+func (o *object) hostGlobs(key string) []string {
+	raw, at, present := o.get(key)
+	if !present {
+		return nil
+	}
+	list, st := array(o.p, raw, at, 0, func(item any, itemPath []string) (string, validation.Status) {
+		s, st := o.p.string(item, itemPath, 0)
+		if st == validation.Valid && !hostGlob.MatchString(s) {
+			o.p.add(validation.Custom(itemPath, fmt.Sprintf("policy.%s entry %q must be a host name such as example.com or *.example.com: "+
+				"only letters, digits, `.`, `-`, `_` and `*`, with no scheme, port or path", key, s)))
+			st = validation.Dirty
+		}
+		return s, st
+	})
+	o.merge(st)
+	return list
 }
 
 var observabilityKeys = []string{"artifacts", "capture_prompts", "redact_patterns"}

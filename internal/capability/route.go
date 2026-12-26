@@ -131,6 +131,9 @@ func of(caps []AgentCaps, role string) AgentCaps {
 func pickProducer(cfg config.Config, caps []AgentCaps, kind string) (role string, agent config.Agent, problem string) {
 	switch kind {
 	case plan.KindResearch:
+		if !cfg.Policy.WebOn() {
+			return "", config.Agent{}, "needs web, and policy.web is off: set policy.web: true in kalfa.yaml"
+		}
 		if cfg.Agents.Researcher == nil {
 			return "", config.Agent{}, "needs web, and no researcher is configured: configure agents.researcher"
 		}

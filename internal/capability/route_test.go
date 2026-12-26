@@ -13,10 +13,15 @@ import (
 )
 
 // parsed is the agents block as a kalfa.yaml gives it, defaults included. The
-// diff review is off: a product is reviewed all the same.
+// diff review is off: a product is reviewed all the same. policy.web is on.
 func parsed(t *testing.T, agents map[string]any) config.Config {
 	t.Helper()
-	cfg, issues := config.Parse(map[string]any{"agents": agents, "policy": map[string]any{"review": false}})
+	return parsedPolicy(t, agents, map[string]any{"review": false, "web": true})
+}
+
+func parsedPolicy(t *testing.T, agents, policy map[string]any) config.Config {
+	t.Helper()
+	cfg, issues := config.Parse(map[string]any{"agents": agents, "policy": policy})
 	if len(issues) > 0 {
 		t.Fatalf("config: %+v", issues)
 	}
@@ -133,6 +138,37 @@ func TestPick(t *testing.T) {
 					choice.ReviewerSees, tc.producer, tc.reviewer, tc.sees)
 			}
 		})
+	}
+}
+
+func TestResearchIsRefusedWhileWebIsOff(t *testing.T) {
+	claude := m{"provider": "claude"}
+	research := plan.Plan{Tasks: []plan.Task{task("T1", plan.KindResearch)}}
+	for name, agents := range map[string]m{
+		"with a researcher":    {"builder": claude, "reviewer": claude, "researcher": claude},
+		"without a researcher": {"builder": claude, "reviewer": claude},
+	} {
+		for policyName, policy := range map[string]m{
+			"unset": {"review": false},
+			"false": {"review": false, "web": false},
+		} {
+			t.Run(name+", "+policyName, func(t *testing.T) {
+				_, err := Require(context.Background(), parsedPolicy(t, agents, policy), healthy, research)
+				var refused *PlanError
+				if !errors.As(err, &refused) || len(refused.Problems) != 1 {
+					t.Fatalf("err = %v, want one problem", err)
+				}
+				want := "T1 (research) needs web, and policy.web is off: set policy.web: true in kalfa.yaml" + doctorHint
+				if got := refused.Problems[0].Error(); got != want {
+					t.Errorf("problem = %q, want %q", got, want)
+				}
+			})
+		}
+	}
+	// Nothing else needs policy.web.
+	cfg := parsedPolicy(t, m{"builder": claude, "reviewer": claude}, m{"review": false})
+	if _, err := Pick(cfg, Detect(context.Background(), cfg, healthy), task("T1", plan.KindDocument)); err != nil {
+		t.Error(err)
 	}
 }
 

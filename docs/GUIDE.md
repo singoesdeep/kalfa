@@ -1199,7 +1199,7 @@ such a product is right, so a reviewer judges it against the task's criteria.
 
 | `kind` | `output` |
 |---|---|
-| `research` | a `.md` file under `docs/research/`; default `docs/research/<id>-<slug of the title>.md` |
+| `research` | a `.md` file under `docs/research/`; default `docs/research/<id>-<slug of the title>.md`. Not under `docs/research/sources/`, in any letter case: that directory is Kalfa's own |
 | `asset` | a file or directory; default `assets/generated/<id>/` |
 | `design` | a file or directory, required |
 | `document` | a `.md` file, required |
@@ -1969,6 +1969,10 @@ policy:
   max_cpu_busy: 0.9           # CPU busy fraction (0-1] counted as saturated
   gate_load_wait_max_ms: 300000 # at parallel 1: the longest a heavy gate waits for
                               # the machine before it starts under load; 0 = no wait
+  web: false                  # true allows research tasks, whose researcher reads the web
+  # web_allow: ["*.go.dev"]   # host globs; default: none, which is no limit
+  # web_deny: ["*.example"]   # host globs; default: none
+  web_snapshot_max_mb: 10     # source snapshots kept per research task, in MB
 
 agents:
   # builder: ... reviewer: ...
@@ -1977,7 +1981,8 @@ agents:
   #   model: opus             # always read-only: write tools denied and acceptEdits
   #                           # (claude), sandbox read-only (codex)
   # artist: ...               # optional; claude, codex or your own command
-  # researcher: ...           # optional; the only agent meant to read the web
+  # researcher: ...           # optional; the only agent meant to read the web,
+                              # and only with policy.web: true
 ```
 
 `policy.on_review_churn` defaults to `block`, which parks the work when
@@ -2069,7 +2074,7 @@ product and one to review it, and `kalfa validate` prints both.
 |---|---|---|
 | `document` | the builder | |
 | `design` | the builder | `see` |
-| `research` | `agents.researcher`, which needs `web` | |
+| `research` | `agents.researcher`, which needs `web`, and only with `policy.web: true` | |
 | `asset` | the first with `image_gen` of `agents.artist`, the builder and the reviewer's vendor | `see` |
 
 - **An `asset` task always needs `image_gen` in this version**, whatever type of
@@ -2104,7 +2109,8 @@ kalfa: the configured agents cannot carry out this plan:
 
 | The error says | What to do |
 |---|---|
-| `needs web` | configure a claude `agents.researcher` with `WebSearch` and `WebFetch` |
+| `policy.web is off` | set `policy.web: true`, if research tasks may read the web |
+| any other `needs web` | configure a claude `agents.researcher` with `WebSearch` and `WebFetch` |
 | `needs image_gen` | configure `agents.artist`, or turn on `image_generation` in codex |
 | `reviewer cannot see images` | give the reviewer or the builder `see` |
 | `no reviewer is configured` | configure `agents.reviewer` |
@@ -2172,6 +2178,38 @@ A key you set replaces that default only. Under `dontAsk` a tool runs only when
 `allowed_tools` lists it, so a tool you add to `tools` has to be added there
 too. To limit where it writes, use an `Edit(<path>/**)` rule: Claude Code applies
 it to every tool that writes files, and ignores a path on `Write`.
+
+**The web is off by default.** Kalfa starts the researcher only with
+`policy.web: true`. Without it `kalfa validate`, `kalfa run` and `kalfa auto`
+refuse a plan with a `research` task, even when a researcher is configured, and
+a queue goal with such a plan fails.
+
+```yaml
+policy:
+  web: true
+  web_allow: ["go.dev", "*.python.org"]
+  web_deny: ["ads.python.org"]
+  web_snapshot_max_mb: 10
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `web` | `false` | whether research tasks may run |
+| `web_allow` | none | host globs research is limited to; none, or `[]`, is no limit |
+| `web_deny` | none | host globs research must not read |
+| `web_snapshot_max_mb` | `10` | the most that the source snapshots of one task may take, a positive integer in MB of 1024*1024 bytes |
+
+- An entry of the two lists is a host name that may contain `*`: ASCII letters,
+  digits, `.`, `-`, `_` and `*`. A scheme, a port, a path or a space is a config
+  error. Quote an entry that starts with `*`, which YAML reads as an alias.
+- **`web_allow`, `web_deny` and `web_snapshot_max_mb` are checked but have no
+  effect yet**: this version takes no snapshots and does not pass the lists to
+  the researcher.
+- `policy.web` is about the researcher only. While it is off Kalfa adds no web
+  tool to any agent, but it does not take away one that the builder, the
+  reviewer or the planner has from its own CLI or your configuration: they run
+  exactly as they would without the key. To keep the web from one of them, put
+  `WebSearch` and `WebFetch` in its `disallowed_tools`.
 
 ### Provider failures
 

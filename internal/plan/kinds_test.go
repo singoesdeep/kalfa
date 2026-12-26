@@ -79,6 +79,12 @@ func TestTaskKinds(t *testing.T) {
 		{"research outside its directory", `"kind":"research","criteria":["c"],"output":"docs/x.md"`, []string{"output"}},
 		{"research that is not markdown", `"kind":"research","criteria":["c"],"output":"docs/research/x.txt"`, []string{"output"}},
 
+		{"research among the snapshots", `"kind":"research","criteria":["c"],"output":"docs/research/sources/x.md"`, []string{"output"}},
+		{"research among the snapshots, other case", `"kind":"research","criteria":["c"],"output":"docs/research/Sources/x.md"`, []string{"output"}},
+		{"research among the snapshots, trailing dot", `"kind":"research","criteria":["c"],"output":"docs/research/sources./T1/x.md"`, []string{"output"}},
+		{"research in a directory of its own", `"kind":"research","criteria":["c"],"output":"docs/research/sources-of-law/x.md"`, nil},
+		{"research in a file named sources", `"kind":"research","criteria":["c"],"output":"docs/research/sources.md"`, nil},
+
 		{"size on a document", `"kind":"document","criteria":["c"],"output":"x.md","size":"1x1"`, []string{"size"}},
 		{"headings on an asset", `"kind":"asset","criteria":["c"],"headings":["A"]`, []string{"headings"}},
 		{"an empty heading", `"kind":"document","criteria":["c"],"output":"x.md","headings":[""]`, []string{"headings.0"}},
@@ -193,6 +199,33 @@ func TestProductPath(t *testing.T) {
 		if got != "" && outputProblem(got) != "" {
 			t.Errorf("ProductPath %q is not a valid output: %s", got, outputProblem(got))
 		}
+	}
+}
+
+func TestSnapshotDir(t *testing.T) {
+	for _, tc := range []struct {
+		task Task
+		want string
+	}{
+		{Task{ID: "T3", Kind: KindResearch}, "docs/research/sources/T3/"},
+		{Task{ID: "T3", Kind: KindResearch, Output: "docs/research/x.md"}, "docs/research/sources/T3/"},
+		{Task{ID: "..", Kind: KindResearch}, "docs/research/sources/--/"},
+		{Task{ID: "T3"}, ""},
+		{Task{ID: "T3", Kind: KindBuild}, ""},
+		{Task{ID: "T3", Kind: KindDocument, Output: "x.md"}, ""},
+		{Task{ID: "T3", Kind: KindAsset}, ""},
+		{Task{ID: "T3", Kind: KindDesign, Output: "ui"}, ""},
+	} {
+		if got := tc.task.SnapshotDir(); got != tc.want {
+			t.Errorf("SnapshotDir(%+v) = %q, want %q", tc.task, got, tc.want)
+		}
+	}
+}
+
+func TestSnapshotOutputMessage(t *testing.T) {
+	_, issues := ParsePlan(decode(t, planWith(`"kind":"research","criteria":["c"],"output":"docs/research/Sources/x.md"`)))
+	if !strings.Contains(issuesText(issues), "Kalfa's own") {
+		t.Fatalf("issues = %v", issues)
 	}
 }
 

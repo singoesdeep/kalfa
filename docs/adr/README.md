@@ -376,6 +376,7 @@ this index before starting work; open only the records that bear on it.
 | [0368](./0368-the-cli-environment-replaces-the-browser-finder-by-a-function.md) | The CLI environment replaces the browser finder with a function that returns a browser | accepted | T5 |
 | [0369](./0369-planning-detects-whether-a-design-can-be-reviewed-before-it-asks-for-one.md) | Planning itself detects whether a design can be reviewed, and says nothing about screens when the config is unusable | accepted | T7 |
 | [0370](./0370-init-finds-the-end-of-the-gate-list-by-its-last-line.md) | `kalfa init` finds the end of the gate list by its last line, and leaves the screenshot gate out when that line is missing | accepted | T8 |
+| [0371](./0371-an-empty-web-list-is-the-same-as-an-absent-one.md) | An empty `web_allow` or `web_deny` is the same as an absent one | accepted | T1 |
 
 ## Superseding a decision
 

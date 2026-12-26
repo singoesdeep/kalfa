@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1042,5 +1043,60 @@ func TestGateLoadWaitMaxConfig(t *testing.T) {
 		if _, issues := Parse(base(map[string]any{"gate_load_wait_max_ms": bad})); len(issues) == 0 {
 			t.Fatalf("gate_load_wait_max_ms: %v parsed", bad)
 		}
+	}
+}
+
+// policy.web, web_allow, web_deny and web_snapshot_max_mb: optional, web off
+// by default, and a config without them serialises as before.
+func TestWebPolicyConfig(t *testing.T) {
+	base := func(policy map[string]any) map[string]any {
+		p := map[string]any{"review": false}
+		for k, v := range policy {
+			p[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"policy": p,
+		}
+	}
+
+	c := mustParse(t, base(nil))
+	if c.Policy.WebOn() || c.Policy.SnapshotByteCap() != 10485760 || c.Policy.WebAllow != nil || c.Policy.WebDeny != nil {
+		t.Fatalf("absent keys parsed to %+v", c.Policy)
+	}
+	if text := marshal(t, c); strings.Contains(text, `"web`) {
+		t.Fatalf("the parsed config grew keys it was not given: %s", text)
+	}
+
+	allow := []any{"example.com", "*.example.com", "*", "my_host-1.Example"}
+	c = mustParse(t, base(map[string]any{"web": true, "web_allow": allow, "web_deny": []any{"bad.example"}, "web_snapshot_max_mb": 3}))
+	if !c.Policy.WebOn() || c.Policy.SnapshotByteCap() != 3*1024*1024 || len(c.Policy.WebAllow) != len(allow) ||
+		!reflect.DeepEqual(c.Policy.WebDeny, []string{"bad.example"}) {
+		t.Fatalf("policy = %+v", c.Policy)
+	}
+	if mustParse(t, base(map[string]any{"web": false})).Policy.WebOn() {
+		t.Fatal("web: false parsed as on")
+	}
+
+	for _, key := range []string{"web_allow", "web_deny"} {
+		for _, bad := range []string{"https://a.com", "a.com/x", "a.com:80", "a b", "", "a,b", "a)", "(a", "a.com\n", "é.com"} {
+			_, issues := Parse(base(map[string]any{key: []any{"example.com", bad}}))
+			if len(issues) != 1 || !strings.Contains(issues[0].Message, "policy."+key) || !strings.Contains(issues[0].Message, strconv.Quote(bad)) {
+				t.Errorf("%s: %q: issues = %+v", key, bad, issues)
+			}
+		}
+		for _, bad := range []any{"example.com", []any{5}} {
+			if _, issues := Parse(base(map[string]any{key: bad})); len(issues) == 0 {
+				t.Errorf("%s: %v parsed", key, bad)
+			}
+		}
+	}
+	for _, bad := range []any{0, -1, 1.5, "2"} {
+		if _, issues := Parse(base(map[string]any{"web_snapshot_max_mb": bad})); len(issues) == 0 {
+			t.Errorf("web_snapshot_max_mb: %v parsed", bad)
+		}
+	}
+	if _, issues := Parse(base(map[string]any{"web": "yes"})); len(issues) == 0 {
+		t.Error(`web: "yes" parsed`)
 	}
 }

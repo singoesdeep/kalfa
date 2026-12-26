@@ -49,6 +49,8 @@ const (
 
 	claudeOnly  = "agents:\n  builder: { provider: claude }\n  reviewer: { provider: claude, model: opus }\n"
 	claudeCodex = "agents:\n  builder: { provider: claude }\n  reviewer: { provider: codex }\n"
+	webOn       = "policy:\n  web: true\n"
+	researching = claudeOnly + "  researcher: { provider: claude }\n"
 	noneSees    = "agents:\n  builder: { provider: claude, capabilities: [web] }\n  reviewer: { provider: codex }\n"
 )
 
@@ -60,7 +62,10 @@ func TestValidateRouting(t *testing.T) {
 		ok   bool
 	}{
 		{name: "no agent makes images", config: claudeOnly, plan: assetPlan, want: []string{"kalfa: ", "T7", "image_gen", "kalfa doctor"}},
-		{name: "no researcher", config: claudeOnly, plan: researchPlan, want: []string{"T2", "web", "agents.researcher"}},
+		{name: "no researcher", config: claudeOnly + webOn, plan: researchPlan, want: []string{"T2", "web", "agents.researcher"}},
+		{name: "web is off", config: researching, plan: researchPlan, want: []string{"T2", "policy.web is off", "policy.web: true"}},
+		{name: "a researcher with web on", config: researching + webOn, plan: researchPlan, ok: true,
+			want: []string{"  T2 (research): made by researcher (claude), reviewed by reviewer (claude:opus)\n"}},
 		{name: "no reviewer sees", config: noneSees, plan: designPlan, want: []string{"T4", "reviewer cannot see images"}},
 		{name: "a plan that can be carried out", config: claudeCodex, plan: assetPlan, ok: true,
 			want: []string{"\n\n  T7 (asset): made by reviewer-vendor (codex), reviewed by builder (claude)\n\nok\n"}},

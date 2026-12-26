@@ -22,6 +22,11 @@ const (
 
 var taskKinds = []string{KindBuild, KindResearch, KindAsset, KindDesign, KindDocument}
 
+// SnapshotRoot is where Kalfa keeps the snapshots of research sources, one
+// directory per task: see SnapshotDir. No research task
+// may have its output there.
+const SnapshotRoot = researchDir + "sources/"
+
 const (
 	researchDir      = "docs/research/"
 	assetDir         = "assets/generated/"
@@ -55,6 +60,26 @@ func (t Task) ProductPath() string {
 		return researchDir + safeID(t.ID) + "-" + titleSlug(t.Title) + ".md"
 	}
 	return ""
+}
+
+// SnapshotDir is the directory, ending in a slash, for the snapshots of a
+// research task's sources. It is "" for every other kind.
+func (t Task) SnapshotDir() string {
+	if t.KindOrBuild() != KindResearch {
+		return ""
+	}
+	return SnapshotRoot + safeID(t.ID) + "/"
+}
+
+// underSnapshotRoot is whether a cleaned path lies under SnapshotRoot on any
+// OS: in any letter case, and with the trailing dots and spaces that Windows
+// drops from each segment.
+func underSnapshotRoot(cleaned string) bool {
+	segments := strings.Split(strings.ToLower(cleaned), "/")
+	for i, segment := range segments {
+		segments[i] = strings.TrimRight(segment, ". ")
+	}
+	return strings.HasPrefix(strings.Join(segments, "/"), SnapshotRoot)
 }
 
 // Dimensions is the task's size in pixels, 1024 by 1024 when it has none.
@@ -247,6 +272,8 @@ func (p *parser) productRules(t Task, obj map[string]any, path []string) validat
 			reject("output", "the `output` of a document task must be a .md file")
 		} else if kind == KindResearch && (!strings.HasPrefix(product, researchDir) || !isMarkdownFile(product)) {
 			reject("output", "the `output` of a research task must be a .md file under "+researchDir)
+		} else if kind == KindResearch && underSnapshotRoot(product) {
+			reject("output", "the `output` of a research task must not be under "+SnapshotRoot+": that directory is Kalfa's own, for the snapshots of the sources")
 		}
 	} else if kind == KindDocument || kind == KindDesign {
 		reject("output", "a "+kind+" task needs an `output`")
