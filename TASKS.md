@@ -7,12 +7,12 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-044105` · branch `kalfa/20261226-044105` · started 2026-12-26T01:41:06.550Z
 **Status:** in progress
 
-0/8 done · 1 running · 7 pending · $0.0000
+1/8 done · 1 running · 6 pending · $3.2268
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` T1: Criteria review: name each screenshot's gate and page, ask for visible breakage, cap codex at 10 images | running | 0 | — | $0.0000 |
-| 2 | `[ ]` T2: Diff review: a build task's reviewer opens the screenshots its gates produced | pending | 0 | — | — |
+| 1 | `[x]` T1: Criteria review: name each screenshot's gate and page, ask for visible breakage, cap codex at 10 images | done | 1 | `455ee255` | $3.2268 |
+| 2 | `[~]` T2: Diff review: a build task's reviewer opens the screenshots its gates produced | running | 0 | — | $0.0000 |
 | 3 | `[ ]` T3: The builder is told how to take and look at its own screenshots | pending | 0 | — | — |
 | 4 | `[ ]` T4: internal/browser: find a Chromium-family browser and take a headless screenshot | pending | 0 | — | — |
 | 5 | `[ ]` T5: The `kalfa snap` command, its goldens and the guide | pending | 0 | — | — |
