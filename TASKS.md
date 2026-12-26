@@ -7,12 +7,12 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-072449` · branch `kalfa/20261226-072449` · started 2026-12-26T04:24:50.388Z
 **Status:** in progress
 
-0/7 done · 1 running · 6 pending · $0.0000
+1/7 done · 1 running · 5 pending · $4.6285
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[~]` T1: policy.web, web_allow, web_deny and web_snapshot_max_mb, and research refused while web is off | running | 0 | — | $0.0000 |
-| 2 | `[ ]` T2: The claude researcher gets policy.web_allow and web_deny as WebFetch domain rules | pending | 0 | — | — |
+| 1 | `[x]` T1: policy.web, web_allow, web_deny and web_snapshot_max_mb, and research refused while web is off | done | 1 | `5f053b77` | $4.6285 |
+| 2 | `[~]` T2: The claude researcher gets policy.web_allow and web_deny as WebFetch domain rules | running | 0 | — | $0.0000 |
 | 3 | `[ ]` T3: internal/research: parse a research document and check its citations | pending | 0 | — | — |
 | 4 | `[ ]` T4: internal/research: fetch and snapshot the cited sources with limits and host rules | pending | 0 | — | — |
 | 5 | `[ ]` T5: Research prompts: the document's rules, a retry without a shell, and snapshots as required reading | pending | 0 | — | — |
