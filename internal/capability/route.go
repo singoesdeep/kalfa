@@ -25,7 +25,9 @@ const (
 // Choice is who makes a non-build task's product and who reviews it.
 type Choice struct {
 	// Role is the producer's role, one of the Role constants.
-	Role     string
+	Role string
+	// Producer is the agent as configured, except that a claude researcher
+	// also has the WebFetch rules of policy.web_allow and policy.web_deny.
 	Producer config.Agent
 	// ReviewerRole is RoleReviewer, or RoleBuilder for the builder in a
 	// read-only form; Reviewer is then that form, not the configured builder.
@@ -146,7 +148,7 @@ func pickProducer(cfg config.Config, caps []AgentCaps, kind string) (role string
 			}
 			return "", config.Agent{}, "needs web, which agents.researcher does not have" + why
 		}
-		return RoleResearcher, *cfg.Agents.Researcher, ""
+		return RoleResearcher, withHostRules(*cfg.Agents.Researcher, cfg.Policy), ""
 	case plan.KindAsset:
 		if cfg.Agents.Artist != nil && of(caps, RoleArtist).Has(ImageGen) {
 			return RoleArtist, *cfg.Agents.Artist, ""

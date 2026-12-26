@@ -250,10 +250,8 @@ func hasTool(tools []string, tool string) bool {
 func deniesTool(rules []string, tool string) bool {
 	for _, entry := range rules {
 		for _, rule := range splitRules(entry) {
-			name, uses, _ := strings.Cut(rule, "(")
-			switch strings.TrimSuffix(uses, ")") {
-			case "", "*", "**", "domain:*":
-			default:
+			name, whole := wholeTool(rule)
+			if !whole {
 				continue
 			}
 			// The name may be a pattern, as in `*`. A malformed one denies

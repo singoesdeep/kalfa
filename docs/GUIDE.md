@@ -2202,9 +2202,24 @@ policy:
 - An entry of the two lists is a host name that may contain `*`: ASCII letters,
   digits, `.`, `-`, `_` and `*`. A scheme, a port, a path or a space is a config
   error. Quote an entry that starts with `*`, which YAML reads as an alias.
-- **`web_allow`, `web_deny` and `web_snapshot_max_mb` are checked but have no
-  effect yet**: this version takes no snapshots and does not pass the lists to
-  the researcher.
+- **A claude researcher gets the two lists as `WebFetch` rules.** With
+  `web_allow` set, each rule in `allowed_tools` that allows all of `WebFetch`
+  (`WebFetch`, `WebFetch(*)`, `WebFetch(**)` or `WebFetch(domain:*)`) is replaced
+  by one `WebFetch(domain:<glob>)` per entry. A narrower rule of your own, such as
+  `WebFetch(domain:docs.python.org)`, is kept, and none is added when
+  `allowed_tools` has no `WebFetch`. Each `web_deny` entry is added to
+  `disallowed_tools` as `WebFetch(domain:<glob>)`. Globs are passed on as you
+  wrote them; whether the claude CLI understands a `*` inside a domain rule has
+  not been verified. `WebSearch` is not limited, and a codex researcher gets no
+  such rules.
+- **The allow list limits a researcher only under `permission_mode: dontAsk`**,
+  its default: `allowed_tools` says what runs without asking, and `dontAsk` is what
+  refuses everything else.
+- **These rules are not the enforcement.** They keep the researcher from wasting
+  effort on pages that will not count. The enforcement Kalfa vouches for is its
+  own fetch of each cited source, which applies the same two lists. This version
+  does not make that fetch yet, so for now the rules are all there is, and
+  `web_snapshot_max_mb` is checked but has no effect.
 - `policy.web` is about the researcher only. While it is off Kalfa adds no web
   tool to any agent, but it does not take away one that the builder, the
   reviewer or the planner has from its own CLI or your configuration: they run
