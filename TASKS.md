@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-020506` · branch `kalfa/20261226-020506` · started 2026-12-25T23:05:07.216Z
 **Status:** in progress
 
-5/8 done · 1 running · 2 pending · $25.5961
+6/8 done · 1 running · 1 pending · $30.9214
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -16,8 +16,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 3 | `[x]` T3: internal/audit: run the checks in a throwaway worktree, with timeouts, missing tools and flakiness | done | 1 | `48aba85b` | $6.6738 |
 | 4 | `[x]` T4: Measure a gate command's peak memory where the OS reports it | done | 1 | `a784ef75` | $3.3340 |
 | 5 | `[x]` T5: internal/audit: render kalfa.audit.yaml from the measured checks | done | 1 | `4a192fbb` | $3.9192 |
-| 6 | `[~]` T6: internal/audit: the AUDIT.md report and the ledger findings | running | 0 | — | $0.0000 |
-| 7 | `[ ]` T7: internal/audit: the whole audit, from repository to output files | pending | 0 | — | — |
+| 6 | `[x]` T6: internal/audit: the AUDIT.md report and the ledger findings | done | 1 | `297cbde7` | $5.3253 |
+| 7 | `[~]` T7: internal/audit: the whole audit, from repository to output files | running | 0 | — | $0.0000 |
 | 8 | `[ ]` T8: The `kalfa audit` command, its help goldens and the guide | pending | 0 | — | — |
 
 ## Next
