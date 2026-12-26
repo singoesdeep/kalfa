@@ -335,3 +335,37 @@ func TestGateLaneAdmit(t *testing.T) {
 		t.Fatalf("asked %v, slots in use %d", asked, slots.InUse())
 	}
 }
+
+func TestLaneEnvIsAppendedLast(t *testing.T) {
+	t.Setenv(helperEnv, "laneenv")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("VITEST_MAX_WORKERS", "from-outside")
+	g := gate(func(g *config.Gate) { g.Run = bin() })
+	lane := Lane{Parallel: 2, Env: []string{"KALFA_LANES=9", "VITEST_MAX_WORKERS=3"}}
+	r := RunGateIn(context.Background(), g, cwd(t), nil, lane)
+	if !strings.Contains(r.Output, "KALFA_LANES=9 ") || !strings.HasSuffix(r.Output, "VITEST_MAX_WORKERS=3") {
+		t.Fatalf("output = %q", r.Output)
+	}
+}
+
+func TestOnExit(t *testing.T) {
+	run := func(mode string, timeoutMs int) (events []string, exit GateExit) {
+		t.Setenv(helperEnv, mode)
+		g := gate(func(g *config.Gate) { g.Run, g.TimeoutMs = bin(), timeoutMs })
+		RunGate(context.Background(), g, tempDir(t, "kalfa-onexit-"), &GateObserver{
+			OnExit: func(got config.Gate, e GateExit) {
+				events = append(events, "exit "+got.Name)
+				exit = e
+			},
+			OnFinish: func(types.GateResult) { events = append(events, "finish") },
+		})
+		return events, exit
+	}
+	want := "exit g,finish"
+	if events, exit := run("env", 60_000); strings.Join(events, ",") != want || exit != (GateExit{}) {
+		t.Errorf("finished: %v %+v", events, exit)
+	}
+	if events, exit := run("hang", 1_000); strings.Join(events, ",") != want || !exit.TimedOut {
+		t.Errorf("timed out: %v %+v", events, exit)
+	}
+}

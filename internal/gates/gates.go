@@ -47,8 +47,20 @@ type GateObserver struct {
 	// ServeLog says where to persist the output of the gate's server, both
 	// streams merged; nil for nowhere. Only asked for a gate with serve.
 	ServeLog func(gate config.Gate) *Sink
+	// OnExit is called once after the gate's command ended, before OnFinish.
+	// It is not called for a gate whose command was never started.
+	OnExit func(gate config.Gate, exit GateExit)
 	// OnFinish receives the result, after every sink is closed.
 	OnFinish func(result types.GateResult)
+}
+
+// GateExit is what is known about how a gate's command ended beyond its
+// types.GateResult, which is serialised into the run state.
+type GateExit struct {
+	// TimedOut is whether the command was killed at the gate's timeout.
+	TimedOut bool
+	// PeakMemoryBytes is 0 when unknown.
+	PeakMemoryBytes uint64
 }
 
 // GateSinks are a gate's two untruncated output streams.
@@ -404,6 +416,7 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 		}
 	}
 	env := append(process.LaneEnv(lane.Parallel), slotEnv...)
+	env = append(env, lane.Env...)
 	var portErr error
 	if gate.Serve != nil {
 		port, releasePort, err := servePorts.take()
@@ -517,6 +530,10 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 			StderrPath:       stderrPath,
 			ServeLogPath:     serveLogPath,
 		})
+	}
+
+	if obs.OnExit != nil {
+		obs.OnExit(gate, GateExit{TimedOut: res.timedOut})
 	}
 
 	output := res.output
