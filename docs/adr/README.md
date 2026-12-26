@@ -363,6 +363,7 @@ this index before starting work; open only the records that bear on it.
 | [0355](./0355-ci-scripts-are-split-strictly-and-a-skipped-script-is-kept-whole.md) | CI scripts are split strictly, what is unclear is skipped, and a skipped script is kept whole | accepted | T2 |
 | [0356](./0356-an-audit-result-says-what-a-check-shows-about-the-project.md) | An audit result separates what a check shows about the project from what the machine lacks, and a flaky check reports its failing run | accepted | T3 |
 | [0357](./0357-the-audit-config-is-the-init-starter-with-its-parts-replaced.md) | The audit config is the init starter with its parts replaced, and an unmeasured test keeps it at parallel 1 | accepted | T5 |
+| [0358](./0358-audit-findings-keep-their-id-and-a-check-says-whether-it-was-rerun.md) | Audit findings keep one id per command and problem, and a check result says whether it was run again | accepted | T6 |
 
 ## Superseding a decision
 

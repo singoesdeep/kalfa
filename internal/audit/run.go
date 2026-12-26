@@ -56,6 +56,8 @@ type CheckResult struct {
 	Tail            string `json:"tail"`
 	// The program that is not installed, for OutcomeMissingTool.
 	Tool string `json:"tool,omitempty"`
+	// Whether the check passed and was run again to see if it is flaky.
+	Rerun bool `json:"rerun,omitempty"`
 	// The tests that failed in the failing run, for OutcomeFlaky, when its
 	// output names them.
 	FlakyTests []string `json:"flakyTests"`
@@ -205,6 +207,7 @@ func runCheck(ctx context.Context, number int, c Candidate, setup SetupResult, o
 	if err != nil {
 		return result, err
 	}
+	result.Rerun = true
 	if second.ok {
 		// Keeps the first run's tail and exit code.
 		result.measure(second)

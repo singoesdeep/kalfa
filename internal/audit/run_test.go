@@ -119,7 +119,7 @@ func TestRunChecksFlaky(t *testing.T) {
 
 	logs := filepath.Join(dir, "logs")
 	r, _ := check(t, candidate(KindTest, "on"), RunOptions{Flaky: true, LogDir: logs})
-	if r.Outcome != OutcomeFlaky || r.ExitCode != 1 || !strings.Contains(r.Tail, "filler") {
+	if r.Outcome != OutcomeFlaky || !r.Rerun || r.ExitCode != 1 || !strings.Contains(r.Tail, "filler") {
 		t.Errorf("flaky = %+v", r)
 	}
 	if strings.Contains(r.Tail, "TestFlaky") {
@@ -132,7 +132,7 @@ func TestRunChecksFlaky(t *testing.T) {
 	})
 
 	r, _ = check(t, candidate(KindTest, "off"), RunOptions{})
-	if r.Outcome != OutcomePassed || runs(t, filepath.Join(dir, "off-runs")) != 1 {
+	if r.Outcome != OutcomePassed || r.Rerun || runs(t, filepath.Join(dir, "off-runs")) != 1 {
 		t.Errorf("Flaky off: %+v", r)
 	}
 	r, _ = check(t, candidate(KindBuild, "build"), RunOptions{Flaky: true})
@@ -142,7 +142,7 @@ func TestRunChecksFlaky(t *testing.T) {
 
 	steady := filepath.Join(dir, "steady")
 	r, _ = check(t, Candidate{Kind: KindTest, Run: stubCommand(t, "mark="+steady)}, RunOptions{Flaky: true})
-	if r.Outcome != OutcomePassed || runs(t, steady) != 2 {
+	if r.Outcome != OutcomePassed || !r.Rerun || runs(t, steady) != 2 {
 		t.Errorf("a steady test: %+v", r)
 	}
 }
