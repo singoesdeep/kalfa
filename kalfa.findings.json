@@ -2634,6 +2634,32 @@
       "message": "In PlanPrompt the local variable `context` shadows the imported `context` package. Harmless here (the package is not used inside that function), but easy to trip over later.",
       "suggestion": "Rename the local to `answersBlock` or similar.",
       "status": "open"
+    },
+    {
+      "id": "20261226-020506:T2:1",
+      "round": 1,
+      "runId": "20261226-020506",
+      "task": "T2",
+      "attempt": 1,
+      "severity": "major",
+      "file": "internal/audit/ci.go",
+      "line": 273,
+      "message": "A backslash escape gets past the whole-token allowlist checks. splitScript copies `\\x` through verbatim, the shell-syntax set (\"$`|;><&\") has no backslash, and tokenize drops quotes but does not unescape. So `eslint . \\--fix` tokenizes to [\"eslint\", \".\", \"\\--fix\"], isWriteFlag misses it, the command becomes a lint candidate, and the shell then runs it as `--fix`. The same applies to `prettier --check \\--write .`, `jest \\--watch`, and to `go run ./cmd/de\\ploy-lint`, where splitWords yields de/ploy/lint and the denied word `deploy` is missed. This breaks the acceptance criterion that commands with --fix, --write or --watch are never candidates. The ADR covers the quoted form but not the escaped one, and no test covers it. It needs a hand-written CI file to trigger, but this is the gate for what runs on the user's machine. (Script names for npm run/make/just are not affected: classifyScript already refuses a backslash.)",
+      "suggestion": "Treat any backslash left in a part after line continuations are joined as shell syntax: add `\\\\` to the ContainsAny set so the part is skipped with reasonSyntax. Add test cases for `eslint . \\--fix` and `go run ./cmd/de\\ploy-lint` (through DetectCI, since the check lives in add, not classify).",
+      "status": "open"
+    },
+    {
+      "id": "20261226-020506:T6:1",
+      "round": 1,
+      "runId": "20261226-020506",
+      "task": "T6",
+      "attempt": 1,
+      "severity": "minor",
+      "file": "internal/audit/findings.go",
+      "line": 130,
+      "message": "A finding's message can exceed the ~600-character limit when the command is a long run of backticks: `codeSpan` wraps the 200-character cut command in a fence longer than it on both sides, so the message reaches roughly 850 characters. `TestFindingMessage` exempts exactly this case from the length check (`run[0] != '`' && (utf8.RuneCountInString(message) > 600 || ...)`). The ledger validator has no length cap on `message`, so nothing fails; the spec says \"about 600\".",
+      "suggestion": "Either cap the whole message after building it, or leave it as is and state the exemption in the test's comment. Not worth blocking the commit.",
+      "status": "open"
     }
   ]
 }
