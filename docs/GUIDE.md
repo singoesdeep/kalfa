@@ -2369,6 +2369,31 @@ bare checkout — no `node_modules`, nothing git ignores — so without it every
 gate that needs dependencies fails, on every attempt of every task. `kalfa
 doctor` and `kalfa run` both warn when a lockfile has no setup to go with it.
 
+`kalfa init` also looks for a web frontend: a `package.json` that depends on
+`next`, `react-scripts` or `vite`, or else a `wails.json`, whose frontend is in
+its `frontend:dir` (default `frontend`). When it finds one, it adds a screenshot
+gate named `screens` to the end of `gates`, commented out:
+
+```yaml
+  # - name: screens
+  #   serve:
+  #     run: "npm run dev -- --host 127.0.0.1 --port {port} --strictPort"
+  #     ready_url: "http://127.0.0.1:{port}/"
+  #   run: "kalfa snap http://127.0.0.1:{port}/ --out .kalfa-shots/index.png"
+  #   outputs: [".kalfa-shots/*.png"]
+```
+
+Remove the first `# ` from each of its lines to turn it on; the explanation above
+it is commented twice and stays a comment. The script is the first of `dev`,
+`start` and `serve` that runs the tool, else the first that exists. If there is
+none, the gate says so and its `serve.run` has to be corrected. The package
+manager comes from the lockfile beside the frontend, then the one in the root,
+else it is npm. `react-scripts` has no port options: it reads `PORT`, which Kalfa
+sets, and needs `BROWSER=none` and `HOST=127.0.0.1` in its `.env`. Without a
+frontend nothing is added. `setup` is filled from a lockfile in the root only, so
+a frontend with its own lockfile in a subdirectory needs its install command
+added there. See [Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap).
+
 Setup runs again on resume only if the worktree had to be recreated, or the
 last setup never finished. Its output is kept under
 `.kalfa/runs/<run-id>/setup/`.
