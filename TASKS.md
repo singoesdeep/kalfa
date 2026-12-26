@@ -5,9 +5,9 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Kalfa looks at the user interfaces it builds: reviewers open the screenshots gates produce, builders screenshot their own work, `kalfa snap` takes a screenshot with a headless Chromium-family browser, `kalfa doctor` reports that browser, and planning, `kalfa validate` and `kalfa init` know about screenshot gates (docs/VISUAL.md V2, V3 and V5, as the design kind of docs/BEYOND-TESTS.md).
 
 **Run:** `20261226-044105` · branch `kalfa/20261226-044105` · started 2026-12-26T01:41:06.550Z
-**Status:** in progress
+**Finished:** 2026-12-26T04:16:06.377Z
 
-7/8 done · 1 running · $35.0265
+8/8 done · $38.0629
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 5 | `[x]` T5: The `kalfa snap` command, its goldens and the guide | done | 1 | `29ae9af1` | $5.5129 |
 | 6 | `[x]` T6: `kalfa doctor` reports the browser `kalfa snap` would use | done | 1 | `07748e1f` | $3.0219 |
 | 7 | `[x]` T7: Planning asks for tasks judged on screen, and `kalfa validate` warns about a design without a screenshot gate | done | 1 | `e837e4ff` | $5.1162 |
-| 8 | `[~]` T8: `kalfa init` detects a frontend and writes a commented screenshot gate | running | 0 | — | $0.0000 |
+| 8 | `[x]` T8: `kalfa init` detects a frontend and writes a commented screenshot gate | done | 1 | `3436b889` | $3.0364 |
 
 ## Next
 
