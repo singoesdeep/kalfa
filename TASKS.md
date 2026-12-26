@@ -7,11 +7,11 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-044105` · branch `kalfa/20261226-044105` · started 2026-12-26T01:41:06.550Z
 **Status:** in progress
 
-0/8 done · 8 pending · $0.0000
+0/8 done · 1 running · 7 pending · $0.0000
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
-| 1 | `[ ]` T1: Criteria review: name each screenshot's gate and page, ask for visible breakage, cap codex at 10 images | pending | 0 | — | — |
+| 1 | `[~]` T1: Criteria review: name each screenshot's gate and page, ask for visible breakage, cap codex at 10 images | running | 0 | — | $0.0000 |
 | 2 | `[ ]` T2: Diff review: a build task's reviewer opens the screenshots its gates produced | pending | 0 | — | — |
 | 3 | `[ ]` T3: The builder is told how to take and look at its own screenshots | pending | 0 | — | — |
 | 4 | `[ ]` T4: internal/browser: find a Chromium-family browser and take a headless screenshot | pending | 0 | — | — |
