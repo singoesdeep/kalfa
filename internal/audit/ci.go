@@ -225,6 +225,11 @@ func (c *ciCommands) azure(doc *yaml.Node) {
 	})
 }
 
+// shellSyntax are the characters that make a command more than its words. The
+// backslash is one because classify does not unescape: the shell would run
+// `eslint \--fix` as `eslint --fix`.
+const shellSyntax = "$`|;><&\\"
+
 var (
 	// compoundStart begins a line that opens a shell construct whose body is
 	// on other lines.
@@ -270,7 +275,7 @@ func (c *ciCommands) add(s step) {
 			}
 			kind, ok := classify(part.text, s.name)
 			switch {
-			case part.grouped || strings.ContainsAny(part.text, "$`|;><&") || assignment.MatchString(part.text):
+			case part.grouped || strings.ContainsAny(part.text, shellSyntax) || assignment.MatchString(part.text):
 				c.skip(part.text, reasonSyntax, at)
 			case afterCd:
 				c.skip(part.text, reasonAfterCd, at)

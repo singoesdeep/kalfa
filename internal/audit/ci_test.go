@@ -172,6 +172,34 @@ jobs:
 			},
 		},
 		{
+			// The shell drops the backslash, so `\--fix` is `--fix` to the tool.
+			name: "backslash escapes",
+			file: ".github/workflows/ci.yml",
+			content: `jobs:
+  a:
+    steps:
+      - run: |
+          eslint . \--fix
+          prettier --check \--write .
+          jest --\watch
+          eslint . "--fix\
+          "
+          go run ./cmd/de\ploy-lint
+          go test -run "a\"b" ./...
+          go vet \
+            ./...
+`,
+			candidates: []string{"lint | go vet ./... | from .github/workflows/ci.yml line 12"},
+			skipped: []string{
+				`eslint . \--fix | ` + reasonSyntax + " | from .github/workflows/ci.yml line 5",
+				`prettier --check \--write . | ` + reasonSyntax + " | from .github/workflows/ci.yml line 6",
+				`jest --\watch | ` + reasonSyntax + " | from .github/workflows/ci.yml line 7",
+				`eslint . "--fix" | ` + reasonUnrecognised + " | from .github/workflows/ci.yml line 8",
+				`go run ./cmd/de\ploy-lint | ` + reasonSyntax + " | from .github/workflows/ci.yml line 10",
+				`go test -run "a\"b" ./... | ` + reasonSyntax + " | from .github/workflows/ci.yml line 11",
+			},
+		},
+		{
 			name: "directory of the whole workflow",
 			file: ".github/workflows/ci.yml",
 			content: `defaults:

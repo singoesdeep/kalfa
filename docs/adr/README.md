@@ -367,6 +367,7 @@ this index before starting work; open only the records that bear on it.
 | [0359](./0359-an-audit-reports-absolute-paths-and-derives-its-outputs-from-the-ledger-after-the-checks.md) | An audit reports absolute paths, and derives its outputs from the ledger as it is after the checks | accepted | T7 |
 | [0360](./0360-root-help-copies-in-the-parse-error-goldens-are-read-as-the-current-help-page.md) | The root help page inside the parse-error goldens is read as the current help golden, and is no longer edited for a new command | accepted | T8 |
 | [0361](./0361-the-panel-lists-audit-as-an-exclusion.md) | The panel lists `kalfa audit` as an exclusion | accepted | T8 |
+| [0362](./0362-a-backslash-in-a-ci-command-is-shell-syntax.md) | A backslash in a CI command is shell syntax, so the command is skipped | accepted | F1.1 |
 
 ## Superseding a decision
 
