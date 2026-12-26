@@ -74,6 +74,7 @@ func newProgram(env *Env) *command {
 	program.setVersion(Version)
 	for _, sub := range []*command{
 		newInitCmd(env),
+		newAuditCmd(env),
 		newValidateCmd(env),
 		newContractCmd(env),
 		newDoctorCmd(env),

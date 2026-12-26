@@ -143,6 +143,7 @@ decision it made) and `BLOCKED.md` (what it would not do, and why).
 |---|---|
 | `kalfa doctor` | Check the repo, the machine and the agent CLIs. Spends nothing |
 | `kalfa init` | Write a starter `kalfa.yaml`, plan and agent skill |
+| `kalfa audit [--write]` | Run an existing project's own checks, write a report and a config with those that pass |
 | `kalfa spec "<goal>"` | Ask its questions once, write `docs/PRD.md` and `docs/SPEC.md` |
 | `kalfa plan [goal]` | Write a validated plan |
 | `kalfa validate` | Check config and plan, show the execution order and parallel schedule |

@@ -9,6 +9,8 @@ Options:
 Commands:
   init [options]         Write a starter kalfa.yaml, kalfa.plan.json, and the
                          agent skill
+  audit [options]        Inspect this project, run its checks in a throwaway
+                         worktree, and write a report, a config and findings
   validate [options]     Check the config and plan without running anything
   contract               Print the autonomy contract handed to every agent
   doctor [options]       Check that this repository and machine are ready for a

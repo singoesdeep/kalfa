@@ -532,6 +532,7 @@ stays).
 |---|---|
 | `kalfa doctor` | Check this repo and machine are ready. Runs nothing, spends nothing |
 | `kalfa init [--force]` | Write starter `kalfa.yaml`, `kalfa.plan.json`, and the agent skill |
+| `kalfa audit [--write] [--setup] [--timeout <min>] [--no-flaky] [--json]` | Find this project's own checks, run them in a throwaway worktree, and write a report, a config with the checks that pass, and findings. Calls no agents. See [Auditing an existing project](#auditing-an-existing-project) |
 | `kalfa spec "<goal>"` | Inspect the repo, ask its questions once, write `docs/PRD.md` + `docs/SPEC.md` |
 | `kalfa plan [goal]` | Write a validated plan. The goal is optional once a SPEC exists |
 | `kalfa status [--json]` | Where the current run got to, and whether a live process still holds it. No API calls |
@@ -972,6 +973,103 @@ report, and the command exits non-zero so it can gate a script.
 Most of `doctor` was written by Kalfa itself, unattended, from a spec that
 `kalfa spec` generated — including the Windows PATHEXT handling in its
 executable resolution, which is the sort of detail that gets skipped by hand.
+
+## Auditing an existing project
+
+`kalfa init` writes a generic starter. For a project that already exists,
+`kalfa audit` finds its build, test and lint commands, runs them, and writes a
+config whose gates passed when they were measured:
+
+```bash
+kalfa audit                 # look: everything goes to .kalfa/audit/<id>/
+kalfa audit --write         # put the results in the project
+```
+
+No agent is called and no money is spent. It does run the project's own
+commands on your machine, and that takes as long as they take.
+
+| Option | What it does |
+|---|---|
+| `--write` | Write the results into the project. Without it they go to `.kalfa/audit/<id>/` only, and the paths are printed |
+| `--setup` | First run `isolation.setup` from your config, or the install command detected from the lockfile, in the worktree |
+| `--timeout <min>` | Minutes each command may take. A number above 0, fractions allowed. Default 20 |
+| `--no-flaky` | Do not run passing test commands a second time |
+| `--json` | Print the result as one JSON document on stdout; progress goes to stderr |
+
+### What it detects, and what it runs
+
+It reads the project's files:
+
+- **languages and package managers** from manifests and lockfiles: `go.mod`,
+  `package.json`, `pyproject.toml`, `requirements*.txt`, `uv.lock`,
+  `Cargo.toml`, `pom.xml`, `build.gradle`, `*.csproj`, `Gemfile`,
+  `composer.json`, and workspaces such as `go.work` and `pnpm-workspace.yaml`;
+- **commands** from the CI files, the `package.json` scripts, the `Makefile`
+  or `justfile`, and the defaults of the language (`go build ./...`,
+  `go vet ./...`, `go test ./...`, `cargo test`, `pytest`);
+- **what is there already**: CI, formatter and linter configs, hooks, agent
+  docs, docs and a licence.
+
+**Only commands recognised as checks are run**: format, lint, typecheck, build,
+test and e2e. The rest of CI (deploys, installs, anything with shell syntax or
+CI expressions) is listed in the report with the reason and never run.
+
+The checks run one at a time in a worktree of the **last commit**, beside those
+of runs, which is removed afterwards. Uncommitted changes are not measured, and
+the audit says so when there are any. The project's tracked files are not
+touched. Every check takes a [machine-wide gate slot](#machine-wide-gate-slots),
+so it may wait for a run in another repository. Ctrl-C stops the audit and
+removes the worktree.
+
+**Without `--setup` Kalfa installs nothing**, and it tells the Go, Cargo, npm, uv
+and pip tools through their environment to stay offline. A check that needs a
+package that is not on the machine then fails or reads as needing setup.
+`--setup` lifts both.
+
+### What a result means
+
+| Result | Meaning | A finding |
+|---|---|---|
+| passed | Exit code 0 | no |
+| failed, timed out | The project's problem: the check does not pass today | yes |
+| flaky | A test command passed and then failed on a second run of the same commit. Passing test commands that took under 10 minutes are run twice, unless `--no-flaky` | yes |
+| not run, tool not installed | The program is not on this machine. Says nothing about the project | no |
+| needs setup | It failed, and the project's dependencies are not installed. Run the audit with `--setup` | no |
+
+### How the config is derived
+
+`kalfa.audit.yaml` is the `kalfa init` starter with these parts filled in:
+
+- **gates**: the commands that passed, in the order format, lint, typecheck,
+  build, test, e2e. The others are named in comments, with the finding that
+  fixes them;
+- **`timeout_ms`**: three times the measured time, at least 2 minutes;
+- **`heavy: true`** for a command that took over 30 s or over 1 GB of memory;
+- **`parallel`**: 2 when there is a test command and every test and e2e command
+  is known to need at most a quarter of the machine's memory, otherwise 1.
+
+Peak memory is measured as the system reports it, so numbers from two systems do
+not compare: on Windows it is the committed memory of the whole job, all its
+processes together; on Linux and macOS it is the resident memory of the largest
+single process; elsewhere it is unknown. Unknown memory does not make a gate
+heavy, and keeps `parallel` at 1.
+
+### What `--write` writes
+
+- **`docs/AUDIT.md`**, the report. An earlier audit's report is replaced; a file
+  of that name the audit did not write is left alone, and the audit says so.
+- **`kalfa.audit.yaml`**, the config, replaced on every audit.
+- **`kalfa.findings.json`**, the ledger: findings it does not have yet are
+  added, and the existing entries are kept.
+- **`kalfa.yaml`**, a copy of the config, only when the project has no config.
+  An existing `kalfa.yaml` or `kalfa.yml` is never overwritten.
+
+Review `kalfa.audit.yaml`, commit the files, and run
+`kalfa plan "fix what the audit found"` when there are findings.
+
+`kalfa audit` exits 0 when the audit completed, whatever it found, and 1 when it
+could not run (not a git repository, no commit yet, no worktree) or was
+interrupted.
 
 ## Planning: the one sitting
 

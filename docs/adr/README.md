@@ -365,6 +365,8 @@ this index before starting work; open only the records that bear on it.
 | [0357](./0357-the-audit-config-is-the-init-starter-with-its-parts-replaced.md) | The audit config is the init starter with its parts replaced, and an unmeasured test keeps it at parallel 1 | accepted | T5 |
 | [0358](./0358-audit-findings-keep-their-id-and-a-check-says-whether-it-was-rerun.md) | Audit findings keep one id per command and problem, and a check result says whether it was run again | accepted | T6 |
 | [0359](./0359-an-audit-reports-absolute-paths-and-derives-its-outputs-from-the-ledger-after-the-checks.md) | An audit reports absolute paths, and derives its outputs from the ledger as it is after the checks | accepted | T7 |
+| [0360](./0360-root-help-copies-in-the-parse-error-goldens-are-read-as-the-current-help-page.md) | The root help page inside the parse-error goldens is read as the current help golden, and is no longer edited for a new command | accepted | T8 |
+| [0361](./0361-the-panel-lists-audit-as-an-exclusion.md) | The panel lists `kalfa audit` as an exclusion | accepted | T8 |
 
 ## Superseding a decision
 

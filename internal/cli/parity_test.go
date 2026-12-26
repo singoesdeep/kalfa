@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -47,6 +48,10 @@ func TestHelpGoldens(t *testing.T) {
 	}
 }
 
+// auditHelpEntry is the entry of `kalfa audit` in the root help page: its
+// line and those its description continues on.
+var auditHelpEntry = regexp.MustCompile(`(?m)^  audit .*\n(?:   .*\n)*`)
+
 // testdata/parity/cli/errors: what commander writes, and its exit code, for
 // argv that fails or exits while parsing.
 func TestParseErrorGoldens(t *testing.T) {
@@ -66,6 +71,18 @@ func TestParseErrorGoldens(t *testing.T) {
 	if len(cases) == 0 {
 		t.Fatal("no cases")
 	}
+	// These goldens hold the root help page from before `kalfa audit`. The
+	// current page is the help golden (ADR 0360).
+	rootHelp := readFile(t, filepath.Join(parityRoot, "help", "kalfa.txt"))
+	recordedRootHelp := ""
+	for _, c := range cases {
+		if len(c.Args) == 1 && c.Args[0] == "--help" {
+			recordedRootHelp = c.Stdout
+		}
+	}
+	if withoutAudit := auditHelpEntry.ReplaceAllString(rootHelp, ""); recordedRootHelp == "" || withoutAudit != recordedRootHelp {
+		t.Fatalf("help/kalfa.txt differs from the recorded root help in more than the audit entry\ngot:\n%s\nwant:\n%s", withoutAudit, recordedRootHelp)
+	}
 	for _, c := range cases {
 		label, _ := json.Marshal(c.Args)
 		t.Run(string(label), func(t *testing.T) {
@@ -75,6 +92,8 @@ func TestParseErrorGoldens(t *testing.T) {
 			if c.Stdout == goldenVersion+"\n" {
 				c.Stdout = Version + "\n"
 			}
+			c.Stdout = strings.ReplaceAll(c.Stdout, recordedRootHelp, rootHelp)
+			c.Stderr = strings.ReplaceAll(c.Stderr, recordedRootHelp, rootHelp)
 			if stdout != c.Stdout {
 				t.Errorf("stdout\ngot:  %q\nwant: %q", stdout, c.Stdout)
 			}

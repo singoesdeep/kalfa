@@ -327,6 +327,7 @@ var Excluded = []Exclusion{
 	{Command: "queue list", Reason: "the Queue view shows kalfa.queue.json and the queue state; a text listing adds nothing"},
 	{Command: "queue remove", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
 	{Command: "queue skip", Reason: "the panel only appends goals; editing the queue file stays with the CLI"},
+	{Command: "audit", Reason: "it runs the project's own commands on this machine for up to hours; starting that stays with the CLI"},
 	{Command: "gc", Reason: "removing worktrees and artifacts is a deliberate cleanup that stays with the CLI"},
 	{Command: "service install", Reason: serviceReason},
 	{Command: "service uninstall", Reason: serviceReason},
