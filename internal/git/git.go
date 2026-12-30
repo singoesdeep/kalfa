@@ -55,6 +55,15 @@ func run(args []string, cwd string) (string, error) {
 // runRaw is gitRaw in git.ts: stdin empty, stdout and stderr captured, and
 // output decoded as UTF-8 with invalid bytes as U+FFFD.
 func runRaw(args []string, cwd string) (string, error) {
+	out, err := runBytes(args, cwd)
+	if err != nil {
+		return "", err
+	}
+	return decode(out), nil
+}
+
+// runBytes is runRaw with stdout as git wrote it, byte for byte.
+func runBytes(args []string, cwd string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = cwd
 	var stdout, stderr bytes.Buffer
@@ -68,9 +77,9 @@ func runRaw(args []string, cwd string) (string, error) {
 			// git ran: its stderr is the detail, even when empty.
 			detail = decode(stderr.Bytes())
 		}
-		return "", &GitError{Message: "git " + strings.Join(args, " ") + " failed: " + jsstr.Trim(detail)}
+		return nil, &GitError{Message: "git " + strings.Join(args, " ") + " failed: " + jsstr.Trim(detail)}
 	}
-	return decode(stdout.Bytes()), nil
+	return stdout.Bytes(), nil
 }
 
 func decode(b []byte) string {
@@ -237,6 +246,48 @@ func FilesChangedSince(cwd, sinceSha string) ([]string, error) {
 	return files, nil
 }
 
+// ChangedPaths lists every path the working tree adds, changes or deletes
+// relative to since, a commit or a tree, untracked files included. A moved
+// file is listed under both of its names. An untracked repository inside this
+// one is listed as its directory, with a trailing slash.
+//
+// It makes the index match since, as a side effect. An agent may have staged
+// anything, and a file taken out of the index and then put back on disk would
+// otherwise be listed although nothing about it changed.
+func ChangedPaths(cwd, since string) ([]string, error) {
+	if _, err := run([]string{"read-tree", "--reset", since}, cwd); err != nil {
+		return nil, err
+	}
+	tracked, err := runRaw([]string{"diff", "--no-renames", "--name-only", "-z", since, "--"}, cwd)
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := runRaw([]string{"ls-files", "--others", "--exclude-standard", "-z"}, cwd)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	paths := []string{}
+	for _, p := range append(splitNul(tracked), splitNul(untracked)...) {
+		if !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
+
+// IgnoredFiles lists the untracked files at or under path that git ignores.
+// path is matched without regard to case.
+func IgnoredFiles(cwd, path string) ([]string, error) {
+	out, err := runRaw([]string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--",
+		":(literal,icase)" + slashed(path)}, cwd)
+	if err != nil {
+		return nil, err
+	}
+	return splitNul(out), nil
+}
+
 // DefaultPendingDiffMaxChars is pendingDiff's default maxChars.
 const DefaultPendingDiffMaxChars = 2000000
 
@@ -301,6 +352,40 @@ func slashed(path string) string {
 func InHead(cwd, path string) bool {
 	_, err := run([]string{"cat-file", "-e", "HEAD:" + slashed(path)}, cwd)
 	return err == nil
+}
+
+// HeadFiles lists the files HEAD has under cwd, relative to cwd. Outside a
+// repository, and before the first commit, there are none. Any other failure
+// is an error, so that a caller never takes a committed file for an
+// uncommitted one because git could not answer.
+func HeadFiles(cwd string) ([]string, error) {
+	out, err := runRaw([]string{"ls-tree", "-r", "-z", "--name-only", "HEAD"}, cwd)
+	if err == nil {
+		return splitNul(out), nil
+	}
+	if !underDotGit(cwd) || IsRepo(cwd) && !HasCommits(cwd) {
+		return nil, nil
+	}
+	return nil, err
+}
+
+// underDotGit reports whether cwd or a directory above it has a .git. git
+// itself fails alike outside a repository and in one it refuses to read.
+func underDotGit(cwd string) bool {
+	dir, err := filepath.Abs(cwd)
+	if err != nil {
+		return true
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
 
 // RestoreFromHead puts path back as HEAD has it, staged and on disk.

@@ -32,3 +32,14 @@ func (g *Group) kill() {
 	// number cannot be handed to a new process, so it names no one else's.
 	_ = syscall.Kill(-g.sys.pgid, syscall.SIGKILL)
 }
+
+func (g *Group) peakMemory() (uint64, bool) {
+	if g.cmd == nil || g.cmd.ProcessState == nil {
+		return 0, false
+	}
+	usage, ok := g.cmd.ProcessState.SysUsage().(*syscall.Rusage)
+	if !ok || usage == nil || usage.Maxrss <= 0 {
+		return 0, false
+	}
+	return maxrssBytes(uint64(usage.Maxrss))
+}

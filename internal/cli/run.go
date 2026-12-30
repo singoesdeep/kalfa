@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/journal"
@@ -176,6 +177,12 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		return err
 	}
 
+	// A task no configured agent can do is refused now, not in the night. A
+	// resumed run is checked the same way: the config may have changed.
+	if _, err := capability.Require(ctx, cfg, env.CapabilityProbe, p); err != nil {
+		return refuseToStart(err.Error())
+	}
+
 	// One run per working tree. Two would interleave commits and clobber
 	// each other's state.
 	lock, err := state.AcquireLock(cwd, state.AcquireOptions{RunID: runID, Command: "kalfa run", Force: opts.force})
@@ -275,6 +282,8 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		MachineProbe:     process.SystemProbe{},
 		MachineGateSlots: process.NewMachineGateSlots(cfg.Policy.MachineSlots()),
 		InsideGate:       process.InsideGate(),
+		CapabilityProbe:  env.CapabilityProbe,
+		Version:          Version,
 	}
 	if len(setup) > 0 {
 		options.Setup = setup
@@ -322,6 +331,9 @@ func runAction(ctx context.Context, env *Env, opts runOptions) error {
 		}
 		payload.Set("goal", p.Goal)
 		payload.Set("counts", countsObj)
+		if n := record.ReviewedCount(); n > 0 {
+			payload.Set("reviewedNotTested", n)
+		}
 		payload.Set("costUsd", costUsd)
 		if record.CostIncomplete != nil && *record.CostIncomplete {
 			payload.Set("costIncomplete", true)

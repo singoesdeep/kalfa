@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
 
@@ -271,4 +272,43 @@ func TestPlanGoal(t *testing.T) {
 			t.Fatalf("tree = %q, want %q", got, want)
 		}
 	})
+}
+
+func TestPlanGoalTellsThePlannerAboutScreenshotGates(t *testing.T) {
+	for _, tc := range []struct {
+		name, output string
+		want         bool
+	}{
+		{"a gate that declares images", ".shots/*.png", true},
+		{"a gate that declares something else", "cover/*.html", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, issues := config.Parse(map[string]any{
+				"agents": map[string]any{
+					"builder":  map[string]any{"provider": "claude"},
+					"reviewer": map[string]any{"provider": "claude", "model": "opus"},
+				},
+				"gates": []any{map[string]any{"name": "screens", "run": "snap", "outputs": []any{tc.output}}},
+			})
+			if len(issues) > 0 {
+				t.Fatal(issues)
+			}
+			probes := 0
+			s := stubPlanner([]string{validPlan}, nil)
+			planGoalT(t, PlanGoalOptions{Goal: goal(nil), Cwd: t.TempDir(), Config: &cfg, MakePlanner: s.make,
+				CapabilityProbe: func(ctx context.Context, binary string, args ...string) (string, error) {
+					probes++
+					return noImages(ctx, binary, args...)
+				}})
+			wantPrompts(t, s, 1)
+			for _, text := range []string{"take screenshots after a task: `screens`", "should be `kind: design`"} {
+				if strings.Contains(s.prompts[0], text) != tc.want {
+					t.Errorf("%q in the prompt: want %v:\n%s", text, tc.want, s.prompts[0])
+				}
+			}
+			if (probes > 0) != tc.want {
+				t.Errorf("%d probes", probes)
+			}
+		})
+	}
 }

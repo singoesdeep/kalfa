@@ -405,6 +405,15 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, fail failFunc,
 		w.Header().Set("Content-Length", strconv.Itoa(len(text)))
 		w.WriteHeader(res.Status)
 		_, _ = io.WriteString(w, text)
+	case KindBytes:
+		data, _ := res.Body.([]byte)
+		w.Header().Set("Content-Type", res.ContentType)
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		if res.Disposition != "" {
+			w.Header().Set("Content-Disposition", res.Disposition)
+		}
+		w.WriteHeader(res.Status)
+		_, _ = w.Write(data)
 	case KindSSE:
 		s.serveStream(ctx, w, res.Start)
 	default:

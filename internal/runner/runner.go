@@ -9,6 +9,7 @@ import (
 
 	"github.com/singoesdeep/kalfa/internal/adr"
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/gates"
 	"github.com/singoesdeep/kalfa/internal/git"
@@ -47,9 +48,17 @@ type Options struct {
 	Artifacts *state.ArtifactStore
 	// Progress reporting. The CLI renders these; tests ignore them.
 	OnEvent func(Event)
-	// Injection seam for tests: role is "builder" or "reviewer". Nil means
+	// Injection seam for tests: role is "builder" or "reviewer", or for a
+	// non-build task one of the capability.Role constants. Nil means
 	// the real subprocess invoker.
 	MakeInvoker func(role string) agents.Invoker
+	// CapabilityProbe asks the installed CLIs what they can do, to choose who
+	// makes and who reviews a non-build task. It is used only when the plan has
+	// one. Nil means capability.ProbeCLI.
+	CapabilityProbe capability.Probe
+	// Version is Kalfa's version, for the User-Agent it fetches the sources of
+	// research tasks with. Empty means "dev".
+	Version string
 	// Clock used only for provider retry deadlines and sleeps.
 	ProviderClock agents.ProviderClock
 	// Injection seam for the replanner (internal/planning). Nil means the
@@ -137,13 +146,22 @@ type Runner struct {
 	// when policy.max_chain_cost_usd is set. A missing ancestor counts as $0.
 	ancestorsUsd float64
 
+	// What the configured agents can do, detected when the first non-build
+	// task needs it. See capabilities.
+	caps   []capability.AgentCaps
+	capsMu sync.Mutex
+
+	// holdPort is gates.HoldPort; a test may replace it.
+	holdPort func() (port int, release func(), err error)
+
 	// ctx is the context Run was called with: the TypeScript AbortSignal.
 	ctx context.Context
 }
 
 // New builds a Runner.
 func New(opts Options) *Runner {
-	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir, gateSlots: gates.NewSlots(opts.Config.Policy.Slots())}
+	r := &Runner{opts: opts, plan: opts.Plan, workDir: opts.WorkDir, gateSlots: gates.NewSlots(opts.Config.Policy.Slots()),
+		holdPort: gates.HoldPort}
 	if r.workDir == "" {
 		r.workDir = opts.Cwd
 	}
@@ -214,10 +232,10 @@ func (r *Runner) aborted() bool {
 	return r.ctx.Err() != nil
 }
 
-// systemPrompt is the builder's system prompt: the autonomy contract, and
-// what the project appended to it.
-func (r *Runner) systemPrompt() string {
-	extra := r.opts.Config.Agents.Builder.SystemPromptAppend
+// systemPrompt is the system prompt of an agent that does a task's work: the
+// autonomy contract, and what the project appended to it.
+func systemPrompt(agent config.Agent) string {
+	extra := agent.SystemPromptAppend
 	if extra != nil && *extra != "" {
 		return prompts.AutonomyContract + "\n\n## Project-specific instructions\n\n" + *extra
 	}

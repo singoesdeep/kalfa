@@ -65,6 +65,9 @@ type Lane struct {
 	// environment gets KALFA_LANES and a CPU share (process.LaneEnv), and a
 	// heavy gate waits for a slot.
 	Parallel int
+	// Env is extra environment, as NAME=value. It is appended after the lane's
+	// and the slot's own, so it wins over them.
+	Env []string
 	// Slots is the run's pool, shared by every lane. Nil takes no slot.
 	Slots *Slots
 	// OnSlotWait is called when a heavy gate has to wait for a slot, before

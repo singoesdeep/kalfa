@@ -643,12 +643,16 @@ func TestPanelDataFabricated(t *testing.T) {
 		if !ok {
 			t.Fatalf("checks = %#v", at(b, "checks"))
 		}
-		found := false
+		found, stubbed := false, false
 		for _, c := range checks {
 			found = found || at(c, "id") == "config"
+			stubbed = stubbed || at(c, "id") == "browser" && at(c, "detail") == "Stub  /stub/browser"
 		}
 		if !found {
 			t.Fatal("no config check")
+		}
+		if !stubbed {
+			t.Fatal("no browser check with the injected browser")
 		}
 		keys := []string{}
 		for k := range at(b, "counts").(map[string]any) {

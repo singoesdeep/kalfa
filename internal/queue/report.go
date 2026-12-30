@@ -156,6 +156,16 @@ func WriteQueueReport(cwd string, st state.QueueState) (string, error) {
 	for _, chain := range chainList {
 		chains[chain.ChainID] = chain
 	}
+	// Under the goal counts, so "done" is not read as "tested".
+	reviewed := 0
+	if st.InitialPlan != nil {
+		reviewed += chains[st.InitialPlan.ChainID].ReviewedCount()
+	}
+	for _, g := range st.Goals {
+		if g.ChainID != nil {
+			reviewed += chains[*g.ChainID].ReviewedCount()
+		}
+	}
 	link := func(chainID string) string { return "../../auto/" + chainID + "/REPORT.md" }
 
 	reasonText, ok := reportReasons[reason]
@@ -167,6 +177,9 @@ func WriteQueueReport(cwd string, st state.QueueState) (string, error) {
 		"",
 		strconv.Itoa(counts.Done) + " done, " + strconv.Itoa(counts.Failed) + " failed · $" + jsstr.ToFixed(st.CostUsd, 4),
 		"",
+	}
+	if summary := state.ReviewedSummary(reviewed); summary != "" {
+		lines = append(lines, summary, "")
 	}
 	if st.LastStop != nil && st.EndReason == nil {
 		lines = append(lines, "Stopped: "+inline(st.LastStop.Detail), "", "Continue it with `kalfa auto --queue --resume`.", "")

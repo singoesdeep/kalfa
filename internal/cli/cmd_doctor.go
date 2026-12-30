@@ -25,7 +25,9 @@ func newDoctorCmd(env *Env) *command {
 		}
 		configPath, _ := inv.String("config")
 		planPath, _ := inv.String("plan")
-		report, err := doctor.RunDoctor(ctx, doctor.DoctorOptions{Cwd: env.Cwd, ConfigPath: configPath, PlanPath: planPath})
+		report, err := doctor.RunDoctor(ctx, doctor.DoctorOptions{
+			Cwd: env.Cwd, ConfigPath: configPath, PlanPath: planPath, FindBrowser: env.FindBrowser,
+		})
 		if err != nil {
 			return err
 		}

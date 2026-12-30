@@ -2,11 +2,15 @@ package agents
 
 import (
 	"math"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/prompts"
+	"github.com/singoesdeep/kalfa/internal/types"
 	"github.com/singoesdeep/kalfa/internal/validation"
 )
 
@@ -115,6 +119,8 @@ type ClaudeArgExtras struct {
 	SettingsFile string
 	// Hard spend limit for this one invocation.
 	MaxBudgetUsd *float64
+	// More directories the agent may read, after the agent's own add_dirs.
+	AddDirs []string
 }
 
 // stringifyJSON is JSON.stringify for --json-schema: minified, no HTML
@@ -152,7 +158,7 @@ func ClaudeArgs(agent config.Agent, extras ClaudeArgExtras) []string {
 		args = append(args, "--append-system-prompt-file", extras.SystemPromptFile)
 	}
 	// Inline, because --json-schema takes JSON and not a path. Minified, so
-	// it holds no whitespace and no line breaks.
+	// it holds no line breaks, and no whitespace outside its strings.
 	if extras.JSONSchema != nil {
 		args = append(args, "--json-schema", stringifyJSON(extras.JSONSchema))
 	}
@@ -179,6 +185,9 @@ func ClaudeArgs(agent config.Agent, extras ClaudeArgExtras) []string {
 	for _, dir := range agent.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
+	for _, dir := range extras.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
 	if agent.PermissionMode == "bypassPermissions" {
 		args = append(args, "--dangerously-skip-permissions")
 	}
@@ -200,4 +209,67 @@ func CodexArgs(agent config.Agent, schemaPath string) []string {
 		args = append(args, "--add-dir", dir)
 	}
 	return args
+}
+
+// codexImageFlag attaches one image to the prompt of `codex exec`.
+const codexImageFlag = "--image"
+
+// codexImageArgs names each image with a flag of its own. The flag takes any
+// number of values, so it must come after the `-` CodexArgs starts with and
+// be followed by another flag, or codex would read `-` as an image. Only the
+// first prompts.MaxAttachedImages are attached; the prompt has to name the
+// rest by path.
+func codexImageArgs(images []string) []string {
+	var args []string
+	for _, image := range images[:min(len(images), prompts.MaxAttachedImages)] {
+		args = append(args, codexImageFlag, image)
+	}
+	return args
+}
+
+// codexSearchArgs is the argv of `codex exec` with web search turned on by the
+// flag at its place. A flag before `exec` has not been seen to reach it, so the
+// config key that means the same goes along; codex ignores a key it does not
+// know.
+func codexSearchArgs(args []string, place types.CodexSearch) []string {
+	switch place {
+	case types.CodexSearchExec:
+		return append(args, "--search")
+	case types.CodexSearchTopLevel:
+		return append(append([]string{"--search"}, args...), "-c", "web_search=live")
+	}
+	return args
+}
+
+// claudeReadDirs are the directories claude needs --add-dir for: those that
+// hold an image outside cwd, then readDirs, each once.
+func claudeReadDirs(cwd string, images, readDirs []string) []string {
+	var dirs []string
+	add := func(dir string) {
+		// Cleaned: a trailing backslash would escape the quote cmd.exe needs
+		// around a path with a space.
+		if dir = filepath.Clean(dir); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, image := range images {
+		if dir := filepath.Dir(image); !insideDir(cwd, dir) {
+			add(dir)
+		}
+	}
+	for _, dir := range readDirs {
+		add(dir)
+	}
+	return dirs
+}
+
+// insideDir is whether dir is root or below it, by their paths alone. An empty
+// root is the current directory.
+func insideDir(root, dir string) bool {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(abs, dir)
+	return err == nil && filepath.IsLocal(rel)
 }

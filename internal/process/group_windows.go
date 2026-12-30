@@ -8,12 +8,13 @@ import (
 )
 
 // The kernel32 calls the job object needs that package syscall does not
-// have. Hand-written rather than golang.org/x/sys/windows: nine procs do
+// have. Hand-written rather than golang.org/x/sys/windows: ten procs do
 // not justify a new dependency (ADR 0311).
 var (
 	kernel32                     = syscall.NewLazyDLL("kernel32.dll")
 	procCreateJobObjectW         = kernel32.NewProc("CreateJobObjectW")
 	procSetInformationJobObject  = kernel32.NewProc("SetInformationJobObject")
+	procQueryInformationJobObj   = kernel32.NewProc("QueryInformationJobObject")
 	procAssignProcessToJobObject = kernel32.NewProc("AssignProcessToJobObject")
 	procTerminateJobObject       = kernel32.NewProc("TerminateJobObject")
 	procCreateToolhelp32Snapshot = kernel32.NewProc("CreateToolhelp32Snapshot")
@@ -135,6 +136,20 @@ func (g *Group) kill() {
 	_, _, _ = procTerminateJobObject.Call(uintptr(g.sys.job), jobKillExitCode)
 	_ = syscall.CloseHandle(g.sys.job)
 	g.sys.job = 0
+}
+
+func (g *Group) peakMemory() (uint64, bool) {
+	// Call panics on a proc that cannot be found.
+	if g.sys.job == 0 || procQueryInformationJobObj.Find() != nil {
+		return 0, false
+	}
+	var info jobObjectExtendedLimit
+	r, _, _ := procQueryInformationJobObj.Call(uintptr(g.sys.job), jobObjectExtendedLimitInfo,
+		uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), 0)
+	if r == 0 || info.PeakJobMemoryUsed == 0 {
+		return 0, false
+	}
+	return uint64(info.PeakJobMemoryUsed), true
 }
 
 // newKillOnCloseJob creates an unnamed job object, its handle not

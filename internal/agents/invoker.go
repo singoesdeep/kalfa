@@ -48,6 +48,28 @@ type InvokeOptions struct {
 	// KALFA_LANES and CPU share of a run with parallel lanes
 	// (process.LaneEnv, ADR 0312). Nil inherits the environment unchanged.
 	Env []string
+	// OutputDir is where a `command` agent puts its files, relative to Cwd
+	// unless absolute. It is created before the command starts, and a command
+	// agent fails without one. Other providers ignore it.
+	OutputDir string
+	// Width and Height are the size in pixels a `command` agent is asked for;
+	// the command gets them as they are. Other providers ignore them.
+	Width, Height int
+	// Images are the absolute paths of the images the prompt is about. claude
+	// is allowed into the directories of those outside Cwd; codex gets them
+	// attached when ImageFlag is set. The prompt has to name them too.
+	Images []string
+	// ImageFlag is whether the installed codex CLI takes images as arguments
+	// (capability.AgentCaps.ImageFlag). Without it codex learns of the images
+	// only from the prompt.
+	ImageFlag bool
+	// CodexSearch turns on codex's web search, by the flag at the place where
+	// the installed CLI takes it (capability.AgentCaps.SearchFlag). Other
+	// providers ignore it.
+	CodexSearch types.CodexSearch
+	// ReadDirs are more directories the agent has to read. claude only: codex
+	// can read outside Cwd already, and its --add-dir would make them writable.
+	ReadDirs []string
 }
 
 // Invoker is the seam between Kalfa and an agent CLI. The runner, the
@@ -59,7 +81,7 @@ type InvokeOptions struct {
 // subprocess-backed invoker is a separate implementation of the same
 // interface.
 type Invoker interface {
-	// Provider is the provider name, "claude" or "codex".
+	// Provider is the provider name, "claude", "codex" or "command".
 	Provider() string
 	// Label names the agent in reports: "provider:model", or the provider
 	// alone when no model is configured.

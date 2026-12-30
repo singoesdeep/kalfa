@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/planning"
@@ -54,6 +55,9 @@ type PlanGoalOptions struct {
 	// Test seam: builds the planner invoker from the configured agent. Nil
 	// means agents.NewAgentInvoker with the config's pricing.
 	MakePlanner func(agent config.Agent) agents.Invoker
+	// CapabilityProbe asks the CLIs whether a design can be reviewed, when a
+	// gate of Config declares image outputs. nil means capability.ProbeCLI.
+	CapabilityProbe capability.Probe
 }
 
 // isInside is plan-goal.ts's own isInside: true when path is root or lies
@@ -198,6 +202,7 @@ func PlanGoal(ctx context.Context, opts PlanGoalOptions) (GoalPlanOutcome, error
 		Cwd:     opts.Cwd,
 		Answers: []planning.Answer{},
 		Spec:    spec,
+		Screens: planning.DetectScreens(ctx, opts.Config, opts.CapabilityProbe),
 	})
 	if err == nil {
 		p := result.Plan

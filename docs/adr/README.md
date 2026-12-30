@@ -339,7 +339,51 @@ this index before starting work; open only the records that bear on it.
 | [0329](./0329-panel-shows-lane-waits-through-the-described-journal-not-the-overview.md) | The panel shows lane waits through its described journal, not as a new field of `/api/overview` | accepted | L3 |
 | [0331](./0331-heavy-gates-take-a-machine-wide-slot-held-as-an-os-file-lock.md) | Heavy gates take a machine-wide slot, held as an OS file lock in the user cache directory, at any parallel | accepted | M1 |
 | [0333](./0333-heavy-gates-wait-on-machine-load-at-parallel-one-for-a-bounded-time.md) | A heavy gate with no lane running waits on the machine's load for at most `policy.gate_load_wait_max_ms`, then starts under load | accepted | M2 |
-| [0334](./0334-auto-queue-new-abandons-the-unfinished-queue.md) | `kalfa auto --queue --new` ends the unfinished queue abandoned and starts a new one | accepted | — |
+| [0334](./0334-auto-queue-new-abandons-the-unfinished-queue.md) | `kalfa auto --queue --new` ends the unfinished queue abandoned and starts a new one | accepted | none (found while starting a new queue on 2026-12-20) |
+| [0335](./0335-a-gates-empty-outputs-list-marshals-as-absent.md) | A gate's empty `outputs` list marshals as absent, and its globs are checked with the cross-field checks | accepted | T1 |
+| [0336](./0336-a-gates-outputs-are-what-it-changed-and-only-head-protects-a-file.md) | A gate's outputs are what it changed, and only being in HEAD keeps a matching file in the worktree | accepted | T2 |
+| [0337](./0337-a-gates-server-has-its-own-group-and-clock-and-its-early-exit-fails-the-gate.md) | A gate's server runs in a process group of its own, its start is not on the gate's clock, and its exit before it is ready fails the gate at once | accepted | T6 |
+| [0338](./0338-a-gates-command-started-vouches-for-its-servers-log-in-history.md) | A gate's `command_started` vouches for its server's log in History | accepted | T7 |
+| [0339](./0339-a-replan-holds-a-tasks-product-fields-as-it-holds-gates.md) | A replan may not change a task's kind, output, criteria, size or headings, and a new task is held to the blocked task's | accepted | T1 |
+| [0340](./0340-output-rules-are-the-same-on-every-os-and-a-trailing-slash-marks-a-directory.md) | A task's `output` follows the same rules on every OS, and a trailing slash marks a directory | accepted | T1 |
+| [0341](./0341-a-command-agent-gets-its-prompt-in-a-file-and-kalfa-quotes-the-paths-in-its-template.md) | A command agent gets its prompt in a file, and Kalfa quotes the paths in its template | accepted | T2 |
+| [0342](./0342-only-the-artist-may-be-a-command-and-a-researcher-keeps-each-default-the-user-did-not-set.md) | Only the artist may be a command, and a researcher keeps each default the user did not set | accepted | T2 |
+| [0343](./0343-doctor-hands-its-version-probes-to-the-capability-check-which-only-informs.md) | Doctor hands its version probes to the capability check, which only informs | accepted | T3 |
+| [0344](./0344-capabilities-come-from-an-agents-tool-lists-and-the-features-codex-lists-as-true.md) | Capabilities come from an agent's tool lists and the features codex lists as true | accepted | T3 |
+| [0345](./0345-a-product-goes-to-the-first-able-agent-and-a-reviewer-that-can-look-at-it.md) | A product goes to the first able agent, and to a reviewer that can look at it before one of another model | accepted | T4 |
+| [0346](./0346-a-plan-nobody-can-carry-out-is-refused-before-anything-is-saved.md) | A plan nobody can carry out is refused before anything is saved, and fails only its goal in a queue | accepted | T4 |
+| [0347](./0347-a-criteria-review-counts-only-verdicts-it-can-hold-the-reviewer-to-and-blocks-otherwise.md) | A criteria review counts only verdicts it can hold the reviewer to, and blocks otherwise | accepted | T5 |
+| [0348](./0348-claude-reaches-given-files-through-add-dir-and-codex-gets-only-its-images.md) | Claude reaches given files through `--add-dir`, and codex gets only its images | accepted | T5 |
+| [0349](./0349-a-product-attempt-is-checked-by-its-paths-and-lands-only-as-reviewed.md) | A product attempt fails on any path outside its output, and only the tree the reviewer was given lands | accepted | T6 |
+| [0350](./0350-a-round-keeps-its-own-copy-of-what-was-only-reviewed.md) | A round of a chain keeps its own copy of what was only reviewed, and `checked` decides what counts | accepted | T7 |
+| [0351](./0351-the-panel-serves-a-tasks-recorded-products-from-its-commit-and-shows-images-as-blobs.md) | The panel serves a task's recorded products from its commit, and shows images through blob URLs | accepted | T8 |
+| [0352](./0352-the-panels-page-is-tested-by-node-from-a-go-test.md) | The panel's page is tested by node, started from a Go test | accepted | T8 |
+| [0353](./0353-audit-detection-is-scoped-to-the-root-and-inherits-lockfiles-from-above.md) | Audit detection takes tasks and configs from the root only, and a package's manager from the nearest lockfile above it | accepted | T1 |
+| [0354](./0354-audit-types-marshal-with-camelcase-keys-and-never-null-lists.md) | Audit types marshal with camelCase keys, and Detect never returns a nil list | accepted | T1 |
+| [0355](./0355-ci-scripts-are-split-strictly-and-a-skipped-script-is-kept-whole.md) | CI scripts are split strictly, what is unclear is skipped, and a skipped script is kept whole | accepted | T2 |
+| [0356](./0356-an-audit-result-says-what-a-check-shows-about-the-project.md) | An audit result separates what a check shows about the project from what the machine lacks, and a flaky check reports its failing run | accepted | T3 |
+| [0357](./0357-the-audit-config-is-the-init-starter-with-its-parts-replaced.md) | The audit config is the init starter with its parts replaced, and an unmeasured test keeps it at parallel 1 | accepted | T5 |
+| [0358](./0358-audit-findings-keep-their-id-and-a-check-says-whether-it-was-rerun.md) | Audit findings keep one id per command and problem, and a check result says whether it was run again | accepted | T6 |
+| [0359](./0359-an-audit-reports-absolute-paths-and-derives-its-outputs-from-the-ledger-after-the-checks.md) | An audit reports absolute paths, and derives its outputs from the ledger as it is after the checks | accepted | T7 |
+| [0360](./0360-root-help-copies-in-the-parse-error-goldens-are-read-as-the-current-help-page.md) | The root help page inside the parse-error goldens is read as the current help golden, and is no longer edited for a new command | accepted | T8 |
+| [0361](./0361-the-panel-lists-audit-as-an-exclusion.md) | The panel lists `kalfa audit` as an exclusion | accepted | T8 |
+| [0362](./0362-a-backslash-in-a-ci-command-is-shell-syntax.md) | A backslash in a CI command is shell syntax, so the command is skipped | accepted | F1.1 |
+| [0363](./0363-codex-gets-the-first-ten-images-and-gate-screenshots-come-first.md) | Codex gets the first ten images, and gate screenshots come first | accepted | T1 |
+| [0364](./0364-a-finding-about-a-screenshot-cites-its-artifact-and-a-blind-reviewer-reviews-the-diff.md) | A finding about a screenshot cites its artifact, and a blind reviewer still reviews the diff | accepted | T2 |
+| [0365](./0365-the-builder-runs-the-screenshot-gates-itself-and-what-it-leaves-is-deleted.md) | The builder runs the screenshot gates itself on a port of its own, and what it leaves is deleted before its work is checked | accepted | T3 |
+| [0366](./0366-a-batch-file-browser-is-refused-arguments-cmd-exe-would-interpret.md) | A batch-file browser is refused arguments cmd.exe would interpret | accepted | T4 |
+| [0367](./0367-the-page-check-asks-as-a-browser-does.md) | The page check asks for HTML and keeps cookies, as a browser does | accepted | T4 |
+| [0368](./0368-the-cli-environment-replaces-the-browser-finder-by-a-function.md) | The CLI environment replaces the browser finder with a function that returns a browser | accepted | T5 |
+| [0369](./0369-planning-detects-whether-a-design-can-be-reviewed-before-it-asks-for-one.md) | Planning itself detects whether a design can be reviewed, and says nothing about screens when the config is unusable | accepted | T7 |
+| [0370](./0370-init-finds-the-end-of-the-gate-list-by-its-last-line.md) | `kalfa init` finds the end of the gate list by its last line, and leaves the screenshot gate out when that line is missing | accepted | T8 |
+| [0371](./0371-an-empty-web-list-is-the-same-as-an-absent-one.md) | An empty `web_allow` or `web_deny` is the same as an absent one | accepted | T1 |
+| [0372](./0372-a-research-document-is-read-as-commonmark-and-doubt-asks-for-a-citation.md) | A research document is read as CommonMark would, and where that is in doubt the text needs a citation | accepted | T3 |
+| [0373](./0373-the-citation-check-reports-each-mistake-once.md) | The citation check reports each mistake once, at its cause | accepted | T3 |
+| [0374](./0374-the-source-fetcher-refuses-what-it-cannot-check-or-read.md) | The source fetcher refuses what it cannot check or read, and keeps the body of what the cap left out | accepted | T4 |
+| [0375](./0375-a-page-is-reduced-to-text-as-a-browser-reads-it.md) | Where the task is silent, a page is reduced to text the way a browser reads it | accepted | T4 |
+| [0376](./0376-the-citations-gate-gives-way-to-a-configured-gate-of-the-same-name.md) | The citations gate is the runner's own, and gives way to a configured gate of the same name | accepted | T6 |
+| [0377](./0377-codex-web-search-goes-in-as-a-flag-before-exec-with-a-config-key-behind-it.md) | Codex web search is found by its `--search` flag, and a flag before `exec` is backed by a config key | accepted | T7 |
+| [0378](./0378-a-codex-researchers-final-message-is-its-document.md) | A codex researcher's final message is its document, whatever its sandbox | accepted | T7 |
 
 ## Superseding a decision
 

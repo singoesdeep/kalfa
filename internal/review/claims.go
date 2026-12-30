@@ -7,11 +7,14 @@
 package review
 
 import (
+	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/singoesdeep/kalfa/internal/jsstr"
+	"github.com/singoesdeep/kalfa/internal/prompts"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
 
@@ -117,6 +120,12 @@ type CheckedFindings struct {
 // CheckFindings attaches a verdict to a copy of every finding and splits the
 // refuted ones out. The findings it is given are left unchanged.
 func CheckFindings(findings []types.ReviewFinding, changedFiles []string) CheckedFindings {
+	return checkFindings(findings, changedFiles, nil)
+}
+
+// checkFindings is CheckFindings for a reviewer that was also given
+// screenshots: a claim the diff does not support stands when it names one.
+func checkFindings(findings []types.ReviewFinding, changedFiles []string, shots []prompts.Screenshot) CheckedFindings {
 	out := CheckedFindings{
 		All:       make([]types.ReviewFinding, 0, len(findings)),
 		Discarded: []types.ReviewFinding{},
@@ -124,6 +133,9 @@ func CheckFindings(findings []types.ReviewFinding, changedFiles []string) Checke
 	}
 	for _, finding := range findings {
 		check := CheckClaim(finding, changedFiles)
+		if check.Status == "unsupported" && namesScreenshotOnDisk(*finding.File, shots) {
+			check = types.ClaimCheck{Status: "supported", Reason: strPtr("`" + *finding.File + "` is a screenshot the reviewer was given")}
+		}
 		finding.Check = &check
 		out.All = append(out.All, finding)
 	}
@@ -133,6 +145,82 @@ func CheckFindings(findings []types.ReviewFinding, changedFiles []string) Checke
 		} else {
 			out.Standing = append(out.Standing, f)
 		}
+	}
+	return out
+}
+
+// nameMatch is how closely a reviewer-written path names a screenshot.
+type nameMatch int
+
+const (
+	// Only PathsMatch says so: the file name is the same.
+	matchLoose nameMatch = iota
+	// It is the end of the screenshot's path.
+	matchEnd
+	// It is the whole path.
+	matchWhole
+)
+
+// screenshotsNamed is the screenshots a reviewer-written path may refer to,
+// by the closest kind of match that finds any. A directory names none.
+func screenshotsNamed(file string, shots []prompts.Screenshot) ([]prompts.Screenshot, nameMatch) {
+	claim := strings.ToLower(NormalizeClaimPath(file))
+	if claim == "" || strings.HasSuffix(claim, "/") {
+		return nil, matchLoose
+	}
+	var whole, end, loose []prompts.Screenshot
+	for _, s := range shots {
+		full := strings.ToLower(NormalizeClaimPath(s.Path))
+		recorded := strings.ToLower(NormalizeClaimPath(s.Artifact))
+		switch {
+		// An absolute path spelled another way (`/c/repo/...`) still ends in
+		// the recorded one.
+		case claim == full, recorded != "" && (claim == recorded || strings.HasSuffix(claim, "/"+recorded)):
+			whole = append(whole, s)
+		case strings.HasSuffix(full, "/"+claim):
+			end = append(end, s)
+		case PathsMatch(claim, full):
+			loose = append(loose, s)
+		}
+	}
+	switch {
+	case len(whole) > 0:
+		return whole, matchWhole
+	case len(end) > 0:
+		return end, matchEnd
+	}
+	return loose, matchLoose
+}
+
+// namesScreenshotOnDisk is whether a finding's file refers to a screenshot
+// that still exists.
+func namesScreenshotOnDisk(file string, shots []prompts.Screenshot) bool {
+	named, _ := screenshotsNamed(file, shots)
+	return slices.ContainsFunc(named, func(s prompts.Screenshot) bool {
+		info, err := os.Stat(s.Path)
+		return err == nil && info.Mode().IsRegular()
+	})
+}
+
+// citeScreenshots gives every finding that names one screenshot the path that
+// is recorded for it. A shortened path that also fits a file of the diff, or
+// more than one screenshot, is left as the reviewer wrote it. The findings it
+// is given are left unchanged.
+func citeScreenshots(findings []types.ReviewFinding, shots []prompts.Screenshot, changedFiles []string) []types.ReviewFinding {
+	out := append([]types.ReviewFinding{}, findings...)
+	for i, f := range out {
+		if f.File == nil {
+			continue
+		}
+		named, match := screenshotsNamed(*f.File, shots)
+		if match == matchLoose || len(named) != 1 || named[0].Artifact == "" {
+			continue
+		}
+		claim := NormalizeClaimPath(*f.File)
+		if match == matchEnd && slices.ContainsFunc(changedFiles, func(changed string) bool { return PathsMatch(claim, changed) }) {
+			continue
+		}
+		out[i].File = strPtr(named[0].Artifact)
 	}
 	return out
 }

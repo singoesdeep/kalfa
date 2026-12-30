@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/singoesdeep/kalfa/internal/browser"
 	"github.com/singoesdeep/kalfa/internal/doctor"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 )
@@ -205,8 +206,8 @@ type panelResponse struct {
 	text string
 }
 
-// startPanel is panel(cwd, deps): the data routes only, the doctor probe
-// stubbed, no pid considered alive, on port 0.
+// startPanel is panel(cwd, deps): the data routes only, the doctor's
+// probes and browser lookup stubbed, no pid considered alive, on port 0.
 func startPanel(t *testing.T, cwd string, deps DataDeps) *testPanel {
 	t.Helper()
 	if deps.IsAlive == nil {
@@ -215,6 +216,16 @@ func startPanel(t *testing.T, cwd string, deps DataDeps) *testPanel {
 	if deps.Probe == nil {
 		deps.Probe = func(context.Context, string) (doctor.ProbeResult, error) {
 			return doctor.ProbeResult{Found: false, Error: "stubbed"}, nil
+		}
+	}
+	if deps.CapabilityProbe == nil {
+		deps.CapabilityProbe = func(context.Context, string, ...string) (string, error) {
+			return "", errors.New("stubbed")
+		}
+	}
+	if deps.FindBrowser == nil {
+		deps.FindBrowser = func() (browser.Browser, error) {
+			return browser.Browser{Name: "Stub", Path: "/stub/browser"}, nil
 		}
 	}
 	s, port := startServer(t, ServerOptions{

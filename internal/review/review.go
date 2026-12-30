@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"path/filepath"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
 	"github.com/singoesdeep/kalfa/internal/config"
@@ -43,6 +44,14 @@ type ReviewOptions struct {
 	// against. Nil means not supplied: no finding is checked. A non-nil
 	// empty slice is supplied, and checks every claim against no files.
 	ChangedFiles []string
+	// The images the task's gates made, by absolute paths. Without any the
+	// review is of the diff alone.
+	Screenshots []prompts.Screenshot
+	// Whether the reviewer can open an image. When it cannot, it is told so
+	// and gets none.
+	CanSee bool
+	// See agents.InvokeOptions.ImageFlag.
+	ImageFlag bool
 	// Persist a piece of the review and return the path it landed at. kind
 	// is "request", "raw" or "findings". An empty path means none.
 	Capture func(kind, content string) string
@@ -139,7 +148,18 @@ func ReviewTask(ctx context.Context, opts ReviewOptions) (types.ReviewResult, er
 	if upcoming == nil {
 		upcoming = []prompts.TaskRef{}
 	}
-	prompt := prompts.ReviewPrompt(task, gateCommands, callout, upcoming, InlineDiff(cwd, opts.ChangedFiles))
+	diff := InlineDiff(cwd, opts.ChangedFiles)
+	prompt := prompts.WithScreenshots(prompts.ReviewPrompt(task, gateCommands, callout, upcoming, diff),
+		opts.Screenshots, opts.CanSee)
+	// What the reviewer was given to look at.
+	var shots []prompts.Screenshot
+	var images []string
+	if opts.CanSee {
+		shots = opts.Screenshots
+		for _, s := range shots {
+			images = append(images, filepath.FromSlash(s.Path))
+		}
+	}
 
 	capture := func(kind, content string) *string {
 		if opts.Capture == nil {
@@ -178,6 +198,8 @@ func ReviewTask(ctx context.Context, opts ReviewOptions) (types.ReviewResult, er
 		MaxBudgetUsd: opts.MaxBudgetUsd,
 		OnSpawn:      opts.OnSpawn,
 		OnOutput:     opts.OnOutput,
+		Images:       images,
+		ImageFlag:    opts.ImageFlag && len(images) > 0,
 	})
 	if err != nil {
 		return types.ReviewResult{}, err
@@ -225,13 +247,20 @@ func ReviewTask(ctx context.Context, opts ReviewOptions) (types.ReviewResult, er
 		return failed("reviewer returned unparseable output: " + jsstr.Slice(run.Text, 0, 500))
 	}
 	findings = nonNil(findings)
+	if len(shots) > 0 {
+		changed := opts.ChangedFiles
+		if changed == nil && diff != nil {
+			changed = diff.Files
+		}
+		findings = citeScreenshots(findings, shots, changed)
+	}
 
 	// The one check on the reviewer. A finding that says the diff did
 	// something the diff did not do is reported and then ignored — it never
 	// blocks, and it never costs an attempt.
 	var checked CheckedFindings
 	if opts.ChangedFiles != nil {
-		checked = CheckFindings(findings, opts.ChangedFiles)
+		checked = checkFindings(findings, opts.ChangedFiles, shots)
 	} else {
 		checked = CheckedFindings{All: findings, Discarded: []types.ReviewFinding{}, Standing: findings}
 	}

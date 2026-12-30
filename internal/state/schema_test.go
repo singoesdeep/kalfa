@@ -669,6 +669,73 @@ func TestPassthroughKeyOrder(t *testing.T) {
 	})
 }
 
+func TestGateOutputsFields(t *testing.T) {
+	// gateFrom reads a state file whose one gate has fields, and returns the
+	// gate and the text it is written back as.
+	gateFrom := func(t *testing.T, fields string) (GateRecord, string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "state.json")
+		writeFile(t, path, `{"schemaVersion":2,"runId":"r","startedAt":"s","planPath":"p","tasks":{"T1":{"id":"T1","status":"done",`+
+			`"attempts":[{"attempt":1,"outcome":"passed","gates":[{"name":"g","ok":true,`+fields+`}]}]}}}`)
+		g := task(t, mustRead(t, path).Record, "T1").Attempts[0].Gates[0]
+		b, err := encodeJSON(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g, string(b)
+	}
+	const head = `{"name":"g","ok":true,"exitCode":0,"output":"","durationMs":0,`
+
+	t.Run("lists of strings are typed and written back", func(t *testing.T) {
+		fields := `"skippedOutputs":["c.png"],"outputs":["x/a.png","x/b.png"]`
+		g, got := gateFrom(t, fields)
+		if !reflect.DeepEqual(g.Outputs, []string{"x/a.png", "x/b.png"}) || !reflect.DeepEqual(g.SkippedOutputs, []string{"c.png"}) {
+			t.Errorf("gate = %+v", g)
+		}
+		if keys := g.Extra.Keys(); len(keys) != 0 {
+			t.Errorf("Extra keys = %q", keys)
+		}
+		if want := head + fields + "}"; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	})
+
+	t.Run("serveLogPath is typed when it is a string and written back", func(t *testing.T) {
+		fields := `"stderrPath":"x/g.stderr.log","serveLogPath":"x/g/serve.log","outputs":["x/a.png"]`
+		g, got := gateFrom(t, fields)
+		if g.ServeLogPath == nil || *g.ServeLogPath != "x/g/serve.log" || len(g.Extra.Keys()) != 0 {
+			t.Errorf("gate = %+v", g)
+		}
+		if want := head + fields + "}"; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+
+		g, got = gateFrom(t, `"serveLogPath":1`)
+		if g.ServeLogPath != nil {
+			t.Errorf("a number was typed: %+v", g)
+		}
+		if want := head + `"serveLogPath":1}`; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	})
+
+	t.Run("any other shape stays in Extra", func(t *testing.T) {
+		for _, value := range []string{`"a.png"`, `["a.png",1]`, `[null]`, `{"a":"b"}`, `null`, `[]`} {
+			fields := `"outputs":` + value + `,"skippedOutputs":` + value
+			g, got := gateFrom(t, fields)
+			if g.Outputs != nil || g.SkippedOutputs != nil {
+				t.Errorf("%s was typed: %+v", value, g)
+			}
+			if keys := g.Extra.Keys(); !reflect.DeepEqual(keys, []string{"outputs", "skippedOutputs"}) {
+				t.Errorf("%s: Extra keys = %q", value, keys)
+			}
+			if want := head + fields + "}"; got != want {
+				t.Errorf("got %s, want %s", got, want)
+			}
+		}
+	})
+}
+
 // Not in state-schema.test.ts: GateResult.ExitCode is an int (ADR 0162), so
 // a fraction is refused rather than truncated (ADR 0188).
 func TestGateExitCodeIsAnInteger(t *testing.T) {

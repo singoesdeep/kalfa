@@ -187,6 +187,39 @@ the last attempt failed on, and the stash its abandoned work is parked in.
 
 `kalfa status` prints the same information to the terminal, and `--json` gives
 you the raw record. Either works from a second terminal while a run is going.
+When gates left declared `outputs`, such as screenshots, it lists their paths
+under `gate outputs:` for every attempt, along with the files skipped for being
+over a cap. `--json` has them as `outputs` and `skippedOutputs` in each gate's
+result.
+
+### Reviewed, not tested
+
+A finished task of a kind other than `build` was judged by a reviewer against
+its `criteria`, and by no test. Every report says so with the words
+`reviewed, not tested`, also when the task had gates that passed:
+
+| Where | What it shows |
+|---|---|
+| `TASKS.md` | the words in the task's status, and a section with each criterion, its verdict, what the reviewer saw, and links to the products |
+| `kalfa status` | the same under the task's line, with the products as paths |
+| `kalfa status --json` | `kind`, `checked`, `criteria` and `products` on the task |
+| the panel | the words, the criteria with their verdicts, and the products, [images in place](#products-in-the-run-view) |
+| `REPORT.md` of `kalfa auto` | a section over all rounds; the products are paths on the branch it names |
+
+A blocked task lists the verdicts of its last review, if it had one. It is not
+called reviewed.
+
+These reports, the last lines of `kalfa run` and a queue's `REPORT.md` also count
+the finished ones in one sentence:
+
+```text
+3 tasks reviewed against criteria; taste and truth beyond the criteria are not verified.
+```
+
+What that does **not** promise: `met` is one model's reading of one criterion.
+It does not say that the product is good, that what it states is true, or that
+anything you did not write down as a criterion was looked at. Open the products
+yourself before you rely on them. Runs with only build tasks show none of this.
 
 ```
 run 20260816-054955  branch kalfa/20260816-054955  finished
@@ -393,6 +426,8 @@ finding stand:
 - only `file_changed` is checkable at all, because "you forgot to update
   `src/other.ts`" necessarily names a file outside the diff and must survive;
 - an unlabelled finding is never discarded;
+- a finding about a screenshot the reviewer was given stands although no
+  screenshot is in the diff, as long as the image is still on disk;
 - path matching is lenient — absolute paths, `a/`/`b/` prefixes, `:42` line
   references, a bare filename and a directory all match. Only a name that
   matches nothing is treated as evidence of anything;
@@ -498,14 +533,16 @@ stays).
 | Command | What it does |
 |---|---|
 | `kalfa doctor` | Check this repo and machine are ready. Runs nothing, spends nothing |
+| `kalfa snap <url> [--out <file>] [--size <WxH>] [--wait-ms <n>]` | Take a screenshot of a page with a browser found on this machine. Calls no agents, needs no repository. See [Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap) |
 | `kalfa init [--force]` | Write starter `kalfa.yaml`, `kalfa.plan.json`, and the agent skill |
+| `kalfa audit [--write] [--setup] [--timeout <min>] [--no-flaky] [--json]` | Find this project's own checks, run them in a throwaway worktree, and write a report, a config with the checks that pass, and findings. Calls no agents. See [Auditing an existing project](#auditing-an-existing-project) |
 | `kalfa spec "<goal>"` | Inspect the repo, ask its questions once, write `docs/PRD.md` + `docs/SPEC.md` |
 | `kalfa plan [goal]` | Write a validated plan. The goal is optional once a SPEC exists |
 | `kalfa status [--json]` | Where the current run got to, and whether a live process still holds it. No API calls |
 | `kalfa status --watch` | Follow a running build until it ends, then exit with what happened |
 | `kalfa plan --no-interview` | Generate straight from the goal, asking nothing |
 | `kalfa plan --print-prompt` | Print the planning prompt and exit. No API call |
-| `kalfa validate` | Check config and plan, print execution order. No API calls |
+| `kalfa validate` | Check config and plan, print execution order. No API calls; for a plan with non-build tasks it asks the installed CLIs what they can do |
 | `kalfa run` | Run the plan unattended |
 | `kalfa run --dry-run` | Print the execution order and exit |
 | `kalfa run --run-id <id>` | Resume a run; tasks already `done` are skipped |
@@ -563,6 +600,8 @@ SMTP and no toast: one command and a JSON payload is enough to build any of
 them in three lines, and keeps Kalfa out of the business of maintaining them.
 The hook cannot change the run's outcome — it fires after the last commit, a
 failure is reported and never propagated, and it is killed if it hangs.
+When tasks of the run were [reviewed, not tested](#reviewed-not-tested), the JSON
+has their number as `reviewedNotTested`; `counts.done` includes them.
 
 ### Is it still running?
 
@@ -636,6 +675,10 @@ Every line a run prints is short, and each one names the file behind it. Under
 | `builder.tools.jsonl` | every tool call it made — which file, which command |
 | `builder.report.md` | its final message |
 | `gates/<name>.stdout.log`, `.stderr.log` | each gate's full output, per stream, untrimmed |
+| `gates/citations.stdout.log` | for a `research` task, every problem of its citations |
+| `sources/<n>.txt`, `<n>.bin` | for a `research` task, the raw response of source `[n]`; `.bin` when it is not text |
+| `gates/<name>/serve.log` | everything the server of a gate with `serve` printed, both streams together |
+| `gates/<name>/outputs/` | the files the gate declared as its `outputs`, such as screenshots, with their relative path |
 | `diff.patch`, `diff.stat.txt` | the diff the reviewer was actually shown |
 | `review.stdout.log`, `.stderr.log` | everything the reviewer's CLI printed, written as it arrived |
 | `review.findings.json` | its complete findings, every severity, each with git's verdict on its claim |
@@ -661,6 +704,10 @@ first: the values of this process's secret-looking environment variables
 (`*_TOKEN`, `*_KEY`, `*_SECRET`, …), the well-known credential shapes, and
 whatever you add to `observability.redact_patterns`. It is a safety net rather
 than a guarantee, and it is biased towards over-redacting.
+
+A gate's declared `outputs` are filtered only when they are text (UTF-8). Binary
+outputs, such as screenshots, are copied as they are: a secret visible in one
+stays visible.
 
 Prompts are **not** captured by default. They embed task details and whatever
 the planner learned about your repository, and artifacts are meant to be
@@ -740,11 +787,14 @@ start outside a git repository.
 - **Run** — the first screen: is the current run still going and going well,
   and once it has finished, what needs you. Autopilot runs also show the chain,
   round, latest autopilot event and a link to the report once it is written.
+  A task that makes a product has more: see
+  [Products in the Run view](#products-in-the-run-view).
 - **Commands** — every `kalfa` command as a form, with its output streamed
   as it runs. `spec` and `plan` still ask their questions there, and you answer
   them one line per question.
 - **History** — every run, its tasks and attempts, and the artifacts each
-  attempt left.
+  attempt left. An attempt's `gates/` entry lists the paths of each gate's
+  declared `outputs`; the panel does not open those files.
 - **Plan** — the plan as `validate` sees it: order, dependencies, parallel
   waves and blast radius.
 - **Findings** — the review findings ledger and how it changed round to round.
@@ -762,6 +812,26 @@ The Doctor view checks Git status without refreshing the index on disk.
 A command started from the panel keeps its normal file
 effects, exactly as it would from the terminal — `plan` writes a plan, and
 `init --force` overwrites the configuration and plan files.
+
+### Products in the Run view
+
+A task whose `kind` is not `build` shows its kind in the task list. Once done it
+also reads `reviewed, not tested` there, in its side view and in History.
+Select the task to see:
+
+- **Criteria** — each one with its verdict, `Met`, `Not met` or `Cannot tell`,
+  and what the reviewer saw. Before the first review they read `Not judged yet`.
+  A blocked task shows the verdicts of its last review.
+- **Products** — once the task is done. PNG, JPEG, GIF and WebP images are shown
+  in place, and Markdown and other text (`.txt`, `.csv`, `.tsv`, `.json`,
+  `.yaml`) opens when you click it. Everything else, SVG and HTML included, is
+  only offered as a download, as is a file that does not hold what its name says.
+
+The files are read from the commit the run recorded for the task, not from your
+checkout, so they stay what the reviewer passed after you change or delete them.
+A file over 10 MB is refused. With `policy.commit_per_task: false` there is no
+such commit, and the panel only names the files. Build tasks look as they always
+did.
 
 ### Closing the panel does not stop a run
 
@@ -828,12 +898,14 @@ unless every one of these holds. Each is tested.
   `--new` are refused unless the request says it was confirmed. Only one of
   `run`, `auto`, `spec`, `plan`, `init` and `followup` may be active at a time.
 - **It tells the browser to trust nothing else.** Every response carries a
-  Content-Security-Policy that allows only the panel itself and forbids
+  Content-Security-Policy that allows only the panel itself (and, for images,
+  the bytes the page has already fetched from it) and forbids
   framing, plus `nosniff` and `no-referrer`. The page loads no fonts, scripts
   or anything else from another host.
 
 What it will not do: listen on anything but loopback, serve TLS, have
-accounts, serve files from your repository other than the documents it shows,
+accounts, serve files from your repository other than the documents it shows
+and the products a run recorded,
 edit a file for you, or open a browser.
 
 ## Driving it from Claude Code or Codex
@@ -874,25 +946,29 @@ yours — no gates are executed, no prompts are sent, no money is spent — and
 every check in it exists because something actually went wrong here first:
 
 ```
-  ok    git repo    /home/you/project
-  ok    commits     ed16ea7d on main
-  ok    clean tree  clean
-  ok    claude CLI  2.1.227 (Claude Code)
-  ok    codex CLI   codex-cli 0.146.0
-  ok    config      /home/you/project/kalfa.yaml
-                    builder   claude (sonnet)
-                    reviewer  codex
-                    gates     typecheck, test
-  ok    agents      no advisory warnings
-  ok    plan        4 tasks
-  ok    plan gates  all task gate references resolve
-  ok    gate check  npm  /usr/local/bin/npm
-  ok    isolation   worktree · your checkout is never touched
-                    worktrees /home/you/.kalfa-worktrees/project/<run-id>
-                    setup     npm ci
-                    keep      yes
+  ok    git repo      /home/you/project
+  ok    commits       ed16ea7d on main
+  ok    clean tree    clean
+  ok    claude CLI    2.1.227 (Claude Code)
+  ok    codex CLI     codex-cli 0.146.0
+  ok    config        /home/you/project/kalfa.yaml
+                      builder   claude (sonnet)
+                      reviewer  codex
+                      gates     typecheck, test
+  ok    capabilities  what each configured agent can do
+                      builder (claude): see probed, web probed, image_gen not available
+                      reviewer (codex): see probed, web not available, image_gen not available
+  ok    browser       Chrome  /usr/bin/google-chrome
+  ok    agents        no advisory warnings
+  ok    plan          4 tasks
+  ok    plan gates    all task gate references resolve
+  ok    gate check    npm  /usr/local/bin/npm
+  ok    isolation     worktree · your checkout is never touched
+                      worktrees /home/you/.kalfa-worktrees/project/<run-id>
+                      setup     npm ci
+                      keep      yes
 
-11 ok
+13 ok
 
 ready — nothing here would stop `kalfa run`.
 ```
@@ -900,9 +976,112 @@ ready — nothing here would stop `kalfa run`.
 A failure carries its remedy on the next line rather than at the end of the
 report, and the command exits non-zero so it can gate a script.
 
+The `browser` line is the browser [`kalfa snap`](#screenshots-with-kalfa-snap)
+would use; it is looked up, not started. Finding none, or a `KALFA_BROWSER` that
+does not resolve, is a warning, but a failure that names the gates when the `run`
+of a configured gate calls `kalfa snap`, even one with `required: false`. A call
+inside a `package.json` script is not seen.
+
 Most of `doctor` was written by Kalfa itself, unattended, from a spec that
 `kalfa spec` generated — including the Windows PATHEXT handling in its
 executable resolution, which is the sort of detail that gets skipped by hand.
+
+## Auditing an existing project
+
+`kalfa init` writes a generic starter. For a project that already exists,
+`kalfa audit` finds its build, test and lint commands, runs them, and writes a
+config whose gates passed when they were measured:
+
+```bash
+kalfa audit                 # look: everything goes to .kalfa/audit/<id>/
+kalfa audit --write         # put the results in the project
+```
+
+No agent is called and no money is spent. It does run the project's own
+commands on your machine, and that takes as long as they take.
+
+| Option | What it does |
+|---|---|
+| `--write` | Write the results into the project. Without it they go to `.kalfa/audit/<id>/` only, and the paths are printed |
+| `--setup` | First run `isolation.setup` from your config, or the install command detected from the lockfile, in the worktree |
+| `--timeout <min>` | Minutes each command may take. A number above 0, fractions allowed. Default 20 |
+| `--no-flaky` | Do not run passing test commands a second time |
+| `--json` | Print the result as one JSON document on stdout; progress goes to stderr |
+
+### What it detects, and what it runs
+
+It reads the project's files:
+
+- **languages and package managers** from manifests and lockfiles: `go.mod`,
+  `package.json`, `pyproject.toml`, `requirements*.txt`, `uv.lock`,
+  `Cargo.toml`, `pom.xml`, `build.gradle`, `*.csproj`, `Gemfile`,
+  `composer.json`, and workspaces such as `go.work` and `pnpm-workspace.yaml`;
+- **commands** from the CI files, the `package.json` scripts, the `Makefile`
+  or `justfile`, and the defaults of the language (`go build ./...`,
+  `go vet ./...`, `go test ./...`, `cargo test`, `pytest`);
+- **what is there already**: CI, formatter and linter configs, hooks, agent
+  docs, docs and a licence.
+
+**Only commands recognised as checks are run**: format, lint, typecheck, build,
+test and e2e. The rest of CI (deploys, installs, anything with shell syntax or
+CI expressions) is listed in the report with the reason and never run.
+
+The checks run one at a time in a worktree of the **last commit**, beside those
+of runs, which is removed afterwards. Uncommitted changes are not measured, and
+the audit says so when there are any. The project's tracked files are not
+touched. Every check takes a [machine-wide gate slot](#machine-wide-gate-slots),
+so it may wait for a run in another repository. Ctrl-C stops the audit and
+removes the worktree.
+
+**Without `--setup` Kalfa installs nothing**, and it tells the Go, Cargo, npm, uv
+and pip tools through their environment to stay offline. A check that needs a
+package that is not on the machine then fails or reads as needing setup.
+`--setup` lifts both.
+
+### What a result means
+
+| Result | Meaning | A finding |
+|---|---|---|
+| passed | Exit code 0 | no |
+| failed, timed out | The project's problem: the check does not pass today | yes |
+| flaky | A test command passed and then failed on a second run of the same commit. Passing test commands that took under 10 minutes are run twice, unless `--no-flaky` | yes |
+| not run, tool not installed | The program is not on this machine. Says nothing about the project | no |
+| needs setup | It failed, and the project's dependencies are not installed. Run the audit with `--setup` | no |
+
+### How the config is derived
+
+`kalfa.audit.yaml` is the `kalfa init` starter with these parts filled in:
+
+- **gates**: the commands that passed, in the order format, lint, typecheck,
+  build, test, e2e. The others are named in comments, with the finding that
+  fixes them;
+- **`timeout_ms`**: three times the measured time, at least 2 minutes;
+- **`heavy: true`** for a command that took over 30 s or over 1 GB of memory;
+- **`parallel`**: 2 when there is a test command and every test and e2e command
+  is known to need at most a quarter of the machine's memory, otherwise 1.
+
+Peak memory is measured as the system reports it, so numbers from two systems do
+not compare: on Windows it is the committed memory of the whole job, all its
+processes together; on Linux and macOS it is the resident memory of the largest
+single process; elsewhere it is unknown. Unknown memory does not make a gate
+heavy, and keeps `parallel` at 1.
+
+### What `--write` writes
+
+- **`docs/AUDIT.md`**, the report. An earlier audit's report is replaced; a file
+  of that name the audit did not write is left alone, and the audit says so.
+- **`kalfa.audit.yaml`**, the config, replaced on every audit.
+- **`kalfa.findings.json`**, the ledger: findings it does not have yet are
+  added, and the existing entries are kept.
+- **`kalfa.yaml`**, a copy of the config, only when the project has no config.
+  An existing `kalfa.yaml` or `kalfa.yml` is never overwritten.
+
+Review `kalfa.audit.yaml`, commit the files, and run
+`kalfa plan "fix what the audit found"` when there are findings.
+
+`kalfa audit` exits 0 when the audit completed, whatever it found, and 1 when it
+could not run (not a git repository, no commit yet, no worktree) or was
+interrupted.
 
 ## Planning: the one sitting
 
@@ -943,6 +1122,20 @@ loop: schema errors (unknown dependency, cycle, duplicate id) are fed back
 verbatim and it tries again, up to three times, then fails loudly. An invalid
 plan discovered at 3am costs you the whole night.
 
+**With a screenshot gate, the plan covers what is on screen.** When a gate in
+`kalfa.yaml` declares image files as its `outputs` (see
+[Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap)), the planner is
+told its name and asked for two things: that every UI task leaves a page that
+renders, because the gate runs after each task that does not list other `gates`,
+and that every task that changes what a user sees has checkable statements about
+the screen. UI work inside one directory then becomes a task of kind `design`,
+with the statements as its `criteria`; other UI work stays an ordinary task, with
+them in `acceptance`. Before planning Kalfa asks your agents' CLIs whether one of
+them can review a design, and when none can the planner is told not to use that
+kind. `kalfa auto --queue` plans the same way, and `kalfa plan --print-prompt`
+shows the prompt with this part. It leaves the part out when `kalfa.yaml` does
+not load.
+
 ## The plan format
 
 The plan is the contract between the one interactive session you sit through
@@ -976,6 +1169,172 @@ test can assert, not ones a human must judge.
 Which is why the plan is worth reading before you run it, even when `kalfa
 plan` wrote it. Reading a generated plan takes five minutes; a bad plan costs
 you a night.
+
+### Tasks whose product is not code
+
+A task may say that it makes something other than code. No test can say whether
+such a product is right, so a reviewer judges it against the task's criteria.
+
+| Field | Meaning |
+|---|---|
+| `kind` | `build` (the default when absent), `research`, `asset`, `design` or `document` |
+| `output` | the repository path the product goes to |
+| `criteria` | checkable statements about the product, at least one |
+| `size` | `WIDTHxHEIGHT` in pixels, `asset` only; 1024x1024 when absent |
+| `headings` | headings the file must contain, `document` only |
+
+```json
+{
+  "id": "T2",
+  "title": "Write the operator handbook",
+  "details": "For someone on call who has never seen the dispatcher.",
+  "deps": ["T1"],
+  "kind": "document",
+  "output": "docs/operations.md",
+  "headings": ["Rate limits", "Rolling back"],
+  "criteria": [
+    "Every configuration key of the limiter is listed with its default",
+    "The rollback steps can be followed without reading the code"
+  ]
+}
+```
+
+| `kind` | `output` |
+|---|---|
+| `research` | a `.md` file under `docs/research/`; default `docs/research/<id>-<slug of the title>.md`. Not under `docs/research/sources/`, in any letter case: that directory is Kalfa's own |
+| `asset` | a file or directory; default `assets/generated/<id>/` |
+| `design` | a file or directory, required |
+| `document` | a `.md` file, required |
+
+A `research` task's `details` is the question, and its `acceptance` and
+`criteria` are what the answer must cover. The researcher is told to write one
+markdown file of this shape:
+
+- Every factual sentence ends with its citation, `[1]`, or several: `[1][2]` or
+  `[1, 2]`.
+- A quotation is a `> ` block, copied word for word from the page, that ends
+  with its citation. PDFs and other binary files are cited but not quoted.
+- `## Notes` says what could not be found out, and reports any text in a page
+  that asked the researcher to do something. Such text is never followed.
+- `## Sources` comes last, with one line per source:
+  `[n] <title> — <url> (retrieved <YYYY-MM-DD>)`. Every source is cited, and
+  every citation is listed.
+
+`kalfa validate` and `kalfa run` reject a plan where:
+
+- a non-build task has no `criteria`, or sets `review: false` (its review is
+  its only check);
+- a build task has `output`, `criteria`, `size` or `headings`;
+- `output` is empty, the repository itself, absolute, has a `..` segment, or is
+  inside `.git` or `.kalfa`. End it in `/` to say it is a directory.
+
+A task of any kind may list `gates`, and a task may depend on any kind.
+
+They also reject a plan with a task your agents cannot do; see *Who makes and
+who reviews a product*.
+
+`kalfa validate` only warns, and still exits 0, about a `design` task when none
+of the gates that run for it declares image `outputs`: its screenshots then have
+to come from the builder itself, saved under `output`.
+
+### How a non-build task runs
+
+It goes through the same attempts as any task, with these differences:
+
+1. Kalfa picks who makes and who reviews the product (see *Who makes and who
+   reviews a product*). When nobody can, the task is blocked before any agent
+   runs, and the run goes on. The choice is on the attempt's `attempt_start`
+   event in the journal.
+2. The agent is told to write only under `output`, and not to write a decision
+   record.
+3. Kalfa checks what it left behind, then runs the task's gates, then checks
+   again. For a `research` task its own gate `citations` runs before them; see
+   below.
+4. The review always runs, whatever `policy.review` says. The reviewer gets the
+   files under `output`, and for a `design` also the images the task's gates
+   declared as outputs. Those screenshots come first, each listed with its gate
+   and its page (the file name without its extension: `review.png` is `review`),
+   and the reviewer also reports what is visibly broken in them when no
+   criterion names it. A codex reviewer gets at most the first 10 images
+   attached and has to open the others by their path. The reviewer gives each
+   criterion a verdict: `met`, `not met` or `cannot tell`.
+5. The product is committed when every criterion is met and no finding blocks.
+
+**An attempt fails, and is retried with the reason, when:**
+
+- any path outside `output` was created, changed or deleted, by the agent or by
+  a gate. That includes `docs/adr/`, but not `TASKS.md`, `BLOCKED.md` and the
+  decision index, which are Kalfa's own, nor a `research` task's own directory of
+  source copies;
+- there is no file with content under `output`, or nothing there changed;
+- git ignores a file under `output`, or one is a link;
+- a `document` lacks one of its `headings`, as a markdown heading at any level;
+- a `design` has no image at all to look at;
+- a gate fails, a criterion is `not met`, or a finding blocks;
+- files changed while the reviewer ran.
+
+**The task is blocked at once, without another attempt, when:**
+
+- the reviewer answers `cannot tell` for any criterion, or gives no usable
+  verdict for one. Another attempt would not make it able to tell; reword the
+  criterion or give it something it can open;
+- the product has images and the reviewer cannot see them;
+- the review cannot run, fails, or stops at its budget;
+- `output` is reached through a symbolic link.
+
+A build task may land without a passing review in a few cases: over budget with
+green gates, `on_review_churn: land`, a second opinion, `review: false`. **None
+of them applies here.** Blocked work is stashed even with
+`stash_failed_work: false`, so that it is in no commit.
+
+A finished task's record in `.kalfa/state.json` has its `kind`, `checked` with
+the text `reviewed, not tested`, the `criteria` with their verdicts, and the
+`products`. Each attempt names its `producer`. A task of any kind that depends on
+it gets the product's files listed in its prompt as required reading.
+[Reviewed, not tested](#reviewed-not-tested) has what the reports say about it.
+
+Kalfa does not look at the pixels of an image, and takes no screenshots by
+itself. A gate can take them with [`kalfa snap`](#screenshots-with-kalfa-snap).
+
+**The citations gate.** Every attempt of a `research` task runs a gate that is
+built in, `citations`, before the gates you configured. Kalfa itself, not the
+agent, fetches every page listed under `## Sources`, keeps a copy of each, and
+checks the document against the copies. No model is involved. It fails when:
+
+- the document is empty, or its `## Sources` section is missing, empty, not the
+  last one, has a line of another shape, or uses a number twice;
+- a paragraph, a list item or a table row has no citation. Headings, code,
+  `## Notes` and a line ending in `:` before a list, table, quotation or code
+  need none;
+- a citation has no source, or a source is never cited;
+- a source could not be fetched: a status other than 2xx, a timeout, a host that
+  `web_allow` or `web_deny` refuses, or one of the limits below;
+- a quotation is empty, does not end with its citation, or is not word for word
+  in the text of a source it cites. White space, the style of quotation marks and
+  the kind of dash make no difference. A quotation from a PDF or another binary
+  file cannot be checked, so it fails too.
+
+The whole list goes back to the researcher word for word, and the configured
+gates do not run in that attempt. When it passes they run as usual, and the
+attempt fails if one of them changes the document or a copy afterwards. It also
+fails when git ignores the copies.
+
+| Limit | |
+|---|---|
+| time for one source, redirects included | 20 s |
+| redirects | 5, each to a host that is allowed |
+| size of one page | 5 MB |
+| all copies of a task together | `policy.web_snapshot_max_mb`, 10 MB by default |
+
+The copies are in `docs/research/sources/<id>/` and are committed with the
+document: `<n>.txt` has the visible text of source `[n]` under a short header, and
+a PDF or other binary file is beside it as `<n>.pdf` or `<n>.bin`. The directory is
+Kalfa's: it is emptied before each check, and what the researcher wrote there is
+not kept. The copies are among the task's `products`, and the reviewer is given
+the `.txt` ones. The raw responses are in the attempt's artifacts under
+`sources/`, and the gate's output is `gates/citations.stdout.log`, or
+`gates/kalfa-citations.stdout.log` when the task has a gate of yours that is also
+called `citations`.
 
 ### What a wrong dependency costs
 
@@ -1050,7 +1409,9 @@ What it may do, and must give a one-line reason for each:
 
 What it may not do: touch a task that is done, depend on the task that blocked
 or on one it dropped, reuse an id the run has used, or change any task's
-`gates` or `review` — a revision changes the work, not the checks on it.
+`gates` or `review` — a revision changes the work, not the checks on it. The
+same holds for a task's `kind`, `output`, `criteria`, `size` and `headings`. A
+new task is held to the fields of the task that blocked.
 
 **Kalfa checks the revision rather than trusting it.** It diffs the planner's
 tasks against the current plan itself; a change that appears in the diff but
@@ -1298,8 +1659,9 @@ follow-up round count, total cost and final branch, with `git log`, `git diff`
 and `git merge` commands. Each round lists its run ID, branch, done and blocked
 task counts, findings raised, fixed and rejected, and cost. The report also
 lists blocked tasks with their reasons and any parked work, residual findings
-by severity (including findings below `fix_severity`), and tasks that changed
-tests or other protected paths. If `notify.command` is set, Kalfa sends an
+by severity (including findings below `fix_severity`), tasks that changed
+tests or other protected paths, and, when there are any, tasks that were
+[reviewed, not tested](#reviewed-not-tested). If `notify.command` is set, Kalfa sends an
 `auto_end` summary as JSON on stdin in addition to the individual run
 notifications.
 
@@ -1416,8 +1778,9 @@ branch the goal builds on, and a goal whose spec is not there fails.
    (exit `1`) instead of planning the next goal on an incomplete branch. The
    same holds for the hand-made plan's chain. Any other end except `interrupted` and
    `provider_unavailable` makes it `failed`, and so does a plan that is still invalid after the repair
-   retries, a planner provider failure that is not fatal, or a planner that
-   moved `HEAD` in its planning worktree. Apart from a chain left blocked,
+   retries, a plan with a task no configured agent can do, a planner provider
+   failure that is not fatal, or a planner that moved `HEAD` in its planning
+   worktree. Apart from a chain left blocked,
    a failed goal does not stop the queue: the next goal runs.
 6. **What stops the queue.** It ends when no goal is pending, after
    `--max-goals <n>` goals have been started, or when the queue's spend has
@@ -1663,6 +2026,10 @@ policy:
   max_cpu_busy: 0.9           # CPU busy fraction (0-1] counted as saturated
   gate_load_wait_max_ms: 300000 # at parallel 1: the longest a heavy gate waits for
                               # the machine before it starts under load; 0 = no wait
+  web: false                  # true allows research tasks, whose researcher reads the web
+  # web_allow: ["*.go.dev"]   # host globs; default: none, which is no limit
+  # web_deny: ["*.example"]   # host globs; default: none
+  web_snapshot_max_mb: 10     # source snapshots kept per research task, in MB
 
 agents:
   # builder: ... reviewer: ...
@@ -1670,6 +2037,9 @@ agents:
   #   provider: claude        # default: read-only claude, 40 turns, 15 minutes
   #   model: opus             # always read-only: write tools denied and acceptEdits
   #                           # (claude), sandbox read-only (codex)
+  # artist: ...               # optional; claude, codex or your own command
+  # researcher: ...           # optional; the only agent meant to read the web,
+                              # and only with policy.web: true
 ```
 
 `policy.on_review_churn` defaults to `block`, which parks the work when
@@ -1715,6 +2085,214 @@ missing CLI) is reported as `planner unavailable: <provider>: <message>`, not as
 plan that failed validation, and is not retried as one. `kalfa doctor` prints
 a `planner` line with the provider and model, and checks that the planner's
 CLI is on `PATH`, which is claude when `agents.planner` is not set.
+
+### What an agent can do: `capabilities`
+
+Any agent may list what it can do, from `see` (look at an image file), `web`
+(search and fetch pages) and `image_gen` (write an image file):
+
+```yaml
+agents:
+  reviewer: { provider: codex, capabilities: [see] }
+```
+
+Leaving the key out means whatever Kalfa detects. An empty list, `[]`, means
+none of them.
+
+Kalfa asks the installed CLIs what they can do:
+
+| | `see` | `web` | `image_gen` |
+|---|---|---|---|
+| claude | has the tool `Read` | has the tools `WebSearch` and `WebFetch` | never |
+| codex | `codex exec` takes `--image`, or the feature `view_image` is on | `codex exec` or `codex` itself takes `--search` | the feature `image_generation` is on, and `sandbox` is not `read-only` |
+| command | declared | declared | declared |
+
+- A claude agent has a tool when `tools` lists it (or is not set) and
+  `disallowed_tools` does not name it. A rule for some of a tool's uses, such as
+  `WebFetch(domain:example.com)`, does not count as taking it away.
+- `codex features list` shows which codex features are on. The flags are looked
+  for in `codex exec --help`, and `--search` then in `codex --help`.
+- `web` on a codex agent says what its CLI can do. Kalfa turns the search on for
+  the researcher of a `research` task only, never for a builder or a reviewer.
+- A CLI that is missing, fails, takes more than 10 seconds or prints something
+  Kalfa cannot read can do nothing.
+- `capabilities` can only take away. Naming one that was not detected does not
+  make it available. Only a `command` agent is taken at its word, because
+  nothing can be detected about it.
+
+`kalfa doctor` prints one line per agent under `capabilities`, each capability
+with how it was established: `probed`, `declared` or `not available`. A missing
+one is information, not a failure; when `capabilities` asks for it by name,
+doctor also says why it is missing.
+
+### Who makes and who reviews a product
+
+A task whose `kind` is not `build` names no agent. Kalfa picks one to make the
+product and one to review it, and `kalfa validate` prints both.
+
+| `kind` | Made by | The reviewer needs |
+|---|---|---|
+| `document` | the builder | |
+| `design` | the builder | `see` |
+| `research` | `agents.researcher`, which needs `web`, and only with `policy.web: true` | |
+| `asset` | the first with `image_gen` of `agents.artist`, the builder and the reviewer's vendor | `see` |
+
+- **An `asset` task always needs `image_gen` in this version**, whatever type of
+  file it asks for, an SVG included.
+- The *reviewer's vendor* is a copy of a codex reviewer that may write
+  (`sandbox: workspace-write`), used when its CLI generates images. Your
+  reviewer itself stays as configured, and its `capabilities` apply to the copy:
+  `[see]` keeps it from making images.
+- **Every such task needs `agents.reviewer`**, even with `policy.review: false`:
+  the review against its criteria is its only check.
+- The review goes to your reviewer, or to the builder in a read-only form when
+  your reviewer is the same provider and model as the maker. For `asset` and
+  `design` an agent that cannot see images is passed over, even if that leaves
+  the maker's own model to review; `kalfa validate` then says it is a weaker
+  review. A `command` agent never reviews.
+
+The CLIs are asked at `kalfa validate` and at the start of `kalfa run`,
+`kalfa auto` and `kalfa auto --queue`, new or resumed, and only when the plan has
+such a task. `kalfa validate` adds a line for each:
+
+```
+  T7 (asset): made by reviewer-vendor (codex), reviewed by builder (claude)
+```
+
+When a task has nobody, `validate` prints every problem and exits `1`, and a run
+is refused before it is created:
+
+```
+kalfa: the configured agents cannot carry out this plan:
+  T3 (asset) needs image_gen, which no configured agent has; run kalfa doctor to see what each agent can do
+```
+
+| The error says | What to do |
+|---|---|
+| `policy.web is off` | set `policy.web: true`, if research tasks may read the web |
+| any other `needs web` | configure `agents.researcher`: claude with `WebSearch` and `WebFetch`, or a codex whose CLI takes `--search` |
+| `needs image_gen` | configure `agents.artist`, or turn on `image_generation` in codex |
+| `reviewer cannot see images` | give the reviewer or the builder `see` |
+| `no reviewer is configured` | configure `agents.reviewer` |
+
+In a queue, a goal whose generated plan has such a task fails with that reason
+and the next goal runs.
+
+### The artist: `agents.artist`
+
+The optional `agents.artist` makes images. With provider `claude` or `codex`
+it takes the same keys as the builder, with the same defaults. With provider
+`command` it is any program of your own, such as a local image generator:
+
+```yaml
+agents:
+  artist:
+    provider: command
+    model: sdxl               # optional; only names the agent, as command:sdxl
+    command: python tools/generate.py --prompt-file {prompt_file} --out {output_dir} --width {width} --height {height}
+    capabilities: [image_gen] # required: Kalfa cannot detect it
+    timeout_ms: 600000        # default: 30 minutes
+```
+
+| Placeholder | Becomes |
+|---|---|
+| `{prompt_file}` | the path of a UTF-8 text file with the prompt; required |
+| `{output_dir}` | the directory to write the files to, which exists; required |
+| `{width}`, `{height}` | the size asked for, in pixels |
+
+- For an `output` that is a file, `{output_dir}` is the directory it is in, and
+  the command has to give the file its name. An `output` without an extension is
+  taken for a directory; end it in `/` to be clear.
+- **Do not put quotes around the placeholders.** Kalfa quotes the paths itself
+  for the shell in use, spaces included; quotes of your own would undo that.
+  `{output_dir}/icon.png` works as it stands.
+- `command` is a single line. Any other `{name}` is an error, but `${NAME}` is
+  left to the shell.
+- The command runs like a gate: under `cmd.exe` on Windows and `/bin/sh`
+  elsewhere, in the task's directory, with nothing on its standard input. The
+  prompt is only ever in the file, which is deleted when the command ends.
+- Exit code 0 is success. Anything else fails with the exit code and the end of
+  the command's stderr. Past `timeout_ms`, or on Ctrl-C, it is killed with
+  every process it started.
+- It runs with your user's rights. `sandbox`, `permission_mode`, the tool lists
+  and `policy.deny_commands` do not apply to it.
+- **Cost ceilings cannot count what a command agent spends.** Its cost is
+  always reported as unknown (`+`), so if it calls a paid service, set a limit
+  there.
+
+Only `agents.artist` accepts provider `command`.
+
+### The researcher: `agents.researcher`
+
+The optional `agents.researcher` is the agent for reading the web, provider
+`claude` or `codex`. Kalfa never adds one by itself. Web pages are untrusted
+input, so its defaults keep it away from your code and your shell:
+
+- **claude**: the builder's `model` when the builder is claude too,
+  `permission_mode: dontAsk`, `strict_mcp_config: true`, and the tools
+  `WebSearch`, `WebFetch`, `Read`, `Grep`, `Glob`, `Write` and `Edit`, the last
+  two only under `docs/research/`. `Bash` and `PowerShell` are denied.
+- **codex**: `sandbox: read-only`, and web search turned on with `--search`. It
+  cannot write files, so its final message is the document: Kalfa writes it to the
+  task's `output`, without the code fence if the whole message is in one marked
+  `markdown`, `md` or nothing. That is so with any `sandbox` you set. When only
+  `codex --help` lists the flag, as in codex-cli 0.172.0, Kalfa puts it before
+  `exec` and adds `-c web_search=live`. That a flag there reaches `codex exec` has
+  not been verified.
+
+A key you set replaces that default only. Under `dontAsk` a tool runs only when
+`allowed_tools` lists it, so a tool you add to `tools` has to be added there
+too. To limit where it writes, use an `Edit(<path>/**)` rule: Claude Code applies
+it to every tool that writes files, and ignores a path on `Write`.
+
+**The web is off by default.** Kalfa starts the researcher only with
+`policy.web: true`. Without it `kalfa validate`, `kalfa run` and `kalfa auto`
+refuse a plan with a `research` task, even when a researcher is configured, and
+a queue goal with such a plan fails.
+
+```yaml
+policy:
+  web: true
+  web_allow: ["go.dev", "*.python.org"]
+  web_deny: ["ads.python.org"]
+  web_snapshot_max_mb: 10
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `web` | `false` | whether research tasks may run |
+| `web_allow` | none | host globs research is limited to; none, or `[]`, is no limit |
+| `web_deny` | none | host globs research must not read |
+| `web_snapshot_max_mb` | `10` | the most that the source snapshots of one task may take, a positive integer in MB of 1024*1024 bytes |
+
+- An entry of the two lists is a host name that may contain `*`: ASCII letters,
+  digits, `.`, `-`, `_` and `*`. A scheme, a port, a path or a space is a config
+  error. Quote an entry that starts with `*`, which YAML reads as an alias.
+- **A claude researcher gets the two lists as `WebFetch` rules.** With
+  `web_allow` set, each rule in `allowed_tools` that allows all of `WebFetch`
+  (`WebFetch`, `WebFetch(*)`, `WebFetch(**)` or `WebFetch(domain:*)`) is replaced
+  by one `WebFetch(domain:<glob>)` per entry. A narrower rule of your own, such as
+  `WebFetch(domain:docs.python.org)`, is kept, and none is added when
+  `allowed_tools` has no `WebFetch`. Each `web_deny` entry is added to
+  `disallowed_tools` as `WebFetch(domain:<glob>)`. Globs are passed on as you
+  wrote them; whether the claude CLI understands a `*` inside a domain rule has
+  not been verified. `WebSearch` is not limited.
+- **A codex researcher only gets the two lists in its prompt**, as the hosts it may
+  and may not cite. codex has no equivalent of the `WebFetch` rules, so nothing
+  keeps it from reading other pages.
+- **The allow list limits a researcher only under `permission_mode: dontAsk`**,
+  its default: `allowed_tools` says what runs without asking, and `dontAsk` is what
+  refuses everything else.
+- **These rules are not the enforcement.** They keep the researcher from wasting
+  effort on pages that will not count. The enforcement Kalfa vouches for is its
+  own fetch of each cited source, which applies the same two lists to the first
+  address and to every redirect. See the citations gate under
+  [How a non-build task runs](#how-a-non-build-task-runs).
+- `policy.web` is about the researcher only. While it is off Kalfa adds no web
+  tool to any agent, but it does not take away one that the builder, the
+  reviewer or the planner has from its own CLI or your configuration: they run
+  exactly as they would without the key. To keep the web from one of them, put
+  `WebSearch` and `WebFetch` in its `disallowed_tools`.
 
 ### Provider failures
 
@@ -1793,6 +2371,92 @@ A gate is **heavy** unless it says `heavy: false`. In a run with
 is quick and light, such as a linter on the changed files, `heavy: false` to let
 it run whenever its lane is ready.
 
+A gate that produces files, such as screenshots, can name them in `outputs`, a
+list of globs relative to the worktree. Kalfa copies the matching files into the
+attempt's artifacts, under `gates/<name>/outputs/` with their relative path,
+whether the gate passed or failed:
+
+```yaml
+gates:
+  - name: screens
+    run: node scripts/screenshots.mjs     # your own script, for example with Playwright
+    outputs: [".kalfa-shots/**/*.png"]
+    max_output_files: 50                  # the default
+    max_output_mb: 20                     # the default, for all the gate's files together
+```
+
+- **Matching files are deleted from the worktree after the copy**, unless they
+  are committed in `HEAD`, so that they are not committed with the task. This
+  includes files that were there before the gate ran, and happens with
+  artifacts turned off too, when nothing is copied. A glob must therefore name
+  only build products, best in a directory of their own. A committed file that
+  matches is left in place, and is copied only when the gate changed it.
+- **Matching ignores case**, on every platform.
+- **Files over a cap are skipped**, not copied, and listed as `skippedOutputs`
+  in the gate's result in `state.json` and the journal. They are deleted from
+  the worktree like the others.
+- **A gate that passes but produced nothing fails** with
+  `declared outputs missing: <globs>`, which goes back to the builder. A file
+  the gate did not write or change does not count as produced.
+- **The builder is asked to look at the images itself.** When a glob of one of
+  the task's gates ends in an image extension (png, jpg, jpeg, gif or webp), the
+  builder's prompt says how to run that gate's command, and its `serve` command
+  on a port that is free for the attempt, and asks it to open the images and fix
+  what looks wrong before it finishes. What it leaves that matches any of such a
+  gate's `outputs` is deleted before its work is checked, except files committed
+  in `HEAD` and files under the `output` of a task that makes a product. An
+  agent with provider `command` is not asked.
+
+**The reviewer looks at the images among them.** When the gates of a `build` task
+leave png, jpg, jpeg, gif or webp files, the reviewer (and the second opinion)
+gets that attempt's images along with the diff, each named with its gate and its
+page (the file name without its extension). It is told to check the task's
+`acceptance` against what is on screen, and to report what is visibly broken even
+when no criterion names it. A codex reviewer gets at most the first 10 attached.
+This needs observability artifacts on, and a reviewer that can open images
+(`kalfa doctor` says whether it can). With one that cannot, the work is still
+reviewed from the diff, and the attempt says so in the run log and the journal
+(`agent_note`): `the reviewer could not see the screenshots: <why>`. A finding
+about a screenshot cites its path under `.kalfa/runs/`.
+
+A gate that needs the app running can say how to start it in `serve`. Kalfa
+starts the server, waits until it answers, runs the gate's `run`, and stops the
+server:
+
+```yaml
+gates:
+  - name: smoke
+    serve:
+      run: npm run dev -- --host 127.0.0.1 --port {port}
+      ready_url: http://127.0.0.1:{port}/
+      ready_timeout_ms: 120000            # the default
+    run: npm run check:site -- http://127.0.0.1:{port}/   # your own check command
+```
+
+- **`run`** starts the server and must stay in the foreground: a command that
+  exits before the server answered fails the gate.
+- **`ready_url`** is requested until it answers with a status below 500, for at
+  most `ready_timeout_ms`.
+- **`{port}` is a free port Kalfa picks for each run of the gate**, so parallel
+  tasks do not collide. It is replaced in `serve.run`, `serve.ready_url` and the
+  gate's own `run`, and only for a gate with `serve`; elsewhere `{port}` stays as
+  written. `PORT` and `KALFA_PORT` hold the same number in the environment of
+  both processes.
+- **Waiting for the server does not count against the gate's `timeout_ms`**,
+  which starts with the gate's own command.
+- **The server is killed with the gate**, however the gate ends, along with
+  every process it started.
+- **A server that never answers fails the gate** with `server never became
+  ready` and the last 50 lines of its output, which goes back to the builder.
+  All of its output is kept as `gates/<name>/serve.log` in the attempt's
+  artifacts.
+
+Bind the server to `127.0.0.1`, as above: many dev servers can listen on every
+interface, which would open the unfinished app to your network.
+
+[Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap) has a screenshot gate
+built this way.
+
 ```yaml
 observability:
   artifacts: true             # per-attempt transcripts, gate output, diffs, findings
@@ -1826,9 +2490,94 @@ bare checkout — no `node_modules`, nothing git ignores — so without it every
 gate that needs dependencies fails, on every attempt of every task. `kalfa
 doctor` and `kalfa run` both warn when a lockfile has no setup to go with it.
 
+`kalfa init` also looks for a web frontend: a `package.json` that depends on
+`next`, `react-scripts` or `vite`, or else a `wails.json`, whose frontend is in
+its `frontend:dir` (default `frontend`). When it finds one, it adds a screenshot
+gate named `screens` to the end of `gates`, commented out:
+
+```yaml
+  # - name: screens
+  #   serve:
+  #     run: "npm run dev -- --host 127.0.0.1 --port {port} --strictPort"
+  #     ready_url: "http://127.0.0.1:{port}/"
+  #   run: "kalfa snap http://127.0.0.1:{port}/ --out .kalfa-shots/index.png"
+  #   outputs: [".kalfa-shots/*.png"]
+```
+
+Remove the first `# ` from each of its lines to turn it on; the explanation above
+it is commented twice and stays a comment. The script is the first of `dev`,
+`start` and `serve` that runs the tool, else the first that exists. If there is
+none, the gate says so and its `serve.run` has to be corrected. The package
+manager comes from the lockfile beside the frontend, then the one in the root,
+else it is npm. `react-scripts` has no port options: it reads `PORT`, which Kalfa
+sets, and needs `BROWSER=none` and `HOST=127.0.0.1` in its `.env`. Without a
+frontend nothing is added. `setup` is filled from a lockfile in the root only, so
+a frontend with its own lockfile in a subdirectory needs its install command
+added there. See [Screenshots with `kalfa snap`](#screenshots-with-kalfa-snap).
+
 Setup runs again on resume only if the worktree had to be recreated, or the
 last setup never finished. Its output is kept under
 `.kalfa/runs/<run-id>/setup/`.
+
+### Screenshots with `kalfa snap`
+
+`kalfa snap <url>` takes a screenshot of a page with a browser that is already
+on the machine, so a project without Playwright can still have a screenshot
+gate:
+
+```yaml
+gates:
+  - name: screens
+    serve:
+      run: npm run dev -- --host 127.0.0.1 --port {port}
+      ready_url: http://127.0.0.1:{port}/
+    run: >-
+      kalfa snap http://127.0.0.1:{port}/review --out .kalfa-shots/review.png &&
+      kalfa snap http://127.0.0.1:{port}/graph --out .kalfa-shots/graph.png
+    outputs: [".kalfa-shots/*.png"]
+```
+
+It needs no git repository and no `kalfa.yaml`. The URL is an `http`, `https` or
+`file` URL. On success it prints `wrote <file>` and exits 0; on any failure it
+prints the reason to stderr and exits 1. An image already at that path is
+removed before the page is requested, so a page that fails leaves none there.
+
+| Option | What it does |
+|---|---|
+| `--out <file>` | The file to write, relative to the working directory. It must end in `.png`, and one that exists is replaced. Default `.kalfa-shots/<name>.png`, where the name is the URL's path with everything but ASCII letters, digits, `.`, `_` and `-` turned into `-`: `/docs/intro` gives `docs-intro.png`, and `/` gives `index.png`. The query is not part of it, so give pages that differ only there an `--out` each |
+| `--size <WxH>` | The window's size in pixels, each side from 1 to 10000. Default `1280x800`. The picture is of the window, not of the whole length of the page |
+| `--wait-ms <n>` | How much time the page's timers get before the picture, from 0 to 600000. Default 0: as soon as the page has loaded. Raise it for a page that draws itself after loading |
+
+**The browser** is the first of Chrome, Edge, Chromium and Brave that is found,
+each on `PATH` first and then in its usual install place on Windows and macOS.
+It runs headless with an empty profile of its own, so it has none of your
+logins and does not touch a browser you have open.
+
+**`KALFA_BROWSER`** names another one, as a path or a command on `PATH`. One that
+does not exist is an error, not a reason to look further. It can also be a
+wrapper script that adds flags. A Chromium browser refuses to run as root with
+its sandbox on, for example, which is the usual case in a container:
+
+```sh
+#!/bin/sh
+exec chromium --no-sandbox "$@"
+```
+
+On Windows a `.cmd` or `.bat` wrapper works only while the URL and the paths have
+none of `" % ^ & | < >` in them; the shot is refused otherwise.
+
+**A page counts as not loaded**, and no browser is started, when:
+
+- its server cannot be reached, or does not answer within 30 seconds;
+- it answers with a status of 400 or above, after redirects;
+- its certificate is not valid, such as a self-signed one;
+- a `file` URL names no file, or a directory.
+
+The page is requested once for this check, without a proxy, and then again by
+the browser. An error in the page's own scripts is not noticed: that is what
+looking at the picture is for. A browser that exits with an error, writes no
+image, or takes longer than 60 seconds plus `--wait-ms` fails the command too,
+with what the browser printed to stderr.
 
 ## Running tasks in parallel
 
@@ -2122,6 +2871,35 @@ collected unless you ask.
 
 ## Known limitations
 
+- **A product is reviewed, not tested.** For a non-build task the reviewer's
+  verdicts are the only judgement. For a `research` task Kalfa checks that each
+  source exists and that quotations are in it, but nothing checks that a source
+  supports the claim it is cited for. Nor does anything check that an image
+  opens, has the `size` asked for or is not blank. Kalfa takes no screenshots by itself: a `design` needs
+  them from its agent or from a gate with `outputs`, which can take them with
+  `kalfa snap`, and those of a gate are kept only while artifacts are on.
+- **Pages that need a login or JavaScript cannot be snapshotted.** Kalfa makes one
+  plain request, so it gets the login page, or a page without the text that a
+  script would add. Quotations from such a page fail.
+- **A later run replaces snapshots.** When its research task has the same id as
+  one of an earlier run, `docs/research/sources/<id>/` holds the new copies only.
+  The earlier ones stay in git history.
+- **Kalfa fetches any host the two lists allow**, internal ones included, and by
+  default they allow every host. Put internal hosts in `policy.web_deny`.
+- **The panel shows verdicts and products for the current run only.** For an
+  older run, History has the words `reviewed, not tested` but not the criteria.
+- **Kalfa cannot see whether a codex researcher really searched.** It turns web
+  search on, but does not see what codex did with it, and an answer from memory
+  looks the same. What checks the result is the citations gate: every source has
+  to be there when Kalfa fetches it, and every quotation in it.
+- **A `command` agent cannot undo a stray file.** One it wrote outside `output`
+  stays for its next attempts, which then fail as well.
+- **`web_allow` and `web_deny` do not limit what a codex researcher reads**, only
+  what Kalfa itself fetches. The researcher is told the lists, and a citation of a
+  host they refuse fails the attempt.
+- **Capabilities are read from the tool lists, not from permissions.** A claude
+  agent under `permission_mode: dontAsk` that has `WebFetch` in `tools` but not
+  in `allowed_tools` is shown with `web`, and is refused when it uses it.
 - **Codex cost is an estimate.** `codex exec` reports tokens, not dollars, so
   its share of every total is tokens times a price table — marked `~$x`
   everywhere it appears. The built-in prices will drift from the real ones and

@@ -463,3 +463,39 @@ func TestNoHooksPath(t *testing.T) {
 		t.Fatalf("noHooks = %q, want -c %q", noHooks, want)
 	}
 }
+
+func TestHeadFiles(t *testing.T) {
+	t.Parallel()
+	t.Run("lists HEAD, not the index, relative to cwd", func(t *testing.T) {
+		t.Parallel()
+		dir := newRepo(t)
+		commitFile(t, dir, "a.txt", "a\n", "first")
+		commitFile(t, dir, "sub/deep/ü b.txt", "b\n", "second")
+		writeFile(t, filepath.Join(dir, "staged.txt"), "s\n")
+		gitIn(t, dir, "add", "--all")
+		if got := must(HeadFiles(dir)); !equalStrings(got, []string{"a.txt", "sub/deep/ü b.txt"}) {
+			t.Errorf("HeadFiles = %q", got)
+		}
+		if got := must(HeadFiles(filepath.Join(dir, "sub"))); !equalStrings(got, []string{"deep/ü b.txt"}) {
+			t.Errorf("HeadFiles(sub) = %q", got)
+		}
+	})
+
+	t.Run("is empty without a commit or a repository", func(t *testing.T) {
+		t.Parallel()
+		for _, dir := range []string{newRepo(t), t.TempDir()} {
+			if got, err := HeadFiles(dir); err != nil || len(got) != 0 {
+				t.Errorf("HeadFiles = %q, %v", got, err)
+			}
+		}
+	})
+
+	t.Run("is an error in a repository git cannot read", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, ".git"), "gitdir: nowhere\n")
+		if got, err := HeadFiles(dir); err == nil {
+			t.Errorf("HeadFiles = %q, want an error", got)
+		}
+	})
+}

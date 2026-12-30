@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/browser"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/process"
@@ -119,6 +121,13 @@ type DoctorOptions struct {
 	// Probe replaces ProbeCli; nil means ProbeCli. An error is the
 	// TypeScript probe's rejection.
 	Probe func(ctx context.Context, binary string) (ProbeResult, error)
+	// CapabilityProbe replaces capability.ProbeCLI for what the capabilities
+	// check asks beyond `--version`, which Probe has already answered
+	// (ADR 0343); nil means capability.ProbeCLI.
+	CapabilityProbe capability.Probe
+	// FindBrowser finds the browser `kalfa snap` would use, without starting
+	// it; nil means browser.Finder{}.Find.
+	FindBrowser func() (browser.Browser, error)
 }
 
 // ProbeResult is what a `<binary> --version` probe found. Version and Error

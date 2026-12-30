@@ -22,8 +22,10 @@ const LOOPBACK = "127.0.0.1"
 
 // SECURITY_HEADERS are the headers every response carries, whatever its
 // status. The name is the TypeScript's, kept so the port can be grepped.
+// blob: is for the images a task made, which the page fetches with its token
+// and then shows (ADR 0351).
 var SECURITY_HEADERS = map[string]string{
-	"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+	"Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 	"X-Content-Type-Options":  "nosniff",
 	"Referrer-Policy":         "no-referrer",
 }

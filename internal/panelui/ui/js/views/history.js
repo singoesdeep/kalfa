@@ -7,13 +7,13 @@
 
 import { h, mount } from '../dom.js';
 import { badge, kv, table, disclosure, emptyState, errorState, loadingState, notice } from '../components.js';
-import { isProblem, routeSegments } from '../lib/board.js';
+import { isProblem, outcomeLabel, reviewedOnly, routeSegments } from '../lib/board.js';
 import { attemptCitedFiles, attemptEntries, attemptGateResults, attemptRelative, attemptSettlement, artifactKind, runSetupResults } from '../lib/artifacts.js';
 import { formatBytes, formatCost, formatDuration, formatElapsed, formatTime, plural, shortSha } from '../lib/format.js';
 import { attemptHash, routeHash } from '../lib/routes.js';
 import { decisionView, diffView, findingsView, gatesView, markdownView, plainText, toolsView, truncatedNotice } from '../viewers.js';
 
-const OUTCOME = { passed: 'Passed', gate_failed: 'Gates failed', review_failed: 'Review failed', agent_failed: 'Builder failed' };
+const OUTCOME = { passed: 'Passed', reviewed: 'Review passed', gate_failed: 'Gates failed', review_failed: 'Review failed', agent_failed: 'Builder failed' };
 const OUTCOME_STATUS = { passed: 'done', gate_failed: 'failed', review_failed: 'failed', agent_failed: 'failed' };
 const KIND_LABEL = { diff: 'Diff', markdown: 'Report', tools: 'Tool calls', findings: 'Review findings', decision: 'Decision', gate: 'Gate output', text: 'Text' };
 const COUNT_ORDER = ['done', 'running', 'blocked', 'skipped', 'pending'];
@@ -292,10 +292,10 @@ export function render({ api, store, segments, navigate }) {
             return {
               key: t.id,
               cells: [
-                h('span', { class: 'route-stop' }, badge(t.status)),
+                h('span', { class: 'route-stop' }, badge(t.status), reviewedOnly(t.record) ? h('span', { class: 'reviewed-note' }, reviewedOnly(t.record)) : null),
                 h('span', null, h('strong', { class: 'mono' }, t.id), names.get(t.id) ? ` ${names.get(t.id)}` : null, t.record?.reason ? h('span', { class: 'muted block' }, t.record.reason) : null),
                 t.attempts.length
-                  ? h('span', { class: 'attempt-links' }, t.attempts.map((a) => h('a', { href: attemptHash(runId, t.id, a.attempt), 'aria-label': `${t.id} attempt ${a.attempt}` }, `#${a.attempt}`, a.record ? h('span', { class: 'muted' }, ` ${OUTCOME[a.record.outcome]?.toLowerCase() ?? a.record.outcome}`) : null)))
+                  ? h('span', { class: 'attempt-links' }, t.attempts.map((a) => h('a', { href: attemptHash(runId, t.id, a.attempt), 'aria-label': `${t.id} attempt ${a.attempt}` }, `#${a.attempt}`, a.record ? h('span', { class: 'muted' }, ` ${String(outcomeLabel(a.record, OUTCOME)).toLowerCase()}`) : null)))
                   : h('span', { class: 'muted' }, 'none'),
                 t.record?.attempts?.length ? formatCost(cost) : '—',
                 t.record?.commit ? h('span', { class: 'mono' }, shortSha(t.record.commit)) : '—',
@@ -432,7 +432,7 @@ export function render({ api, store, segments, navigate }) {
           'div',
           { class: 'view-title' },
           h('h1', null, h('span', { class: 'mono' }, taskId), ` ${titles(runId).get(taskId) ?? ''}`),
-          h('div', { class: 'btn-row' }, rec ? badge(OUTCOME_STATUS[rec.outcome] ?? 'pending', { label: OUTCOME[rec.outcome] ?? rec.outcome }) : badge('pending', { label: 'No result recorded' }), rec?.landing ? badge('needs-you', { label: rec.landing === 'conflict' ? 'Did not land: conflict' : 'Reverted at landing' }) : null, rec?.stoppedBy ? badge('stale', { label: 'Stopped by a cost ceiling' }) : null),
+          h('div', { class: 'btn-row' }, rec ? badge(OUTCOME_STATUS[rec.outcome] ?? 'pending', { label: outcomeLabel(rec, OUTCOME) }) : badge('pending', { label: 'No result recorded' }), rec?.landing ? badge('needs-you', { label: rec.landing === 'conflict' ? 'Did not land: conflict' : 'Reverted at landing' }) : null, rec?.stoppedBy ? badge('stale', { label: 'Stopped by a cost ceiling' }) : null),
           rec
             ? kv(
                 [

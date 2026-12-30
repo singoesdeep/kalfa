@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/singoesdeep/kalfa/internal/browser"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/git"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
@@ -110,6 +112,56 @@ func classifyProbe(id, label, n string, result ProbeResult, requiredSet map[stri
 	}
 	check.Status, check.Detail, check.Remedy = StatusWarn, detail, remedy
 	return check
+}
+
+// versionAnswer is a version probe's outcome as capability.Detect reads one.
+func versionAnswer(p probeOutcome) (string, error) {
+	switch {
+	case p.err != nil:
+		return "", p.err
+	case !p.result.Found:
+		return "", errors.New("the CLI was not found")
+	case p.result.Error != "":
+		return "", errors.New(p.result.Error)
+	}
+	return p.result.Version, nil
+}
+
+// buildCapabilitiesCheck is what each configured agent can do. It is always
+// ok: nothing here stops a run by itself, so a missing capability is only
+// information. One the config asks for by name is explained in the detail.
+// versions are the outcomes of the version probes, by CLI; they are not run
+// again (ADR 0343).
+func buildCapabilitiesCheck(ctx context.Context, cfg config.Config, versions map[string]probeOutcome, probe capability.Probe) Check {
+	if probe == nil {
+		probe = capability.ProbeCLI
+	}
+	all := capability.Detect(ctx, cfg, func(ctx context.Context, binary string, args ...string) (string, error) {
+		if len(args) == 1 && args[0] == "--version" {
+			if known, ok := versions[binary]; ok {
+				return versionAnswer(known)
+			}
+		}
+		return probe(ctx, binary, args...)
+	})
+
+	lines := []string{}
+	missing := []string{}
+	for _, agent := range all {
+		parts := make([]string, len(agent.Results))
+		for i, r := range agent.Results {
+			parts[i] = r.Capability + " " + string(r.How)
+			if !r.Available && contains(agent.Agent.Capabilities, r.Capability) {
+				missing = append(missing, agent.Role+" "+r.Capability+": "+r.Detail)
+			}
+		}
+		lines = append(lines, agent.Role+" ("+agent.Agent.Provider+"): "+strings.Join(parts, ", "))
+	}
+	detail := "what each configured agent can do"
+	if len(missing) > 0 {
+		detail = "the config asks for some that are not available\n" + strings.Join(missing, "\n")
+	}
+	return Check{ID: "capabilities", Label: "capabilities", Status: StatusOK, Detail: detail, Lines: lines}
 }
 
 func hasPrefixAny(list []string, prefix string) bool {
@@ -503,6 +555,55 @@ func agentLine(prefix string, agent config.Agent) string {
 	return line
 }
 
+// snapCommand matches the command `kalfa snap` in a gate's `run`. The quote
+// after kalfa closes that of a quoted path: "C:\Program Files\kalfa.exe" snap.
+var snapCommand = regexp.MustCompile("(?:^|[\\s\"'`/\\\\;&|(])kalfa(?:\\.exe)?[\"']?\\s+snap(?:$|[\\s\"'`;&|()<>])")
+
+// usesSnap reports whether a gate's command calls `kalfa snap` itself. A
+// package.json script it runs is not looked into.
+func usesSnap(run string) bool {
+	return snapCommand.MatchString(run)
+}
+
+// buildBrowserCheck says which browser `kalfa snap` would use. Having none is
+// a failure only when one of gates calls `kalfa snap`, required or not. The
+// browser is looked up, never started.
+func buildBrowserCheck(gates []config.Gate, find func() (browser.Browser, error)) Check {
+	const id, label = "browser", "browser"
+	if find == nil {
+		find = browser.Finder{}.Find
+	}
+	found, err := find()
+	if err == nil {
+		return Check{ID: id, Label: label, Status: StatusOK, Detail: found.Name + "  " + found.Path}
+	}
+
+	const install = "install Chrome, Edge, Chromium or Brave, or set " + browser.EnvVar + " to the path of one"
+	var names []string
+	for _, gate := range gates {
+		if usesSnap(gate.Run) {
+			names = append(names, gate.Name)
+		}
+	}
+	if len(names) == 0 {
+		return Check{
+			ID:     id,
+			Label:  label,
+			Status: StatusWarn,
+			Detail: err.Error(),
+			Remedy: install + " — only screenshots with `kalfa snap` need it",
+		}
+	}
+	return Check{
+		ID:     id,
+		Label:  label,
+		Status: StatusFail,
+		Detail: err.Error(),
+		Lines:  []string{"gates that use `kalfa snap`: " + strings.Join(names, ", ")},
+		Remedy: install + " — these gates cannot take their screenshots without it",
+	}
+}
+
 // RunDoctor is runDoctor: the full doctor report, an ordered list of checks
 // a human or a first run would want answered before trusting the repository
 // to `kalfa run` unattended. A check that fails unexpectedly becomes a `fail`
@@ -695,6 +796,17 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) (DoctorReport, error) {
 		return classifyProbe("cli-codex", "codex CLI", "codex", codexProbe.result, requiredSet), nil
 	})
 
+	capabilitiesCheck := Check{ID: "capabilities", Label: "capabilities", Status: StatusSkip, Detail: "config could not be loaded"}
+	if configOK {
+		capabilitiesCheck = buildCapabilitiesCheck(ctx, configValue,
+			map[string]probeOutcome{"claude": claudeProbe, "codex": codexProbe}, opts.CapabilityProbe)
+	}
+
+	// Without a config there are no gates to need the browser.
+	browserCheck := guard("browser", "browser", func() (Check, error) {
+		return buildBrowserCheck(configValue.Gates, opts.FindBrowser), nil
+	})
+
 	var configAgentsChecks []Check
 	if !configOK {
 		configAgentsChecks = []Check{{ID: "config-agents", Label: "agents", Status: StatusSkip, Detail: "config could not be loaded"}}
@@ -796,7 +908,7 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) (DoctorReport, error) {
 		})
 	}
 
-	checks := []Check{gitRepoCheck, gitCommitsCheck, gitCleanCheck, cliClaudeCheck, cliCodexCheck, configCheck}
+	checks := []Check{gitRepoCheck, gitCommitsCheck, gitCleanCheck, cliClaudeCheck, cliCodexCheck, configCheck, capabilitiesCheck, browserCheck}
 	checks = append(checks, configAgentsChecks...)
 	checks = append(checks, planCheck)
 	checks = append(checks, planGatesChecks...)

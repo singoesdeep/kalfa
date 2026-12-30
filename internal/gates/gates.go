@@ -38,8 +38,29 @@ type GateObserver struct {
 	// Sinks says where to persist the untruncated streams for this gate; nil
 	// for nowhere.
 	Sinks func(gate config.Gate) *GateSinks
-	// OnFinish receives the result, after both sinks are closed.
+	// SaveOutput copies one of the gate's declared outputs somewhere that
+	// outlives the worktree, and returns the copy's path. rel is the
+	// forward-slash path relative to the worktree, src the absolute file.
+	// Without it nothing is copied, but the outputs are still checked for
+	// and removed from the worktree.
+	SaveOutput func(gate config.Gate, rel, src string) (path string, err error)
+	// ServeLog says where to persist the output of the gate's server, both
+	// streams merged; nil for nowhere. Only asked for a gate with serve.
+	ServeLog func(gate config.Gate) *Sink
+	// OnExit is called once after the gate's command ended, before OnFinish.
+	// It is not called for a gate whose command was never started.
+	OnExit func(gate config.Gate, exit GateExit)
+	// OnFinish receives the result, after every sink is closed.
 	OnFinish func(result types.GateResult)
+}
+
+// GateExit is what is known about how a gate's command ended beyond its
+// types.GateResult, which is serialised into the run state.
+type GateExit struct {
+	// TimedOut is whether the command was killed at the gate's timeout.
+	TimedOut bool
+	// PeakMemoryBytes is 0 when unknown.
+	PeakMemoryBytes uint64
 }
 
 // GateSinks are a gate's two untruncated output streams.
@@ -74,6 +95,8 @@ type shellResult struct {
 	output    string
 	timedOut  bool
 	cancelled bool
+	// peakMemory is in bytes, 0 when unknown.
+	peakMemory uint64
 }
 
 // shellRun is one runShell call's shared state. mu guards everything below
@@ -113,7 +136,7 @@ func (r *shellRun) take(stream, text string) {
 // streamWriter is one stream's io.Writer: an incremental UTF-8 decoder, so a
 // multi-byte character split across two reads is not two U+FFFD (ADR 0167).
 type streamWriter struct {
-	run     *shellRun
+	run     interface{ take(stream, text string) }
 	stream  string
 	pending []byte
 }
@@ -227,22 +250,26 @@ func decodeUTF8(b []byte) string {
 	return string(out)
 }
 
-// runShell runs command under the platform shell. ctx plays the role of the
-// TypeScript AbortSignal. A non-nil error means the command could not be
-// started.
-//
-// extraEnv is appended last, so it wins over the same name earlier on.
-func runShell(ctx context.Context, command, cwd string, timeoutMs int, extraEnv []string, onChunk func(stream, chunk string)) (shellResult, error) {
-	cmd := process.ShellCommand(command)
-	cmd.Dir = cwd
-	// Stdin nil is the null device: a gate that reads stdin sees its end.
-	cmd.Env = append(os.Environ(),
+// gateEnv is the environment of a gate's processes. extraEnv is appended
+// last, so it wins over the same name earlier on.
+func gateEnv(extraEnv []string) []string {
+	env := append(os.Environ(),
 		"CI=1",
 		// Keep tools from emitting colour codes into the agent's feedback.
 		"NO_COLOR=1",
 		"FORCE_COLOR=0",
 	)
-	cmd.Env = append(cmd.Env, extraEnv...)
+	return append(env, extraEnv...)
+}
+
+// runShell runs command under the platform shell. ctx plays the role of the
+// TypeScript AbortSignal. A non-nil error means the command could not be
+// started. extraEnv is gateEnv's.
+func runShell(ctx context.Context, command, cwd string, timeoutMs int, extraEnv []string, onChunk func(stream, chunk string)) (shellResult, error) {
+	cmd := process.ShellCommand(command)
+	cmd.Dir = cwd
+	// Stdin nil is the null device: a gate that reads stdin sees its end.
+	cmd.Env = gateEnv(extraEnv)
 	run := &shellRun{onChunk: onChunk}
 	stdout := &streamWriter{run: run, stream: "stdout"}
 	stderr := &streamWriter{run: run, stream: "stderr"}
@@ -315,6 +342,8 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, extraEnv 
 	// after it, and what each decoder holds back is flushed, as Node's
 	// decoder does at a stream's end (ADR 0167).
 	_ = cmd.Wait()
+	// Before Kill, which releases what it is read from.
+	peakMemory, _ := group.PeakMemory()
 	group.Kill()
 	stdout.flush()
 	stderr.flush()
@@ -332,7 +361,7 @@ func runShell(ctx context.Context, command, cwd string, timeoutMs int, extraEnv 
 	if ctx.Err() != nil {
 		run.cancelled = true
 	}
-	res := shellResult{output: run.output.String(), timedOut: run.timedOut, cancelled: run.cancelled}
+	res := shellResult{output: run.output.String(), timedOut: run.timedOut, cancelled: run.cancelled, peakMemory: peakMemory}
 	// A shell the Windows fallback killed has exit code 1 in Go; Node's
 	// child.kill('SIGKILL') settles with a null code (ADR 0287).
 	if cmd.ProcessState != nil && !run.signalled {
@@ -368,6 +397,9 @@ func RunGate(ctx context.Context, gate config.Gate, cwd string, obs *GateObserve
 // once the slot is held. A ctx done while waiting ends the gate as aborted
 // without starting it, and without any observer callback: there was no
 // command to report.
+//
+// A gate with serve runs against a live server (ADR 0337). It is started
+// once the slot is held, and is gone when RunGateIn returns.
 func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObserver, lane Lane) types.GateResult {
 	if ctx == nil {
 		ctx = context.Background()
@@ -387,10 +419,33 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 			Command:  &command,
 		}
 	}
+	env := append(process.LaneEnv(lane.Parallel), slotEnv...)
+	env = append(env, lane.Env...)
+	var portErr error
+	if gate.Serve != nil {
+		port, releasePort, err := servePorts.take()
+		if err != nil {
+			portErr = err
+		} else {
+			defer releasePort()
+			// From here on the gate is the one that is really run.
+			gate = withPort(gate, port)
+			env = append(env, fmt.Sprintf("PORT=%d", port), fmt.Sprintf("KALFA_PORT=%d", port))
+		}
+	}
+	outputs := startOutputs(gate, cwd)
 	started := time.Now()
 	var sinks *GateSinks
 	if obs.Sinks != nil {
 		sinks = obs.Sinks(gate)
+	}
+	var serveSink *Sink
+	var serveLogPath *string
+	if gate.Serve != nil && obs.ServeLog != nil {
+		if serveSink = obs.ServeLog(gate); serveSink != nil {
+			path := serveSink.Path
+			serveLogPath = &path
+		}
 	}
 	if obs.OnStart != nil {
 		obs.OnStart(gate)
@@ -409,13 +464,49 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 			sinks.Stdout.close()
 			sinks.Stderr.close()
 		}
+		if serveSink != nil {
+			serveSink.close()
+		}
 		if obs.OnFinish != nil {
 			obs.OnFinish(result)
 		}
 		return result
 	}
 
-	res, err := runShell(ctx, gate.Run, cwd, gate.TimeoutMs, append(process.LaneEnv(lane.Parallel), slotEnv...), func(stream, chunk string) {
+	var server *gateServer
+	if gate.Serve != nil {
+		var failure, tail string
+		if portErr != nil {
+			failure = notStartedLine(portErr)
+		} else {
+			server, failure, tail = serveUntilReady(ctx, gate, cwd, env, serveSink)
+			defer server.stop()
+		}
+		if failure != "" {
+			server.stop()
+			// The first lines go in front after trimming, so they are never cut.
+			trimmed := TrimOutput(tail, gate.MaxOutputChars)
+			result := types.GateResult{
+				Name:             gate.Name,
+				Ok:               false,
+				ExitCode:         -1,
+				Output:           failure,
+				DurationMs:       elapsed(),
+				StartedUnderLoad: underLoadPtr(underLoad),
+				Command:          &command,
+				StdoutPath:       stdoutPath,
+				StderrPath:       stderrPath,
+				ServeLogPath:     serveLogPath,
+				Truncated:        truncatedPtr(trimmed, tail),
+			}
+			if trimmed != "" {
+				result.Output += "\n" + trimmed
+			}
+			return finish(result)
+		}
+	}
+
+	res, err := runShell(ctx, gate.Run, cwd, gate.TimeoutMs, env, func(stream, chunk string) {
 		if sinks != nil {
 			if stream == "stdout" {
 				sinks.Stdout.write(chunk)
@@ -427,6 +518,8 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 			obs.OnOutput(gate, stream, chunk)
 		}
 	})
+	// Before the outputs are collected and the server's sink is closed.
+	server.stop()
 	if err != nil {
 		// TODO(port): Go's start error text, not Node's (ADR 0168).
 		return finish(types.GateResult{
@@ -439,14 +532,19 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 			Command:          &command,
 			StdoutPath:       stdoutPath,
 			StderrPath:       stderrPath,
+			ServeLogPath:     serveLogPath,
 		})
+	}
+
+	if obs.OnExit != nil {
+		obs.OnExit(gate, GateExit{TimedOut: res.timedOut, PeakMemoryBytes: res.peakMemory})
 	}
 
 	output := res.output
 	if res.timedOut {
 		output = fmt.Sprintf("Gate \"%s\" timed out after %dms.\n%s", gate.Name, gate.TimeoutMs, res.output)
 	} else if res.cancelled {
-		output = fmt.Sprintf("Gate \"%s\" was aborted.\n%s", gate.Name, res.output)
+		output = abortedLine(gate) + "\n" + res.output
 	}
 	trimmed := TrimOutput(output, gate.MaxOutputChars)
 	exitCode := -1
@@ -463,14 +561,25 @@ func RunGateIn(ctx context.Context, gate config.Gate, cwd string, obs *GateObser
 		Command:          &command,
 		StdoutPath:       stdoutPath,
 		StderrPath:       stderrPath,
+		ServeLogPath:     serveLogPath,
+		Truncated:        truncatedPtr(trimmed, output),
 	}
-	// TODO(port): the trimmed text includes the marker, so a trim shorter
-	// than the marker leaves truncated unset (ADR 0168).
-	if jsstr.Len(trimmed) < jsstr.Len(jsstr.Trim(output)) {
-		truncated := true
-		result.Truncated = &truncated
-	}
+	// The command's processes are gone (runShell), and OnFinish and
+	// RunGatesIn have yet to read the result.
+	outputs.collect(obs.SaveOutput, &result)
 	return finish(result)
+}
+
+// truncatedPtr is GateResult.Truncated for output trimmed to trimmed.
+//
+// TODO(port): the trimmed text includes the marker, so a trim shorter than
+// the marker leaves truncated unset (ADR 0168).
+func truncatedPtr(trimmed, output string) *bool {
+	if jsstr.Len(trimmed) >= jsstr.Len(jsstr.Trim(output)) {
+		return nil
+	}
+	truncated := true
+	return &truncated
 }
 
 // underLoadPtr is GateResult.StartedUnderLoad for a reason, nil for "".

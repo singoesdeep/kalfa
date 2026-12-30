@@ -272,6 +272,12 @@ asking anything, reply {"questions":[]}. That is a good outcome, not a failure.`
 // PlanPrompt is planPrompt. An empty repair or spec is the TypeScript's
 // undefined (both are only tested for truthiness there).
 func PlanPrompt(goal string, answers []Answer, repair, spec string) string {
+	return PlanPromptWithScreens(goal, answers, repair, spec, Screens{})
+}
+
+// PlanPromptWithScreens is PlanPrompt with, when screens has gates, a section
+// about work that is judged on screen before the reply format.
+func PlanPromptWithScreens(goal string, answers []Answer, repair, spec string, screens Screens) string {
 	// A spec, when one exists, is the source of truth — the goal line is only a
 	// pointer into it. Non-goals in particular have to reach the planner: they
 	// are what stop it inventing tasks nobody asked for.
@@ -329,7 +335,7 @@ Write the plan. Inspect the repository first if you have not already.
 - Prefer 3-12 tasks. If the goal genuinely needs more, split the goal instead
   and say so in the goal field.
 
-Reply with ONLY the JSON plan, no prose, no code fence:
+` + screens.section() + `Reply with ONLY the JSON plan, no prose, no code fence:
 {"version":1,"goal":"one sentence","tasks":[{"id":"T1","title":"...","details":"...","deps":[],"files":["..."],"acceptance":["..."]}]}`
 }
 
@@ -426,6 +432,9 @@ type GenerateOptions struct {
 	// The SPEC.md contents, when the project has one. Authoritative if
 	// present. Empty means absent.
 	Spec string
+	// What the config says about screenshots. The zero value adds nothing to
+	// the prompt.
+	Screens Screens
 	// Validation-repair attempts. A plan that never validates is not
 	// written. 0 means the default, 3.
 	MaxAttempts int
@@ -462,7 +471,7 @@ func GeneratePlan(ctx context.Context, planner agents.Invoker, opts GenerateOpti
 			opts.OnAttempt(attempt, repairText)
 		}
 
-		run, err := planner.Invoke(ctx, PlanPrompt(opts.Goal, opts.Answers, repairText, opts.Spec), agents.InvokeOptions{Cwd: opts.Cwd})
+		run, err := planner.Invoke(ctx, PlanPromptWithScreens(opts.Goal, opts.Answers, repairText, opts.Spec, opts.Screens), agents.InvokeOptions{Cwd: opts.Cwd})
 		if err != nil {
 			return GenerateResult{}, err
 		}

@@ -29,9 +29,15 @@ export function artifactKind(path) {
   return 'text';
 }
 
-/** `gates/<name>.stdout.log` -> { folder: 'gates', name, stream: 'stdout' }; null for other files. */
+/**
+ * `gates/<name>.stdout.log` -> { folder: 'gates', name, stream: 'stdout' },
+ * and `gates/<name>/serve.log` -> stream 'serve', the output of the gate's
+ * server; null for other files.
+ */
 export function gateFile(path) {
   const rel = attemptRelative(path);
+  const serve = rel.match(/^(gates|landing-gates)\/(.+)\/serve\.log$/);
+  if (serve) return { folder: serve[1], name: serve[2], stream: 'serve' };
   const m = rel.match(/^(gates|landing-gates|setup)\/(.+?)(?:\.(stdout|stderr))?\.log$/);
   if (!m) return null;
   return { folder: m[1], name: m[2], stream: m[3] ?? 'stdout' };
@@ -79,18 +85,23 @@ export function attemptEntries(files, results = {}) {
   return entries.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.label.localeCompare(b.label));
 }
 
+/** The strings of a list; empty when it is absent or not a list. */
+const strings = (list) => (Array.isArray(list) ? list.filter((s) => typeof s === 'string') : []);
+
 /**
  * Each gate in a folder, joined with what the attempt record says about it:
- * `{ name, ok, exitCode, durationMs, skipped, stdout, stderr }` — `ok` is
- * null when no result is known for that gate, and `stdout` /
- * `stderr` are file entries or null.
+ * `{ name, ok, exitCode, durationMs, skipped, outputs, skippedOutputs,
+ * stdout, stderr, serve }` — `ok` is null when no result is known for that gate,
+ * `outputs` / `skippedOutputs` are the paths of the declared outputs that were
+ * kept and that a cap kept out, and `stdout` / `stderr` / `serve` (the log of
+ * the gate's server) are file entries or null.
  */
 export function gateRows(files, recordGates) {
   const rows = new Map();
   const results = new Map((recordGates ?? []).map((g) => [safeName(g.name), g]));
   // A gate that printed nothing (or never ran) has no files: the record still lists it.
   for (const [safe, r] of results) {
-    rows.set(safe, { name: r.name, ok: typeof r.ok === 'boolean' ? r.ok : null, exitCode: typeof r.exitCode === 'number' ? r.exitCode : null, durationMs: typeof r.durationMs === 'number' ? r.durationMs : null, skipped: r.skipped === true, stdout: null, stderr: null });
+    rows.set(safe, { name: r.name, ok: typeof r.ok === 'boolean' ? r.ok : null, exitCode: typeof r.exitCode === 'number' ? r.exitCode : null, durationMs: typeof r.durationMs === 'number' ? r.durationMs : null, skipped: r.skipped === true, outputs: strings(r.outputs), skippedOutputs: strings(r.skippedOutputs), stdout: null, stderr: null, serve: null });
   }
   for (const f of files ?? []) {
     const g = gateFile(f.path);
@@ -104,8 +115,11 @@ export function gateRows(files, recordGates) {
         exitCode: typeof r?.exitCode === 'number' ? r.exitCode : null,
         durationMs: typeof r?.durationMs === 'number' ? r.durationMs : null,
         skipped: r?.skipped === true,
+        outputs: strings(r?.outputs),
+        skippedOutputs: strings(r?.skippedOutputs),
         stdout: null,
         stderr: null,
+        serve: null,
       };
       rows.set(g.name, row);
     }
@@ -182,6 +196,8 @@ export function attemptSettlement(events, taskId, attempt) {
  * journalled a `command_started` for: the files that execution vouches it
  * wrote, whether or not it lived to journal the command's results. A new
  * execution boundary of the attempt forgets the earlier execution's (ADR 0144).
+ * A gate's start vouches for its server's log too, which the event does not
+ * name (ADR 0338).
  */
 export function attemptCitedFiles(events, taskId, attempt) {
   return walkAttempt(events, taskId, attempt).cited;
@@ -237,7 +253,11 @@ function walkAttempt(events, taskId, attempt) {
           if (typeof p !== 'string') continue;
           const path = '/' + p.replace(/\\/g, '/');
           const at = path.lastIndexOf(attemptDir);
-          if (at >= 0) cited.add(path.slice(at + attemptDir.length));
+          if (at < 0) continue;
+          const rel = path.slice(at + attemptDir.length);
+          cited.add(rel);
+          const gate = gateFile(rel);
+          if (gate && gate.folder !== 'setup') cited.add(`${gate.folder}/${gate.name}/serve.log`);
         }
       }
     }

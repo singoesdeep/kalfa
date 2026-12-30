@@ -60,7 +60,8 @@ func retryDetails(runID string, r RetryTask) string {
 // WithRetries is the follow-up plan of run runID with the retried tasks
 // ahead of the findings tasks. findings and hasFindings are what
 // BuildFollowupPlan returned. A retried task keeps its id, title, files,
-// acceptance, gates and review setting; its deps keep only the retried
+// acceptance, gates, review setting and every product field (kind, output,
+// criteria, size, headings); its deps keep only the retried
 // tasks, since the others are done on the branch the plan runs on. ok is
 // false when there is nothing to retry and no findings plan.
 func WithRetries(runID string, round int, findings plan.Plan, hasFindings bool, retry []RetryTask) (plan.Plan, bool, error) {

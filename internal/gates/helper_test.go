@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,12 +173,55 @@ func runHelper(mode string) int {
 		fmt.Printf("KALFA_LANES=%s GOMAXPROCS=%s GOFLAGS=%s VITEST_MAX_WORKERS=%s\n", os.Getenv("KALFA_LANES"),
 			os.Getenv("GOMAXPROCS"), os.Getenv("GOFLAGS"), os.Getenv("VITEST_MAX_WORKERS"))
 		return 0
+	case "write":
+		return writeOutputs(os.Args[1:])
+	case "serve":
+		return serveHelper(os.Args[1:])
 	case "zombieharness":
 		return zombieHarness()
 	case "subreaper":
 		return subreaper()
 	}
 	return 2
+}
+
+// writeOutputs is the "write" helper. Each argument is a file to write, as
+// path or path=bytes, or one of say=<text>, exit=<code>, and hang.
+func writeOutputs(args []string) int {
+	for _, arg := range args {
+		name, value, sized := strings.Cut(arg, "=")
+		switch {
+		case name == "say":
+			fmt.Println(value)
+			continue
+		case name == "exit":
+			code, err := strconv.Atoi(value)
+			if err != nil {
+				return 2
+			}
+			return code
+		case name == "hang":
+			time.Sleep(60 * time.Second)
+			return 0
+		}
+		size := 3
+		if sized {
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return 2
+			}
+			size = n
+		}
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		if err := os.WriteFile(name, make([]byte, size), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
+	return 0
 }
 
 // newHelperCmd starts the test binary in helper mode with args.

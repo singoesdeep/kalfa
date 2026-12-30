@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/browser"
 	"github.com/singoesdeep/kalfa/internal/doctor"
 	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/state"
@@ -142,10 +143,20 @@ func TestValidateConfigError(t *testing.T) {
 // ---- doctor ----
 
 func TestDoctorCommand(t *testing.T) {
+	runDoctor := func(t *testing.T, dir string, find func() (browser.Browser, error), args ...string) (string, int) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		code := Run(context.Background(), append([]string{"doctor"}, args...),
+			Env{Cwd: dir, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, FindBrowser: find})
+		return out.String(), code
+	}
+	stub := func() (browser.Browser, error) { return browser.Browser{Name: "Stub", Path: "/stub/browser"}, nil }
+	none := func() (browser.Browser, error) { return browser.Browser{}, browser.ErrNotFound }
+
 	t.Run("--json writes the report as indented JSON and exits 1 when it is not ok", func(t *testing.T) {
 		dir := gitRepo(t)
 		// No kalfa.yaml: the config check fails, and nothing calls an agent.
-		stdout, _, code := runIn(t, dir, "doctor", "--json")
+		stdout, code := runDoctor(t, dir, stub, "--json")
 		if code != 1 {
 			t.Fatalf("code %d, stdout %s", code, stdout)
 		}
@@ -169,9 +180,23 @@ func TestDoctorCommand(t *testing.T) {
 	})
 
 	t.Run("without --json writes the rendered report and a newline", func(t *testing.T) {
-		stdout, _, code := runIn(t, gitRepo(t), "doctor")
-		if code != 1 || !strings.HasSuffix(stdout, "\n") || strings.HasPrefix(stdout, "{") {
+		stdout, code := runDoctor(t, gitRepo(t), stub)
+		if code != 1 || !strings.Contains(stdout, "Stub  /stub/browser") || !strings.HasSuffix(stdout, "\n") || strings.HasPrefix(stdout, "{") {
 			t.Fatalf("code %d stdout %q", code, stdout)
+		}
+	})
+
+	t.Run("a gate that uses kalfa snap fails it when there is no browser", func(t *testing.T) {
+		dir := gitRepo(t)
+		config := "agents:\n  builder:\n    provider: claude\n" +
+			"gates:\n  - name: screens\n    run: kalfa snap http://127.0.0.1:1/\npolicy:\n  review: false\n"
+		if err := os.WriteFile(filepath.Join(dir, "kalfa.yaml"), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stdout, code := runDoctor(t, dir, none)
+		if code != 1 || !regexp.MustCompile(`(?m)^ *FAIL +browser +no browser found`).MatchString(stdout) ||
+			!strings.Contains(stdout, "gates that use `kalfa snap`: screens") {
+			t.Fatalf("code %d stdout %s", code, stdout)
 		}
 	})
 

@@ -149,6 +149,14 @@ type GateResult struct {
 	// wait for the load to drop ran out (ADR 0333): why the machine still
 	// read too high. Its timing failures may be the load's.
 	StartedUnderLoad *string `json:"startedUnderLoad,omitempty"`
+	// Paths of the kept copies of the gate's declared outputs.
+	Outputs []string `json:"outputs,omitempty"`
+	// Worktree-relative paths of declared outputs that were not kept because
+	// of the gate's file or size cap.
+	SkippedOutputs []string `json:"skippedOutputs,omitempty"`
+	// Path of the kept output of the server the gate ran against, both streams
+	// merged.
+	ServeLogPath *string `json:"serveLogPath,omitempty"`
 }
 
 // ReviewClaim is what kind of claim a finding is making, as the reviewer
@@ -184,6 +192,26 @@ type ReviewFinding struct {
 	// Kalfa's mechanical verdict on it. Attached after parsing, never by the
 	// model.
 	Check *ClaimCheck `json:"check,omitempty"`
+}
+
+// The verdicts a reviewer gives on one criterion.
+const (
+	VerdictMet        = "met"
+	VerdictNotMet     = "not met"
+	VerdictCannotTell = "cannot tell"
+)
+
+// CriterionVerdict is what a reviewer decided about one criterion of a task
+// that is checked against criteria instead of tests.
+type CriterionVerdict struct {
+	// Criterion is the criterion's text.
+	Criterion string `json:"criterion"`
+	// Verdict is one of the Verdict constants.
+	Verdict string `json:"verdict"`
+	// Saw is what the reviewer saw, or why there is no verdict of its own.
+	Saw string `json:"saw"`
+	// Files are the files the verdict is about, as the reviewer named them.
+	Files []string `json:"files"`
 }
 
 // ReviewResult is the outcome of one review. Its three finding lists are
@@ -242,3 +270,16 @@ func (r ReviewResult) MarshalJSON() ([]byte, error) {
 	}
 	return []byte(text), nil
 }
+
+// CodexSearch is where the codex CLI takes its flag for web search.
+type CodexSearch string
+
+// The values of CodexSearch.
+const (
+	// CodexSearchNone is a codex without the flag, and any other provider.
+	CodexSearchNone CodexSearch = ""
+	// CodexSearchExec is a flag of `codex exec`.
+	CodexSearchExec CodexSearch = "exec"
+	// CodexSearchTopLevel is a flag of `codex` itself, before `exec`.
+	CodexSearchTopLevel CodexSearch = "top level"
+)

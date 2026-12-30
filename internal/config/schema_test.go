@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -695,6 +696,172 @@ func TestGateSlotsConfig(t *testing.T) {
 	})
 }
 
+// A gate's outputs, max_output_files and max_output_mb: optional, and a gate
+// without them parses to exactly what it did before they existed.
+func TestGateOutputsConfig(t *testing.T) {
+	base := func(gate map[string]any) map[string]any {
+		g := map[string]any{"name": "shots", "run": "npm run shots"}
+		for k, v := range gate {
+			g[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{g},
+			"policy": map[string]any{"review": false},
+		}
+	}
+	const plain = `{"name":"shots","run":"npm run shots","required":true,"timeout_ms":600000,"max_output_chars":6000}`
+
+	t.Run("absent keys keep the old JSON and default to 50 files and 20 MB", func(t *testing.T) {
+		g := mustParse(t, base(nil)).Gates[0]
+		if g.Outputs != nil || g.MaxOutputFiles != nil || g.MaxOutputMB != nil {
+			t.Fatalf("absent keys parsed to %+v", g)
+		}
+		if got := marshal(t, g); got != plain {
+			t.Fatalf("got %s", got)
+		}
+		if g.OutputFileCap() != 50 || g.OutputByteCap() != 20971520 {
+			t.Fatalf("caps %d files, %d bytes", g.OutputFileCap(), g.OutputByteCap())
+		}
+	})
+
+	t.Run("parses all three keys", func(t *testing.T) {
+		g := mustParse(t, base(map[string]any{
+			"outputs": []any{".kalfa-shots/**/*.png"}, "max_output_files": 3, "max_output_mb": 1,
+		})).Gates[0]
+		if !reflect.DeepEqual(g.Outputs, []string{".kalfa-shots/**/*.png"}) || g.OutputFileCap() != 3 || g.OutputByteCap() != 1048576 {
+			t.Fatalf("outputs %v, caps %d files, %d bytes", g.Outputs, g.OutputFileCap(), g.OutputByteCap())
+		}
+		want := strings.TrimSuffix(plain, "}") + `,"outputs":[".kalfa-shots/**/*.png"],"max_output_files":3,"max_output_mb":1}`
+		if got := marshal(t, g); got != want {
+			t.Fatalf("got %s", got)
+		}
+	})
+
+	t.Run("an empty list means no outputs", func(t *testing.T) {
+		g := mustParse(t, base(map[string]any{"outputs": []any{}})).Gates[0]
+		if len(g.Outputs) != 0 || marshal(t, g) != plain {
+			t.Fatalf("got %s", marshal(t, g))
+		}
+	})
+
+	t.Run("accepts relative globs with wildcards anywhere", func(t *testing.T) {
+		globs := []any{"**/*.png", "*", "a/b.png", "./out/*", "a..b/*.png", ".../x", "shots/c:1.png"}
+		if g := mustParse(t, base(map[string]any{"outputs": globs})).Gates[0]; len(g.Outputs) != len(globs) {
+			t.Fatalf("outputs = %v", g.Outputs)
+		}
+	})
+
+	t.Run("rejects a glob that leaves the worktree or is not slash-separated", func(t *testing.T) {
+		for _, glob := range []string{"/abs/*.png", "C:/x/*.png", "c:x.png", "a/../b.png", "../b.png", "a/..", "..", `shots\*.png`} {
+			expectIssues(t, base(map[string]any{"outputs": []any{"ok/*.png", glob}}),
+				issue("gate `shots`: outputs glob `"+glob+"` must be relative to the worktree, with forward slashes and no `..`"))
+		}
+	})
+
+	t.Run("rejects bad caps, a non-array outputs and an empty glob", func(t *testing.T) {
+		for _, key := range []string{"max_output_files", "max_output_mb"} {
+			for _, bad := range []any{0, -1, 1.5, "2"} {
+				_, issues := Parse(base(map[string]any{key: bad}))
+				if len(issues) != 1 || !reflect.DeepEqual(issues[0].Path, []string{"gates", "0", key}) {
+					t.Errorf("%s: %v gave %v", key, bad, issues)
+				}
+			}
+		}
+		expectIssues(t, base(map[string]any{"outputs": "*.png"}),
+			issue("Expected array, received string", "gates", "0", "outputs"))
+		expectIssues(t, base(map[string]any{"outputs": []any{""}}),
+			issue("String must contain at least 1 character(s)", "gates", "0", "outputs", "0"))
+	})
+}
+
+// A gate's serve block: optional, and a gate without it parses to exactly
+// what it did before it existed.
+func TestGateServeConfig(t *testing.T) {
+	const run, readyURL = "npm run dev -- --port {port}", "http://127.0.0.1:{port}/"
+	base := func(gate map[string]any) map[string]any {
+		g := map[string]any{"name": "shots", "run": "npm run shots"}
+		for k, v := range gate {
+			g[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"gates":  []any{g},
+			"policy": map[string]any{"review": false},
+		}
+	}
+	// serve is a gate with a valid serve block, changed by over; a nil value
+	// removes the key.
+	serve := func(over map[string]any) map[string]any {
+		s := map[string]any{"run": run, "ready_url": readyURL}
+		for k, v := range over {
+			if v == nil {
+				delete(s, k)
+			} else {
+				s[k] = v
+			}
+		}
+		return base(map[string]any{"serve": s})
+	}
+	const plain = `{"name":"shots","run":"npm run shots","required":true,"timeout_ms":600000,"max_output_chars":6000}`
+
+	t.Run("an absent serve is nil and keeps the old JSON", func(t *testing.T) {
+		g := mustParse(t, base(nil)).Gates[0]
+		if g.Serve != nil || marshal(t, g) != plain {
+			t.Fatalf("got %s", marshal(t, g))
+		}
+	})
+
+	t.Run("parses with a default ready_timeout_ms, and is heavy", func(t *testing.T) {
+		g := mustParse(t, serve(nil)).Gates[0]
+		if g.Serve == nil || *g.Serve != (GateServe{Run: run, ReadyURL: readyURL, ReadyTimeoutMs: 120000}) {
+			t.Fatalf("serve = %+v", g.Serve)
+		}
+		if !g.IsHeavy() {
+			t.Fatal("a gate with serve is not heavy")
+		}
+		want := strings.TrimSuffix(plain, "}") + `,"serve":{"run":"` + run + `","ready_url":"` + readyURL + `","ready_timeout_ms":120000}}`
+		if got := marshal(t, g); got != want {
+			t.Fatalf("got %s", got)
+		}
+	})
+
+	t.Run("keeps an explicit ready_timeout_ms, https and values without {port}", func(t *testing.T) {
+		g := mustParse(t, serve(map[string]any{"run": "npm start", "ready_url": "https://localhost/", "ready_timeout_ms": 5000})).Gates[0]
+		if *g.Serve != (GateServe{Run: "npm start", ReadyURL: "https://localhost/", ReadyTimeoutMs: 5000}) {
+			t.Fatalf("serve = %+v", g.Serve)
+		}
+	})
+
+	t.Run("rejects a ready_timeout_ms that is not a positive integer", func(t *testing.T) {
+		for _, bad := range []any{0, -1, 1.5, "2"} {
+			_, issues := Parse(serve(map[string]any{"ready_timeout_ms": bad}))
+			if len(issues) != 1 || !reflect.DeepEqual(issues[0].Path, []string{"gates", "0", "serve", "ready_timeout_ms"}) {
+				t.Errorf("%v gave %v", bad, issues)
+			}
+		}
+	})
+
+	t.Run("rejects a missing or empty key, an unknown key and a non-object", func(t *testing.T) {
+		for _, key := range []string{"run", "ready_url"} {
+			expectIssues(t, serve(map[string]any{key: nil}), issue("Required", "gates", "0", "serve", key))
+			expectIssues(t, serve(map[string]any{key: ""}),
+				issue("String must contain at least 1 character(s)", "gates", "0", "serve", key))
+		}
+		expectIssues(t, serve(map[string]any{"port": 3000}),
+			issue("Unrecognized key(s) in object: 'port'", "gates", "0", "serve"))
+		expectIssues(t, base(map[string]any{"serve": "npm run dev"}),
+			issue("Expected object, received string", "gates", "0", "serve"))
+	})
+
+	t.Run("rejects a ready_url that is not http or https", func(t *testing.T) {
+		for _, bad := range []string{"127.0.0.1:{port}/", "ftp://127.0.0.1/", "http:/127.0.0.1"} {
+			expectIssues(t, serve(map[string]any{"ready_url": bad}),
+				issue("gate `shots`: serve.ready_url `"+bad+"` must start with http:// or https://"))
+		}
+	})
+}
+
 // policy.min_free_memory_mb and policy.max_cpu_busy (ADR 0314): optional,
 // and a config without them parses to exactly what it did before.
 func TestMachineLoadConfig(t *testing.T) {
@@ -876,5 +1043,60 @@ func TestGateLoadWaitMaxConfig(t *testing.T) {
 		if _, issues := Parse(base(map[string]any{"gate_load_wait_max_ms": bad})); len(issues) == 0 {
 			t.Fatalf("gate_load_wait_max_ms: %v parsed", bad)
 		}
+	}
+}
+
+// policy.web, web_allow, web_deny and web_snapshot_max_mb: optional, web off
+// by default, and a config without them serialises as before.
+func TestWebPolicyConfig(t *testing.T) {
+	base := func(policy map[string]any) map[string]any {
+		p := map[string]any{"review": false}
+		for k, v := range policy {
+			p[k] = v
+		}
+		return map[string]any{
+			"agents": map[string]any{"builder": map[string]any{"provider": "claude"}},
+			"policy": p,
+		}
+	}
+
+	c := mustParse(t, base(nil))
+	if c.Policy.WebOn() || c.Policy.SnapshotByteCap() != 10485760 || c.Policy.WebAllow != nil || c.Policy.WebDeny != nil {
+		t.Fatalf("absent keys parsed to %+v", c.Policy)
+	}
+	if text := marshal(t, c); strings.Contains(text, `"web`) {
+		t.Fatalf("the parsed config grew keys it was not given: %s", text)
+	}
+
+	allow := []any{"example.com", "*.example.com", "*", "my_host-1.Example"}
+	c = mustParse(t, base(map[string]any{"web": true, "web_allow": allow, "web_deny": []any{"bad.example"}, "web_snapshot_max_mb": 3}))
+	if !c.Policy.WebOn() || c.Policy.SnapshotByteCap() != 3*1024*1024 || len(c.Policy.WebAllow) != len(allow) ||
+		!reflect.DeepEqual(c.Policy.WebDeny, []string{"bad.example"}) {
+		t.Fatalf("policy = %+v", c.Policy)
+	}
+	if mustParse(t, base(map[string]any{"web": false})).Policy.WebOn() {
+		t.Fatal("web: false parsed as on")
+	}
+
+	for _, key := range []string{"web_allow", "web_deny"} {
+		for _, bad := range []string{"https://a.com", "a.com/x", "a.com:80", "a b", "", "a,b", "a)", "(a", "a.com\n", "é.com"} {
+			_, issues := Parse(base(map[string]any{key: []any{"example.com", bad}}))
+			if len(issues) != 1 || !strings.Contains(issues[0].Message, "policy."+key) || !strings.Contains(issues[0].Message, strconv.Quote(bad)) {
+				t.Errorf("%s: %q: issues = %+v", key, bad, issues)
+			}
+		}
+		for _, bad := range []any{"example.com", []any{5}} {
+			if _, issues := Parse(base(map[string]any{key: bad})); len(issues) == 0 {
+				t.Errorf("%s: %v parsed", key, bad)
+			}
+		}
+	}
+	for _, bad := range []any{0, -1, 1.5, "2"} {
+		if _, issues := Parse(base(map[string]any{"web_snapshot_max_mb": bad})); len(issues) == 0 {
+			t.Errorf("web_snapshot_max_mb: %v parsed", bad)
+		}
+	}
+	if _, issues := Parse(base(map[string]any{"web": "yes"})); len(issues) == 0 {
+		t.Error(`web: "yes" parsed`)
 	}
 }

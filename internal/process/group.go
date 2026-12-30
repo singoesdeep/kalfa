@@ -15,7 +15,10 @@ import (
 type Group struct {
 	cmd  *exec.Cmd
 	once sync.Once
-	sys  groupSys
+	// mu keeps PeakMemory from reading sys while a KillAll releases it.
+	mu     sync.Mutex
+	killed bool
+	sys    groupSys
 }
 
 // Start starts cmd as exec.Cmd.Start does, in a new group. A cmd whose
@@ -73,9 +76,39 @@ func (g *Group) Kill() {
 		return
 	}
 	g.once.Do(func() {
+		g.mu.Lock()
 		g.kill()
+		g.killed = true
+		g.mu.Unlock()
 		live.Lock()
 		delete(live.groups, g)
 		live.Unlock()
 	})
+}
+
+// PeakMemory is the most memory the group used, in bytes. Call it after
+// cmd.Wait has returned and before Kill, which releases what it reads. ok is
+// false when nothing is known: for a nil group, after Kill, for a command
+// that runs outside any job on Windows, and on systems other than Windows,
+// Linux and macOS.
+//
+// What is measured differs, so numbers of two systems do not compare:
+//   - On Windows it is the peak committed memory of the whole job, all its
+//     processes together.
+//   - On Linux and macOS it is the peak resident memory of the largest
+//     single process, not the sum, among the command (the shell, for a
+//     ShellCommand) and the descendants that were waited for. One left
+//     running in the background is not counted. Linux may also count the
+//     memory Kalfa itself held when it started the command, so a small
+//     command can read as large as Kalfa.
+func (g *Group) PeakMemory() (bytes uint64, ok bool) {
+	if g == nil {
+		return 0, false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.killed {
+		return 0, false
+	}
+	return g.peakMemory()
 }

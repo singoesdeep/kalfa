@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/auto"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/followup"
 	"github.com/singoesdeep/kalfa/internal/gc"
@@ -73,6 +74,11 @@ type QueueOptions struct {
 	RunChain func(ctx context.Context, opts auto.Options) (auto.AutoSummary, error)
 	// Test seam. nil means PlanGoal.
 	PlanGoal func(ctx context.Context, opts PlanGoalOptions) (GoalPlanOutcome, error)
+	// CapabilityProbe asks the CLIs what the agents can do, for a plan with
+	// non-build tasks and for planning with a screenshot gate. nil means capability.ProbeCLI.
+	CapabilityProbe capability.Probe
+	// Version is passed on to auto.Options.
+	Version string
 	// Test seam: the queue-end collection of `isolation.gc.auto`. nil means
 	// gc.CollectGarbage.
 	CollectGarbage func(cwd string, isolation config.Isolation, opts gc.Options) (gc.GcTotals, error)
@@ -681,6 +687,7 @@ func (q *queueRun) runInitial(resume bool) (*QueueSummary, error) {
 	}}
 	result, err := q.runChain(q.ctx, auto.Options{
 		Cwd: q.cwd, Config: q.cfg, Settings: q.chainSettings(), Resume: resume, OnChainEvent: watch.onEvent,
+		CapabilityProbe: q.opts.CapabilityProbe, Version: q.opts.Version,
 	})
 	if err != nil {
 		return nil, err
@@ -814,7 +821,8 @@ func (q *queueRun) runGoalChain(goal *plan.Goal, resume bool) (*QueueSummary, er
 			return nil, errors.New("goal " + goal.ID + " runs chain " + optText(current.ChainID) +
 				", but the chain a resume would continue is " + nextText)
 		}
-		result, err = q.runChain(q.ctx, auto.Options{Cwd: q.cwd, Config: q.cfg, Resume: true, OnChainEvent: watch.onEvent})
+		result, err = q.runChain(q.ctx, auto.Options{Cwd: q.cwd, Config: q.cfg, Resume: true, OnChainEvent: watch.onEvent,
+			CapabilityProbe: q.opts.CapabilityProbe, Version: q.opts.Version})
 		if err != nil {
 			return nil, err
 		}
@@ -833,6 +841,7 @@ func (q *queueRun) runGoalChain(goal *plan.Goal, resume bool) (*QueueSummary, er
 			Cwd: q.cwd, Config: q.cfg, PlanPath: filepath.Join(worktree, followup.PlanFile),
 			StartPoint: &auto.StartPoint{Sha: *current.PlanCommit, BaseBranch: baseBranch},
 			Settings:   q.chainSettings(), OnChainEvent: watch.onEvent,
+			CapabilityProbe: q.opts.CapabilityProbe, Version: q.opts.Version,
 		})
 		if err != nil {
 			return nil, err
@@ -870,7 +879,9 @@ func (q *queueRun) planAndRun(goal *plan.Goal) (*QueueSummary, error) {
 		return q.stopResumable(state.QueueStopInterrupted, "planning goal "+goal.ID+" was interrupted")
 	}
 	cfg := q.cfg
-	outcome, err := q.plan(q.ctx, PlanGoalOptions{Goal: *goal, Cwd: worktree, Config: &cfg})
+	outcome, err := q.plan(q.ctx, PlanGoalOptions{
+		Goal: *goal, Cwd: worktree, Config: &cfg, CapabilityProbe: q.opts.CapabilityProbe,
+	})
 	if err != nil {
 		if q.aborted() {
 			return interrupted()
@@ -907,6 +918,13 @@ func (q *queueRun) planAndRun(goal *plan.Goal) (*QueueSummary, error) {
 		}
 		return q.stopResumable(state.QueueStopProviderUnavailable, outcome.Reason)
 	}
+	var unable error
+	if outcome.Kind == OutcomePlanned {
+		_, unable = capability.Require(q.ctx, q.cfg, q.opts.CapabilityProbe, *outcome.Plan)
+		if q.aborted() {
+			return interrupted()
+		}
+	}
 	refused := ""
 	isRefused := false
 	plannedOnCommit, plannedOnBranch := baseCommit, "HEAD"
@@ -930,6 +948,10 @@ func (q *queueRun) planAndRun(goal *plan.Goal) (*QueueSummary, error) {
 		// checked out would advance that branch, which may be the user's.
 		refused, isRefused = "the planner checked out "+plannedOnBranch+" in the planning worktree instead of leaving HEAD "+
 			"detached at "+baseCommit+"; the plan was not committed", true
+	case unable != nil:
+		// Resuming would meet the same plan, so the goal fails and the next
+		// one runs (ADR 0346).
+		refused, isRefused = unable.Error(), true
 	case outcome.Kind == OutcomePlanned:
 		// The planner worked in this tree, so either path may now be a link
 		// that leads elsewhere, even into the user's checkout. WriteAtomic
@@ -1296,6 +1318,21 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 		if unfinished != nil && !opts.New {
 			return QueueSummary{}, errors.New("queue " + unfinished.QueueID + " is unfinished; continue it with kalfa auto --queue --resume, or start a new queue with kalfa auto --queue --new")
 		}
+		// Read and checked before anything is saved or abandoned, so a plan
+		// file that is broken or cannot be carried out leaves no queue behind
+		// and ends none.
+		if runInitialPlan, err = hasUnrunPlan(cwd); err != nil {
+			return QueueSummary{}, err
+		}
+		if runInitialPlan {
+			initial, _, err := config.LoadPlan(cwd, followup.PlanFile)
+			if err != nil {
+				return QueueSummary{}, err
+			}
+			if _, err := capability.Require(ctx, q.cfg, opts.CapabilityProbe, initial); err != nil {
+				return QueueSummary{}, err
+			}
+		}
 		if unfinished != nil {
 			if err := abandonQueue(cwd, unfinished); err != nil {
 				return QueueSummary{}, err
@@ -1304,11 +1341,6 @@ func RunQueue(ctx context.Context, opts QueueOptions) (QueueSummary, error) {
 		}
 		file, err := plan.ReadQueue(cwd)
 		if err != nil {
-			return QueueSummary{}, err
-		}
-		// Read before anything is saved, so a broken plan file leaves no
-		// queue behind.
-		if runInitialPlan, err = hasUnrunPlan(cwd); err != nil {
 			return QueueSummary{}, err
 		}
 		queueID := state.NewQueueId(cwd, time.Now())

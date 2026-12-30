@@ -241,6 +241,30 @@ func HistorySection(prior []PriorAttempt) string {
 	return strings.Join(lines, "\n")
 }
 
+// feedbackSections is one section per failure of the previous attempt, quoted
+// verbatim.
+func feedbackSections(feedback []types.Feedback) []string {
+	var parts []string
+	for _, f := range feedback {
+		var heading string
+		switch f.Kind {
+		case "gate":
+			heading = "### Failed gate: " + f.Source
+		case "review":
+			heading = "### Review findings from " + f.Source
+		default:
+			heading = "### Worker failure (" + f.Source + ")"
+		}
+		section := heading + "\n\n```\n" + f.Detail + "\n```"
+		if f.LoadNote != "" {
+			// Outside the fence: the gate's output stays verbatim (ADR 0314).
+			section += "\n\n" + f.LoadNote
+		}
+		parts = append(parts, section)
+	}
+	return parts
+}
+
 // RetryPrompt is retryPrompt. The failure output is quoted verbatim rather
 // than summarized. An empty adrInstructions is absent.
 func RetryPrompt(
@@ -271,23 +295,7 @@ func RetryPrompt(
 	if len(prior) > 0 {
 		parts = append(parts, HistorySection(prior))
 	}
-	for _, f := range feedback {
-		var heading string
-		switch f.Kind {
-		case "gate":
-			heading = "### Failed gate: " + f.Source
-		case "review":
-			heading = "### Review findings from " + f.Source
-		default:
-			heading = "### Worker failure (" + f.Source + ")"
-		}
-		section := heading + "\n\n```\n" + f.Detail + "\n```"
-		if f.LoadNote != "" {
-			// Outside the fence: the gate's output stays verbatim (ADR 0314).
-			section += "\n\n" + f.LoadNote
-		}
-		parts = append(parts, section)
-	}
+	parts = append(parts, feedbackSections(feedback)...)
 	parts = append(parts, "Fix the causes above. Do not weaken or delete tests or checks to make them "+
 		"pass. If a check is genuinely wrong, fix the check and log why in "+
 		"an ADR. The autonomy rules still apply: no questions.")

@@ -2,8 +2,10 @@ package agents
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -435,5 +437,59 @@ func TestQuoteForCmdPinned(t *testing.T) {
 		if got := QuoteForCmd(c.in); got != c.want {
 			t.Errorf("QuoteForCmd(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func TestCodexImageArgs(t *testing.T) {
+	agent := mustAgent(t, map[string]any{"provider": "codex", "add_dirs": []any{"/x"}})
+	args := append(CodexArgs(agent, "/sch.json"), codexImageArgs([]string{"/p/a.png", "/p/b c.jpg"})...)
+	want := []string{"exec", "-", "--json", "--sandbox", "workspace-write", "--skip-git-repo-check",
+		"--output-schema", "/sch.json", "--add-dir", "/x", "--image", "/p/a.png", "--image", "/p/b c.jpg"}
+	if !reflect.DeepEqual(args, want) {
+		t.Errorf("got %q", args)
+	}
+	if got := codexImageArgs(nil); len(got) != 0 {
+		t.Errorf("no images: %q", got)
+	}
+
+	var images, flags, dirs []string
+	for i := range 11 {
+		dir := filepath.Join(t.TempDir(), strconv.Itoa(i))
+		images = append(images, filepath.Join(dir, "a.png"))
+		flags = append(flags, "--image", images[i])
+		dirs = append(dirs, dir)
+	}
+	for _, n := range []int{10, 11} {
+		if got := codexImageArgs(images[:n]); !reflect.DeepEqual(got, flags[:20]) {
+			t.Errorf("%d images: %q", n, got)
+		}
+	}
+	// claude opens images by path, so none is left out.
+	if got := claudeReadDirs(t.TempDir(), images, nil); !reflect.DeepEqual(got, dirs) {
+		t.Errorf("claude gets %q", got)
+	}
+}
+
+func TestClaudeReadDirs(t *testing.T) {
+	root := t.TempDir()
+	at := func(parts ...string) string { return filepath.Join(append([]string{root}, parts...)...) }
+	cwd := at("work")
+	for _, c := range []struct {
+		name             string
+		images, readDirs []string
+		want             []string
+	}{
+		{"nothing", nil, nil, nil},
+		{"images inside the working directory", []string{at("work", "a.png"), at("work", "deep", "b.png")}, nil, nil},
+		{"a sibling with the same prefix is outside", []string{at("work2", "a.png")}, nil, []string{at("work2")}},
+		{"each directory once, images first", []string{at("shots", "a.png"), at("shots", "b.png"), at("c.png")},
+			[]string{at("read"), at("shots") + string(filepath.Separator)}, []string{at("shots"), root, at("read")}},
+		{"a read dir is passed wherever it is", nil, []string{at("work", "docs")}, []string{at("work", "docs")}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := claudeReadDirs(cwd, c.images, c.readDirs); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/browser"
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/doctor"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/plan"
@@ -14,8 +16,8 @@ import (
 
 // data.go is the port of src/panel/data.ts: the read-only API (docs/PANEL.md,
 // P2). Everything here is GET, reads local files, calls no agent and spends
-// nothing; the doctor route spawns only the version probes `kalfa doctor`
-// itself runs.
+// nothing; the doctor route spawns only the CLI probes `kalfa doctor` itself
+// runs.
 //
 // Every field read from a file is the value, null when the file is missing,
 // or { problem } when it exists and does not parse (ADR 0030).
@@ -28,6 +30,12 @@ type DataDeps struct {
 	// Probe is the doctor's CLI version probe; doctor.ProbeCli (which
 	// spawns claude and codex) when nil.
 	Probe func(ctx context.Context, binary string) (doctor.ProbeResult, error)
+	// CapabilityProbe is the doctor's capability probe; the real one, which
+	// spawns codex, when nil.
+	CapabilityProbe capability.Probe
+	// FindBrowser is the doctor's browser lookup, which starts nothing; the
+	// real one when nil.
+	FindBrowser func() (browser.Browser, error)
 	// IsAlive reports whether a pid is running; the real check when nil.
 	// The overview route reads it.
 	IsAlive func(pid int) bool
@@ -165,7 +173,10 @@ func DataRoutes(ctx *Context, deps DataDeps) []Route {
 				if ctx == nil {
 					ctx = context.Background()
 				}
-				report, err := doctor.RunDoctor(ctx, doctor.DoctorOptions{Cwd: cwd, Probe: deps.Probe})
+				report, err := doctor.RunDoctor(ctx, doctor.DoctorOptions{
+					Cwd: cwd, Probe: deps.Probe, CapabilityProbe: deps.CapabilityProbe,
+					FindBrowser: deps.FindBrowser,
+				})
 				if err != nil {
 					return Response{}, err
 				}
@@ -217,6 +228,19 @@ func DataRoutes(ctx *Context, deps DataDeps) []Route {
 					return Response{}, err
 				}
 				return JSON(http.StatusOK, body), nil
+			},
+		},
+		{
+			Method: GET,
+			Path:   "/api/runs/:runId/product",
+			Handle: func(req Request) (Response, error) {
+				runID, err := requireRunId(cwd, stateDir, req.Params["runId"])
+				if err != nil {
+					return Response{}, err
+				}
+				task, _ := queryParam(req.Query, "task")
+				path, _ := queryParam(req.Query, "path")
+				return readProduct(cwd, stateDir, runID, task, path)
 			},
 		},
 		{

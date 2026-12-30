@@ -891,6 +891,78 @@ func TestStatusShowsLoadWaits(t *testing.T) {
 	mustNotContain(t, out, "waiting for the machine")
 }
 
+// recordOutputs gives the fixture's R2 a second attempt, and gate outputs in
+// both.
+func recordOutputs(t *testing.T, dir string) {
+	t.Helper()
+	data, err := os.ReadFile(statePathOf(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := parseJSONObject(t, string(data))
+	record["runDir"] = ".kalfa/runs/" + statusRunID
+	r2 := record["tasks"].(map[string]any)["R2"].(map[string]any)
+	attempt := func(n int, gates ...any) map[string]any {
+		out := map[string]any{}
+		for k, v := range r2["attempts"].([]any)[0].(map[string]any) {
+			out[k] = v
+		}
+		out["attempt"], out["gates"] = n, gates
+		return out
+	}
+	gate := func(name string, outputs, skipped []string) map[string]any {
+		g := map[string]any{"name": name, "ok": true, "exitCode": 0, "output": "", "durationMs": 1}
+		if outputs != nil {
+			g["outputs"] = outputs
+		}
+		if skipped != nil {
+			g["skippedOutputs"] = skipped
+		}
+		return g
+	}
+	r2["attempts"] = []any{
+		attempt(1, gate("build", nil, nil), gate("screens", []string{"art/R2/1/a.png", "art/R2/1/b.png"}, nil)),
+		attempt(2, gate("screens", []string{"art/R2/2/a.png"}, []string{".kalfa-shots/x.png", ".kalfa-shots/y.png"}),
+			gate("video", nil, []string{"v.mp4"})),
+	}
+	text, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, statePathOf(dir), string(text))
+}
+
+// docs/VISUAL.md V1: every attempt's gate outputs are listed, and the ones
+// over a cap; a run without any prints no such section.
+func TestStatusListsGateOutputs(t *testing.T) {
+	t.Parallel()
+	dead := func(int) bool { return false }
+	dir := statusRepo(t)
+	_, out := runStatus(t, dir, dead, false)
+	mustNotContain(t, out, "gate outputs")
+
+	recordOutputs(t, dir)
+	_, out = runStatus(t, dir, dead, false)
+	mustContain(t, out, "\n\ngate outputs:\n"+
+		"  R2/1  screens  art/R2/1/a.png\n"+
+		"  R2/1  screens  art/R2/1/b.png\n"+
+		"  R2/2  screens  art/R2/2/a.png\n"+
+		"  R2/2  screens  2 over the cap, not kept: .kalfa-shots/x.png, .kalfa-shots/y.png\n"+
+		"  R2/2  video  1 over the cap, not kept: v.mp4\n"+
+		"\nfull evidence per attempt in ")
+
+	_, text := runStatus(t, dir, dead, true)
+	tasks := parseJSONObject(t, text)["tasks"].(map[string]any)
+	attempts := tasks["R2"].(map[string]any)["attempts"].([]any)
+	gate := attempts[1].(map[string]any)["gates"].([]any)[0].(map[string]any)
+	if want := []any{"art/R2/2/a.png"}; !reflect.DeepEqual(gate["outputs"], want) {
+		t.Errorf("outputs = %v, want %v", gate["outputs"], want)
+	}
+	if want := []any{".kalfa-shots/x.png", ".kalfa-shots/y.png"}; !reflect.DeepEqual(gate["skippedOutputs"], want) {
+		t.Errorf("skippedOutputs = %v, want %v", gate["skippedOutputs"], want)
+	}
+}
+
 // A live parallel run, from its state file and journal: kalfa status lists
 // every lane with its worktree, the lanes waiting for a gate slot and for
 // the machine, and none of it once the run is no longer live.
@@ -945,4 +1017,65 @@ func TestStatusShowsTheLanesOfARunningParallelRun(t *testing.T) {
 		"    R5  "+lane5+"\n")
 	mustContain(t, out, "2 interrupted (a resume restarts them)")
 	mustNotContain(t, out, "running now")
+}
+
+// A real run of a document task: its last lines, its notification and both
+// forms of `kalfa status` say it was reviewed, not tested. The one fake claude
+// is builder and reviewer: it writes the document and answers with a verdict.
+func TestRunAndStatusOfAReviewedTask(t *testing.T) {
+	const sentence = "1 task reviewed against criteria; taste and truth beyond the criteria are not verified.\n"
+	base := realTempDir(t)
+	hook, payloadPath := notifyHook(t)
+	repo := runRepo(t, base, "agents:\n  builder: { provider: claude }\n  reviewer: { provider: claude }\n"+
+		"isolation:\n  dir: "+yamlString(filepath.Join(base, "worktrees"))+"\n"+
+		"notify:\n  command: "+yamlString(hook)+"\n",
+		`{"version":1,"goal":"a handbook","tasks":[{"id":"T1","title":"handbook","kind":"document",`+
+			`"output":"docs/ops.md","criteria":["a newcomer can follow it"]}]}`)
+	answer, err := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": false, "total_cost_usd": 0,
+		"result": `{"criteria":[{"criterion":1,"verdict":"met","saw":"clear steps","files":["docs/ops.md"]}],"findings":[]}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeClaude(t, fakeClaudeScript{stdout: string(answer) + "\n", file: "docs/ops.md", text: "# Ops\n"})
+
+	stdout, stderr, code := runProbed(repo, &stubProbe{}, "run")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s\n%s", code, stdout, stderr)
+	}
+	mustContain(t, stdout, "s\n"+sentence)
+	if payload := readPayload(t, payloadPath); payload["reviewedNotTested"] != 1.0 {
+		t.Errorf("payload: %v", payload)
+	}
+
+	stdout, stderr, code = runIn(t, repo, "status", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, stderr)
+	}
+	task := parseJSONObject(t, stdout)["tasks"].(map[string]any)["T1"].(map[string]any)
+	criteria := []any{map[string]any{"criterion": "a newcomer can follow it", "verdict": "met",
+		"saw": "clear steps", "files": []any{"docs/ops.md"}}}
+	if task["checked"] != "reviewed, not tested" || !reflect.DeepEqual(task["criteria"], criteria) ||
+		!reflect.DeepEqual(task["products"], []any{"docs/ops.md"}) || task["kind"] != "document" {
+		t.Errorf("task: %v", task)
+	}
+
+	stdout, _, _ = runIn(t, repo, "status")
+	mustContain(t, stdout, "[reviewed, not tested]  handbook\n        met: a newcomer can follow it — clear steps\n        product: docs/ops.md\n")
+	mustContain(t, stdout, sentence)
+}
+
+// Without such a task nothing is added, and the payload keeps its fields.
+func TestRunOfABuildTaskClaimsNoReview(t *testing.T) {
+	base := realTempDir(t)
+	hook, payloadPath := notifyHook(t)
+	repo := runRepo(t, base, worktreeConfig(base, "")+"notify:\n  command: "+yamlString(hook)+"\n", onePlan)
+	builtFile(t)
+	stdout, stderr, code := runIn(t, repo, "run")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s\n%s", code, stdout, stderr)
+	}
+	mustNotContain(t, stdout, "reviewed against")
+	if _, has := readPayload(t, payloadPath)["reviewedNotTested"]; has {
+		t.Error("the payload counts reviewed tasks")
+	}
 }

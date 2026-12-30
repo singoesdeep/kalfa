@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/singoesdeep/kalfa/internal/capability"
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/followup"
 	"github.com/singoesdeep/kalfa/internal/gc"
@@ -90,6 +91,12 @@ type Options struct {
 	Run func(context.Context, runner.Options) (runner.RunSummary, error)
 	// nil means followup.Followup.
 	Followup func(followup.FollowupOptions) (int, error)
+	// CapabilityProbe asks the CLIs what the agents can do before a chain
+	// starts or resumes a plan with non-build tasks. nil means
+	// capability.ProbeCLI.
+	CapabilityProbe capability.Probe
+	// Version is passed on to runner.Options.
+	Version string
 	// Test seam: the collection isolation.gc.auto runs when a chain ends. nil
 	// means gc.CollectGarbage.
 	CollectGarbage func(cwd string, isolation config.Isolation, opts gc.Options) (gc.GcTotals, error)
@@ -290,6 +297,7 @@ func captureTasks(round *state.AutoRound, record *state.RunRecord, summary *runn
 	round.Skipped = nil
 	round.Replaced = nil
 	round.Protected = []state.RoundProtected{}
+	round.Reviewed = nil
 	// A replan retires the task it rewrote, split or dropped; its record
 	// stays blocked, but its replacements carry the work (ADR 0322).
 	retired := map[string]bool{}
@@ -329,6 +337,33 @@ func captureTasks(round *state.AutoRound, record *state.RunRecord, summary *runn
 	for _, task := range tasks {
 		if len(task.ProtectedPaths) > 0 {
 			round.Protected = append(round.Protected, state.RoundProtected{TaskID: task.ID, Paths: task.ProtectedPaths})
+		}
+		if task.ReviewedOnly() {
+			reviewed := state.RoundReviewed{TaskID: task.ID, Criteria: task.Criteria, Products: task.Products}
+			if task.Kind != nil {
+				reviewed.Kind = *task.Kind
+			}
+			round.Reviewed = append(round.Reviewed, reviewed)
+		}
+	}
+}
+
+// titleReviewed gives round.Reviewed the titles, which only the plan has. A
+// plan that cannot be read costs the report the titles, not the chain its
+// round.
+func titleReviewed(cwd string, chain *state.ChainState, round *state.AutoRound, index int, record *state.RunRecord) {
+	if len(round.Reviewed) == 0 {
+		return
+	}
+	p, err := endedPlan(cwd, chain, round, index, record)
+	if err != nil {
+		return
+	}
+	for i := range round.Reviewed {
+		for _, t := range p.Tasks {
+			if t.ID == round.Reviewed[i].TaskID {
+				round.Reviewed[i].Title = t.Title
+			}
 		}
 	}
 }
@@ -494,6 +529,29 @@ func initialPlan(cwd string, chain *state.ChainState, round *state.AutoRound) (p
 		return plan.Plan{}, err
 	}
 	return p, nil
+}
+
+// resumedPlan is the plan of the round a resume continues. ok is false when
+// there is none to check yet: the chain stopped before its next follow-up was
+// planned, or was saved before chains kept their plan, when every task was a
+// build task.
+func resumedPlan(cwd string, chain *state.ChainState) (p plan.Plan, ok bool) {
+	if chain.Phase != "run" {
+		return plan.Plan{}, false
+	}
+	if len(chain.Runs) == 1 {
+		if chain.Plan == nil {
+			return plan.Plan{}, false
+		}
+		return *chain.Plan, true
+	}
+	text, err := git.ShowHeadAt(cwd, chain.Runs[len(chain.Runs)-1].StartPoint, followup.PlanFile)
+	if err != nil {
+		// The round itself reports this, and stops resumably.
+		return plan.Plan{}, false
+	}
+	p, err = parsePlanJSON([]byte(text))
+	return p, err == nil
 }
 
 // missingPlanMessage is how to continue a legacy chain whose round zero
@@ -662,6 +720,9 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 		payload.Set("worktree", workspace.WorkDir)
 		payload.Set("costUsd", costUsd)
 		payload.Set("counts", countsObj)
+		if n := store.Run().ReviewedCount(); n > 0 {
+			payload.Set("reviewedNotTested", n)
+		}
 		if stopped := store.Run().StoppedEarly; truthy(stopped) {
 			payload.Set("stoppedEarly", *stopped)
 		}
@@ -690,6 +751,8 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 		OnEvent: rc.opts.OnEvent, MachineProbe: process.SystemProbe{},
 		MachineGateSlots: process.NewMachineGateSlots(cfg.Policy.MachineSlots()),
 		InsideGate:       process.InsideGate(),
+		CapabilityProbe:  rc.opts.CapabilityProbe,
+		Version:          rc.opts.Version,
 	}
 	if len(setup) > 0 {
 		options.Setup = setup
@@ -822,6 +885,22 @@ func commitFollowup(rc roundCtx, chain *state.ChainState, round *state.AutoRound
 	return &followupResult{tip: tip, tasks: len(p.Tasks)}, nil
 }
 
+// endedPlan is the plan round index's run ended on: its active revision
+// after a replan, or the one it started with.
+func endedPlan(cwd string, chain *state.ChainState, round *state.AutoRound, index int, record *state.RunRecord) (plan.Plan, error) {
+	switch {
+	case record != nil && record.ActivePlan != nil:
+		return planning.LoadRevision(cwd, record.ActivePlan.Path)
+	case index == 0:
+		return initialPlan(cwd, chain, round)
+	}
+	text, err := git.ShowHeadAt(cwd, round.StartPoint, followup.PlanFile)
+	if err != nil {
+		return plan.Plan{}, err
+	}
+	return parsePlanJSON([]byte(text))
+}
+
 // retryTasks is the tasks round index left blocked or skipped, as the plan
 // the round's run ended on defines them (its active revision after a
 // replan), for its follow-up to run again (ADR 0322). A task that plan no
@@ -838,18 +917,7 @@ func retryTasks(cwd string, chain *state.ChainState, round *state.AutoRound, ind
 	if record == nil || record.RunID != round.RunID {
 		record = state.ReadAncestorState(cwd, round.RunID, state.StateDir)
 	}
-	var p plan.Plan
-	switch {
-	case record != nil && record.ActivePlan != nil:
-		p, err = planning.LoadRevision(cwd, record.ActivePlan.Path)
-	case index == 0:
-		p, err = initialPlan(cwd, chain, round)
-	default:
-		var text string
-		if text, err = git.ShowHeadAt(cwd, round.StartPoint, followup.PlanFile); err == nil {
-			p, err = parsePlanJSON([]byte(text))
-		}
-	}
+	p, err := endedPlan(cwd, chain, round, index, record)
 	if err != nil {
 		return nil, err
 	}
@@ -1028,6 +1096,10 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 		if err != nil {
 			return AutoSummary{}, err
 		}
+		// Before anything is saved or abandoned (ADR 0346).
+		if _, err := capability.Require(signal, cfg, opts.CapabilityProbe, p); err != nil {
+			return AutoSummary{}, err
+		}
 		settings, err := mergedSettings(cfg.Autopilot, opts.Settings)
 		if err != nil {
 			return AutoSummary{}, err
@@ -1087,6 +1159,13 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 	active := chain.Runs[len(chain.Runs)-1]
 	if unfinished(previous) && previous.RunID != active.RunID {
 		return AutoSummary{}, errors.New("run " + previous.RunID + " is unfinished; resume it before resuming autopilot")
+	}
+	if opts.Resume {
+		if p, ok := resumedPlan(cwd, chain); ok {
+			if _, err := capability.Require(signal, cfg, opts.CapabilityProbe, p); err != nil {
+				return AutoSummary{}, err
+			}
+		}
 	}
 	redactor := state.NewRedactor(cfg.Observability.RedactPatterns, os.Environ())
 	chainJournal, err := journal.New(cwd, chain.ChainID, state.StateDir, redactor, opts.OnChainEvent)
@@ -1393,6 +1472,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 							latest = nil
 						}
 						captureTasks(round, latest, nil)
+						titleReviewed(cwd, chain, round, index, latest)
 						if latest != nil && exists(round.Worktree) {
 							// Keep the last readable findings snapshot when a crashed run left incomplete evidence.
 							_ = collectFindings(cwd, chain, round, index, selected)
@@ -1410,6 +1490,7 @@ func RunAutopilot(ctx context.Context, opts Options) (summary AutoSummary, err e
 					same = record
 				}
 				captureTasks(round, same, summary)
+				titleReviewed(cwd, chain, round, index, same)
 				// summary?.stoppedEarly ?? record?.stoppedEarly
 				var stopped *string
 				if summary != nil && summary.StoppedEarly != "" {

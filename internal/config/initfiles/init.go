@@ -100,14 +100,19 @@ func exists(path string) bool {
 // gate fails on missing dependencies; init writes the install command it can
 // see instead. Like String.prototype.replace with a string pattern, only the
 // first occurrence of the placeholder is replaced.
+//
+// In a project with a frontend it also adds a commented screenshot gate to
+// the end of the gate list.
 func ConfigFor(cwd, base string) string {
-	setup := runner.DetectSetup(cwd)
-	if len(setup) == 0 {
-		return base
+	if setup := runner.DetectSetup(cwd); len(setup) > 0 {
+		quoted := make([]string, len(setup))
+		for i, c := range setup {
+			quoted[i] = jsstr.Encode(c)
+		}
+		base = strings.Replace(base, config.SetupPlaceholder, "  setup: ["+strings.Join(quoted, ", ")+"]\n", 1)
 	}
-	quoted := make([]string, len(setup))
-	for i, c := range setup {
-		quoted[i] = jsstr.Encode(c)
+	if f, ok := detectFrontend(cwd); ok {
+		base = strings.Replace(base, screensMarker, screensMarker+f.screensGate(), 1)
 	}
-	return strings.Replace(base, config.SetupPlaceholder, "  setup: ["+strings.Join(quoted, ", ")+"]\n", 1)
+	return base
 }

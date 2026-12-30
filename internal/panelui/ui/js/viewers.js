@@ -289,8 +289,8 @@ export function decisionView(text, ctx = {}) {
 
 /**
  * One gate group (`gates/`, `landing-gates/`, `setup/`): each gate with its
- * result when the record knows it, and its stdout and stderr, fetched with
- * `load(file)` (returns the artifact body) when the operator opens it.
+ * result when the record knows it, and its stdout, its stderr and the log of
+ * its server, fetched with `load(file)` (returns the artifact body) when the operator opens it.
  * `opts.open` names one file (attempt-relative): its stream starts open and
  * loaded, which is where an evidence link to that file lands.
  */
@@ -331,9 +331,30 @@ export function gatesView(files, recordGates, load, opts = {}) {
         h('div', { class: 'finding-head' }, status, h('strong', null, g.name), g.exitCode !== null ? h('span', { class: 'muted num' }, `exit ${g.exitCode}`) : null, g.durationMs !== null ? h('span', { class: 'muted num' }, formatDuration(g.durationMs)) : null),
         stream('stdout', g.stdout),
         stream('stderr', g.stderr),
-        !g.stdout && !g.stderr ? h('p', { class: 'muted' }, g.skipped ? 'It did not run.' : 'It printed nothing.') : null,
+        stream('server', g.serve),
+        !g.stdout && !g.stderr && !g.serve ? h('p', { class: 'muted' }, g.skipped ? 'It did not run.' : 'It printed nothing.') : null,
+        gateOutputs(g),
       );
     }),
+  );
+}
+
+/**
+ * The files a gate declared as its outputs, as paths only: the panel does not
+ * serve them. Null when the gate has none.
+ */
+function gateOutputs(g) {
+  if (g.outputs.length === 0 && g.skippedOutputs.length === 0) return null;
+  return h(
+    'div',
+    null,
+    h('span', { class: 'muted' }, 'Outputs'),
+    h(
+      'ul',
+      { class: 'evidence-list' },
+      g.outputs.map((p) => h('li', null, h('span', { class: 'mono' }, p))),
+      g.skippedOutputs.map((p) => h('li', null, h('span', { class: 'mono' }, p), ' ', h('span', { class: 'muted' }, 'over the cap, not kept'))),
+    ),
   );
 }
 

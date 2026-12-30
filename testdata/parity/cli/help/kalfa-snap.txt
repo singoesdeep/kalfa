@@ -1,0 +1,14 @@
+Usage: kalfa snap [options] <url>
+
+Take a screenshot of a page with a browser found on this machine
+
+Arguments:
+  url            the page: an http, https or file URL
+
+Options:
+  --out <file>   the .png file to write (default: .kalfa-shots/<name>.png,
+                 named after the URL's path)
+  --size <WxH>   window size in pixels (default: "1280x800")
+  --wait-ms <n>  how much time the page's timers get before the picture
+                 (default: "0")
+  -h, --help     display help for command

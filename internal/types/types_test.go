@@ -73,6 +73,10 @@ func TestGateResultJSON(t *testing.T) {
 		}, `{"name":"test","ok":false,"exitCode":-1,"output":"tail","durationMs":1500,"skipped":false,`+
 			`"command":"npm test","stdoutPath":"a/out","stderrPath":"a/err","truncated":true}`)
 	})
+	t.Run("the kept server output", func(t *testing.T) {
+		roundTrip(t, GateResult{Name: "e2e", Ok: true, ServeLogPath: ptr("a/serve.log")},
+			`{"name":"e2e","ok":true,"exitCode":0,"output":"","durationMs":0,"serveLogPath":"a/serve.log"}`)
+	})
 }
 
 func TestAgentRunJSON(t *testing.T) {
@@ -177,5 +181,15 @@ func TestReviewResultJSONIsNotHTMLEscaped(t *testing.T) {
 		`"costUsd":0,"durationMs":0,"error":"<err> & more","note":"note <n>"}` + "\n"
 	if got := buf.String(); got != want {
 		t.Fatalf("\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestCriterionVerdictJSON(t *testing.T) {
+	got, err := json.Marshal(CriterionVerdict{Criterion: "reads as a hammer", Verdict: VerdictNotMet, Saw: "a spoon", Files: []string{"a.png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"criterion":"reads as a hammer","verdict":"not met","saw":"a spoon","files":["a.png"]}`; string(got) != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }

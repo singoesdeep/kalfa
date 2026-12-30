@@ -182,7 +182,7 @@ func TestPanelSecurityOriginCheck(t *testing.T) {
 func TestPanelSecurityHeaders(t *testing.T) {
 	t.Run("matches the values docs/PANEL.md gives", func(t *testing.T) {
 		want := map[string]string{
-			"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+			"Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 			"X-Content-Type-Options":  "nosniff",
 			"Referrer-Policy":         "no-referrer",
 		}

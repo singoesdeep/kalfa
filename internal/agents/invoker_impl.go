@@ -16,7 +16,7 @@ import (
 )
 
 // AgentInvoker is AgentInvoker: the Invoker that runs the claude or codex
-// CLI as a subprocess.
+// CLI, or the user's own command, as a subprocess.
 type AgentInvoker struct {
 	agent   config.Agent
 	pricing map[string]config.Price
@@ -42,8 +42,8 @@ func (a *AgentInvoker) Label() string {
 	return a.agent.Provider
 }
 
-// Invoke runs prompt with the claude CLI when the provider is claude, and
-// with codex otherwise. A CLI that is not installed is a failed run with a
+// Invoke runs prompt with the claude CLI when the provider is claude, with
+// the agent's command when it is command, and with codex otherwise. A CLI that is not installed is a failed run with a
 // fatal provider failure, not an error, as long as opts.Cwd exists.
 func (a *AgentInvoker) Invoke(ctx context.Context, prompt string, opts InvokeOptions) (types.AgentRun, error) {
 	if ctx == nil {
@@ -52,9 +52,14 @@ func (a *AgentInvoker) Invoke(ctx context.Context, prompt string, opts InvokeOpt
 	started := time.Now()
 	var run types.AgentRun
 	var err error
-	if a.agent.Provider == "claude" {
+	switch a.agent.Provider {
+	case "claude":
 		run, err = a.invokeClaude(ctx, prompt, opts, started)
-	} else {
+	case config.ProviderCommand:
+		// Its shell is always there: a missing program is the shell's exit
+		// code, not the missing CLI handled below.
+		return a.invokeCommand(ctx, prompt, opts, started)
+	default:
 		run, err = a.invokeCodex(ctx, prompt, opts, started)
 	}
 	if err == nil {
@@ -168,6 +173,8 @@ func (a *AgentInvoker) invokeClaude(ctx context.Context, prompt string, opts Inv
 		extras.MaxBudgetUsd = opts.MaxBudgetUsd
 	}
 
+	extras.AddDirs = claudeReadDirs(opts.Cwd, opts.Images, opts.ReadDirs)
+
 	args := ClaudeArgs(a.agent, extras)
 	runOpts := RunOptions{
 		Cwd:      opts.Cwd,
@@ -275,6 +282,10 @@ func (a *AgentInvoker) invokeCodex(ctx context.Context, prompt string, opts Invo
 	defer RemoveScratch(dir, os.RemoveAll)
 
 	args := CodexArgs(a.agent, schemaPath)
+	if opts.ImageFlag {
+		args = append(args, codexImageArgs(opts.Images)...)
+	}
+	args = codexSearchArgs(args, opts.CodexSearch)
 	args = append(args, "--output-last-message", lastMessagePath)
 	// Codex has no --append-system-prompt; the contract rides in the prompt.
 	fullPrompt := prompt

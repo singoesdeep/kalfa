@@ -1,0 +1,15 @@
+Usage: kalfa audit [options]
+
+Inspect this project, run its checks in a throwaway worktree, and write a
+report, a config and findings
+
+Options:
+  --write          write docs/AUDIT.md, kalfa.audit.yaml and
+                   kalfa.findings.json here (and kalfa.yaml when there is
+                   none); without it everything goes to .kalfa/audit/<id>/
+  --setup          run isolation.setup, or the detected install command, in the
+                   worktree first
+  --timeout <min>  minutes each command may take (default: "20")
+  --no-flaky       do not run passing test commands a second time
+  --json           print the result as JSON
+  -h, --help       display help for command

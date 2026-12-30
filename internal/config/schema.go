@@ -8,6 +8,10 @@
 package config
 
 import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/validation"
@@ -60,8 +64,21 @@ var DefaultProtectedPaths = []string{
 // DefaultFollowupMaxFindingsPerTask is DEFAULT_FOLLOWUP_MAX_FINDINGS_PER_TASK.
 const DefaultFollowupMaxFindingsPerTask = 6
 
-// Providers are ProviderSchema's options.
+// Providers are ProviderSchema's options: the providers of every agent but
+// agents.artist.
 var Providers = []string{"claude", "codex"}
+
+// ProviderCommand is the provider of an agent that is a command line of the
+// user's own. Only agents.artist accepts it: the rest of the code treats a
+// provider that is not claude as codex (ADR 0342).
+const ProviderCommand = "command"
+
+// artistProviders are the providers agents.artist accepts.
+var artistProviders = []string{"claude", "codex", ProviderCommand}
+
+// Capabilities are what an agent's `capabilities` may list: it can look at
+// an image file, search and fetch web pages, and write a raster image.
+var Capabilities = []string{"see", "web", "image_gen"}
 
 var (
 	permissionModes = []string{"acceptEdits", "bypassPermissions", "dontAsk", "auto"}
@@ -107,6 +124,27 @@ var ClaudeReviewerDisallowedTools = []string{"Edit", "Write", "MultiEdit", "Note
 // ClaudeReviewerTools is CLAUDE_REVIEWER_TOOLS.
 var ClaudeReviewerTools = []string{"Read", "Grep", "Glob", "Bash"}
 
+// ClaudeResearcherTools are the tools a claude researcher has.
+var ClaudeResearcherTools = []string{"WebSearch", "WebFetch", "Read", "Grep", "Glob", "Write", "Edit"}
+
+// ClaudeResearcherAllowedTools are the tools a claude researcher may use.
+// Under dontAsk nothing else runs, so the path on Write and Edit is what
+// keeps it out of the code. Claude Code matches every file write against the
+// Edit rule; the Write rule states the same limit for a reader.
+var ClaudeResearcherAllowedTools = []string{
+	"WebSearch",
+	"WebFetch",
+	"Read",
+	"Grep",
+	"Glob",
+	"Write(docs/research/**)",
+	"Edit(docs/research/**)",
+}
+
+// ClaudeResearcherDisallowedTools are the tools denied to a claude
+// researcher, which reads pages nobody vouches for.
+var ClaudeResearcherDisallowedTools = []string{"Bash", "PowerShell", "MultiEdit", "NotebookEdit"}
+
 // SeverityRank is SEVERITY_RANK.
 var SeverityRank = map[string]int{
 	"minor":   1,
@@ -128,6 +166,13 @@ type Agent struct {
 	AddDirs            []string `json:"add_dirs"`
 	SystemPromptAppend *string  `json:"system_prompt_append,omitempty"`
 	TimeoutMs          int      `json:"timeout_ms"`
+	// Capabilities narrows what the agent is taken to be able to do. Nil
+	// means unset, whatever is detected; an empty list means nothing. The
+	// two marshal differently, so omitzero and not omitempty (ADR 0342).
+	Capabilities []string `json:"capabilities,omitzero"`
+	// Command is the command template of provider `command`: see
+	// ExpandCommand. Nil for every other provider.
+	Command *string `json:"command,omitempty"`
 }
 
 // Gate is GateSchema.
@@ -142,12 +187,56 @@ type Gate struct {
 	// A pointer, so a config without the key parses to the same value it
 	// always did (ADR 0312).
 	Heavy *bool `json:"heavy,omitempty"`
+	// Outputs are globs, relative to the task's worktree and with forward
+	// slashes, of the files the gate produces. Absent and empty both mean no
+	// outputs, so an empty list is not marshalled (ADR 0335).
+	Outputs []string `json:"outputs,omitempty"`
+	// MaxOutputFiles caps how many output files are kept. Nil means unset,
+	// which is 50: see OutputFileCap.
+	MaxOutputFiles *int `json:"max_output_files,omitempty"`
+	// MaxOutputMB caps the total size of the kept output files, in MB of
+	// 1024*1024 bytes. Nil means unset, which is 20: see OutputByteCap.
+	MaxOutputMB *int `json:"max_output_mb,omitempty"`
+	// Serve is the server the gate runs against. Nil means the gate has none.
+	Serve *GateServe `json:"serve,omitempty"`
+}
+
+// GateServe is a gate's serve block: a command that starts the app, and how
+// to tell that it is ready. Run and ReadyURL may contain the literal text
+// {port}, which stands for the port the server is given.
+type GateServe struct {
+	Run            string `json:"run"`
+	ReadyURL       string `json:"ready_url"`
+	ReadyTimeoutMs int    `json:"ready_timeout_ms"`
 }
 
 // IsHeavy is whether the gate takes a gate slot: every gate is heavy unless
 // it says heavy: false.
 func (g Gate) IsHeavy() bool {
 	return g.Heavy == nil || *g.Heavy
+}
+
+// DefaultMaxOutputFiles is a gate's max_output_files when it is unset.
+const DefaultMaxOutputFiles = 50
+
+// OutputFileCap is the gate's max_output_files, or its default of 50.
+func (g Gate) OutputFileCap() int {
+	if g.MaxOutputFiles == nil {
+		return DefaultMaxOutputFiles
+	}
+	return *g.MaxOutputFiles
+}
+
+// DefaultMaxOutputMB is a gate's max_output_mb when it is unset.
+const DefaultMaxOutputMB = 20
+
+// OutputByteCap is the gate's max_output_mb, or its default of 20, in bytes.
+func (g Gate) OutputByteCap() int64 {
+	mb := DefaultMaxOutputMB
+	if g.MaxOutputMB != nil {
+		mb = *g.MaxOutputMB
+	}
+	return int64(mb) * 1024 * 1024
 }
 
 // Policy is PolicySchema.
@@ -200,6 +289,34 @@ type Policy struct {
 	// for a reviewed task's review: the builder may not spend into it. Nil
 	// means unset, which is 0.2: see ReviewReserveShare (ADR 0323).
 	ReviewBudgetShare *float64 `json:"review_budget_share,omitempty"`
+	// Web allows research tasks, whose researcher reads the web. Nil means
+	// unset, which is false: see WebOn.
+	Web *bool `json:"web,omitempty"`
+	// WebAllow and WebDeny are host globs, checked by hostGlob. Absent and
+	// empty both mean no entries, so an empty list is not marshalled (ADR
+	// 0371).
+	WebAllow []string `json:"web_allow,omitempty"`
+	WebDeny  []string `json:"web_deny,omitempty"`
+	// WebSnapshotMaxMB caps the source snapshots committed for one research
+	// task, in MB of 1024*1024 bytes. Nil means unset, which is 10: see
+	// SnapshotByteCap.
+	WebSnapshotMaxMB *int `json:"web_snapshot_max_mb,omitempty"`
+}
+
+// WebOn is policy.web, or its default of false.
+func (p Policy) WebOn() bool { return p.Web != nil && *p.Web }
+
+// DefaultWebSnapshotMaxMB is policy.web_snapshot_max_mb when it is unset.
+const DefaultWebSnapshotMaxMB = 10
+
+// SnapshotByteCap is policy.web_snapshot_max_mb, or its default of 10, in
+// bytes.
+func (p Policy) SnapshotByteCap() int64 {
+	mb := DefaultWebSnapshotMaxMB
+	if p.WebSnapshotMaxMB != nil {
+		mb = *p.WebSnapshotMaxMB
+	}
+	return int64(mb) * 1024 * 1024
 }
 
 // DefaultReviewBudgetShare is policy.review_budget_share when it is unset.
@@ -308,6 +425,11 @@ type Agents struct {
 	Builder  Agent  `json:"builder"`
 	Planner  *Agent `json:"planner,omitempty"`
 	Reviewer *Agent `json:"reviewer,omitempty"`
+	// Artist makes images; nil when none is configured.
+	Artist *Agent `json:"artist,omitempty"`
+	// Researcher reads the web; nil when none is configured, and never
+	// filled in, so web access stays off until someone asks for it.
+	Researcher *Agent `json:"researcher,omitempty"`
 }
 
 // Config is ConfigSchema: a parsed kalfa.yaml with every default filled in.
@@ -380,6 +502,48 @@ func ApplyBuilderDefaults(raw any) any {
 	return out
 }
 
+// ApplyResearcherDefaults fills in a researcher's defaults on the raw
+// (decoded, unparsed) agent, for the keys the user left out. A claude
+// researcher gets the builder's model when the builder is claude too, and may
+// search, fetch, read and write under docs/research/ only. Each tool list is
+// filled on its own, unlike the reviewer's: setting one must not hand Bash to
+// an agent that reads untrusted pages. A codex researcher gets the read-only
+// sandbox (ADR 0342). Anything else is returned unchanged. The inputs are
+// never modified.
+func ApplyResearcherDefaults(raw, rawBuilder any) any {
+	agent, ok := validation.AsObject(raw)
+	if !ok {
+		return raw
+	}
+	defaults := map[string]any{}
+	switch agent["provider"] {
+	case "claude":
+		defaults["permission_mode"] = "dontAsk"
+		defaults["strict_mcp_config"] = true
+		defaults["tools"] = toAny(ClaudeResearcherTools)
+		defaults["allowed_tools"] = toAny(ClaudeResearcherAllowedTools)
+		defaults["disallowed_tools"] = toAny(ClaudeResearcherDisallowedTools)
+		if builder, ok := validation.AsObject(rawBuilder); ok && builder["provider"] == "claude" {
+			// A model that is not a string is the builder's issue to report.
+			if model, ok := builder["model"].(string); ok {
+				defaults["model"] = model
+			}
+		}
+	case "codex":
+		defaults["sandbox"] = "read-only"
+	default:
+		return raw
+	}
+	out := make(map[string]any, len(agent)+len(defaults))
+	for k, v := range defaults {
+		out[k] = v
+	}
+	for k, v := range agent {
+		out[k] = v
+	}
+	return out
+}
+
 func toAny(values []string) []any {
 	out := make([]any, len(values))
 	for i, v := range values {
@@ -388,16 +552,21 @@ func toAny(values []string) []any {
 	return out
 }
 
-var agentKeys = []string{"provider", "model", "permission_mode", "sandbox", "max_turns", "allowed_tools", "disallowed_tools", "tools", "strict_mcp_config", "add_dirs", "system_prompt_append", "timeout_ms"}
+var agentKeys = []string{"provider", "model", "permission_mode", "sandbox", "max_turns", "allowed_tools", "disallowed_tools", "tools", "strict_mcp_config", "add_dirs", "system_prompt_append", "timeout_ms", "capabilities", "command"}
 
 func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
+	return p.agentOf(v, path, Providers)
+}
+
+// agentOf parses an agent whose provider is one of providers.
+func (p *parser) agentOf(v any, path []string, providers []string) (Agent, validation.Status) {
 	o, ok := p.openObject(v, path)
 	if !ok {
 		return Agent{}, validation.Aborted
 	}
 	var a Agent
 	if raw, at, present := o.get("provider"); present {
-		s, st := p.enum(raw, at, Providers)
+		s, st := p.enum(raw, at, providers)
 		o.merge(st)
 		a.Provider = s
 	} else {
@@ -414,10 +583,45 @@ func (p *parser) agent(v any, path []string) (Agent, validation.Status) {
 	a.AddDirs = o.strs("add_dirs", 0, 0, nil)
 	a.SystemPromptAppend = o.optStr("system_prompt_append", 0)
 	a.TimeoutMs = o.integer("timeout_ms", positive, 30*60*1000)
+	if raw, at, present := o.get("capabilities"); present {
+		list, st := array(p, raw, at, 0, func(item any, itemPath []string) (string, validation.Status) {
+			return p.enum(item, itemPath, Capabilities)
+		})
+		o.merge(st)
+		a.Capabilities = list
+	}
+	a.Command = o.optStr("command", 0)
+	// A provider that is missing or unknown already has its own issue.
+	if a.Provider != "" {
+		o.commandRules(a)
+	}
 	return a, o.close(agentKeys)
 }
 
-var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy"}
+// commandRules checks what provider `command` requires, and that no other
+// provider has a command.
+func (o *object) commandRules(a Agent) {
+	raw, at, given := o.get("command")
+	if a.Provider != ProviderCommand {
+		if given {
+			o.fail(validation.Custom(at, "only provider `command` takes a command, not `"+a.Provider+"`"))
+		}
+		return
+	}
+	if !given {
+		o.fail(validation.Required(at))
+	} else if text, ok := raw.(string); ok {
+		for _, problem := range commandProblems(text) {
+			o.fail(validation.Custom(at, problem))
+		}
+	}
+	// Nothing can be detected about a command, so it has to say.
+	if _, at, given := o.get("capabilities"); !given {
+		o.fail(validation.Required(at))
+	}
+}
+
+var gateKeys = []string{"name", "run", "required", "timeout_ms", "max_output_chars", "heavy", "outputs", "max_output_files", "max_output_mb", "serve"}
 
 func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	o, ok := p.openObject(v, path)
@@ -431,7 +635,29 @@ func (p *parser) gate(v any, path []string) (Gate, validation.Status) {
 	g.TimeoutMs = o.integer("timeout_ms", positive, 10*60*1000)
 	g.MaxOutputChars = o.integer("max_output_chars", positive, 6000)
 	g.Heavy = o.optBool("heavy")
+	g.Outputs = o.optStrs("outputs", 0, 1)
+	g.MaxOutputFiles = o.optInt("max_output_files", positive)
+	g.MaxOutputMB = o.optInt("max_output_mb", positive)
+	if raw, at, present := o.get("serve"); present {
+		serve, st := p.gateServe(raw, at)
+		o.merge(st)
+		g.Serve = &serve
+	}
 	return g, o.close(gateKeys)
+}
+
+var gateServeKeys = []string{"run", "ready_url", "ready_timeout_ms"}
+
+func (p *parser) gateServe(v any, path []string) (GateServe, validation.Status) {
+	o, ok := p.openObject(v, path)
+	if !ok {
+		return GateServe{}, validation.Aborted
+	}
+	var c GateServe
+	c.Run = o.requiredStr("run", 1)
+	c.ReadyURL = o.requiredStr("ready_url", 1)
+	c.ReadyTimeoutMs = o.integer("ready_timeout_ms", positive, 2*60*1000)
+	return c, o.close(gateServeKeys)
 }
 
 // requiredStr is a z.string() field with no default.
@@ -458,7 +684,7 @@ func (o *object) requiredNum(key string, c numberChecks) float64 {
 	return f
 }
 
-var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "machine_gate_slots", "min_free_memory_mb", "max_cpu_busy", "gate_load_wait_max_ms", "review_budget_share"}
+var policyKeys = []string{"max_attempts", "review", "blocking_severity", "on_review_churn", "review_second_opinion", "verify_review_claims", "commit_per_task", "branch", "use_current_branch", "stash_failed_work", "abort_after_consecutive_blocks", "provider_wait_minutes", "max_run_cost_usd", "max_chain_cost_usd", "protected_paths", "replan", "max_replans", "max_followup_rounds", "followup_max_findings_per_task", "max_task_cost_usd", "deny_commands", "parallel", "gate_slots", "machine_gate_slots", "min_free_memory_mb", "max_cpu_busy", "gate_load_wait_max_ms", "review_budget_share", "web", "web_allow", "web_deny", "web_snapshot_max_mb"}
 
 // policy also returns parallel as zod parsed it: the superRefine runs on a
 // value that only failed int(), and prints it as JavaScript would (1.5).
@@ -500,7 +726,35 @@ func (p *parser) policy(v any, path []string) (Policy, float64, validation.Statu
 	c.GateLoadWaitMaxMs = o.optInt("gate_load_wait_max_ms", atLeast(0).int())
 	c.ReviewBudgetShare = o.optNum("review_budget_share",
 		numberChecks{hasMin: true, min: 0, inclusive: true, hasMax: true, max: 0.9, maxInclusive: true})
+	c.Web = o.optBool("web")
+	c.WebAllow = o.hostGlobs("web_allow")
+	c.WebDeny = o.hostGlobs("web_deny")
+	c.WebSnapshotMaxMB = o.optInt("web_snapshot_max_mb", positive)
 	return c, parallel, o.close(policyKeys)
+}
+
+// hostGlob matches a host name that may contain `*`. The entries become
+// command line permission rules, so nothing that could end or extend a rule
+// is let through.
+var hostGlob = regexp.MustCompile(`^[A-Za-z0-9._*-]+$`)
+
+// hostGlobs is an optional policy list of host globs: nil when absent.
+func (o *object) hostGlobs(key string) []string {
+	raw, at, present := o.get(key)
+	if !present {
+		return nil
+	}
+	list, st := array(o.p, raw, at, 0, func(item any, itemPath []string) (string, validation.Status) {
+		s, st := o.p.string(item, itemPath, 0)
+		if st == validation.Valid && !hostGlob.MatchString(s) {
+			o.p.add(validation.Custom(itemPath, fmt.Sprintf("policy.%s entry %q must be a host name such as example.com or *.example.com: "+
+				"only letters, digits, `.`, `-`, `_` and `*`, with no scheme, port or path", key, s)))
+			st = validation.Dirty
+		}
+		return s, st
+	})
+	o.merge(st)
+	return list
 }
 
 var observabilityKeys = []string{"artifacts", "capture_prompts", "redact_patterns"}
@@ -612,7 +866,7 @@ func (p *parser) autopilot(v any, path []string) (Autopilot, validation.Status) 
 	return c, o.close(autopilotKeys)
 }
 
-var agentsKeys = []string{"builder", "planner", "reviewer"}
+var agentsKeys = []string{"builder", "planner", "reviewer", "artist", "researcher"}
 
 func (p *parser) agents(v any, path []string) (Agents, validation.Status) {
 	o, ok := p.openObject(v, path)
@@ -637,6 +891,17 @@ func (p *parser) agents(v any, path []string) (Agents, validation.Status) {
 		a, st := p.agent(ApplyReviewerDefaults(raw), at)
 		o.merge(st)
 		c.Reviewer = &a
+	}
+	if raw, at, present := o.get("artist"); present {
+		a, st := p.agentOf(ApplyBuilderDefaults(raw), at, artistProviders)
+		o.merge(st)
+		c.Artist = &a
+	}
+	if raw, at, present := o.get("researcher"); present {
+		builder, _, _ := o.get("builder")
+		a, st := p.agent(ApplyResearcherDefaults(raw, builder), at)
+		o.merge(st)
+		c.Researcher = &a
 	}
 	return c, o.close(agentsKeys)
 }
@@ -712,6 +977,25 @@ func Parse(raw any) (Config, []validation.Issue) {
 	return c, nil
 }
 
+// worktreeGlob is whether a gate's outputs glob stays inside the worktree: a
+// relative path with forward slashes, no drive letter and no `..` segment.
+func worktreeGlob(glob string) bool {
+	if strings.HasPrefix(glob, "/") || strings.Contains(glob, `\`) {
+		return false
+	}
+	if len(glob) >= 2 && glob[1] == ':' && (glob[0] >= 'a' && glob[0] <= 'z' || glob[0] >= 'A' && glob[0] <= 'Z') {
+		return false
+	}
+	return !slices.Contains(strings.Split(glob, "/"), "..")
+}
+
+// httpURL is whether a serve block's ready_url starts as an HTTP URL does.
+// Only the prefix is checked: the value normally contains {port}, which
+// url.Parse rejects as a port.
+func httpURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
 // refine ports ConfigSchema's superRefine. Its issues have no path.
 func refine(p *parser, c Config, parallel float64) {
 	names := map[string]bool{}
@@ -720,6 +1004,16 @@ func refine(p *parser, c Config, parallel float64) {
 			p.add(validation.Custom(nil, `duplicate gate name "`+gate.Name+`"`))
 		}
 		names[gate.Name] = true
+		for _, glob := range gate.Outputs {
+			if !worktreeGlob(glob) {
+				p.add(validation.Custom(nil, "gate `"+gate.Name+"`: outputs glob `"+glob+"` must be relative to the worktree, "+
+					"with forward slashes and no `..`"))
+			}
+		}
+		// An empty ready_url already has its own issue.
+		if s := gate.Serve; s != nil && s.ReadyURL != "" && !httpURL(s.ReadyURL) {
+			p.add(validation.Custom(nil, "gate `"+gate.Name+"`: serve.ready_url `"+s.ReadyURL+"` must start with http:// or https://"))
+		}
 	}
 	if c.Policy.Review && c.Agents.Reviewer == nil {
 		p.add(validation.Custom(nil, "policy.review is true but agents.reviewer is not configured"))
@@ -759,8 +1053,9 @@ func parseWith[T any](raw any, parse func(*parser, any, []string) (T, validation
 	return v, nil
 }
 
-// ParseAgent is AgentSchema.safeParse. It does not apply the reviewer
-// defaults: ConfigSchema does that for agents.reviewer only.
+// ParseAgent is AgentSchema.safeParse. It does not apply any role's
+// defaults, which only ConfigSchema does, and it refuses provider `command`,
+// which only agents.artist accepts.
 func ParseAgent(raw any) (Agent, []validation.Issue) { return parseWith(raw, (*parser).agent) }
 
 // ParseGate is GateSchema.safeParse.

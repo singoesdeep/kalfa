@@ -37,6 +37,8 @@ import (
 //   - nothing may depend on the task that blocked, or on one that was dropped.
 //   - a revision changes the work, not the checks on it: `gates` and `review`
 //     cannot be altered, so "rewrite T4 without the failing gate" is refused.
+//     Neither can what a non-build task makes and is judged by: its kind,
+//     output, criteria, size and headings (ADR 0339).
 //   - every change carries a one-line reason, and Kalfa checks the list
 //     against its own diff of the plan: a change the planner did not declare is
 //     a validation error, not a silent edit.
@@ -556,11 +558,13 @@ dropped:
 // sameWork compares the fields that make up a task's work (workOf), for spotting an
 // undeclared edit: JSON.stringify([title, details, files, acceptance,
 // [...deps].sort()]) compared as text, which is the same as comparing the
-// fields.
+// fields. Kind and output are compared as written, because sameProduct lets
+// their spelling change; it refuses any change to the other product fields.
 func sameWork(a, b plan.Task) bool {
 	return a.Title == b.Title && a.Details == b.Details &&
 		slices.Equal(a.Files, b.Files) && slices.Equal(a.Acceptance, b.Acceptance) &&
-		slices.Equal(sortedCopy(a.Deps), sortedCopy(b.Deps))
+		slices.Equal(sortedCopy(a.Deps), sortedCopy(b.Deps)) &&
+		a.Kind == b.Kind && a.Output == b.Output
 }
 
 func sortedCopy(s []string) []string {
@@ -595,6 +599,47 @@ func checksText(task plan.Task) string {
 	if task.Review != nil {
 		o.Set("review", *task.Review)
 	}
+	return jsstr.Encode(o)
+}
+
+// sameProduct is whether a revised task still makes what original did, in the
+// same place, judged by the same criteria (ADR 0339). A task under a new id
+// may keep having no output: its default path follows its id. Under the same
+// id the path itself must hold, since a new title would move the default.
+func sameProduct(task, original plan.Task) bool {
+	sameOutput := task.ProductPath() == original.ProductPath() ||
+		task.ID != original.ID && task.Output == "" && original.Output == ""
+	return sameOutput && task.KindOrBuild() == original.KindOrBuild() &&
+		slices.Equal(task.Criteria, original.Criteria) &&
+		task.Size == original.Size && slices.Equal(task.Headings, original.Headings)
+}
+
+// productText is the JSON of the fields sameProduct holds revised to, for the
+// planner: the original's, with its default output spelled out when revised
+// has the same id, so an edit that moved it can pin it.
+func productText(revised, original plan.Task) string {
+	o := jsstr.NewObject()
+	o.Set("kind", original.KindOrBuild())
+	if original.Output != "" {
+		o.Set("output", original.Output)
+	} else if p := original.ProductPath(); p != "" && revised.ID == original.ID {
+		o.Set("output", p)
+	}
+	set := func(key string, values []string) {
+		if values == nil {
+			return
+		}
+		list := make([]any, len(values))
+		for i, v := range values {
+			list[i] = v
+		}
+		o.Set(key, list)
+	}
+	set("criteria", original.Criteria)
+	if original.Size != "" {
+		o.Set("size", original.Size)
+	}
+	set("headings", original.Headings)
 	return jsstr.Encode(o)
 }
 
@@ -669,6 +714,13 @@ func ValidateRevision(input ReplanInput, raw any) (revision Revision, errs strin
 			problems = append(problems,
 				`tasks: "`+task.ID+"\" changes `gates` or `review` (from "+checksText(*original)+"). "+
 					"A revision may change the work, not the checks on it — leave both as they were.",
+			)
+		}
+		if original != nil && !sameProduct(task, *original) {
+			problems = append(problems,
+				`tasks: "`+task.ID+"\" changes `kind`, `output`, `criteria`, `size` or `headings`. "+
+					"A revision may not change what a task makes, where it goes or what it is judged by — use "+
+					productText(task, *original)+".",
 			)
 		}
 

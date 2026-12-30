@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -151,6 +152,61 @@ func TestPanelDataRuns(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("files = %v, want setup/setup.log among them", at(b, "files"))
+		}
+	})
+
+	t.Run("GET /api/runs/:runId returns a gate's outputs in the record, and neither lists nor serves the files", func(t *testing.T) {
+		t.Parallel()
+		f := fabricate(t)
+		statePath := filepath.Join(f.cwd, ".kalfa", "state.json")
+		data, err := os.ReadFile(statePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record map[string]any
+		if err := json.Unmarshal(data, &record); err != nil {
+			t.Fatal(err)
+		}
+		run := ".kalfa/runs/" + repoRunID + "/"
+		// One path the dot rule refuses, and one only the log-name rule does.
+		rels := []string{
+			"artifacts/R2/1/gates/screens/outputs/.kalfa-shots/review.png",
+			"artifacts/R2/1/gates/screens/outputs/shots/review.png",
+		}
+		outputs := []any{}
+		for _, rel := range rels {
+			put(t, f.cwd, run+rel, "not really a png")
+			outputs = append(outputs, run+rel)
+		}
+		skipped := []any{".kalfa-shots/big.png"}
+		at(record, "tasks", "R2", "attempts", 0).(map[string]any)["gates"] = []any{map[string]any{
+			"name": "screens", "ok": true, "exitCode": 0, "output": "", "durationMs": 1,
+			"outputs": outputs, "skippedOutputs": skipped,
+		}}
+		put(t, f.cwd, ".kalfa/state.json", jsonLine(t, record))
+		p := startPanel(t, f.cwd, DataDeps{})
+
+		detail := p.get("/api/runs/" + repoRunID)
+		wantStatus(t, detail, 200, "detail")
+		var r2 any
+		for _, task := range at(detail.body, "tasks").([]any) {
+			if at(task, "id") == "R2" {
+				r2 = at(task, "attempts", 0)
+			}
+		}
+		wantEqual(t, at(r2, "record", "gates", 0, "outputs"), outputs, "outputs")
+		wantEqual(t, at(r2, "record", "gates", 0, "skippedOutputs"), skipped, "skippedOutputs")
+		files := listed(at(r2, "files"), "path")
+		if len(files) == 0 {
+			t.Fatal("the attempt lists no files at all")
+		}
+		for _, path := range files {
+			if strings.Contains(path.(string), "/outputs/") {
+				t.Errorf("listed %s", path)
+			}
+		}
+		for _, rel := range rels {
+			wantStatus(t, p.get("/api/runs/"+repoRunID+"/artifact?path="+url.QueryEscape(rel)), 404, rel)
 		}
 	})
 

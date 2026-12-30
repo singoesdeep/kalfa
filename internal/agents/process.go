@@ -156,11 +156,24 @@ func RunProcess(ctx context.Context, command string, args []string, input string
 	} else {
 		cmd = exec.Command(command, args...)
 	}
+	cmd.Stdin = strings.NewReader(input)
+	// TODO(port): ADR 0178. A listener added to an already-aborted signal
+	// never fires, and runProcess does not check signal.aborted (runShell
+	// in src/gates does): a context already done when the process starts
+	// does not kill it, and the process runs to its end or its timeout.
+	return runCmd(ctx, cmd, commandLine, opts, process.KillTreeOptions{}, false)
+}
+
+// runCmd is the part of RunProcess every command shares: start cmd in its
+// own group, collect its output, and end its process tree, with killOpts, on
+// the timeout or when ctx is cancelled. commandLine is what is reported.
+// killIfDone says whether a ctx already done when the command has started
+// kills it too.
+func runCmd(ctx context.Context, cmd *exec.Cmd, commandLine string, opts RunOptions, killOpts process.KillTreeOptions, killIfDone bool) (SpawnResult, error) {
 	cmd.Dir = opts.Cwd
 	if len(opts.Env) > 0 {
 		cmd.Env = append(os.Environ(), opts.Env...)
 	}
-	cmd.Stdin = strings.NewReader(input)
 	run := &procRun{opts: &opts}
 	stdout := &procWriter{run: run, stream: "stdout"}
 	stderr := &procWriter{run: run, stream: "stderr"}
@@ -186,7 +199,7 @@ func RunProcess(ctx context.Context, command string, args []string, input string
 		return SpawnResult{}, startErr
 	}
 
-	kill := func() { process.KillTree(cmd.Process, process.KillTreeOptions{}) }
+	kill := func() { process.KillTree(cmd.Process, killOpts) }
 	timer := time.AfterFunc(opts.Timeout, func() {
 		run.mu.Lock()
 		if run.settled {
@@ -197,12 +210,8 @@ func RunProcess(ctx context.Context, command string, args []string, input string
 		run.mu.Unlock()
 		kill()
 	})
-	// TODO(port): ADR 0178. A listener added to an already-aborted signal
-	// never fires, and runProcess does not check signal.aborted (runShell
-	// in src/gates does): a context already done when the process starts
-	// does not kill it, and the process runs to its end or its timeout.
 	stopAbort := func() bool { return false }
-	if ctx.Err() == nil {
+	if killIfDone || ctx.Err() == nil {
 		stopAbort = context.AfterFunc(ctx, func() {
 			run.mu.Lock()
 			settled := run.settled

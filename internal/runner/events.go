@@ -49,6 +49,11 @@ func (fs fields) str(key, value string) fields {
 	return fs.add(key, value)
 }
 
+// with adds more fields after these.
+func (fs fields) with(more fields) fields {
+	return append(fs, more...)
+}
+
 // ptr adds key only when value is not nil.
 func (fs fields) ptr(key string, value *string) fields {
 	if value == nil {
