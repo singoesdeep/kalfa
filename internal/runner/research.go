@@ -50,6 +50,68 @@ func underSnapshots(dir string, task plan.Task, file string) bool {
 	return root != "" && underOutput(dir, root, file)
 }
 
+// answersWithDocument is whether the document of the task is its agent's final
+// message, which Kalfa writes to the output: a codex researcher is read-only by
+// default (ADR 0378).
+func (p *productRun) answersWithDocument() bool {
+	return p != nil && isResearch(p.task) && p.by.invoker.Provider() == "codex"
+}
+
+// writeAnswer writes the agent's final message to the task's output, when that
+// is how the document is made. problem is why it cannot be. An empty message
+// writes nothing, and the check of the product says what that means.
+func (p *productRun) writeAnswer(dir, message string) (problem string) {
+	if !p.answersWithDocument() {
+		return ""
+	}
+	if problem := outputPathProblem(dir, p.task); problem != "" {
+		return problem
+	}
+	text := strings.TrimRight(withoutFence(message), " \t\r\n")
+	if text == "" {
+		return ""
+	}
+	full := filepath.Join(dir, filepath.FromSlash(outputRoot(p.task)))
+	if info, err := os.Lstat(full); err == nil && info.IsDir() {
+		return "" // The check of the product says so.
+	}
+	err := os.MkdirAll(filepath.Dir(full), 0o777)
+	if err == nil {
+		err = os.WriteFile(full, []byte(text+"\n"), 0o666)
+	}
+	if err != nil {
+		return "Kalfa could not write your final message to `" + outputRoot(p.task) + "`: " + err.Error()
+	}
+	return ""
+}
+
+// withoutFence is the content of a message that is one fenced block, marked as
+// markdown or not marked, and any other message as it is.
+func withoutFence(message string) string {
+	lines := strings.Split(strings.TrimSpace(message), "\n")
+	open := codeFence.FindStringSubmatch(strings.TrimRight(lines[0], "\r"))
+	if open == nil {
+		return message
+	}
+	switch strings.ToLower(strings.TrimSpace(open[2])) {
+	case "", "md", "markdown":
+	default:
+		return message
+	}
+	for i, line := range lines[1:] {
+		end := codeFence.FindStringSubmatch(strings.TrimRight(line, "\r"))
+		if end == nil || !strings.HasPrefix(end[1], open[1]) || strings.TrimSpace(end[2]) != "" {
+			continue
+		}
+		// The first line that closes the block has to be the last.
+		if i+2 == len(lines) {
+			return strings.Join(lines[1:i+1], "\n")
+		}
+		break
+	}
+	return message
+}
+
 // clearSnapshots removes the task's snapshot directory, and whatever else has
 // its name: none of it is a snapshot that Kalfa made in this attempt. problem
 // is why that is not safe.

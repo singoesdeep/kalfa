@@ -285,6 +285,7 @@ func (a *AgentInvoker) invokeCodex(ctx context.Context, prompt string, opts Invo
 	if opts.ImageFlag {
 		args = append(args, codexImageArgs(opts.Images)...)
 	}
+	args = codexSearchArgs(args, opts.CodexSearch)
 	args = append(args, "--output-last-message", lastMessagePath)
 	// Codex has no --append-system-prompt; the contract rides in the prompt.
 	fullPrompt := prompt

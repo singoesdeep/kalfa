@@ -105,6 +105,30 @@ func TestResearchPrompt(t *testing.T) {
 		"Files under `docs/research/sources/` are Kalfa's own copies. Do not write there.")
 }
 
+func TestWithDocumentAsAnswer(t *testing.T) {
+	task := productTask(plan.KindResearch)
+	got := WithDocumentAsAnswer("before", task, nil, []string{})
+	if !strings.HasPrefix(got, "before\n\n## Your final message is the document\n") {
+		t.Errorf("got:\n%s", got)
+	}
+	mustContain(t, strings.Join(strings.Fields(got), " "),
+		"overrides every earlier instruction about writing or editing a file and about what your final message",
+		"You cannot write files here. Kalfa saves your final message as the document at `docs/research/T7-make-it.md`",
+		"the whole document and nothing else: no introduction, no report, and no code fence around it",
+		"Put remarks about your choices in `## Notes`")
+	if strings.Contains(got, "hosts") {
+		t.Errorf("speaks of hosts without any rule:\n%s", got)
+	}
+
+	allowed := WithDocumentAsAnswer("", task, []string{"go.dev", "*.python.org"}, nil)
+	mustContain(t, allowed, "Cite only pages on these hosts:\n- `go.dev`\n- `*.python.org`")
+	denied := WithDocumentAsAnswer("", task, nil, []string{"ads.example"})
+	mustContain(t, denied, "Never cite a page on these hosts:\n- `ads.example`")
+	if strings.Contains(allowed, "Never cite") || strings.Contains(denied, "Cite only") {
+		t.Error("names a list that is not set")
+	}
+}
+
 func TestProductRetryIntro(t *testing.T) {
 	feedback := []types.Feedback{{Kind: "gate", Source: "citations", Detail: "line 3: no citation"}}
 	research := ProductRetryPrompt(productTask(plan.KindResearch), 2, feedback, []PriorAttempt{{Attempt: 1, Feedback: feedback}}, nil)

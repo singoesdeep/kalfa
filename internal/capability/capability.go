@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/types"
 )
 
 // The capabilities, by their names in the config.
@@ -53,6 +54,9 @@ type AgentCaps struct {
 	// ImageFlag is whether `codex exec` takes --image. It is a fact about the
 	// CLI, whatever the config narrows; false for other providers.
 	ImageFlag bool
+	// SearchFlag is where the codex CLI takes --search. Like ImageFlag it is a
+	// fact about the CLI, whatever the config narrows.
+	SearchFlag types.CodexSearch
 	// CLIImageGen is whether the codex CLI has image generation enabled, even
 	// when this agent's sandbox or its config keeps it from using it.
 	CLIImageGen bool
@@ -71,11 +75,12 @@ func (a AgentCaps) Has(capability string) bool {
 // matched holds every string that is looked for in what the CLIs print. The
 // codex ones were read off codex-cli 0.172.0; testdata has its output.
 var matched = struct {
-	imageFlag, viewImage, imageGeneration string
+	imageFlag, searchFlag, viewImage, imageGeneration string
 	// version is a version number, which every `--version` answer has.
 	version *regexp.Regexp
 }{
 	imageFlag:       "--image",
+	searchFlag:      "--search",
 	viewImage:       "view_image",
 	imageGeneration: "image_generation",
 	version:         regexp.MustCompile(`\d+\.\d+`),
@@ -314,7 +319,28 @@ func (d *detector) codex(caps *AgentCaps) {
 		imageGen = yes(ImageGen, "codex has "+matched.imageGeneration+" enabled")
 	}
 
-	caps.Results = []Result{see, no(Web, "Kalfa does not drive codex web search yet"), imageGen}
+	var web Result
+	caps.SearchFlag, web = d.codexSearch(help, helpErr)
+	caps.Results = []Result{see, web, imageGen}
+}
+
+// codexSearch finds the flag for web search, given what `codex exec --help`
+// answered. The help of codex itself is asked for only when that lacks it.
+func (d *detector) codexSearch(execHelp string, execErr error) (types.CodexSearch, Result) {
+	flag := matched.searchFlag
+	if execErr == nil && listsFlag(execHelp, flag) {
+		return types.CodexSearchExec, yes(Web, "codex exec takes "+flag)
+	}
+	help, err := d.run("codex", "--help")
+	switch {
+	case err == nil && listsFlag(help, flag):
+		return types.CodexSearchTopLevel, yes(Web, "codex takes "+flag+" before exec")
+	case execErr != nil:
+		return types.CodexSearchNone, no(Web, execErr.Error())
+	case err != nil:
+		return types.CodexSearchNone, no(Web, "codex exec has no "+flag+", and "+err.Error())
+	}
+	return types.CodexSearchNone, no(Web, "codex has no "+flag+" flag")
 }
 
 // writes is whether an agent in the sandbox can write files.

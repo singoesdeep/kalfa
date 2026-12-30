@@ -10,6 +10,7 @@ import (
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/jsstr"
 	"github.com/singoesdeep/kalfa/internal/prompts"
+	"github.com/singoesdeep/kalfa/internal/types"
 	"github.com/singoesdeep/kalfa/internal/validation"
 )
 
@@ -222,6 +223,20 @@ func codexImageArgs(images []string) []string {
 	var args []string
 	for _, image := range images[:min(len(images), prompts.MaxAttachedImages)] {
 		args = append(args, codexImageFlag, image)
+	}
+	return args
+}
+
+// codexSearchArgs is the argv of `codex exec` with web search turned on by the
+// flag at its place. A flag before `exec` has not been seen to reach it, so the
+// config key that means the same goes along; codex ignores a key it does not
+// know.
+func codexSearchArgs(args []string, place types.CodexSearch) []string {
+	switch place {
+	case types.CodexSearchExec:
+		return append(args, "--search")
+	case types.CodexSearchTopLevel:
+		return append(append([]string{"--search"}, args...), "-c", "web_search=live")
 	}
 	return args
 }

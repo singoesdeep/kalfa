@@ -293,6 +293,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			defer release()
 			prompt := prompts.WithBuilderScreenshots(
 				r.builderPrompt(task, attempt, feedback, prior, commands, adrInstructions), shots)
+			if product.answersWithDocument() {
+				// Last, because it overrides what is said before it.
+				prompt = prompts.WithDocumentAsAnswer(prompt, task, cfg.Policy.WebAllow, cfg.Policy.WebDeny)
+			}
 			if cfg.Observability.CapturePrompts && r.opts.Artifacts != nil {
 				ref, err := r.opts.Artifacts.Write(task.ID, attempt, "builder.prompt.md", prompt)
 				if err != nil {
@@ -432,7 +436,10 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		// leaves it unchanged, and deserves its real reason.
 		if product != nil {
 			product.citations = nil
-			problem, err := clearSnapshots(cwd, task)
+			problem := product.writeAnswer(cwd, run.Text)
+			if problem == "" {
+				problem, err = clearSnapshots(cwd, task)
+			}
 			if err == nil && problem == "" {
 				problem, err = r.checkProduct(ctx, product, false, nil)
 			}
@@ -1114,6 +1121,7 @@ func (r *Runner) invokeBuilder(ctx *taskContext, by maker, taskID string, attemp
 		OutputDir:    by.outputDir(ctx.dir),
 		Width:        by.width,
 		Height:       by.height,
+		CodexSearch:  by.search,
 		// Mechanical, not a request: these hold even under bypassPermissions.
 		DenyCommands: r.opts.Config.Policy.DenyCommands,
 		MaxBudgetUsd: maxBudgetUsd,

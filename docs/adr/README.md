@@ -382,6 +382,8 @@ this index before starting work; open only the records that bear on it.
 | [0374](./0374-the-source-fetcher-refuses-what-it-cannot-check-or-read.md) | The source fetcher refuses what it cannot check or read, and keeps the body of what the cap left out | accepted | T4 |
 | [0375](./0375-a-page-is-reduced-to-text-as-a-browser-reads-it.md) | Where the task is silent, a page is reduced to text the way a browser reads it | accepted | T4 |
 | [0376](./0376-the-citations-gate-gives-way-to-a-configured-gate-of-the-same-name.md) | The citations gate is the runner's own, and gives way to a configured gate of the same name | accepted | T6 |
+| [0377](./0377-codex-web-search-goes-in-as-a-flag-before-exec-with-a-config-key-behind-it.md) | Codex web search is found by its `--search` flag, and a flag before `exec` is backed by a config key | accepted | T7 |
+| [0378](./0378-a-codex-researchers-final-message-is-its-document.md) | A codex researcher's final message is its document, whatever its sandbox | accepted | T7 |
 
 ## Superseding a decision
 

@@ -155,6 +155,42 @@ func researchSection() string {
 	}, "\n")
 }
 
+// WithDocumentAsAnswer appends to a research prompt, of a first or a later
+// attempt, that the agent's final message is the document. It is for an agent
+// that cannot write files, and has to come last. webAllow and webDeny are
+// policy.web_allow and policy.web_deny, which nothing else tells such an agent.
+func WithDocumentAsAnswer(prompt string, task plan.Task, webAllow, webDeny []string) string {
+	lines := []string{
+		"## Your final message is the document",
+		"This section overrides every earlier instruction about writing or editing a",
+		"file and about what your final message has to be.",
+		"",
+		"- You cannot write files here. Kalfa saves your final message as the document at",
+		"  `" + task.ProductPath() + "`.",
+		"- So your final message must be the whole document and nothing else: no",
+		"  introduction, no report, and no code fence around it.",
+		"- That holds for a later attempt too. Send the whole document again, not only",
+		"  what you changed.",
+		"- Put remarks about your choices in `## Notes`, before `## Sources`.",
+	}
+	if len(webAllow)+len(webDeny) > 0 {
+		lines = append(lines, "",
+			"Kalfa fetches the sources from some hosts only, and the attempt fails if you",
+			"cite another. `*` stands for any run of characters.")
+		if len(webAllow) > 0 {
+			lines = append(lines, "", "Cite only pages on these hosts:", bulleted(webAllow, "`", "`"))
+		}
+		if len(webDeny) > 0 {
+			intro := "Never cite a page on these hosts:"
+			if len(webAllow) > 0 {
+				intro = "Never cite a page on these hosts, even if the list above has them:"
+			}
+			lines = append(lines, "", intro, bulleted(webDeny, "`", "`"))
+		}
+	}
+	return prompt + "\n\n" + strings.Join(lines, "\n")
+}
+
 // ProductTaskPrompt is the first prompt of a task that makes a product rather
 // than code. It is TaskPrompt's counterpart for every kind but build.
 func ProductTaskPrompt(task plan.Task, gateCommands []string, completed []TaskRef) string {

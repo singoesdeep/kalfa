@@ -63,6 +63,10 @@ type InvokeOptions struct {
 	// (capability.AgentCaps.ImageFlag). Without it codex learns of the images
 	// only from the prompt.
 	ImageFlag bool
+	// CodexSearch turns on codex's web search, by the flag at the place where
+	// the installed CLI takes it (capability.AgentCaps.SearchFlag). Other
+	// providers ignore it.
+	CodexSearch types.CodexSearch
 	// ReadDirs are more directories the agent has to read. claude only: codex
 	// can read outside Cwd already, and its --add-dir would make them writable.
 	ReadDirs []string

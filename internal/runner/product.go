@@ -33,6 +33,8 @@ type maker struct {
 	// A product task's; zero for a build task.
 	output        string
 	width, height int
+	// A codex researcher's; none for any other agent.
+	search types.CodexSearch
 }
 
 // taskBuilder is the maker of a build task.
@@ -134,6 +136,7 @@ func (r *Runner) startProduct(task plan.Task, ctx *taskContext) (p *productRun, 
 		invoker:      invoker(choice.Role, choice.Producer),
 		systemPrompt: systemPrompt(choice.Producer),
 		output:       task.ProductPath(),
+		search:       choice.ProducerSearch,
 	}
 	p.by.width, p.by.height = task.Dimensions()
 	if !r.opts.Config.Policy.CommitPerTask {

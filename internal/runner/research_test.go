@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/singoesdeep/kalfa/internal/agents"
+	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/plan"
 	"github.com/singoesdeep/kalfa/internal/state"
 	"github.com/singoesdeep/kalfa/internal/types"
 )
@@ -351,5 +353,163 @@ func TestResearchInAParallelLane(t *testing.T) {
 	// Landing does not fetch again.
 	if got := w.userAgents(); !reflect.DeepEqual(got, []string{"kalfa/dev (+research)"}) {
 		t.Errorf("user agents = %q", got)
+	}
+}
+
+// answers is a codex researcher's final message; it writes no file.
+func answers(text string) agentStep {
+	return func(int, string, agents.InvokeOptions) types.AgentRun {
+		run := okRun()
+		run.Text = text
+		return run
+	}
+}
+
+func newCodexResearchHarness(t *testing.T, repo string, step agentStep, s productSetup) (h productHarness, researcher, reviewer *productAgent) {
+	t.Helper()
+	h, researcher, reviewer = newResearchHarness(t, repo, step, s)
+	researcher.provider, researcher.label = "codex", "codex:reads"
+	reviewer.provider = "codex"
+	// Another model than the reviewer's, or the builder would review.
+	model := "reads"
+	h.runner.opts.Config.Agents.Researcher = &config.Agent{Provider: "codex", Model: &model, Sandbox: "read-only"}
+	h.probe.help = "      --search\n          Enable live web search\n"
+	return h, researcher, reviewer
+}
+
+func TestCodexResearchIsWrittenFromTheFinalMessage(t *testing.T) {
+	t.Parallel()
+	repo, w := newRunnerRepo(t), newWeb(t)
+	bad := strings.Replace(w.document(), "minute [1].", "minute.", 1)
+	h, researcher, reviewer := newCodexResearchHarness(t, repo,
+		inTurn(answers(bad), answers("```markdown\n"+w.document()+"```\n")),
+		productSetup{policy: []any{"web_deny", []any{"ads.example"}}})
+	h.run(t)
+
+	rec := h.expect(t, "T1", state.TaskDone, 2)
+	if first := rec.Attempts[0]; first.Outcome != state.OutcomeGateFailed || !reflect.DeepEqual(gateNames(first.Gates), []string{"citations"}) {
+		t.Errorf("first attempt = %+v", first)
+	}
+	if got := gitIn(t, repo, "show", *rec.Commit+":"+researchDoc); strings.TrimSpace(got) != strings.TrimSpace(w.document()) {
+		t.Errorf("committed document = %q", got)
+	}
+	if got := readText(t, filepath.Join(repo, researchDoc)); got != w.document() {
+		t.Errorf("document = %q", got)
+	}
+	if !reflect.DeepEqual(rec.Products, []string{researchDoc, snapshotsOf1 + "1.txt"}) {
+		t.Errorf("products = %q", rec.Products)
+	}
+	for i, prompt := range researcher.prompts {
+		at := strings.LastIndex(prompt, "\n## ")
+		expectContains(t, "the end of the prompt", prompt[at:], "## Your final message is the document", "`"+researchDoc+"`", "- `ads.example`")
+		if researcher.opts[i].CodexSearch != types.CodexSearchTopLevel {
+			t.Errorf("attempt %d searches at %q", i+1, researcher.opts[i].CodexSearch)
+		}
+	}
+	if reviewer.opts[0].CodexSearch != types.CodexSearchNone || strings.Contains(reviewer.prompts[0], "Your final message is the document") {
+		t.Error("the reviewer was set up like the researcher")
+	}
+}
+
+func TestCodexResearchThatFailsTheProductCheck(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		step func(t *testing.T, w *web) agentStep
+		want []string
+	}{
+		"an empty answer": {func(*testing.T, *web) agentStep { return answers(" \n\t\n") },
+			[]string{"The product is missing: there is nothing at `" + researchDoc + "`."}},
+		"a stray file": {func(t *testing.T, w *web) agentStep {
+			return func(n int, prompt string, opts agents.InvokeOptions) types.AgentRun {
+				puts(t, "notes.txt", "x\n")(n, prompt, opts)
+				return answers(w.document())(n, prompt, opts)
+			}
+		}, []string{"outside `" + researchDoc + "`", "- notes.txt"}},
+		"a directory in the way": {func(t *testing.T, w *web) agentStep {
+			return func(n int, prompt string, opts agents.InvokeOptions) types.AgentRun {
+				puts(t, researchDoc+"/x.md", "x\n")(n, prompt, opts)
+				return answers(w.document())(n, prompt, opts)
+			}
+		}, []string{"`" + researchDoc + "` is a directory"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo, w := newRunnerRepo(t), newWeb(t)
+			h, _, reviewer := newCodexResearchHarness(t, repo, c.step(t, w), productSetup{policy: []any{"max_attempts", 1}})
+			h.run(t)
+			rec := h.expect(t, "T1", state.TaskBlocked, 1)
+			if rec.Attempts[0].Outcome != state.OutcomeGateFailed {
+				t.Errorf("outcome = %s", rec.Attempts[0].Outcome)
+			}
+			expectContains(t, "BLOCKED.md", readText(t, filepath.Join(repo, "BLOCKED.md")), c.want...)
+			if len(w.userAgents()) != 0 || reviewer.calls() != 0 {
+				t.Error("it went on to the sources or the review")
+			}
+		})
+	}
+}
+
+func TestCodexResearchDoesNotWriteThroughALink(t *testing.T) {
+	t.Parallel()
+	repo, w, outside := newRunnerRepo(t), newWeb(t), t.TempDir()
+	h, _, _ := newCodexResearchHarness(t, repo, func(n int, prompt string, opts agents.InvokeOptions) types.AgentRun {
+		link(t, outside, filepath.Join(opts.Cwd, "docs", "research"))
+		return answers(w.document())(n, prompt, opts)
+	}, productSetup{policy: []any{"max_attempts", 1}})
+	h.run(t)
+	h.expect(t, "T1", state.TaskBlocked, 1)
+	expectContains(t, "BLOCKED.md", readText(t, filepath.Join(repo, "BLOCKED.md")), "the output `"+researchDoc+"` is refused", "symbolic link")
+	if exists(filepath.Join(outside, "limits.md")) {
+		t.Error("something was written behind the link")
+	}
+}
+
+func TestClaudeResearchKeepsItsFileAndPrompt(t *testing.T) {
+	t.Parallel()
+	repo, w := newRunnerRepo(t), newWeb(t)
+	h, researcher, _ := newResearchHarness(t, repo, func(n int, prompt string, opts agents.InvokeOptions) types.AgentRun {
+		puts(t, researchDoc, w.document())(n, prompt, opts)
+		return answers("I wrote it.")(n, prompt, opts)
+	}, productSetup{})
+	h.run(t)
+	h.expect(t, "T1", state.TaskDone, 1)
+	if got := readText(t, filepath.Join(repo, researchDoc)); got != w.document() {
+		t.Errorf("document = %q", got)
+	}
+	if strings.Contains(researcher.prompts[0], "Your final message is the document") || researcher.opts[0].CodexSearch != types.CodexSearchNone {
+		t.Error("a claude researcher was set up like a codex one")
+	}
+}
+
+func TestWriteAnswer(t *testing.T) {
+	t.Parallel()
+	p := &productRun{
+		task: plan.Task{ID: "T1", Kind: plan.KindResearch, Output: researchDoc},
+		by:   maker{invoker: &productAgent{provider: "codex"}},
+	}
+	for name, c := range map[string]struct{ message, want string }{
+		"plain":                        {"# A\n\nb\n\n\n", "# A\n\nb\n"},
+		"marked markdown":              {"```markdown\n# A\n```", "# A\n"},
+		"marked md, with CRLF":         {"\r\n``` MD\r\n# A\r\n```\r\n", "# A\n"},
+		"not marked":                   {"~~~~\n# A\n```go\nx\n```\n~~~~\n", "# A\n```go\nx\n```\n"},
+		"marked otherwise":             {"```go\nx\n```", "```go\nx\n```\n"},
+		"text after the block":         {"```\nx\n```\ny", "```\nx\n```\ny\n"},
+		"two blocks":                   {"```\nx\n```\ny\n```\nz\n```", "```\nx\n```\ny\n```\nz\n```\n"},
+		"a block that is never closed": {"```\nx", "```\nx\n"},
+		"an empty block":               {"```\n\n```", ""},
+		"nothing":                      {" \n", ""},
+	} {
+		dir := t.TempDir()
+		if problem := p.writeAnswer(dir, c.message); problem != "" {
+			t.Errorf("%s: %s", name, problem)
+		}
+		file := filepath.Join(dir, filepath.FromSlash(researchDoc))
+		got := ""
+		if exists(file) {
+			got = readText(t, file)
+		}
+		if got != c.want || exists(file) != (c.want != "") {
+			t.Errorf("%s: wrote %q, want %q", name, got, c.want)
+		}
 	}
 }

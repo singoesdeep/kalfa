@@ -72,7 +72,7 @@ func TestPick(t *testing.T) {
 			problems: []string{"T1 (research) needs web, and no researcher is configured: configure agents.researcher"}},
 		{name: "research by a researcher without web", kind: plan.KindResearch,
 			agents:   m{"builder": claude, "reviewer": claude, "researcher": codex},
-			problems: []string{"T1 (research) needs web, which agents.researcher does not have (Kalfa does not drive"}},
+			problems: []string{"T1 (research) needs web, which agents.researcher does not have (codex exec has no --search, and unexpected command)"}},
 
 		{name: "asset: the artist before a builder that can", kind: plan.KindAsset,
 			agents: m{"builder": codex, "reviewer": codex, "artist": artist("image_gen")}, producer: RoleArtist, reviewer: RoleReviewer, sees: true},
@@ -252,6 +252,17 @@ func TestRequire(t *testing.T) {
 	}
 	if text := err.Error(); strings.Index(text, "T3 (asset)") < 0 || strings.Index(text, "T3 (asset)") > strings.Index(text, "T2 (research)") {
 		t.Errorf("not in plan order:\n%s", text)
+	}
+
+	codex := parsed(t, m{"builder": m{"provider": "claude"}, "reviewer": m{"provider": "claude"}, "researcher": m{"provider": "codex"}})
+	_, err = Require(context.Background(), codex, func(ctx context.Context, binary string, args ...string) (string, error) {
+		if binary == "codex" && slices.Contains(args, "--help") {
+			return helpWithImage, nil
+		}
+		return healthy(ctx, binary, args...)
+	}, plan.Plan{Tasks: []plan.Task{task("T2", plan.KindResearch)}})
+	if !errors.As(err, &problems) || !strings.Contains(err.Error(), "(codex has no --search flag)") {
+		t.Errorf("a codex researcher without the flag: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

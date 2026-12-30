@@ -270,3 +270,16 @@ func (r ReviewResult) MarshalJSON() ([]byte, error) {
 	}
 	return []byte(text), nil
 }
+
+// CodexSearch is where the codex CLI takes its flag for web search.
+type CodexSearch string
+
+// The values of CodexSearch.
+const (
+	// CodexSearchNone is a codex without the flag, and any other provider.
+	CodexSearchNone CodexSearch = ""
+	// CodexSearchExec is a flag of `codex exec`.
+	CodexSearchExec CodexSearch = "exec"
+	// CodexSearchTopLevel is a flag of `codex` itself, before `exec`.
+	CodexSearchTopLevel CodexSearch = "top level"
+)

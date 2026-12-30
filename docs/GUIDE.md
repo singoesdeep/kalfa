@@ -2104,13 +2104,16 @@ Kalfa asks the installed CLIs what they can do:
 | | `see` | `web` | `image_gen` |
 |---|---|---|---|
 | claude | has the tool `Read` | has the tools `WebSearch` and `WebFetch` | never |
-| codex | `codex exec` takes `--image`, or the feature `view_image` is on | not yet (see *Known limitations*) | the feature `image_generation` is on, and `sandbox` is not `read-only` |
+| codex | `codex exec` takes `--image`, or the feature `view_image` is on | `codex exec` or `codex` itself takes `--search` | the feature `image_generation` is on, and `sandbox` is not `read-only` |
 | command | declared | declared | declared |
 
 - A claude agent has a tool when `tools` lists it (or is not set) and
   `disallowed_tools` does not name it. A rule for some of a tool's uses, such as
   `WebFetch(domain:example.com)`, does not count as taking it away.
-- `codex features list` shows which codex features are on.
+- `codex features list` shows which codex features are on. The flags are looked
+  for in `codex exec --help`, and `--search` then in `codex --help`.
+- `web` on a codex agent says what its CLI can do. Kalfa turns the search on for
+  the researcher of a `research` task only, never for a builder or a reviewer.
 - A CLI that is missing, fails, takes more than 10 seconds or prints something
   Kalfa cannot read can do nothing.
 - `capabilities` can only take away. Naming one that was not detected does not
@@ -2167,7 +2170,7 @@ kalfa: the configured agents cannot carry out this plan:
 | The error says | What to do |
 |---|---|
 | `policy.web is off` | set `policy.web: true`, if research tasks may read the web |
-| any other `needs web` | configure a claude `agents.researcher` with `WebSearch` and `WebFetch` |
+| any other `needs web` | configure `agents.researcher`: claude with `WebSearch` and `WebFetch`, or a codex whose CLI takes `--search` |
 | `needs image_gen` | configure `agents.artist`, or turn on `image_generation` in codex |
 | `reviewer cannot see images` | give the reviewer or the builder `see` |
 | `no reviewer is configured` | configure `agents.reviewer` |
@@ -2229,7 +2232,13 @@ input, so its defaults keep it away from your code and your shell:
   `permission_mode: dontAsk`, `strict_mcp_config: true`, and the tools
   `WebSearch`, `WebFetch`, `Read`, `Grep`, `Glob`, `Write` and `Edit`, the last
   two only under `docs/research/`. `Bash` and `PowerShell` are denied.
-- **codex**: `sandbox: read-only`.
+- **codex**: `sandbox: read-only`, and web search turned on with `--search`. It
+  cannot write files, so its final message is the document: Kalfa writes it to the
+  task's `output`, without the code fence if the whole message is in one marked
+  `markdown`, `md` or nothing. That is so with any `sandbox` you set. When only
+  `codex --help` lists the flag, as in codex-cli 0.172.0, Kalfa puts it before
+  `exec` and adds `-c web_search=live`. That a flag there reaches `codex exec` has
+  not been verified.
 
 A key you set replaces that default only. Under `dontAsk` a tool runs only when
 `allowed_tools` lists it, so a tool you add to `tools` has to be added there
@@ -2267,8 +2276,10 @@ policy:
   `allowed_tools` has no `WebFetch`. Each `web_deny` entry is added to
   `disallowed_tools` as `WebFetch(domain:<glob>)`. Globs are passed on as you
   wrote them; whether the claude CLI understands a `*` inside a domain rule has
-  not been verified. `WebSearch` is not limited, and a codex researcher gets no
-  such rules.
+  not been verified. `WebSearch` is not limited.
+- **A codex researcher only gets the two lists in its prompt**, as the hosts it may
+  and may not cite. codex has no equivalent of the `WebFetch` rules, so nothing
+  keeps it from reading other pages.
 - **The allow list limits a researcher only under `permission_mode: dontAsk`**,
   its default: `allowed_tools` says what runs without asking, and `dontAsk` is what
   refuses everything else.
@@ -2877,13 +2888,15 @@ collected unless you ask.
   default they allow every host. Put internal hosts in `policy.web_deny`.
 - **The panel shows verdicts and products for the current run only.** For an
   older run, History has the words `reviewed, not tested` but not the criteria.
-- **A codex researcher cannot write its document**, because its sandbox is
-  read-only. It also lacks `web`, so Kalfa never picks one.
+- **Kalfa cannot see whether a codex researcher really searched.** It turns web
+  search on, but does not see what codex did with it, and an answer from memory
+  looks the same. What checks the result is the citations gate: every source has
+  to be there when Kalfa fetches it, and every quotation in it.
 - **A `command` agent cannot undo a stray file.** One it wrote outside `output`
   stays for its next attempts, which then fail as well.
-- **Codex web search is not used.** The codex CLI can search the web, but Kalfa
-  does not drive that yet, so a codex agent never has the capability `web`. Use
-  a claude researcher.
+- **`web_allow` and `web_deny` do not limit what a codex researcher reads**, only
+  what Kalfa itself fetches. The researcher is told the lists, and a citation of a
+  host they refuse fails the attempt.
 - **Capabilities are read from the tool lists, not from permissions.** A claude
   agent under `permission_mode: dontAsk` that has `WebFetch` in `tools` but not
   in `allowed_tools` is shown with `web`, and is refused when it uses it.

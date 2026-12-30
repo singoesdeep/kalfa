@@ -32,15 +32,22 @@ type agentStep func(n int, prompt string, opts agents.InvokeOptions) types.Agent
 
 // productAgent is a stub that keeps the prompts and options it was given.
 type productAgent struct {
-	label   string
-	step    agentStep
-	mu      sync.Mutex
-	prompts []string
-	opts    []agents.InvokeOptions
+	label string
+	// provider is claude when empty.
+	provider string
+	step     agentStep
+	mu       sync.Mutex
+	prompts  []string
+	opts     []agents.InvokeOptions
 }
 
-func (a *productAgent) Provider() string { return "claude" }
-func (a *productAgent) Label() string    { return a.label }
+func (a *productAgent) Provider() string {
+	if a.provider == "" {
+		return "claude"
+	}
+	return a.provider
+}
+func (a *productAgent) Label() string { return a.label }
 func (a *productAgent) Invoke(_ context.Context, prompt string, opts agents.InvokeOptions) (types.AgentRun, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -88,6 +95,8 @@ func says(verdict, saw string, files ...string) agentStep {
 
 // probeStub stands in for the CLIs: both work, and codex draws and sees.
 type probeStub struct {
+	// help is what `codex --help` prints; empty makes it fail.
+	help  string
 	mu    sync.Mutex
 	calls []string
 }
@@ -104,6 +113,9 @@ func (p *probeStub) probe(_ context.Context, binary string, args ...string) (str
 		return "  -i, --image <FILE>...\n", nil
 	case "codex features list":
 		return "image_generation  stable  true\n", nil
+	}
+	if command == "codex --help" && p.help != "" {
+		return p.help, nil
 	}
 	return "", errors.New("unexpected probe " + command)
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/singoesdeep/kalfa/internal/config"
 	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/types"
 )
 
 // The roles a Choice names. All but RoleReviewerVendor are the agent's key
@@ -29,6 +30,9 @@ type Choice struct {
 	// Producer is the agent as configured, except that a claude researcher
 	// also has the WebFetch rules of policy.web_allow and policy.web_deny.
 	Producer config.Agent
+	// ProducerSearch is where a codex producer's CLI takes the flag for web
+	// search. Set only for a research task: no other producer is to search.
+	ProducerSearch types.CodexSearch
 	// ReviewerRole is RoleReviewer, or RoleBuilder for the builder in a
 	// read-only form; Reviewer is then that form, not the configured builder.
 	ReviewerRole string
@@ -109,6 +113,9 @@ func pick(cfg config.Config, caps []AgentCaps, task plan.Task) (Choice, []error)
 		problems = append(problems, errors.New(name+" "+problem+doctorHint))
 	}
 	choice.Role, choice.Producer = role, producer
+	if role == RoleResearcher {
+		choice.ProducerSearch = of(caps, role).SearchFlag
+	}
 	reviewer, problem := pickReviewer(cfg, caps, task.KindOrBuild(), producer)
 	if problem != "" {
 		problems = append(problems, errors.New(name+" "+problem+doctorHint))

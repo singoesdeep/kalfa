@@ -304,6 +304,7 @@ func TestRunDoctorCapabilities(t *testing.T) {
 		"isolation:\n  mode: none\n"
 	const plan = `{"version":1,"goal":"g","tasks":[{"id":"T1","title":"t","acceptance":["a"]}]}`
 
+	codexHelp := ""
 	run := func(t *testing.T, yaml string, probe func(context.Context, string) (ProbeResult, error)) (DoctorReport, []string) {
 		t.Helper()
 		repo := t.TempDir()
@@ -326,6 +327,10 @@ func TestRunDoctorCapabilities(t *testing.T) {
 					return "  -i, --image <FILE>...\n", nil
 				case "codex features list":
 					return "image_generation  stable  true\n", nil
+				case "codex --help":
+					if codexHelp != "" {
+						return codexHelp, nil
+					}
 				}
 				return "", errors.New("unexpected command")
 			},
@@ -357,11 +362,21 @@ func TestRunDoctorCapabilities(t *testing.T) {
 			t.Errorf("report.OK = false, want true: %+v", report.Checks)
 		}
 		// The versions come from Probe, not from a second run.
-		if want := []string{"codex exec --help", "codex features list"}; !slices.Equal(asked, want) {
+		if want := []string{"codex exec --help", "codex features list", "codex --help"}; !slices.Equal(asked, want) {
 			t.Errorf("capability probe ran %q, want %q", asked, want)
 		}
 		if i := slices.IndexFunc(report.Checks, func(c Check) bool { return c.ID == "capabilities" }); report.Checks[i-1].ID != "config" {
 			t.Errorf("capabilities comes after %q, want config", report.Checks[i-1].ID)
+		}
+	})
+
+	t.Run("a codex whose help lists --search has web", func(t *testing.T) {
+		codexHelp = "      --search\n          Enable live web search\n"
+		defer func() { codexHelp = "" }()
+		report, _ := run(t, strings.Replace(yaml, "capabilities: [see, image_gen]", "capabilities: [see, web]", 1), found)
+		check, _ := findCheck(report, "capabilities")
+		if want := "reviewer (codex): see probed, web probed, image_gen not available"; !slices.Contains(check.Lines, want) {
+			t.Errorf("lines = %q, want %q", check.Lines, want)
 		}
 	})
 

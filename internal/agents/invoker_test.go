@@ -408,8 +408,14 @@ func TestAgentInvokerClaudeEnv(t *testing.T) {
 // agentArgv runs the agent against a fake CLI that prints its arguments.
 func agentArgv(t *testing.T, provider string, opts func(cwd string) InvokeOptions) []string {
 	t.Helper()
+	return configuredArgv(t, map[string]any{"provider": provider, "timeout_ms": 30_000}, opts)
+}
+
+func configuredArgv(t *testing.T, raw map[string]any, opts func(cwd string) InvokeOptions) []string {
+	t.Helper()
+	provider := raw["provider"].(string)
 	cwd := fakeCli(t, "kalfa-fake-"+provider+"-", provider, "argv")
-	agent := NewAgentInvoker(mustAgent(t, map[string]any{"provider": provider, "timeout_ms": 30_000}), nil)
+	agent := NewAgentInvoker(mustAgent(t, raw), nil)
 	o := opts(cwd)
 	o.Cwd = cwd
 	run, err := agent.Invoke(context.Background(), "look at this", o)
@@ -421,6 +427,40 @@ func agentArgv(t *testing.T, provider string, opts func(cwd string) InvokeOption
 		t.Fatalf("text %q: %v", run.Text, err)
 	}
 	return argv
+}
+
+func TestAgentInvokerCodexSearch(t *testing.T) {
+	argv := func(raw map[string]any, place types.CodexSearch) []string {
+		t.Helper()
+		raw["timeout_ms"] = 30_000
+		got := configuredArgv(t, raw, func(string) InvokeOptions { return InvokeOptions{CodexSearch: place} })
+		if raw["provider"] == "codex" {
+			// The last one is a temporary file.
+			got = got[:len(got)-1]
+		}
+		return got
+	}
+	codex := func(sandbox string) map[string]any { return map[string]any{"provider": "codex", "sandbox": sandbox} }
+	exec := func(sandbox string, more ...string) []string {
+		out := append([]string{"exec", "-", "--json", "--sandbox", sandbox, "--skip-git-repo-check"}, more...)
+		return append(out, "--output-last-message")
+	}
+	for _, tc := range []struct {
+		name      string
+		got, want []string
+	}{
+		{"exec", argv(codex("read-only"), types.CodexSearchExec), exec("read-only", "--search")},
+		{"top level", argv(codex("read-only"), types.CodexSearchTopLevel),
+			append([]string{"--search"}, exec("read-only", "-c", "web_search=live")...)},
+		{"none, read-only", argv(codex("read-only"), types.CodexSearchNone), exec("read-only")},
+		{"none, writing", argv(codex("workspace-write"), types.CodexSearchNone), exec("workspace-write")},
+		{"claude", argv(map[string]any{"provider": "claude"}, types.CodexSearchTopLevel),
+			argv(map[string]any{"provider": "claude"}, types.CodexSearchNone)},
+	} {
+		if !reflect.DeepEqual(tc.got, tc.want) {
+			t.Errorf("%s:\n got %q\nwant %q", tc.name, tc.got, tc.want)
+		}
+	}
 }
 
 func TestAgentInvokerImages(t *testing.T) {

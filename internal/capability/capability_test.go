@@ -7,11 +7,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/singoesdeep/kalfa/internal/config"
+	"github.com/singoesdeep/kalfa/internal/plan"
+	"github.com/singoesdeep/kalfa/internal/types"
 )
 
 // The stub CLI is a script that logs its arguments and prints the file named
@@ -167,10 +170,11 @@ func TestCodexThroughStubScripts(t *testing.T) {
 			answers: map[string]string{
 				"--version":     fixture(t, "codex-version.txt"),
 				"exec --help":   fixture(t, "codex-exec-help.txt"),
+				"--help":        fixture(t, "codex-help.txt"),
 				"features list": fixture(t, "codex-features-list.txt"),
 			},
-			want: []string{See, ImageGen}, imageFlag: true, cliImageGen: true,
-			detail: map[string]string{Web: "does not drive codex web search yet"},
+			want: []string{See, Web, ImageGen}, imageFlag: true, cliImageGen: true,
+			detail: map[string]string{Web: "codex takes --search before exec"},
 		},
 		{
 			name: "--image present, image_generation false",
@@ -250,6 +254,81 @@ func TestCodexThroughStubScripts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// helpWithSearch is made up: codex-cli 0.172.0 lists the flag in its top-level
+// help only, not in that of exec.
+const helpWithSearch = "Options:\n      --search\n          Enable live web search\n"
+
+func TestCodexWebSearch(t *testing.T) {
+	// Prose about the flag, and a longer one, are not the flag.
+	const without = "Options:\n      --search-context <N>\n          Unlike --search, this takes a size\n"
+	for _, tc := range []struct {
+		name    string
+		answers map[string]string
+		place   types.CodexSearch
+		detail  string
+		// asked is whether the top-level help was asked for.
+		asked bool
+	}{
+		{"in the help of exec", map[string]string{"exec --help": helpWithSearch}, types.CodexSearchExec, "codex exec takes --search", false},
+		{"only in the top-level help", map[string]string{"exec --help": without, "--help": helpWithSearch},
+			types.CodexSearchTopLevel, "codex takes --search before exec", true},
+		{"in neither", map[string]string{"exec --help": without, "--help": without}, types.CodexSearchNone, "codex has no --search flag", true},
+		{"the top-level help fails", map[string]string{"exec --help": without}, types.CodexSearchNone, "codex exec has no --search, and `codex --help` failed", true},
+		{"the help of exec fails", map[string]string{"--help": without}, types.CodexSearchNone, "`codex exec --help` failed", true},
+		{"only the help of exec fails", map[string]string{"--help": helpWithSearch}, types.CodexSearchTopLevel, "codex takes --search before exec", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.answers["--version"] = "codex-cli 0.172.0\n"
+			dir := stubCLI(t, "codex", tc.answers)
+			cfg := parsed(t, m{"builder": m{"provider": "codex"}, "reviewer": m{"provider": "codex"}, "researcher": m{"provider": "codex"}})
+			caps := Detect(context.Background(), cfg, ProbeCLI)
+			researcher := of(caps, RoleResearcher)
+			web := result(t, researcher, Web)
+			if researcher.SearchFlag != tc.place || web.Available != (tc.place != types.CodexSearchNone) || !strings.Contains(web.Detail, tc.detail) {
+				t.Errorf("place %q, web %+v; want place %q and %q", researcher.SearchFlag, web, tc.place, tc.detail)
+			}
+			if got := slices.Contains(calls(t, dir), "--help"); got != tc.asked {
+				t.Errorf("codex --help was run: %v, want %v", got, tc.asked)
+			}
+
+			choice, err := Pick(cfg, caps, task("T1", plan.KindResearch))
+			if tc.place == types.CodexSearchNone {
+				if err == nil || !strings.Contains(err.Error(), tc.detail) {
+					t.Errorf("Pick: %v, want the reason %q", err, tc.detail)
+				}
+			} else if err != nil || choice.ProducerSearch != tc.place {
+				t.Errorf("Pick: %q, %v; want place %q", choice.ProducerSearch, err, tc.place)
+			}
+		})
+	}
+
+	t.Run("only a research task's producer searches", func(t *testing.T) {
+		cfg := parsed(t, m{"builder": m{"provider": "codex"}, "reviewer": m{"provider": "codex"}, "researcher": m{"provider": "codex"}})
+		caps := Detect(context.Background(), cfg, func(ctx context.Context, binary string, args ...string) (string, error) {
+			if strings.Join(args, " ") == "exec --help" {
+				return helpWithImage + helpWithSearch, nil
+			}
+			return healthy(ctx, binary, args...)
+		})
+		for _, kind := range []string{plan.KindDocument, plan.KindDesign, plan.KindAsset} {
+			choice, err := Pick(cfg, caps, task("T1", kind))
+			if err != nil || choice.Producer.Provider != "codex" || choice.ProducerSearch != types.CodexSearchNone {
+				t.Errorf("%s: %+v, %v", kind, choice, err)
+			}
+		}
+	})
+
+	t.Run("the config narrows web but not what the CLI takes", func(t *testing.T) {
+		stubCLI(t, "codex", map[string]string{"--version": "1.0", "exec --help": helpWithSearch})
+		agent := codexAgent("read-only")
+		agent.Capabilities = []string{See}
+		caps := Detect(context.Background(), builderOnly(agent), ProbeCLI)[0]
+		if caps.Has(Web) || caps.SearchFlag != types.CodexSearchExec {
+			t.Errorf("web %v, place %q", caps.Has(Web), caps.SearchFlag)
+		}
+	})
 }
 
 func TestAFailedVersionMeansNothingIsAvailable(t *testing.T) {
@@ -415,7 +494,7 @@ func TestDetectRunsEachCommandOnce(t *testing.T) {
 	if !all[0].Has(ImageGen) || all[1].Has(ImageGen) || !all[3].Has(ImageGen) {
 		t.Errorf("image_gen does not follow each agent's sandbox: %+v", all)
 	}
-	if got, want := calls(t, dir), []string{"--version", "exec --help", "features list"}; !reflect.DeepEqual(got, want) {
+	if got, want := calls(t, dir), []string{"--version", "exec --help", "features list", "--help"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("codex was run with %q, want %q", got, want)
 	}
 }
