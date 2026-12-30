@@ -1,5 +1,8 @@
 # Building user interfaces: Kalfa looks at what it built
 
+> **Status: complete.** V1 to V5 are built and merged (PR #28). The user
+> guide is [docs/GUIDE.md](GUIDE.md#screenshots-with-kalfa-snap).
+
 Kalfa's quality comes from gates and a reviewer that reads the diff. For a
 user interface that is not enough: a page can compile, pass every test and
 still be unusable — panes stacked instead of side by side, text cut off, a

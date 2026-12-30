@@ -1,5 +1,11 @@
 # Beyond tests: work Kalfa checks without a test suite
 
+> **Status: partly built.** B1, B2, B3 and B5 are merged (PR #28); see
+> [docs/GUIDE.md](GUIDE.md#tasks-whose-product-is-not-code). Not built yet:
+> B4, the deterministic checks for assets (an image opens, has its size, is
+> not blank), and B6, `kalfa plan` and `kalfa spec` writing
+> non-build tasks with criteria for the capabilities the agents have.
+
 Kalfa grew up on one idea: a task is done when its gates pass and a second
 model finds nothing wrong in the diff. That idea fits code. It does not fit
 most of what a user wants an assistant to make while they are away:
