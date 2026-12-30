@@ -57,3 +57,7 @@ ABANDONED WORK: parked in stash b83a420352d9b022e45cf75e689c8405822e1997
   git stash apply b83a420352d9b022e45cf75e689c8405822e1997
                           bring it back into the working tree
 ```
+
+## T7: A codex researcher: web search detected and turned on, and its document written by Kalfa
+- **When:** 2026-12-30T11:22:59.856Z
+- **Reason:** dependencies not satisfied: T6
