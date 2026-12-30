@@ -1,5 +1,10 @@
 # `kalfa audit`: bring an existing project under Kalfa
 
+> **Status: partly built.** A1, A2 and A4 are merged (PR #28): `kalfa audit`
+> detects, runs and writes; see [docs/GUIDE.md](GUIDE.md#auditing-an-existing-project).
+> Not built yet: A3, the deep read by an agent, and A5, re-running against an
+> existing config.
+
 `kalfa init` writes a generic starter. It knows nothing about the project:
 the user has to work out the build, test and lint commands, how long they
 take, which of them already fail, and what the project's conventions are,

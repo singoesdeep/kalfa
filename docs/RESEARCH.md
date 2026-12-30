@@ -1,5 +1,11 @@
 # Research tasks: Kalfa reads the web, and proves what it read
 
+> **Status: partly built.** R1 to R4 are merged (PR #28): research tasks, the
+> researcher, source snapshots and the citations gate; see
+> [docs/GUIDE.md](GUIDE.md#the-researcher-agentsresearcher). Not built yet: R5,
+> the reviewer checking each claim against the snapshot of the source it
+> cites, and R6, research before `kalfa spec` and `kalfa plan`.
+
 Kalfa cannot look anything up. Every fact a run needs — which library fits,
 what an API's endpoints and limits are, what a standard requires, what the
 alternatives cost — has to be in the repository before the run starts, put

@@ -29,8 +29,9 @@ whenever they are unsure. Kalfa is made for the hours you are away.
 **Nobody has to approve anything.**
 - **Your tests are the gate.** Formatting, vet, type checks, the test suite:
   any red result goes back to the builder verbatim and it tries again.
-- **Gates keep what they produce.** Declared outputs, such as screenshots, and the log of the server a gate runs against are saved per attempt.
-- **Research is checked against its sources.** Kalfa fetches every page a research task cites, keeps a copy, and its citations gate fails a missing citation or a quotation that is not on the page.
+- **Gates keep what they produce.** Declared outputs, such as screenshots,
+  and the log of the server a gate runs against are saved per attempt, and
+  the reviewer opens the screenshots.
 - **A different model reviews every change**, ideally from another vendor
   (codex reviewing claude), so a shared misunderstanding is not waved through.
 - **Reviews are checked against git.** A finding that claims something the diff
@@ -50,6 +51,29 @@ whenever they are unsure. Kalfa is made for the hours you are away.
   process died. `kalfa service install` resumes it at logon after a reboot.
 - **Every task starts with a fresh context.** A hundred-task run never fills a
   context window; memory lives on disk (commits, ADRs, the task board).
+
+**It makes more than code.**
+- **Research, designs, images and documents are tasks too.** A task of kind
+  `research`, `design`, `asset` or `document` writes to its own output path.
+  The goal names its criteria, and the reviewer gives a verdict on each.
+- **Only an agent that can check a criterion may pass it.** Kalfa probes what
+  each agent can do (`see`, `web`, `image_gen`). A visual criterion that no
+  agent able to see reviewed blocks the task; it is never waved through.
+- **Research is checked against its sources.** Web access is off until you
+  turn it on, limited to the hosts you allow. Kalfa fetches every page a
+  research document cites and keeps a copy. Its citations gate fails a
+  missing source or a quotation that is not on the page.
+- **Screenshots without a tool of your own.** `kalfa snap <url>` uses a
+  Chromium browser on the machine, in a gate or by hand.
+- **The report says what was checked how.** Work judged only by review is
+  marked *reviewed, not tested*, never passed off as tested.
+
+**It fits a project you already have.** `kalfa audit` finds the build, lint
+and test commands in the project and its CI and runs them in a throwaway
+worktree. It measures time and memory and reruns them to catch flaky ones.
+It writes a report, a `kalfa.audit.yaml` with the checks that pass and the
+failures already there as findings. Nothing in the project changes unless
+you pass `--write`.
 
 **It does more than one plan.**
 - **Autopilot** (`kalfa auto`) follows up the review findings in further
@@ -94,6 +118,10 @@ for each task, in dependency order (or in parallel lanes):
         ↓ nothing blocking               claims the diff does not support are dropped
     commit, next task
 
+    research, design, asset or document task:
+    the agent writes only to its output, the gates and the citations gate run,
+    the reviewer judges each criterion, the report says "reviewed, not tested"
+
     out of attempts? stash the work, write down why,
     replan what depended on it, keep going
 ```
@@ -120,7 +148,8 @@ credentials you already have.
 ```bash
 cd your-project
 kalfa doctor                     # is this repo and machine ready?
-kalfa init                       # kalfa.yaml, a plan template, the agent skill
+kalfa audit --write              # an existing project: its own checks become the gates
+kalfa init                       # or a new one: kalfa.yaml, a plan template, the agent skill
 kalfa spec "add rate limiting to the webhook dispatcher"
 kalfa plan                       # tasks, from the spec
 git commit -am "spec and plan"   # the run starts from HEAD
@@ -142,10 +171,10 @@ decision it made) and `BLOCKED.md` (what it would not do, and why).
 
 | Command | What it does |
 |---|---|
-| `kalfa doctor` | Check the repo, the machine and the agent CLIs. Spends nothing |
-| `kalfa snap <url>` | Take a screenshot of a page with a browser on this machine, for example in a gate |
-| `kalfa init` | Write a starter `kalfa.yaml`, plan and agent skill |
+| `kalfa doctor` | Check the repo, the machine, the agent CLIs and what each agent can do. Spends nothing |
 | `kalfa audit [--write]` | Run an existing project's own checks, write a report and a config with those that pass |
+| `kalfa init` | Write a starter `kalfa.yaml`, plan and agent skill |
+| `kalfa snap <url>` | Take a screenshot of a page with a browser on this machine, for example in a gate |
 | `kalfa spec "<goal>"` | Ask its questions once, write `docs/PRD.md` and `docs/SPEC.md` |
 | `kalfa plan [goal]` | Write a validated plan |
 | `kalfa validate` | Check config and plan, show the execution order and parallel schedule |
@@ -185,6 +214,16 @@ policy:
   parallel: 1                   # independent tasks at once
   max_run_cost_usd: 25
   max_task_cost_usd: 5
+  web: false                    # true lets research tasks read the web
+```
+
+A task whose product is not code says so in the plan:
+
+```json
+{ "id": "T3", "title": "Compare three rate-limit libraries", "kind": "research",
+  "output": "docs/research/rate-limits.md",
+  "criteria": ["names at least three maintained libraries",
+               "every claim about a library cites its documentation"] }
 ```
 
 ## Learn more
@@ -194,6 +233,8 @@ The [full guide](docs/GUIDE.md) covers everything in detail:
 - [How it works](docs/GUIDE.md#how-it-works) and [why two vendors](docs/GUIDE.md#why-two-vendors)
 - [Watching a run](docs/GUIDE.md#watching-a-run-you-are-not-sitting-in-front-of), [the panel](docs/GUIDE.md#the-panel) and [if the machine dies](docs/GUIDE.md#if-the-machine-dies)
 - [Planning](docs/GUIDE.md#planning-the-one-sitting), [the plan format](docs/GUIDE.md#the-plan-format) and [when the plan is wrong](docs/GUIDE.md#when-the-plan-is-wrong)
+- [Tasks whose product is not code](docs/GUIDE.md#tasks-whose-product-is-not-code), [what an agent can do](docs/GUIDE.md#what-an-agent-can-do-capabilities), [the researcher](docs/GUIDE.md#the-researcher-agentsresearcher) and [screenshots](docs/GUIDE.md#screenshots-with-kalfa-snap)
+- [Auditing an existing project](docs/GUIDE.md#auditing-an-existing-project)
 - [Following up review findings](docs/GUIDE.md#following-up-review-findings), [autopilot](docs/GUIDE.md#autopilot-leaving-it-overnight) and [the goal queue](docs/GUIDE.md#leaving-a-list-of-goals-overnight)
 - [Running tasks in parallel](docs/GUIDE.md#running-tasks-in-parallel)
 - [Safety](docs/GUIDE.md#safety), [configuration](docs/GUIDE.md#configuration) and [known limitations](docs/GUIDE.md#known-limitations)
