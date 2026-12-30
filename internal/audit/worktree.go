@@ -21,14 +21,13 @@ func OpenWorktree(repo string, isolation config.Isolation, id string) (path stri
 	path = runner.WorktreePathFor(repo, isolation, "audit-"+id)
 	inside, err := runner.IsInside(path, repo)
 	if err != nil {
-		return "", nil, err
+		// On Linux a file in the way comes back as a bare "not a directory".
+		return "", nil, fmt.Errorf("could not use the worktree path %s: %w", path, err)
 	}
 	if inside {
 		return "", nil, fmt.Errorf("the worktree path %s contains the repository itself — set isolation.dir to somewhere else", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-		// Name the directory: the OS error alone can be a bare "not a
-		// directory".
 		return "", nil, fmt.Errorf("could not make the worktree directory %s: %w", filepath.Dir(path), err)
 	}
 	existed := present(path)
