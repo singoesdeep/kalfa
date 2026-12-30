@@ -377,6 +377,8 @@ this index before starting work; open only the records that bear on it.
 | [0369](./0369-planning-detects-whether-a-design-can-be-reviewed-before-it-asks-for-one.md) | Planning itself detects whether a design can be reviewed, and says nothing about screens when the config is unusable | accepted | T7 |
 | [0370](./0370-init-finds-the-end-of-the-gate-list-by-its-last-line.md) | `kalfa init` finds the end of the gate list by its last line, and leaves the screenshot gate out when that line is missing | accepted | T8 |
 | [0371](./0371-an-empty-web-list-is-the-same-as-an-absent-one.md) | An empty `web_allow` or `web_deny` is the same as an absent one | accepted | T1 |
+| [0372](./0372-a-research-document-is-read-as-commonmark-and-doubt-asks-for-a-citation.md) | A research document is read as CommonMark would, and where that is in doubt the text needs a citation | accepted | T3 |
+| [0373](./0373-the-citation-check-reports-each-mistake-once.md) | The citation check reports each mistake once, at its cause | accepted | T3 |
 
 ## Superseding a decision
 

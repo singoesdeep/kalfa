@@ -19,6 +19,19 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 6 | `[ ]` T6: The runner snapshots the cited sources and runs the citations gate on every research task | pending | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: A codex researcher: web search detected and turned on, and its document written by Kalfa | pending | 0 | — | $0.0000 |
 
+## Tests and checks were modified
+
+These tasks changed files that are supposed to be judging the work.
+That is sometimes right and sometimes how a bad change gets through.
+Read these diffs first.
+
+### T3: internal/research: parse a research document and check its citations
+
+- `internal/research/check.go`
+
+(not committed — the work is in the stash)
+
+
 ## Next
 
 - `kalfa run --run-id 20261226-072449` — retry what is unfinished; done tasks are skipped
