@@ -27,7 +27,9 @@ func OpenWorktree(repo string, isolation config.Isolation, id string) (path stri
 		return "", nil, fmt.Errorf("the worktree path %s contains the repository itself — set isolation.dir to somewhere else", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-		return "", nil, err
+		// Name the directory: the OS error alone can be a bare "not a
+		// directory".
+		return "", nil, fmt.Errorf("could not make the worktree directory %s: %w", filepath.Dir(path), err)
 	}
 	existed := present(path)
 	if err := git.AddWorktreeDetached(repo, path, "HEAD"); err != nil {
