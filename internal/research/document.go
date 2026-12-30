@@ -1,7 +1,7 @@
-// Package research reads a research document and checks its citations
-// (docs/RESEARCH.md R1 and R4). It is pure and deterministic: it reaches no
-// network, no disk and no model. The caller fetches the sources and hands
-// them over as snapshots.
+// Package research reads a research document, fetches the sources it cites and
+// checks its citations (docs/RESEARCH.md R1, R3 and R4). It touches no disk and
+// no model. Only Fetch reaches the network; the check itself is pure and
+// deterministic, and the caller hands it the sources as snapshots.
 //
 // # Citations
 //

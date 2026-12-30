@@ -379,6 +379,8 @@ this index before starting work; open only the records that bear on it.
 | [0371](./0371-an-empty-web-list-is-the-same-as-an-absent-one.md) | An empty `web_allow` or `web_deny` is the same as an absent one | accepted | T1 |
 | [0372](./0372-a-research-document-is-read-as-commonmark-and-doubt-asks-for-a-citation.md) | A research document is read as CommonMark would, and where that is in doubt the text needs a citation | accepted | T3 |
 | [0373](./0373-the-citation-check-reports-each-mistake-once.md) | The citation check reports each mistake once, at its cause | accepted | T3 |
+| [0374](./0374-the-source-fetcher-refuses-what-it-cannot-check-or-read.md) | The source fetcher refuses what it cannot check or read, and keeps the body of what the cap left out | accepted | T4 |
+| [0375](./0375-a-page-is-reduced-to-text-as-a-browser-reads-it.md) | Where the task is silent, a page is reduced to text the way a browser reads it | accepted | T4 |
 
 ## Superseding a decision
 
