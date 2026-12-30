@@ -7,7 +7,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Run:** `20261226-072449` · branch `kalfa/20261226-072449` · started 2026-12-26T04:24:50.388Z
 **Status:** in progress
 
-4/7 done · 1 running · 2 pending · $20.9907
+5/7 done · 1 running · 1 pending · $23.0831
 
 | # | Task | Status | Attempts | Commit | Cost |
 |---|---|---|---|---|---|
@@ -15,8 +15,8 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 | 2 | `[x]` T2: The claude researcher gets policy.web_allow and web_deny as WebFetch domain rules | done | 1 | `07d49b55` | $3.0933 |
 | 3 | `[x]` T3: internal/research: parse a research document and check its citations | done | 1 | `847c6b24` | $6.6102 |
 | 4 | `[x]` T4: internal/research: fetch and snapshot the cited sources with limits and host rules | done | 1 | `cb76180d` | $6.6587 |
-| 5 | `[~]` T5: Research prompts: the document's rules, a retry without a shell, and snapshots as required reading | running | 0 | — | $0.0000 |
-| 6 | `[ ]` T6: The runner snapshots the cited sources and runs the citations gate on every research task | pending | 0 | — | $0.0000 |
+| 5 | `[x]` T5: Research prompts: the document's rules, a retry without a shell, and snapshots as required reading | done | 1 | `b0470e71` | $2.0924 |
+| 6 | `[~]` T6: The runner snapshots the cited sources and runs the citations gate on every research task | running | 0 | — | $0.0000 |
 | 7 | `[ ]` T7: A codex researcher: web search detected and turned on, and its document written by Kalfa | pending | 0 | — | $0.0000 |
 
 ## Tests and checks were modified
