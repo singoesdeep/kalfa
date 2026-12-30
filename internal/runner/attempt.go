@@ -431,12 +431,16 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		// Before anything looks at the tree as a whole: an output git ignores
 		// leaves it unchanged, and deserves its real reason.
 		if product != nil {
-			problem, err := r.checkProduct(ctx, product, false, nil)
+			product.citations = nil
+			problem, err := clearSnapshots(cwd, task)
+			if err == nil && problem == "" {
+				problem, err = r.checkProduct(ctx, product, false, nil)
+			}
 			if err != nil {
 				return "", err
 			}
 			if problem != "" {
-				feedback, err = r.productFailed(ctx, task, attempt, problem, nil, record)
+				feedback, err = r.productFailed(ctx, task, attempt, productFeedback(problem), nil, record)
 				if err != nil {
 					return "", err
 				}
@@ -494,16 +498,41 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		}
 		ctx.lastEvidence = evidence
 
-		gateResults := []types.GateResult{}
+		// Kalfa's own gate on a research task, before the configured ones.
+		citations, refusal, err := r.checkCitations(ctx, product, attempt, taskGates, &evidence)
+		if err != nil {
+			return "", err
+		}
+		ctx.lastEvidence = evidence
+		if refusal != "" {
+			if err := record(state.OutcomeGateFailed, attemptExtra{}); err != nil {
+				return "", err
+			}
+			if err := r.recordDecision(task.ID, attempt, decision{
+				Outcome: state.OutcomeGateFailed, Next: "block", Reason: &refusal, Evidence: evidence,
+			}); err != nil {
+				return "", err
+			}
+			return r.blockTask(task, refusal, adrsBefore, ctx)
+		}
+		citationsFailed := citations != nil && !citations.Ok
+
+		// configured is what the task's own gates said; gateResults has the
+		// citations before them.
+		configured := []types.GateResult{}
 		var gateLoad *gateLoad
-		if len(taskGates) > 0 {
+		if len(taskGates) > 0 && !citationsFailed {
 			var observerErr error
 			var obs *gates.GateObserver
 			obs, gateLoad = r.watchGates(r.gateObserver(ctx, task.ID, attempt, "gates", &observerErr))
-			gateResults = gates.RunGatesIn(r.ctx, taskGates, cwd, obs, r.gateLane(task.ID, attempt, &observerErr))
+			configured = gates.RunGatesIn(r.ctx, taskGates, cwd, obs, r.gateLane(task.ID, attempt, &observerErr))
 			if observerErr != nil {
 				return "", observerErr
 			}
+		}
+		gateResults := configured
+		if citations != nil {
+			gateResults = append([]types.GateResult{*citations}, configured...)
 		}
 		ctx.lastGateResults = gateResults
 		for _, g := range gateResults {
@@ -524,6 +553,15 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			return "", err
 		}
 
+		if citationsFailed {
+			feedback, err = r.productFailed(ctx, task, attempt,
+				types.Feedback{Kind: "gate", Source: citations.Name, Detail: citations.Output}, gateResults, record)
+			if err != nil {
+				return "", err
+			}
+			continue
+		}
+
 		// Again, and for the last time before the review: a gate may write
 		// files, or remove them.
 		problem := ""
@@ -533,7 +571,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 			}
 		}
 
-		failed := gates.BlockingFailures(gateResults, taskGates)
+		failed := gates.BlockingFailures(configured, taskGates)
 		for _, g := range gateResults {
 			if !g.Ok && (g.Skipped == nil || !*g.Skipped) {
 				allGatesPassed = false
@@ -573,7 +611,7 @@ func (r *Runner) runTaskAttempts(task plan.Task, ctx *taskContext) (state.TaskSt
 		}
 
 		if problem != "" {
-			feedback, err = r.productFailed(ctx, task, attempt, problem, gateResults, record)
+			feedback, err = r.productFailed(ctx, task, attempt, productFeedback(problem), gateResults, record)
 			if err != nil {
 				return "", err
 			}

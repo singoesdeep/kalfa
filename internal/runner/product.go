@@ -71,6 +71,8 @@ type productRun struct {
 	// What the task's changes are measured against: a commit or a tree.
 	base string
 
+	// Set by the citations gate of a research task's attempt; nil before it.
+	citations *citationCheck
 	// Set by the check after the gates: the product's files, relative to the
 	// working tree, and everything the reviewer is given.
 	files, reviewed []string
@@ -229,6 +231,7 @@ func (r *Runner) checkProduct(ctx *taskContext, p *productRun, afterGates bool, 
 		case isBookkeeping(file):
 		case underOutput(dir, root, file):
 			made = true
+		case underSnapshots(dir, p.task, file):
 		default:
 			stray = append(stray, file)
 		}
@@ -264,6 +267,13 @@ func (r *Runner) checkProduct(ctx *taskContext, p *productRun, afterGates bool, 
 		}
 		problems = append(problems, problem)
 	}
+	if afterGates {
+		since, err := p.changedSinceCitations(dir)
+		if err != nil {
+			return "", err
+		}
+		problems = append(problems, since...)
+	}
 	if len(problems) > 0 || !afterGates {
 		return strings.Join(problems, "\n\n"), nil
 	}
@@ -283,6 +293,7 @@ func (r *Runner) checkProduct(ctx *taskContext, p *productRun, afterGates bool, 
 	}
 	// After the screenshots: only the first images are attached for codex.
 	p.reviewed = append(p.reviewed, files...)
+	p.addSnapshots()
 	if p.task.KindOrBuild() == plan.KindDesign {
 		if !slices.ContainsFunc(p.reviewed, prompts.IsImagePath) {
 			return "There is no screenshot to look at. Save one under `" + p.task.ProductPath() +
@@ -432,12 +443,12 @@ func productFeedback(problem string) types.Feedback {
 
 // productFailed records an attempt that failed one of Kalfa's own checks and
 // returns the feedback for the next.
-func (r *Runner) productFailed(ctx *taskContext, task plan.Task, attempt int, problem string, gateResults []types.GateResult,
+func (r *Runner) productFailed(ctx *taskContext, task plan.Task, attempt int, fb types.Feedback, gateResults []types.GateResult,
 	record func(state.AttemptOutcome, attemptExtra) error) ([]types.Feedback, error) {
 	if err := record(state.OutcomeGateFailed, attemptExtra{gates: gateResults}); err != nil {
 		return nil, err
 	}
-	return r.productRetry(ctx, task, attempt, state.OutcomeGateFailed, productFeedback(problem))
+	return r.productRetry(ctx, task, attempt, state.OutcomeGateFailed, fb)
 }
 
 // productRetry decides on another attempt with this feedback, or none.

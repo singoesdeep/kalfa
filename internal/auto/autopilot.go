@@ -95,6 +95,8 @@ type Options struct {
 	// starts or resumes a plan with non-build tasks. nil means
 	// capability.ProbeCLI.
 	CapabilityProbe capability.Probe
+	// Version is passed on to runner.Options.
+	Version string
 	// Test seam: the collection isolation.gc.auto runs when a chain ends. nil
 	// means gc.CollectGarbage.
 	CollectGarbage func(cwd string, isolation config.Isolation, opts gc.Options) (gc.GcTotals, error)
@@ -750,6 +752,7 @@ func executeRound(rc roundCtx, chain *state.ChainState, round *state.AutoRound, 
 		MachineGateSlots: process.NewMachineGateSlots(cfg.Policy.MachineSlots()),
 		InsideGate:       process.InsideGate(),
 		CapabilityProbe:  rc.opts.CapabilityProbe,
+		Version:          rc.opts.Version,
 	}
 	if len(setup) > 0 {
 		options.Setup = setup

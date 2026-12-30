@@ -30,6 +30,7 @@ whenever they are unsure. Kalfa is made for the hours you are away.
 - **Your tests are the gate.** Formatting, vet, type checks, the test suite:
   any red result goes back to the builder verbatim and it tries again.
 - **Gates keep what they produce.** Declared outputs, such as screenshots, and the log of the server a gate runs against are saved per attempt.
+- **Research is checked against its sources.** Kalfa fetches every page a research task cites, keeps a copy, and its citations gate fails a missing citation or a quotation that is not on the page.
 - **A different model reviews every change**, ideally from another vendor
   (codex reviewing claude), so a shared misunderstanding is not waved through.
 - **Reviews are checked against git.** A finding that claims something the diff

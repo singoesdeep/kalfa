@@ -381,6 +381,7 @@ this index before starting work; open only the records that bear on it.
 | [0373](./0373-the-citation-check-reports-each-mistake-once.md) | The citation check reports each mistake once, at its cause | accepted | T3 |
 | [0374](./0374-the-source-fetcher-refuses-what-it-cannot-check-or-read.md) | The source fetcher refuses what it cannot check or read, and keeps the body of what the cap left out | accepted | T4 |
 | [0375](./0375-a-page-is-reduced-to-text-as-a-browser-reads-it.md) | Where the task is silent, a page is reduced to text the way a browser reads it | accepted | T4 |
+| [0376](./0376-the-citations-gate-gives-way-to-a-configured-gate-of-the-same-name.md) | The citations gate is the runner's own, and gives way to a configured gate of the same name | accepted | T6 |
 
 ## Superseding a decision
 

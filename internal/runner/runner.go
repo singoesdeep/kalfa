@@ -56,6 +56,9 @@ type Options struct {
 	// makes and who reviews a non-build task. It is used only when the plan has
 	// one. Nil means capability.ProbeCLI.
 	CapabilityProbe capability.Probe
+	// Version is Kalfa's version, for the User-Agent it fetches the sources of
+	// research tasks with. Empty means "dev".
+	Version string
 	// Clock used only for provider retry deadlines and sleeps.
 	ProviderClock agents.ProviderClock
 	// Injection seam for the replanner (internal/planning). Nil means the

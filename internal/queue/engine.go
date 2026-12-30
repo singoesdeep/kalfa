@@ -77,6 +77,8 @@ type QueueOptions struct {
 	// CapabilityProbe asks the CLIs what the agents can do, for a plan with
 	// non-build tasks and for planning with a screenshot gate. nil means capability.ProbeCLI.
 	CapabilityProbe capability.Probe
+	// Version is passed on to auto.Options.
+	Version string
 	// Test seam: the queue-end collection of `isolation.gc.auto`. nil means
 	// gc.CollectGarbage.
 	CollectGarbage func(cwd string, isolation config.Isolation, opts gc.Options) (gc.GcTotals, error)
@@ -685,7 +687,7 @@ func (q *queueRun) runInitial(resume bool) (*QueueSummary, error) {
 	}}
 	result, err := q.runChain(q.ctx, auto.Options{
 		Cwd: q.cwd, Config: q.cfg, Settings: q.chainSettings(), Resume: resume, OnChainEvent: watch.onEvent,
-		CapabilityProbe: q.opts.CapabilityProbe,
+		CapabilityProbe: q.opts.CapabilityProbe, Version: q.opts.Version,
 	})
 	if err != nil {
 		return nil, err
@@ -820,7 +822,7 @@ func (q *queueRun) runGoalChain(goal *plan.Goal, resume bool) (*QueueSummary, er
 				", but the chain a resume would continue is " + nextText)
 		}
 		result, err = q.runChain(q.ctx, auto.Options{Cwd: q.cwd, Config: q.cfg, Resume: true, OnChainEvent: watch.onEvent,
-			CapabilityProbe: q.opts.CapabilityProbe})
+			CapabilityProbe: q.opts.CapabilityProbe, Version: q.opts.Version})
 		if err != nil {
 			return nil, err
 		}
@@ -839,7 +841,7 @@ func (q *queueRun) runGoalChain(goal *plan.Goal, resume bool) (*QueueSummary, er
 			Cwd: q.cwd, Config: q.cfg, PlanPath: filepath.Join(worktree, followup.PlanFile),
 			StartPoint: &auto.StartPoint{Sha: *current.PlanCommit, BaseBranch: baseBranch},
 			Settings:   q.chainSettings(), OnChainEvent: watch.onEvent,
-			CapabilityProbe: q.opts.CapabilityProbe,
+			CapabilityProbe: q.opts.CapabilityProbe, Version: q.opts.Version,
 		})
 		if err != nil {
 			return nil, err

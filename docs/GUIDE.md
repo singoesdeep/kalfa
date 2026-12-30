@@ -675,6 +675,8 @@ Every line a run prints is short, and each one names the file behind it. Under
 | `builder.tools.jsonl` | every tool call it made — which file, which command |
 | `builder.report.md` | its final message |
 | `gates/<name>.stdout.log`, `.stderr.log` | each gate's full output, per stream, untrimmed |
+| `gates/citations.stdout.log` | for a `research` task, every problem of its citations |
+| `sources/<n>.txt`, `<n>.bin` | for a `research` task, the raw response of source `[n]`; `.bin` when it is not text |
 | `gates/<name>/serve.log` | everything the server of a gate with `serve` printed, both streams together |
 | `gates/<name>/outputs/` | the files the gate declared as its `outputs`, such as screenshots, with their relative path |
 | `diff.patch`, `diff.stat.txt` | the diff the reviewer was actually shown |
@@ -1246,7 +1248,8 @@ It goes through the same attempts as any task, with these differences:
 2. The agent is told to write only under `output`, and not to write a decision
    record.
 3. Kalfa checks what it left behind, then runs the task's gates, then checks
-   again.
+   again. For a `research` task its own gate `citations` runs before them; see
+   below.
 4. The review always runs, whatever `policy.review` says. The reviewer gets the
    files under `output`, and for a `design` also the images the task's gates
    declared as outputs. Those screenshots come first, each listed with its gate
@@ -1261,7 +1264,8 @@ It goes through the same attempts as any task, with these differences:
 
 - any path outside `output` was created, changed or deleted, by the agent or by
   a gate. That includes `docs/adr/`, but not `TASKS.md`, `BLOCKED.md` and the
-  decision index, which are Kalfa's own;
+  decision index, which are Kalfa's own, nor a `research` task's own directory of
+  source copies;
 - there is no file with content under `output`, or nothing there changed;
 - git ignores a file under `output`, or one is a link;
 - a `document` lacks one of its `headings`, as a markdown heading at any level;
@@ -1289,9 +1293,48 @@ the text `reviewed, not tested`, the `criteria` with their verdicts, and the
 it gets the product's files listed in its prompt as required reading.
 [Reviewed, not tested](#reviewed-not-tested) has what the reports say about it.
 
-Kalfa does not check the citations of a `research` task, does not look at the
-pixels of an image, and takes no screenshots by itself. A gate can take them
-with [`kalfa snap`](#screenshots-with-kalfa-snap).
+Kalfa does not look at the pixels of an image, and takes no screenshots by
+itself. A gate can take them with [`kalfa snap`](#screenshots-with-kalfa-snap).
+
+**The citations gate.** Every attempt of a `research` task runs a gate that is
+built in, `citations`, before the gates you configured. Kalfa itself, not the
+agent, fetches every page listed under `## Sources`, keeps a copy of each, and
+checks the document against the copies. No model is involved. It fails when:
+
+- the document is empty, or its `## Sources` section is missing, empty, not the
+  last one, has a line of another shape, or uses a number twice;
+- a paragraph, a list item or a table row has no citation. Headings, code,
+  `## Notes` and a line ending in `:` before a list, table, quotation or code
+  need none;
+- a citation has no source, or a source is never cited;
+- a source could not be fetched: a status other than 2xx, a timeout, a host that
+  `web_allow` or `web_deny` refuses, or one of the limits below;
+- a quotation is empty, does not end with its citation, or is not word for word
+  in the text of a source it cites. White space, the style of quotation marks and
+  the kind of dash make no difference. A quotation from a PDF or another binary
+  file cannot be checked, so it fails too.
+
+The whole list goes back to the researcher word for word, and the configured
+gates do not run in that attempt. When it passes they run as usual, and the
+attempt fails if one of them changes the document or a copy afterwards. It also
+fails when git ignores the copies.
+
+| Limit | |
+|---|---|
+| time for one source, redirects included | 20 s |
+| redirects | 5, each to a host that is allowed |
+| size of one page | 5 MB |
+| all copies of a task together | `policy.web_snapshot_max_mb`, 10 MB by default |
+
+The copies are in `docs/research/sources/<id>/` and are committed with the
+document: `<n>.txt` has the visible text of source `[n]` under a short header, and
+a PDF or other binary file is beside it as `<n>.pdf` or `<n>.bin`. The directory is
+Kalfa's: it is emptied before each check, and what the researcher wrote there is
+not kept. The copies are among the task's `products`, and the reviewer is given
+the `.txt` ones. The raw responses are in the attempt's artifacts under
+`sources/`, and the gate's output is `gates/citations.stdout.log`, or
+`gates/kalfa-citations.stdout.log` when the task has a gate of yours that is also
+called `citations`.
 
 ### What a wrong dependency costs
 
@@ -2231,9 +2274,9 @@ policy:
   refuses everything else.
 - **These rules are not the enforcement.** They keep the researcher from wasting
   effort on pages that will not count. The enforcement Kalfa vouches for is its
-  own fetch of each cited source, which applies the same two lists. This version
-  does not make that fetch yet, so for now the rules are all there is, and
-  `web_snapshot_max_mb` is checked but has no effect.
+  own fetch of each cited source, which applies the same two lists to the first
+  address and to every redirect. See the citations gate under
+  [How a non-build task runs](#how-a-non-build-task-runs).
 - `policy.web` is about the researcher only. While it is off Kalfa adds no web
   tool to any agent, but it does not take away one that the builder, the
   reviewer or the planner has from its own CLI or your configuration: they run
@@ -2818,11 +2861,20 @@ collected unless you ask.
 ## Known limitations
 
 - **A product is reviewed, not tested.** For a non-build task the reviewer's
-  verdicts are the only judgement. Nothing checks yet that a `research` task's
-  citations support what it says, or that an image opens, has the `size` asked
-  for or is not blank. Kalfa takes no screenshots by itself: a `design` needs
+  verdicts are the only judgement. For a `research` task Kalfa checks that each
+  source exists and that quotations are in it, but nothing checks that a source
+  supports the claim it is cited for. Nor does anything check that an image
+  opens, has the `size` asked for or is not blank. Kalfa takes no screenshots by itself: a `design` needs
   them from its agent or from a gate with `outputs`, which can take them with
   `kalfa snap`, and those of a gate are kept only while artifacts are on.
+- **Pages that need a login or JavaScript cannot be snapshotted.** Kalfa makes one
+  plain request, so it gets the login page, or a page without the text that a
+  script would add. Quotations from such a page fail.
+- **A later run replaces snapshots.** When its research task has the same id as
+  one of an earlier run, `docs/research/sources/<id>/` holds the new copies only.
+  The earlier ones stay in git history.
+- **Kalfa fetches any host the two lists allow**, internal ones included, and by
+  default they allow every host. Put internal hosts in `policy.web_deny`.
 - **The panel shows verdicts and products for the current run only.** For an
   older run, History has the words `reviewed, not tested` but not the criteria.
 - **A codex researcher cannot write its document**, because its sandbox is
