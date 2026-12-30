@@ -5,7 +5,7 @@ Written by Kalfa. Regenerated on every status change — edits here are lost.
 **Goal:** Web research part A (docs/RESEARCH.md R1 to R4, as the research kind of docs/BEYOND-TESTS.md): web access off by default behind policy.web, host rules for the researcher, Kalfa-made snapshots of every cited source, and a deterministic citations gate. R5 (reviewing research) and R6 (research before planning) are left for part B.
 
 **Run:** `20261226-072449` · branch `kalfa/20261226-072449` · started 2026-12-26T04:24:50.388Z
-**Status:** in progress
+**Finished:** 2026-12-30T11:23:00.042Z
 
 5/7 done · 1 blocked · 1 skipped · $28.8254+
 
